@@ -259,6 +259,10 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
 + (NSBundle *)bundleWithIdentifier:(NSString *)identifier
 {
+    if (identifier == nil) {
+        return nil;
+    }
+
     // The main bundle is never put in the tables by -initWithURL:, and a second NSBundle for the
     // same location can be, so it is checked before them.
     NSBundle *main = [self mainBundle];
