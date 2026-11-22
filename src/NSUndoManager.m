@@ -19,11 +19,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSHashTable.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSNotificationCenter.h>
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSRunLoop.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSThread.h>
 #import <Foundation/NSUndoGroup.h>
 #import <Foundation/NSUndoManager.h>
 #import <objc/runtime.h>
@@ -58,7 +60,24 @@ NSString *const NSUndoManagerGroupIsDiscardableKey =
 extern BOOL _NSUndoGroupIsDiscardable(id group) __attribute__((visibility("hidden")));
 extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visibility("hidden")));
 
+static NSHashTable *mainThreadPendingUndoManagers;
+
 @implementation NSUndoManager
+
++ (void) _endTopLevelGroupings {
+    if (![NSThread isMainThread]) {
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"_endTopLevelGroupings must run on the main thread"];
+    }
+
+    for (NSUndoManager *manager in [mainThreadPendingUndoManagers allObjects]) {
+        if (manager->_performRegistered && manager->_groupsByEvent &&
+            manager->_state == NSUndoManagerNormal && [manager groupingLevel] == 1) {
+            [manager _unregisterPerform];
+            [manager endUndoGrouping];
+        }
+    }
+}
 
 - (void) _registerPerform {
     if (!_performRegistered) {
@@ -69,12 +88,28 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
                        argument: nil
                           order: NSUndoCloseGroupingRunLoopOrdering
                           modes: _modes];
+
+        if ([NSThread isMainThread]) {
+            if (mainThreadPendingUndoManagers == nil) {
+                mainThreadPendingUndoManagers = [[NSHashTable alloc]
+                        initWithOptions: NSPointerFunctionsWeakMemory |
+                                         NSPointerFunctionsObjectPointerPersonality
+                               capacity: 0];
+            }
+            [mainThreadPendingUndoManagers addObject: self];
+        }
     }
+}
+
+- (void) _clearPerformRegistration {
+    _performRegistered = NO;
+    if ([NSThread isMainThread])
+        [mainThreadPendingUndoManagers removeObject: self];
 }
 
 - (void) _unregisterPerform {
     if (_performRegistered) {
-        _performRegistered = NO;
+        [self _clearPerformRegistration];
         [[NSRunLoop currentRunLoop]
                 cancelPerformSelector: @selector(runLoopUndo:)
                                target: self
@@ -89,7 +124,6 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
     [self setRunLoopModes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
     [self setGroupsByEvent: YES];
-    _performRegistered = NO;
 
     return self;
 }
@@ -245,11 +279,12 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) runLoopUndo: (id) dummy {
-    if (_groupsByEvent == YES) {
-        if (_currentGroup != nil)
-            [self endUndoGrouping];
-        _performRegistered = NO;
-    }
+    if (!_performRegistered)
+        return;
+
+    [self _clearPerformRegistration];
+    if (_groupsByEvent && _currentGroup != nil)
+        [self endUndoGrouping];
 }
 
 - (BOOL) canUndo {
