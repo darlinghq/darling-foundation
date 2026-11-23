@@ -279,6 +279,7 @@ set(foundation_sources
 	src/NSMetadata.m
 	src/NSExtensionContext.m
 	src/NSExtensionItem.m
+	src/_NSExtensionContextVendor.m
 	src/NSISO8601DateFormatter.m
 	src/NSScriptObjectSpecifiers.m
 	src/NSScriptCoercionHandler.m
