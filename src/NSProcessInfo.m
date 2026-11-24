@@ -370,13 +370,30 @@ SINGLETON_RR()
 @end
 
 // Darling has no sudden-termination mechanism, so there is no state to track.
+// how many -disableSuddenTermination calls are outstanding (Xcode asks for it)
+static NSInteger _suddenTerminationOptOutCount;
+
 @implementation NSProcessInfo (NSSuddenTermination)
 
 - (void)enableSuddenTermination
 {
+    if (_suddenTerminationOptOutCount > 0) {
+        _suddenTerminationOptOutCount--;
+    }
 }
 
 - (void)disableSuddenTermination
+{
+    _suddenTerminationOptOutCount++;
+}
+
+// Private; Xcode (DVTKit/IDEKit) asks how many disableSuddenTermination calls are outstanding.
+- (NSInteger)_suddenTerminationDisablingCount
+{
+    return _suddenTerminationOptOutCount;
+}
+
+- (void)disableAutomaticTermination:(NSString *)reason
 {
 }
 
@@ -385,6 +402,7 @@ SINGLETON_RR()
 // Nothing in Darling terminates an idle app, so the calls only have to exist and the flag round-trips.
 // NSProcessInfo is a process-wide singleton, so the flag lives in a static instead of a new ivar.
 static BOOL _automaticTerminationSupportEnabled;
+
 
 @implementation NSProcessInfo (NSProcessInfoAutomaticTermination)
 
