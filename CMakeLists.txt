@@ -31,6 +31,7 @@ add_definitions(
 
 set(foundation_sources
 	src/_DebugUtils.m
+	src/XcodeLazySymbols.m
 	src/NSAppleScript.m
 	src/NSStringCompletions.m
 	src/NSDataCompletions.m
