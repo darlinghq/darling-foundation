@@ -60,7 +60,7 @@ typedef enum {
 - (id)init;
 - (id)initWithTarget:(id)target selector:(SEL)selector object:(id)argument;
 - (instancetype)initWithBlock:(void (^)(void))block API_AVAILABLE(macos(10.12), ios(10.0));
-- (NSMutableDictionary *)threadDictionary;
+@property (readonly, retain) NSMutableDictionary *threadDictionary;
 - (double)threadPriority;
 - (void)setThreadPriority:(double)p;
 - (void)setName:(NSString *)n;
