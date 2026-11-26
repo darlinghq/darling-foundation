@@ -153,11 +153,23 @@ static void initQueues() {
     return [res autorelease];
 }
 
+// one value of a volatile domain, without copying the domain as
+// -volatileDomainForName: does; AppKit reads defaults on every display pass.
+- (id) _volatileObjectForKey: (NSString *) key inDomain: (NSString *) domainName {
+    id value;
+
+    @synchronized (_volatileDomains) {
+        value = [_volatileDomains[domainName][key] retain];
+    }
+
+    return [value autorelease];
+}
+
 - (id)objectForKey:(NSString *)key
 {
     __block id value = nil;
 
-    value = [self volatileDomainForName: NSArgumentDomain][key];
+    value = [self _volatileObjectForKey: key inDomain: NSArgumentDomain];
     if (value != nil) {
         return value;
     }
@@ -169,7 +181,7 @@ static void initQueues() {
         return value;
     }
 
-    value = [self volatileDomainForName: NSRegistrationDomain][key];
+    value = [self _volatileObjectForKey: key inDomain: NSRegistrationDomain];
     return value;
 }
 
