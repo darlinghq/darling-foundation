@@ -30,6 +30,9 @@ static void _NSToDoAtProcessStart() {
     class_setSuperclass(objc_getClass("__NSCFAttributedString"), objc_getClass("NSMutableAttributedString"));
     class_setSuperclass(objc_getClass("__NSCFBoolean"), objc_getClass("NSNumber"));
     class_setSuperclass(objc_getClass("__NSCFNumber"), objc_getClass("NSNumber"));
+    // dispatch_data_t objects may be used as NSData, as Microsoft Word's WebSocket code copies
+    // them; libdispatch roots the class at NSObject, as NSData is not loaded yet.
+    class_setSuperclass(objc_getClass("OS_dispatch_data"), objc_getClass("NSData"));
 };
 
 static void NSPlatformInitialize() __attribute__((constructor));
