@@ -219,7 +219,9 @@ static void initializeDirectories(NSMutableSet *paths, NSSearchPathDirectory dir
 
 - (BOOL)fileExistsAtPath:(NSString *)path isDirectory:(BOOL *)isDirectory
 {
-    if (path == nil)
+    // An empty path names no file: macOS answers NO, it does not raise as forming its file system
+    // representation would (tests/file-url-empty-path.m).
+    if (path == nil || [path length] == 0)
     {
         return NO;
     }
