@@ -305,6 +305,8 @@ Typedefs:
 Tags:
 - Name: NSRoundingMode
   SwiftName: NSDecimalNumber.RoundingMode
+- Name: NSProcessInfoThermalState
+  SwiftName: ProcessInfo.ThermalState
 - Name: NSCalculationError
   SwiftName: NSDecimalNumber.CalculationError
 - Name: NSCalendarUnit
@@ -402,3 +404,5 @@ Globals:
   SwiftName: RunLoop.Mode.default
 - Name: NSRunLoopCommonModes
   SwiftName: RunLoop.Mode.common
+- Name: NSProcessInfoThermalStateDidChangeNotification
+  SwiftName: ProcessInfo.thermalStateDidChangeNotification
