@@ -427,23 +427,31 @@ static void __NSThreadInfoPerformer(void *info)
     _NSThreadPerformInfo *performInfo = (_NSThreadPerformInfo *)info;
     @autoreleasepool {
         NSThread *t = [NSThread currentThread];
-        [performInfo->target performSelector:performInfo->selector withObject:performInfo->argument];
-        if (performInfo->waiter) // this check is to ensure that the signaled variable will not be stale (without interfering with a potentially dead object for the waiter)
+        // the bookkeeping below must also happen when the selector raises: a caller waiting for it
+        // would otherwise never be woken, and the source would stay in the run loop's modes
+        @try
         {
-            [performInfo->waiter lock];
-            *performInfo->signalled = YES;
-            [performInfo->waiter signal];
-            [performInfo->waiter unlock];
+            [performInfo->target performSelector:performInfo->selector withObject:performInfo->argument];
         }
-        // One source serves all the modes: it is removed from each of them once it has fired
-        for (NSString *mode in performInfo->modes)
+        @finally
         {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), performInfo->source, (CFStringRef)mode);
-        }
-        CFRelease(performInfo->source);
-        performInfo->source = NULL;
-        @synchronized(t) {
-            [t->_performers removeObject:performInfo];
+            if (performInfo->waiter) // this check is to ensure that the signaled variable will not be stale (without interfering with a potentially dead object for the waiter)
+            {
+                [performInfo->waiter lock];
+                *performInfo->signalled = YES;
+                [performInfo->waiter signal];
+                [performInfo->waiter unlock];
+            }
+            // One source serves all the modes: it is removed from each of them once it has fired
+            for (NSString *mode in performInfo->modes)
+            {
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), performInfo->source, (CFStringRef)mode);
+            }
+            CFRelease(performInfo->source);
+            performInfo->source = NULL;
+            @synchronized(t) {
+                [t->_performers removeObject:performInfo];
+            }
         }
     }
 }
@@ -520,7 +528,9 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
     if (waitUntilDone)
     {
         [info->waiter lock];
-        if (!signalled)
+        // -wait may return without a signal, and signalled lives in this frame: leaving before
+        // the performer sets it would let the performer write into a dead stack slot
+        while (!signalled)
         {
             [info->waiter wait];
         }
