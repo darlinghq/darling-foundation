@@ -9,9 +9,32 @@
 
 #import "NSKeyValueUnnestedProperty.h"
 #import "NSKeyValueObservance.h"
+#import <Foundation/NSArray.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSKeyValueCoding.h>
+#import <Foundation/NSOrderedSet.h>
+#import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
+
+// A key path that crosses a to-many relationship (enabledEncodings.localizedName) has to be observed on the
+// members: -[NSArray addObserver:forKeyPath:options:context:] and its removal counterpart always raise.
+static void _NSKeyValueNestedForEachObservable(NSObject *nextObject, void (^block)(NSObject *observable))
+{
+    if ([nextObject isKindOfClass:[NSArray class]] || [nextObject isKindOfClass:[NSSet class]] || [nextObject isKindOfClass:[NSOrderedSet class]])
+    {
+        for (id member in (id<NSFastEnumeration>)nextObject)
+        {
+            if ([member isKindOfClass:[NSObject class]])
+            {
+                block(member);
+            }
+        }
+    }
+    else
+    {
+        block(nextObject);
+    }
+}
 
 @implementation NSKeyValueNestedProperty
 @synthesize relationshipKey = _relationshipKey;
@@ -66,7 +89,9 @@
         lastImplicitRemovalInfo->keyPath = self.keyPathFromRelatedObject;
         lastImplicitRemovalInfo->originalObservable = object;
         lastImplicitRemovalInfo->isRecursing = YES;
-        [nextObject removeObserver:observance forKeyPath:self.keyPathFromRelatedObject];
+        _NSKeyValueNestedForEachObservable(nextObject, ^(NSObject *observable) {
+            [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject];
+        });
         *lastImplicitRemovalInfo = saved;
 
         NSKeyValueImplicitObservanceAdditionInfo *additionInfoPtr = _NSKeyValueGetImplicitObservanceAdditionInfo();
@@ -74,7 +99,9 @@
         additionInfoPtr->originalObservable = object;
         additionInfoPtr->observance = observance;
         NSObject *firstLevel = [object valueForKey:self.relationshipKey];
-        [firstLevel addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext]; //this is the scariest line of code I think I've written yet
+        _NSKeyValueNestedForEachObservable(firstLevel, ^(NSObject *observable) {
+            [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext]; //this is the scariest line of code I think I've written yet
+        });
         *additionInfoPtr = savedAddtionInfo;
     }
     if (forwardingValues.recursedMutableDictionary != nil)
@@ -124,7 +151,9 @@
         {
             lastImplicitRemovalInfo->property = self;
         }
-        [nextObject removeObserver:observance forKeyPath:self.keyPathFromRelatedObject];
+        _NSKeyValueNestedForEachObservable(nextObject, ^(NSObject *observable) {
+            [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject];
+        });
         *lastImplicitRemovalInfo = saved;
     }
     [self.relationshipProperty object:object didRemoveObservance:observance recurse:shouldRecurse];
@@ -151,7 +180,9 @@
         additionInfoPtr->observance = observance;
 
         NSObject *nextObject = [object valueForKey:self.relationshipKey];
-        [nextObject addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext];
+        _NSKeyValueNestedForEachObservable(nextObject, ^(NSObject *observable) {
+            [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext];
+        });
         *additionInfoPtr = saved;
     }
     [self.relationshipProperty object:object didAddObservance:observance recurse:shouldRecurse];
