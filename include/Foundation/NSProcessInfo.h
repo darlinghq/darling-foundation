@@ -1,6 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSNotification.h>
 
 enum {
     NSWindowsNTOperatingSystem = 1,
@@ -102,5 +103,5 @@ enum {
 FOUNDATION_EXPORT void __NSInitializeProcess(int argc,const char *argv[]);
 #endif
 
-FOUNDATION_EXPORT NSString *const NSProcessInfoThermalStateDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const NSProcessInfoThermalStateDidChangeNotification;
 FOUNDATION_EXPORT NSString *const NSProcessInfoPowerStateDidChangeNotification;
