@@ -520,7 +520,9 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
     if (waitUntilDone)
     {
         [info->waiter lock];
-        if (!signalled)
+        // -wait may return without a signal, and signalled lives in this frame: leaving before
+        // the performer sets it would let the performer write into a dead stack slot
+        while (!signalled)
         {
             [info->waiter wait];
         }
