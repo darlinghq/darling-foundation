@@ -335,7 +335,10 @@ SINGLETON_RR()
 {
     NSUInteger oldLength = [self length];
 
-    if (!NSRangeLengthCheckException(range, oldLength))
+    // The whole range has to lie inside the data, unlike the two-argument
+    // -replaceBytesInRange:withBytes: and -resetBytesInRange:, which extend it.
+    // Without this the tail length and the new length below wrap around.
+    if (!NSRangeCheckException(range, oldLength))
     {
         return;
     }
