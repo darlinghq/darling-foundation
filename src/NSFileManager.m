@@ -27,6 +27,8 @@
 #import <Foundation/NSSet.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSPathUtilities.h>
+#import <Foundation/NSProcessInfo.h>
+#import <Foundation/NSUUID.h>
 #import <Foundation/FoundationErrors.h>
 
 #import "NSDirectoryEnumerator.h"
@@ -698,6 +700,24 @@ static NSError *_NSTrashUnavailableError(int err, NSURL *item)
             return nil;
         }
         return [NSURL fileURLWithPath:trash isDirectory:YES];
+    }
+
+    if (directory == NSItemReplacementDirectory)
+    {
+        // A directory of its own for an item that is written before it replaces another, new on every call. It is
+        // made in the temporary directory whatever volume `url` is on (a move to another volume copies).
+        if (!(domain & NSUserDomainMask))
+        {
+            return nil;
+        }
+        NSString *name = [NSString stringWithFormat:@"NSIRD_%@_%@", [[NSProcessInfo processInfo] processName],
+            [[[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""] substringToIndex:8]];
+        NSString *path = [[NSTemporaryDirectory() stringByAppendingPathComponent:@"TemporaryItems"] stringByAppendingPathComponent:name];
+        if (shouldCreate && ![self createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:error])
+        {
+            return nil;
+        }
+        return [NSURL fileURLWithPath:path isDirectory:YES];
     }
 
     // how is appropriateForURL come into play? it does not seem to be used...
