@@ -186,6 +186,14 @@ Classes:
     SwiftName: "string(from:)"
 - Name: NSISO8601DateFormatter
   SwiftName: ISO8601DateFormatter
+- Name: NSDateIntervalFormatter
+  SwiftName: DateIntervalFormatter
+- Name: NSEnergyFormatter
+  SwiftName: EnergyFormatter
+- Name: NSLengthFormatter
+  SwiftName: LengthFormatter
+- Name: NSMassFormatter
+  SwiftName: MassFormatter
 - Name: NSMeasurementFormatter
   SwiftName: MeasurementFormatter
 # As on macOS: the NSUnit family imports without the NS prefix (Unit, Dimension, UnitConverter, UnitLength, ...).
@@ -323,6 +331,8 @@ Tags:
   SwiftName: PropertyListSerialization.MutabilityOptions
 - Name: NSDateFormatterStyle
   SwiftName: DateFormatter.Style
+- Name: NSDateIntervalFormatterStyle
+  SwiftName: DateIntervalFormatter.Style
 - Name: NSDateFormatterBehavior
   SwiftName: DateFormatter.Behavior
 Enumerators:
@@ -394,6 +404,16 @@ Enumerators:
 - Name: NSDateFormatterLongStyle
   SwiftName: long
 - Name: NSDateFormatterFullStyle
+  SwiftName: full
+- Name: NSDateIntervalFormatterNoStyle
+  SwiftName: none
+- Name: NSDateIntervalFormatterShortStyle
+  SwiftName: short
+- Name: NSDateIntervalFormatterMediumStyle
+  SwiftName: medium
+- Name: NSDateIntervalFormatterLongStyle
+  SwiftName: long
+- Name: NSDateIntervalFormatterFullStyle
   SwiftName: full
 - Name: NSDateFormatterBehaviorDefault
   SwiftName: default
