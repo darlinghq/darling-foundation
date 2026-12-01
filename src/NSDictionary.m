@@ -139,8 +139,8 @@ OBJC_PROTOCOL_IMPL_PUSH
                     }
                 }
 
-                key = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.key.%d", index]];
-                object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%d", index]];
+                key = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.key.%lu", (unsigned long)index]];
+                object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)index]];
                 // NS.key.# and NS.object.# being nil signify the end of the list
                 if (key != nil && object == nil)
                 {
@@ -236,8 +236,8 @@ OBJC_PROTOCOL_IMPL_PUSH
             NSUInteger idx = 0;
             for (id key in self)
             {
-                [aCoder encodeObject:key forKey:[NSString stringWithFormat:@"NS.key.%d", idx]];
-                [aCoder encodeObject:[self objectForKey:key] forKey:[NSString stringWithFormat:@"NS.object.%d", idx]];
+                [aCoder encodeObject:key forKey:[NSString stringWithFormat:@"NS.key.%lu", (unsigned long)idx]];
+                [aCoder encodeObject:[self objectForKey:key] forKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)idx]];
             }
         }
     }

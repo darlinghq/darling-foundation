@@ -801,7 +801,7 @@ static char NSOperationNameKey;
 - (NSString *)description
 {
     pthread_mutex_lock(&_queuelock);
-    NSString *desc = [NSString stringWithFormat:@"<NSOperationQueue name:\"%@\" executing:%u pending:%u >",_name,[_operations count],[_pendingOperations count]];
+    NSString *desc = [NSString stringWithFormat:@"<NSOperationQueue name:\"%@\" executing:%lu pending:%lu >",_name,(unsigned long)[_operations count],(unsigned long)[_pendingOperations count]];
     pthread_mutex_unlock(&_queuelock);
     return desc;
 }

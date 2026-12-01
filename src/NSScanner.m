@@ -904,7 +904,7 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 {
     if (pos > [[self string] length])
     {
-        [NSException raise:NSRangeException format:@"Cannot set ScanLocation (%d) beyond NSScanner string length (%d)", pos, [[self string] length]];
+        [NSException raise:NSRangeException format:@"Cannot set ScanLocation (%lu) beyond NSScanner string length (%lu)", (unsigned long)pos, (unsigned long)[[self string] length]];
         return;
     }
     scanLocation = pos;

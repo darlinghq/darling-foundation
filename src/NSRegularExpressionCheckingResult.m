@@ -140,7 +140,7 @@
     self = [super init];
     if (self)
     {
-        NSAssert(count <= NSRegularExpressionCheckingResultSimpleLimit, @"Should be no more than %u ranges", NSRegularExpressionCheckingResultSimpleLimit);
+        NSAssert(count <= NSRegularExpressionCheckingResultSimpleLimit, @"Should be no more than %lu ranges", (unsigned long)NSRegularExpressionCheckingResultSimpleLimit);
         _numberOfRanges = count;
         memcpy(_ranges, ranges, count * sizeof(NSRange));
         _regularExpression = [expression retain];
@@ -220,7 +220,7 @@
     self = [super init];
     if (self)
     {
-        NSAssert(count <= NSRegularExpressionCheckingResultExtendedLimit, @"Should be no more than %u ranges", NSRegularExpressionCheckingResultExtendedLimit);
+        NSAssert(count <= NSRegularExpressionCheckingResultExtendedLimit, @"Should be no more than %lu ranges", (unsigned long)NSRegularExpressionCheckingResultExtendedLimit);
         _numberOfRanges = count;
         memcpy(_ranges, ranges, count * sizeof(NSRange));
         _regularExpression = [expression retain];

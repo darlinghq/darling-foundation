@@ -423,8 +423,8 @@ void NSRangeEntriesDump(NSRangeEntries *self) {
 
     NSLog(@"DUMP BEGIN");
     for (i = 0; i < self->count; i++)
-        NSLog(@"**** %d %d %p", self->entries[i].range.location,
-              self->entries[i].range.length, self->entries[i].value);
+        NSLog(@"**** %lu %lu %p", (unsigned long)self->entries[i].range.location,
+              (unsigned long)self->entries[i].range.length, self->entries[i].value);
     NSLog(@"DUMP END");
 }
 

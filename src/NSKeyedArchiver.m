@@ -97,7 +97,7 @@ static NSString *escapeKey(NSString *key)
 static NSString *freshGenericKey(NSKeyedArchiver *archiver)
 {
     NSUInteger key = archiver->_genericKey++;
-    return [NSString stringWithFormat:@"$%d", key];
+    return [NSString stringWithFormat:@"$%lu", (unsigned long)key];
 }
 
 static BOOL raiseIfFinished(NSKeyedArchiver *archiver)

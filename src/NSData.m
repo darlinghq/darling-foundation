@@ -342,8 +342,8 @@ SINGLETON_RR()
 
     if ((oldLength - range.length) + bufferLength < bufferLength)
     {
-        [NSException raise:NSRangeException format:@"range {%d,%d} and buffer length %d causes overflow",
-                     range.location, range.length, bufferLength];
+        [NSException raise:NSRangeException format:@"range {%lu,%lu} and buffer length %lu causes overflow",
+                     (unsigned long)range.location, (unsigned long)range.length, (unsigned long)bufferLength];
         return;
     }
 
@@ -527,7 +527,7 @@ OBJC_PROTOCOL_IMPL_POP
     NSUInteger newLength = extraLength + [self length];
     if (newLength < extraLength)
     {
-        [NSException raise:NSRangeException format:@"Increasing length of data %p by %d causes overflow", self, extraLength];
+        [NSException raise:NSRangeException format:@"Increasing length of data %p by %lu causes overflow", self, (unsigned long)extraLength];
         return;
     }
 
@@ -709,12 +709,12 @@ OBJC_PROTOCOL_IMPL_POP
 
     if (NSMaxRange(searchRange) > length)
     {
-        [NSException raise:NSRangeException format:@"Search range {%d, %d} out of bounds of length %d", searchRange.location, searchRange.length, length];
+        [NSException raise:NSRangeException format:@"Search range {%lu, %lu} out of bounds of length %lu", (unsigned long)searchRange.location, (unsigned long)searchRange.length, (unsigned long)length];
         return NSMakeRange(NSNotFound, 0);
     }
     else if (length < needleLength)
     {
-        [NSException raise:NSRangeException format:@"Search data length %d is greater than data length %d", needleLength, length];
+        [NSException raise:NSRangeException format:@"Search data length %lu is greater than data length %lu", (unsigned long)needleLength, (unsigned long)length];
         return NSMakeRange(NSNotFound, 0);
     }
 
@@ -1252,7 +1252,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         }
     }];
     outpos += convert(j, acc_bytes, outBytes + outpos, lineLen, &outchars);
-    NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %u bytes got %zu)", outputData.length, outpos);
+    NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %lu bytes got %zu)", (unsigned long)outputData.length, outpos);
     return outputData;
 }
 
@@ -1459,7 +1459,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSUInteger newLength = _length + length;
     if (newLength < length)
     {
-        [NSException raise:NSRangeException format:@"Extending length of data %p by %d overflows", self, length];
+        [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
         return;
     }
 
@@ -1481,7 +1481,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSUInteger newLength = _length + length;
     if (newLength < length)
     {
-        [NSException raise:NSRangeException format:@"Extending length of data %p by %d overflows", self, length];
+        [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
         return;
     }
 
