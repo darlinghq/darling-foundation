@@ -64,7 +64,7 @@ OBJC_PROTOCOL_IMPL_PUSH
                     return nil;
                 }
             }
-            object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%d", index]];
+            object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)index]];
             if (object != nil)
             {
                 objects[index] = object;
@@ -115,7 +115,7 @@ OBJC_PROTOCOL_IMPL_PUSH
             NSUInteger idx = 0;
             for (id object in self)
             {
-                [coder encodeObject:object forKey:[NSString stringWithFormat:@"NS.object.%d", idx]];
+                [coder encodeObject:object forKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)idx]];
             }
         }
     }

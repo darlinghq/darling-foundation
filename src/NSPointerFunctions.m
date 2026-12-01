@@ -486,8 +486,8 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
     NSPointerFunctionsOptions personality = NSPointerFunctionsPersonality(options);
     NSPointerFunctionsOptions copyIn = (options & NSPointerFunctionsCopyIn) == NSPointerFunctionsCopyIn;
 
-    NSLog(@"Invalid combination of NSPointerFunctionsOptions in %x (memory type %d, personality %d, copy in %d)",
-          options, memory, personality, copyIn);
+    NSLog(@"Invalid combination of NSPointerFunctionsOptions in %lx (memory type %lu, personality %lu, copy in %lu)",
+          (unsigned long)options, (unsigned long)memory, (unsigned long)personality, (unsigned long)copyIn);
 }
 
 #define INIT_ERROR() ({ sliceInitializeError(options); return NO; })

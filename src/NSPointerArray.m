@@ -169,7 +169,7 @@ static inline BOOL NSPointerArrayRangeCheck(NSUInteger index, NSUInteger count, 
 {
     if (index >= count)
     {
-        [NSException raise:exceptionName format:@"%d is out of range of array", index];
+        [NSException raise:exceptionName format:@"%lu is out of range of array", (unsigned long)index];
         return NO;
     }
     return YES;
@@ -243,7 +243,7 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     if (![NSConcretePointerFunctions initializeSlice:&slice withOptions:options])
     {
         [NSException raise:NSInternalInconsistencyException
-                    format:@"Invalid set of options to initialize an NSPointerArray: %x", options];
+                    format:@"Invalid set of options to initialize an NSPointerArray: %lx", (unsigned long)options];
         [self release];
         return nil;
     }

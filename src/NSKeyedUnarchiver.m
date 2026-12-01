@@ -144,7 +144,7 @@ static NSString *unescapeKey(NSString *key)
 static NSString *freshGenericKey(NSKeyedUnarchiver *unarchiver)
 {
     NSUInteger key = unarchiver->_genericKey++;
-    return [NSString stringWithFormat:@"$%d", key];
+    return [NSString stringWithFormat:@"$%lu", (unsigned long)key];
 }
 
 // The keys of values decoded without a key ($0, $1, ...) count from 0 in each object, as they
