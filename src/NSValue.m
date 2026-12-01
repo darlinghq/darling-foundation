@@ -177,7 +177,7 @@ static Boolean NSTypeInfoEqual(NSValueTypeInfo *type1, NSValueTypeInfo *type2)
 
 static CFHashCode NSTypeInfoHash(NSValueTypeInfo *type)
 {
-    return CFStringHashISOLatin1CString(type->name, strlen(type->name));
+    return CFStringHashISOLatin1CString((const uint8_t *)type->name, strlen(type->name));
 }
 
 @implementation NSPlaceholderValue

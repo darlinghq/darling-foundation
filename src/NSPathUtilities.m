@@ -479,15 +479,15 @@ NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NS
             NSMutableArray *items = [[NSMutableArray alloc] init];
             NSSearchPathEnumerationState state = NSStartSearchPathEnumeration(directory, domainMask);
             uint8_t path[PATH_MAX];
-            while ((state = NSGetNextSearchPathEnumeration(state, path)))
+            while ((state = NSGetNextSearchPathEnumeration(state, (char *)path)))
             {
                 if (expandTilde && path[0] == PATH_HOME)
                 {
-                    [items addObject:[NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithUTF8String:&path[1]]]];
+                    [items addObject:[NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithUTF8String:(const char *)&path[1]]]];
                 }
                 else
                 {
-                    [items addObject:[NSString stringWithUTF8String:path]];
+                    [items addObject:[NSString stringWithUTF8String:(const char *)path]];
                 }
             }
             paths = [items copy];
