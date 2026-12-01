@@ -237,6 +237,16 @@ SINGLETON_RR()
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return;
+    }
+
     if (!NSRangeCheckException(range, _length))
     {
         return;
@@ -335,7 +345,10 @@ SINGLETON_RR()
 {
     NSUInteger oldLength = [self length];
 
-    if (!NSRangeLengthCheckException(range, oldLength))
+    // The whole range has to lie inside the data, unlike the two-argument
+    // -replaceBytesInRange:withBytes: and -resetBytesInRange:, which extend it.
+    // Without this the tail length and the new length below wrap around.
+    if (!NSRangeCheckException(range, oldLength))
     {
         return;
     }
@@ -595,6 +608,16 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return;
+    }
+
     if (!NSRangeCheckException(range, [self length]))
     {
         return;
@@ -641,6 +664,16 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSData *)subdataWithRange:(NSRange)range
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return [NSData data];
+    }
+
     if (!NSRangeCheckException(range, [self length]))
     {
         return nil;
@@ -1311,6 +1344,16 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return;
+    }
+
     if (!NSRangeCheckException(range, _range.length))
     {
         return;
@@ -1424,6 +1467,16 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)resetBytesInRange:(NSRange)range
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return;
+    }
+
     if (!NSRangeLengthCheckException(range, _length))
     {
         return;
@@ -1440,6 +1493,16 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)replaceBytesInRange:(NSRange)range withBytes:(const void *)buffer
 {
+    // QUIRK: a zero-length range is accepted wherever it starts, even past the
+    // end of the data; nothing is copied. Not documented. Evidence: black-box
+    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
+    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
+    // "loc==len+1, length 0" cases).
+    if (range.length == 0)
+    {
+        return;
+    }
+
     if (!NSRangeLengthCheckException(range, _length))
     {
         return;
@@ -1492,14 +1555,14 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
     if (_capacity < newLength)
     {
-        _capacity = newLength;
-        void *ptr = realloc(_bytes, _capacity);
+        void *ptr = realloc(_bytes, newLength);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot appends bytes"];
             return;
         }
         _bytes = ptr;
+        _capacity = newLength;
     }
 
     memcpy((char *)_bytes + _length, buffer, length);
@@ -1517,18 +1580,17 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         return;
     }
 
-    _length = length;
-
     if (_capacity < length)
     {
-        _capacity = length;
-        void *ptr = realloc(_bytes, _capacity);
+        void *ptr = realloc(_bytes, length);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot set length"];
             return;
         }
         _bytes = ptr;
+        _length = length;
+        _capacity = length;
 
         if (_bytesNotYetInitialized)
         {
@@ -1551,6 +1613,8 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         }
         _bytesNotYetInitialized = NO;
     }
+
+    _length = length;
 
     if (length < oldLength)
     {
