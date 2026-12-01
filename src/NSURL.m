@@ -159,7 +159,7 @@ OBJC_PROTOCOL_IMPL_POP
 
         if (self)
         {
-            _reserved = (void *)CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, path, strlen(path), isDir, (CFURLRef)baseURL);
+            _reserved = (void *)CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, (CFURLRef)baseURL);
         }
     }
     return self;
@@ -883,7 +883,7 @@ OBJC_PROTOCOL_IMPL_POP
 OBJC_PROTOCOL_IMPL_PUSH
 - (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength
 {
-    return CFURLGetFileSystemRepresentation([self _cfurl], true, buffer, maxBufferLength);
+    return CFURLGetFileSystemRepresentation([self _cfurl], true, (UInt8 *)buffer, maxBufferLength);
 }
 
 - (const char *)fileSystemRepresentation NS_RETURNS_INNER_POINTER

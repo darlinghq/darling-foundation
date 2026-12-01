@@ -1261,7 +1261,7 @@ static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOp
 
     NSInteger written = 0;
     while ([outputStream hasSpaceAvailable] && length > written) {
-        written += [outputStream write:buffer + written maxLength:length];
+        written += [outputStream write:(const uint8_t *)(buffer + written) maxLength:length];
     }
 
     if (length < written) {

@@ -501,7 +501,7 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
 
 - (id)initWithCString:(const char *)str length:(NSUInteger)length
 {
-    return (id)CFStringCreateWithBytes(kCFAllocatorDefault, str, length, CFStringGetSystemEncoding(), false);
+    return (id)CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)str, length, CFStringGetSystemEncoding(), false);
 }
 
 - (id)initWithBytesNoCopy:(void *)bytes length:(NSUInteger)len encoding:(NSStringEncoding)encoding freeWhenDone:(BOOL)freeBuffer
@@ -511,7 +511,7 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
 
 - (id)initWithCStringNoCopy:(char *)str length:(NSUInteger)length freeWhenDone:(BOOL)freeBuffer
 {
-    return (id)CFStringCreateWithBytesNoCopy(kCFAllocatorDefault, str, length, CFStringGetSystemEncoding(), false, freeBuffer ? kCFAllocatorMalloc : kCFAllocatorNull);
+    return (id)CFStringCreateWithBytesNoCopy(kCFAllocatorDefault, (const UInt8 *)str, length, CFStringGetSystemEncoding(), false, freeBuffer ? kCFAllocatorMalloc : kCFAllocatorNull);
 }
 
 - (id)initWithCString:(const char *)str encoding:(NSStringEncoding)encoding
@@ -561,7 +561,7 @@ SINGLETON_RR()
 
 - (id)initWithCStringNoCopy:(char *)str length:(NSUInteger)length freeWhenDone:(BOOL)freeBuffer
 {
-    CFStringRef string = CFStringCreateWithBytes(kCFAllocatorDefault, str, length, CFStringGetSystemEncoding(), false);
+    CFStringRef string = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)str, length, CFStringGetSystemEncoding(), false);
     if (freeBuffer)
     {
         free(str);
@@ -603,7 +603,7 @@ SINGLETON_RR()
 
 - (id)initWithUTF8String:(const char *)str
 {
-    CFStringRef string = CFStringCreateWithBytes(kCFAllocatorDefault, str, strlen(str), kCFStringEncodingUTF8, false);
+    CFStringRef string = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)str, strlen(str), kCFStringEncodingUTF8, false);
     CFMutableStringRef mutableString = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, string);
     CFRelease(string);
     return (id)mutableString;
@@ -1785,8 +1785,8 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
         {
             buffer[byteLength] = '\0';
             
-            CFDataRef data = CFDataCreate(NULL, buffer, byteLength+1);
-            const char *bytes = CFDataGetBytePtr(data);
+            CFDataRef data = CFDataCreate(NULL, (const UInt8 *)buffer, byteLength+1);
+            const char *bytes = (const char *)CFDataGetBytePtr(data);
             CFBridgingRelease(data);
             
             if (bytes)

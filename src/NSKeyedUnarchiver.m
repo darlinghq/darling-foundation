@@ -209,7 +209,7 @@ static int64_t _getInt(uint8_t **ptrptr)
 
 static BOOL _getOffsetForNestedValueWrap(NSKeyedUnarchiver *unarchiver, NSString *key, uint64_t offset, uint64_t *offsetPtr)
 {
-    return __CFBinaryPlistGetOffsetForValueFromDictionary3(unarchiver->_bytes, unarchiver->_len, offset, 
+    return __CFBinaryPlistGetOffsetForValueFromDictionary3((const uint8_t *)unarchiver->_bytes, unarchiver->_len, offset, 
         &unarchiver->_offsetData->trailer, key, NULL, offsetPtr, NO, unarchiver->_reservedDictionary);
 }
 
@@ -406,7 +406,7 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
     if ((encodeKey & 0xf0) == kCFBinaryPlistMarkerASCIIString)
     {
         CFPropertyListRef string;
-        if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
+        if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
             string == nil)
         {
             return nil; // bad encoding
@@ -614,7 +614,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             return [mapObject retain];
         }
         uint64_t nestOffset;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid1, &nestOffset, unarchiver->_reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid1, &nestOffset, unarchiver->_reservedDictionary))
         {
             return nil;
         }
@@ -647,7 +647,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         else if (markerTag == kCFBinaryPlistMarkerASCIIString)
         {
             CFPropertyListRef string;
-            if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
+            if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
                 string == nil)
             {
                 return nil;
@@ -661,7 +661,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         else if (markerTag == kCFBinaryPlistMarkerInt || markerTag == kCFBinaryPlistMarkerReal || markerTag == kCFBinaryPlistMarkerData || markerTag == kCFBinaryPlistMarkerUnicode16String)
         {
             CFPropertyListRef obj = NULL;
-            if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &obj))
+            if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &obj))
             {
                 return nil;
             }
@@ -683,7 +683,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             return nil;
         }
         uint64_t classOffset;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid2, &classOffset, unarchiver->_reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid2, &classOffset, unarchiver->_reservedDictionary))
         {
             return nil;
         }
@@ -694,7 +694,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         }
 
         CFPropertyListRef className;
-        if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, voffset2, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &className))
+        if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset2, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &className))
         {
             return nil;
         }
@@ -1244,7 +1244,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
             }
 
             _data = CFRetain(data);
-            _bytes = bytePtr;
+            _bytes = (const char *)bytePtr;
             _len = len;
 
             _nameClassMap = CFDictionaryCreateMutable(kCFAllocatorSystemDefault, 0, &kCFTypeDictionaryKeyCallBacks, &sNSCFDictionaryValueCallBacks);
@@ -1636,10 +1636,10 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     else
     {
         uint64_t voffset;
-        if (__CFBinaryPlistGetOffsetForValueFromDictionary3(_bytes, _len, _offsetData->offset, &_offsetData->trailer, key, NULL, &voffset, NO, _reservedDictionary))
+        if (__CFBinaryPlistGetOffsetForValueFromDictionary3((const uint8_t *)_bytes, _len, _offsetData->offset, &_offsetData->trailer, key, NULL, &voffset, NO, _reservedDictionary))
         {
             CFPropertyListRef value = NULL;
-            if (!__CFBinaryPlistCreateObject(_bytes, _len, voffset, &_offsetData->trailer, NULL, 0, _reservedDictionary, &value))
+            if (!__CFBinaryPlistCreateObject((const uint8_t *)_bytes, _len, voffset, &_offsetData->trailer, NULL, 0, _reservedDictionary, &value))
             {
                 [(id)value release];
                 [NSException raise:NSInvalidUnarchiveOperationException format:@"data is corrupted?"];
@@ -1972,7 +1972,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     for (int i = 0; i < len; i++)
     {
         uint64_t offset2;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2(_bytes, _len, voffset, &_offsetData->trailer, i, &offset2, _reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)_bytes, _len, voffset, &_offsetData->trailer, i, &offset2, _reservedDictionary))
         {
             error = YES;
         }

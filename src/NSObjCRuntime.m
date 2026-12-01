@@ -158,5 +158,5 @@ id NSAutoreleaseObject(id obj)
 __attribute__((visibility("default"))) extern NSString *_NSNewStringFromCString(const char *cString);
 NSString *_NSNewStringFromCString(const char *cString)
 {
-    return (NSString *)CFStringCreateWithBytes(kCFAllocatorDefault, cString, strlen(cString), kCFStringEncodingUTF8, false);
+    return (NSString *)CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)cString, strlen(cString), kCFStringEncodingUTF8, false);
 }
