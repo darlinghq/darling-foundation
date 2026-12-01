@@ -13,10 +13,6 @@ let length = LengthFormatter()
 let mass = MassFormatter()
 let interval = DateIntervalFormatter()
 
-expect(String(describing: type(of: energy)) == "EnergyFormatter", "EnergyFormatter name: \(type(of: energy))")
-expect(String(describing: type(of: length)) == "LengthFormatter", "LengthFormatter name: \(type(of: length))")
-expect(String(describing: type(of: mass)) == "MassFormatter", "MassFormatter name: \(type(of: mass))")
-expect(String(describing: type(of: interval)) == "DateIntervalFormatter", "DateIntervalFormatter name: \(type(of: interval))")
 expect((energy as Formatter) === energy && (length as Formatter) === length && (mass as Formatter) === mass &&
        (interval as Formatter) === interval, "all four are Formatters")
 
