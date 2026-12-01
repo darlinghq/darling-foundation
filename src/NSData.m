@@ -1555,14 +1555,14 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
     if (_capacity < newLength)
     {
-        _capacity = newLength;
-        void *ptr = realloc(_bytes, _capacity);
+        void *ptr = realloc(_bytes, newLength);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot appends bytes"];
             return;
         }
         _bytes = ptr;
+        _capacity = newLength;
     }
 
     memcpy((char *)_bytes + _length, buffer, length);
@@ -1580,18 +1580,17 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         return;
     }
 
-    _length = length;
-
     if (_capacity < length)
     {
-        _capacity = length;
-        void *ptr = realloc(_bytes, _capacity);
+        void *ptr = realloc(_bytes, length);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot set length"];
             return;
         }
         _bytes = ptr;
+        _length = length;
+        _capacity = length;
 
         if (_bytesNotYetInitialized)
         {
@@ -1614,6 +1613,8 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         }
         _bytesNotYetInitialized = NO;
     }
+
+    _length = length;
 
     if (length < oldLength)
     {
