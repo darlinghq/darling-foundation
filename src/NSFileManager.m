@@ -27,6 +27,7 @@
 #import <Foundation/NSSet.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSPathUtilities.h>
+#import <Foundation/NSProcessInfo.h>
 #import <Foundation/FoundationErrors.h>
 
 #import "NSDirectoryEnumerator.h"
@@ -683,6 +684,111 @@ static NSError *_NSTrashUnavailableError(int err, NSURL *item)
     return [[urls copy] autorelease];
 }
 
+// The directory for the temporary items of the user on a volume other than the one of the temporary directory:
+// <mount point>/.TemporaryItems/folders.<uid>/TemporaryItems, made with the modes macOS gives them (.TemporaryItems
+// like .Trashes, anyone may add their own directory, nobody may list others'). nil if the volume does not allow it.
+static NSString *_NSTemporaryItemsDirectoryOnVolume(const char *mountPoint)
+{
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/.TemporaryItems", mountPoint);
+    if (mkdir(path, 01333) == 0)
+    {
+        chmod(path, 01333); // mkdir's mode is reduced by the umask
+    }
+    else if (errno != EEXIST)
+    {
+        return nil;
+    }
+    snprintf(path, sizeof(path), "%s/.TemporaryItems/folders.%u", mountPoint, getuid());
+    if (mkdir(path, 0700) != 0 && errno != EEXIST)
+    {
+        return nil;
+    }
+    snprintf(path, sizeof(path), "%s/.TemporaryItems/folders.%u/TemporaryItems", mountPoint, getuid());
+    if (mkdir(path, 0700) != 0 && errno != EEXIST)
+    {
+        return nil;
+    }
+    return [[NSFileManager defaultManager] stringWithFileSystemRepresentation:path length:strlen(path)];
+}
+
+// NSItemReplacementDirectory: a directory of its own, in which an item is written before it replaces another. It is
+// in the temporary directory's TemporaryItems, or on the volume of the item if that is another one and has room for
+// it (so that putting the item in its place is a rename), and is named "(A Document Being Saved By <process>)", then
+// with " 2", " 3" and so on after the process name, the first of them that is not taken. Nothing removes it.
+//
+// QUIRK: the directory is made whatever `create` says (the name is only free once it is made). Not documented.
+// Evidence: black-box observation of -URLForDirectory:inDomain:appropriateForURL:create:error: on macOS 10.14.4 and
+// 26.7.3 (tier 2). Where the two differ this follows 10.14.4: the names (26.7.3 has NSIRD_<process>_<6 random
+// characters> and mode 0700 for the directory), and no error for a domain mask other than exactly the user's (also
+// the user's with another domain), a nil or empty item (26.7.3 gives NSFileReadUnknownError). The item itself need not exist, nor be a file URL, but its parent
+// directory must (NSFileNoSuchFileError otherwise).
+// Test: filemanager-item-replacement-directory.
+static NSURL *_NSItemReplacementDirectoryForItem(NSURL *item, NSError **error)
+{
+    if (![item isKindOfClass:[NSURL class]])
+    {
+        return nil;
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *temporary = NSTemporaryDirectory();
+    NSString *base = nil;
+
+    if ([item isFileURL])
+    {
+        NSString *path = [item path];
+        if ([path length] == 0)
+        {
+            return nil;
+        }
+        NSString *parent = [path stringByDeletingLastPathComponent];
+        struct statfs itemVolume, temporaryVolume;
+        if (statfs([([parent length] ? parent : @".") fileSystemRepresentation], &itemVolume) != 0)
+        {
+            if (error)
+            {
+                *error = _NSCocoaErrorForErrno(errno, path, NO);
+            }
+            return nil;
+        }
+        if (statfs([temporary fileSystemRepresentation], &temporaryVolume) != 0
+            || memcmp(&itemVolume.f_fsid, &temporaryVolume.f_fsid, sizeof(fsid_t)) != 0)
+        {
+            base = _NSTemporaryItemsDirectoryOnVolume(itemVolume.f_mntonname);
+        }
+    }
+    if (base == nil)
+    {
+        base = [temporary stringByAppendingPathComponent:@"TemporaryItems"];
+        if (![fm createDirectoryAtPath:base withIntermediateDirectories:YES
+                            attributes:@{ NSFilePosixPermissions: @0700 } error:error])
+        {
+            return nil;
+        }
+    }
+
+    NSString *process = [[NSProcessInfo processInfo] processName];
+    for (unsigned number = 1;; number++)
+    {
+        NSString *name = number == 1 ? [NSString stringWithFormat:@"(A Document Being Saved By %@)", process]
+                                     : [NSString stringWithFormat:@"(A Document Being Saved By %@ %u)", process, number];
+        NSString *path = [base stringByAppendingPathComponent:name];
+        if (mkdir([path fileSystemRepresentation], 0755) == 0)
+        {
+            chmod([path fileSystemRepresentation], 0755); // mkdir's mode is reduced by the umask
+            return [NSURL fileURLWithPath:path isDirectory:YES];
+        }
+        if (errno != EEXIST)
+        {
+            if (error)
+            {
+                *error = _NSCocoaErrorForErrno(errno, path, NO);
+            }
+            return nil;
+        }
+    }
+}
+
 - (NSURL *)URLForDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domain appropriateForURL:(NSURL *)url create:(BOOL)shouldCreate error:(NSError **)error
 {
     if (directory == NSTrashDirectory)
@@ -698,6 +804,11 @@ static NSError *_NSTrashUnavailableError(int err, NSURL *item)
             return nil;
         }
         return [NSURL fileURLWithPath:trash isDirectory:YES];
+    }
+
+    if (directory == NSItemReplacementDirectory)
+    {
+        return domain == NSUserDomainMask ? _NSItemReplacementDirectoryForItem(url, error) : nil;
     }
 
     // how is appropriateForURL come into play? it does not seem to be used...
