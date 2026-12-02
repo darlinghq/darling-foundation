@@ -720,8 +720,8 @@ static NSString *_NSTemporaryItemsDirectoryOnVolume(const char *mountPoint)
 // QUIRK: the directory is made whatever `create` says (the name is only free once it is made). Not documented.
 // Evidence: black-box observation of -URLForDirectory:inDomain:appropriateForURL:create:error: on macOS 10.14.4 and
 // 26.7.3 (tier 2). Where the two differ this follows 10.14.4: the names (26.7.3 has NSIRD_<process>_<6 random
-// characters> and mode 0700 for the directory), and no error for a domain other than the user's, a nil or empty
-// item (26.7.3 gives NSFileReadUnknownError). The item itself need not exist, nor be a file URL, but its parent
+// characters> and mode 0700 for the directory), and no error for a domain mask other than exactly the user's (also
+// the user's with another domain), a nil or empty item (26.7.3 gives NSFileReadUnknownError). The item itself need not exist, nor be a file URL, but its parent
 // directory must (NSFileNoSuchFileError otherwise).
 // Test: filemanager-item-replacement-directory.
 static NSURL *_NSItemReplacementDirectoryForItem(NSURL *item, NSError **error)
@@ -808,7 +808,7 @@ static NSURL *_NSItemReplacementDirectoryForItem(NSURL *item, NSError **error)
 
     if (directory == NSItemReplacementDirectory)
     {
-        return (domain & NSUserDomainMask) ? _NSItemReplacementDirectoryForItem(url, error) : nil;
+        return domain == NSUserDomainMask ? _NSItemReplacementDirectoryForItem(url, error) : nil;
     }
 
     // how is appropriateForURL come into play? it does not seem to be used...

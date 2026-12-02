@@ -120,11 +120,13 @@ int main(int argc, char **argv)
         expect(none == nil && [error.domain isEqual:NSCocoaErrorDomain] && error.code == NSFileNoSuchFileError,
                [NSString stringWithFormat:@"an item in a directory that does not exist gives NSFileNoSuchFileError (%@, %@)", none, error]);
 
-        // No directory for another domain than the user's, or without an item, and no error either.
+        // No directory for any domain mask but exactly the user's, or without an item, and no error either.
         NSError *marker = [NSError errorWithDomain:@"marker" code:1 userInfo:nil];
         error = marker;
         expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:NSLocalDomainMask appropriateForURL:target create:YES error:&error] == nil && error == marker, @"local domain");
         expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:NSAllDomainsMask appropriateForURL:target create:YES error:&error] == nil && error == marker, @"all domains");
+        expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask | NSLocalDomainMask appropriateForURL:target create:YES error:&error] == nil && error == marker, @"user and local domains");
+        expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:0 appropriateForURL:target create:YES error:&error] == nil && error == marker, @"no domain");
         expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:&error] == nil && error == marker, @"no item");
         expect([fm URLForDirectory:NSItemReplacementDirectory inDomain:NSLocalDomainMask appropriateForURL:target create:YES error:NULL] == nil, @"no error argument");
 
