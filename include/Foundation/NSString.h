@@ -311,3 +311,15 @@ extern void *_NSConstantStringClassReference;
 + (instancetype)localizedStringWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(1, 4);
 - (NSString *)variantFittingPresentationWidth:(NSInteger)width;
 @end
+
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionSuggestedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionDisallowedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionUseOnlySuggestedEncodingsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionAllowLossyKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionFromWindowsKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionLossySubstitutionKey;
+FOUNDATION_EXPORT NSString * const NSStringEncodingDetectionLikelyLanguageKey;
+
+@interface NSString (NSStringEncodingDetection)
++ (NSStringEncoding)stringEncodingForData:(NSData *)data encodingOptions:(NSDictionary *)opts convertedString:(NSString **)string usedLossyConversion:(BOOL *)usedLossyConversion;
+@end
