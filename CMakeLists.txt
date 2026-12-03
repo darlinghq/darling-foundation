@@ -33,6 +33,7 @@ set(foundation_sources
 	src/_DebugUtils.m
 	src/NSAppleScript.m
 	src/NSXPCActivationCompletions.m
+	src/NSObjectLegacyCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
