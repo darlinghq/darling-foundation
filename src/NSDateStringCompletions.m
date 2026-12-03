@@ -358,3 +358,24 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
 }
 
 @end
+
+@implementation NSDateFormatter (DarlingPublicCompletions)
+
+- (instancetype)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag
+{
+    self = [self init];
+    if (self)
+    {
+        [self setFormatterBehavior:NSDateFormatterBehavior10_0];
+        [self setDateFormat:format];
+        _attributes[@"allowsNaturalLanguage"] = @(flag);
+    }
+    return self;
+}
+
+- (BOOL)allowsNaturalLanguage
+{
+    return [_attributes[@"allowsNaturalLanguage"] boolValue];
+}
+
+@end

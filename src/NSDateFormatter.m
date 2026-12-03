@@ -15,6 +15,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSTimeZone.h>
 #import <Foundation/NSCalendar.h>
+#import <Foundation/NSCalendarDate.h>
 #import <Foundation/NSLocale.h>
 #include <unicode/udisplaycontext.h>
 
@@ -105,6 +106,24 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string range:(inout NSRange *)rangep error:(out NSError **)error
 {
+    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
+    {
+        NSString *fmt = _attributes[@"dateFormat"] ?: @"%Y-%m-%d %H:%M:%S %z";
+        NSCalendarDate *parsed = [NSCalendarDate dateWithString:string calendarFormat:fmt locale:_attributes[@"locale"]];
+        if (!parsed && [self allowsNaturalLanguage])
+            parsed = [NSCalendarDate dateWithNaturalLanguageString:string locale:_attributes[@"locale"]];
+        if (!parsed)
+        {
+            if (error != NULL)
+                *error = _NSFormatterInvalidValueError(string);
+            return NO;
+        }
+        if (rangep != NULL)
+            *rangep = NSMakeRange(0, [string length]);
+        if (obj != NULL)
+            *obj = [self generatesCalendarDates] ? (id)parsed : (id)[NSDate dateWithTimeIntervalSinceReferenceDate:[parsed timeIntervalSinceReferenceDate]];
+        return YES;
+    }
     NSRange range = rangep != NULL ? *rangep : NSMakeRange(0, [string length]);
     CFRange cfRange = CFRangeMake(range.location, range.length);
     CFAbsoluteTime time = 0;
@@ -152,12 +171,25 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
 - (NSString *)stringFromDate:(NSDate *)date
 {
+    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
+    {
+        if (!date)
+            return nil;
+        NSString *fmt = _attributes[@"dateFormat"] ?: @"%Y-%m-%d %H:%M:%S %z";
+        NSTimeZone *tz = _attributes[(id)kCFDateFormatterTimeZone];
+        return [[date dateWithCalendarFormat:fmt timeZone:tz] descriptionWithCalendarFormat:fmt locale:_attributes[@"locale"]];
+    }
     [self _regenerateFormatter];
     return [(NSString *)CFDateFormatterCreateStringWithDate(kCFAllocatorDefault, _formatter, (CFDateRef)date) autorelease];
 }
 
 - (NSDate *)dateFromString:(NSString *)string
 {
+    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
+    {
+        id obj = nil;
+        return [self getObjectValue:&obj forString:string range:NULL error:NULL] ? obj : nil;
+    }
     [self _regenerateFormatter];
     return [(NSDate *)CFDateFormatterCreateDateFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, NULL) autorelease];
 }
