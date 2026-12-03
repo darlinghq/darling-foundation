@@ -290,6 +290,7 @@ static NSObject *progressTreeLock;
 
 - (void)dealloc
 {
+    [self unpublish];
     objc_storeWeak((id *)&_parent, nil);
     [_children release];
     [_userInfo release];

@@ -180,3 +180,14 @@ typedef struct {
     NSPurgeableDataStorage *_dataStorage;
 }
 @end
+
+@interface NSData (NSDataDeallocatorAndBase64Encoding)
+- (instancetype)initWithBytesNoCopy:(void *)bytes length:(NSUInteger)length deallocator:(void (^)(void *bytes, NSUInteger length))deallocator;
+- (NSString *)base64Encoding;
+- (instancetype)initWithBase64Encoding:(NSString *)base64String;
+@end
+
+@interface NSMutableData (NSMutableDataCompression)
+- (BOOL)compressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+- (BOOL)decompressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+@end

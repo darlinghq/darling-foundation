@@ -95,3 +95,11 @@ typedef struct __CFBundle *CFBundleRef;
 
 FOUNDATION_EXPORT NSString * const NSBundleDidLoadNotification;
 FOUNDATION_EXPORT NSString * const NSLoadedClasses;
+
+@class NSAttributedString;
+NS_ASSUME_NONNULL_BEGIN
+@interface NSBundle (NSBundlePublicCompletions)
+- (NSAttributedString *)localizedAttributedStringForKey:(NSString *)key value:(nullable NSString *)value table:(nullable NSString *)tableName NS_FORMAT_ARGUMENT(1) NS_REFINED_FOR_SWIFT;
+- (NSString *)localizedStringForKey:(NSString *)key value:(nullable NSString *)value table:(nullable NSString *)tableName localizations:(NSArray<NSString *> *)localizations NS_FORMAT_ARGUMENT(1) NS_REFINED_FOR_SWIFT;
+@end
+NS_ASSUME_NONNULL_END

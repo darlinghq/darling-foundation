@@ -49,3 +49,13 @@ typedef double NSTimeInterval;
 - (instancetype)initWithTimeInterval:(NSTimeInterval)ti sinceDate:(NSDate *)other;
 
 @end
+
+@class NSCalendarDate, NSTimeZone;
+@interface NSDate (NSDateDeprecatedStrings)
++ (instancetype)dateWithString:(NSString *)description;
+- (instancetype)initWithString:(NSString *)description;
++ (instancetype)dateWithNaturalLanguageString:(NSString *)string;
++ (instancetype)dateWithNaturalLanguageString:(NSString *)string locale:(id)locale;
+- (NSCalendarDate *)dateWithCalendarFormat:(NSString *)format timeZone:(NSTimeZone *)aTimeZone;
+- (NSString *)descriptionWithCalendarFormat:(NSString *)format timeZone:(NSTimeZone *)aTimeZone locale:(id)locale;
+@end

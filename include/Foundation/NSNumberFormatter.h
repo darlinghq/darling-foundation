@@ -2,6 +2,9 @@
 #import <Foundation/NSDictionary.h>
 #import <CoreFoundation/CFNumberFormatter.h>
 
+@class NSAttributedString;
+@protocol NSDecimalNumberBehaviors;
+
 typedef NS_ENUM(NSUInteger, NSNumberFormatterStyle) {
     NSNumberFormatterNoStyle = kCFNumberFormatterNoStyle,
     NSNumberFormatterDecimalStyle = kCFNumberFormatterDecimalStyle,
@@ -110,5 +113,11 @@ typedef struct __CFNumberFormatter* CFNumberFormatterRef;
 @property NSUInteger minimumSignificantDigits;
 @property NSUInteger maximumSignificantDigits;
 @property (getter=isPartialStringValidationEnabled) BOOL partialStringValidationEnabled;
+@property (nullable, copy) NSAttributedString *attributedStringForZero;
+@property (nullable, copy) NSAttributedString *attributedStringForNil;
+@property (nullable, copy) NSAttributedString *attributedStringForNotANumber;
+@property NSFormattingContext formattingContext;
+@property NSUInteger minimumGroupingDigits;
+@property (nullable, strong) id<NSDecimalNumberBehaviors> roundingBehavior;
 
 @end

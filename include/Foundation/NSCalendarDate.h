@@ -45,3 +45,12 @@
 - (NSCalendarDate *)dateByAddingYears:(NSInteger)year months:(NSInteger)month days:(NSInteger)day hours:(NSInteger)hour minutes:(NSInteger)minute seconds:(NSInteger)second;
 
 @end
+
+@interface NSCalendarDate (NSCalendarDateStrings)
++ (instancetype)dateWithString:(NSString *)description calendarFormat:(NSString *)format;
++ (instancetype)dateWithString:(NSString *)description calendarFormat:(NSString *)format locale:(id)locale;
+- (instancetype)initWithString:(NSString *)description;
+- (instancetype)initWithString:(NSString *)description calendarFormat:(NSString *)format;
+- (instancetype)initWithString:(NSString *)description calendarFormat:(NSString *)format locale:(id)locale;
+- (void)years:(NSInteger *)yp months:(NSInteger *)mop days:(NSInteger *)dp hours:(NSInteger *)hp minutes:(NSInteger *)mip seconds:(NSInteger *)sp sinceDate:(NSCalendarDate *)date;
+@end

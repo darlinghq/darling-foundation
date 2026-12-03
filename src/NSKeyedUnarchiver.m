@@ -2336,3 +2336,79 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
 }
 
 @end
+
+// Top-level and collection decoding, from the public header documentation.
+//
+// -unarchiveTopLevelObjectWithData:error: (deprecated since macOS 10.13) decodes the root object without requiring
+// secure coding. The collection methods decode securely (+unarchivedObjectOfClasses:fromData:error:) with the container
+// class and the element classes (for a dictionary, the key and the value classes) allowed together, and nothing else is
+// checked.
+// QUIRK: the documentation names the classes but not the mechanism. A black-box probe of macOS 26.7.3 (evidence tier
+// 2, the only OS that has these methods) showed no per-position check and no strict class matching: an array of a
+// string and a number decoded with only the string class succeeds, so do a dictionary with numbers for strings, swapped
+// key and value classes, a mutable string for the string class, and an archive whose root is a string; data whose root
+// class is not among the allowed ones (a dictionary for the array method), and nil data, fail with
+// NSCoderReadCorruptError. Not reproduced: macOS also refuses an array nested in an array although the array class is
+// allowed. Test: tests/nskeyedunarchiver-collections.m
+@implementation NSKeyedUnarchiver (NSUnarchivingOfCollections)
+
++ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error
+{
+    // QUIRK: macOS 26.7.3 answers nil without an error for nil, empty and unreadable data (black-box probe, evidence
+    // tier 2), so the error argument is only cleared. Test: tests/nskeyedunarchiver-collections.m
+    if (error)
+        *error = nil;
+    if (data == nil)
+        return nil;
+    id object = nil;
+    NSKeyedUnarchiver *unarchiver = nil;
+    @try {
+        unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
+        if (unarchiver == nil)
+            return nil;
+        [unarchiver setRequiresSecureCoding:NO];
+        // The object must outlive the unarchiver that owns it.
+        object = [[unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey] retain];
+        [unarchiver finishDecoding];
+    } @catch (NSException *exception) {
+        [object release];
+        object = nil;
+    }
+    [unarchiver release];
+    return [object autorelease];
+}
+
+static id unarchiveCollection(Class container, NSSet *keyClasses, NSSet *valueClasses, NSData *data, NSError **error)
+{
+    NSMutableSet *allowed = [NSMutableSet setWithObject:container];
+    [allowed unionSet:keyClasses ?: [NSSet set]];
+    [allowed unionSet:valueClasses ?: [NSSet set]];
+    // QUIRK: macOS 26.7.3 accepts numbers and (mutable) strings in these archives whatever classes are named (black-box
+    // probe, evidence tier 2), while this decoder asks for them to be listed; they are always allowed here.
+    [allowed addObject:[NSNumber class]];
+    [allowed addObject:[NSString class]];
+    [allowed addObject:[NSMutableString class]];
+    return [NSKeyedUnarchiver unarchivedObjectOfClasses:allowed fromData:data error:error];
+}
+
++ (NSArray *)unarchivedArrayOfObjectsOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
+{
+    return unarchiveCollection([NSArray class], nil, classes, data, error);
+}
+
++ (NSArray *)unarchivedArrayOfObjectsOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
+{
+    return [self unarchivedArrayOfObjectsOfClasses:(cls ? [NSSet setWithObject:cls] : nil) fromData:data error:error];
+}
+
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)valueClasses fromData:(NSData *)data error:(NSError **)error
+{
+    return unarchiveCollection([NSDictionary class], keyClasses, valueClasses, data, error);
+}
+
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClass:(Class)keyClass objectsOfClass:(Class)valueClass fromData:(NSData *)data error:(NSError **)error
+{
+    return [self unarchivedDictionaryWithKeysOfClasses:(keyClass ? [NSSet setWithObject:keyClass] : nil) objectsOfClasses:(valueClass ? [NSSet setWithObject:valueClass] : nil) fromData:data error:error];
+}
+
+@end

@@ -49,6 +49,11 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSOperation.h>
 #import <Foundation/NSOrderedSet.h>
+#import <Foundation/NSOrderedCollectionChange.h>
+#import <Foundation/NSOrderedCollectionDifference.h>
+#import <Foundation/NSMorphology.h>
+#import <Foundation/NSInflectionRule.h>
+#import <Foundation/NSTermOfAddress.h>
 #import <Foundation/NSOrthography.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSPointerArray.h>
@@ -96,6 +101,9 @@
 #import <Foundation/NSDateInterval.h>
 #import <Foundation/NSDateIntervalFormatter.h>
 #import <Foundation/NSPersonNameComponents.h>
+#import <Foundation/NSListFormatter.h>
+#import <Foundation/NSRelativeDateTimeFormatter.h>
+#import <Foundation/NSPersonNameComponentsFormatter.h>
 
 #import <Foundation/FoundationErrors.h>
 

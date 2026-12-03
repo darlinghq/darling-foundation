@@ -32,6 +32,19 @@ add_definitions(
 set(foundation_sources
 	src/_DebugUtils.m
 	src/NSAppleScript.m
+	src/NSStringCompletions.m
+	src/NSDataCompletions.m
+	src/NSKeyValueCodingValidation.m
+	src/NSObjectScriptKeyValueCoding.m
+	src/NSNumberFormatterSettings.m
+	src/NSBundleLocalizationCompletions.m
+	src/NSUndoProgressCompletions.m
+	src/NSURLXMLCompletions.m
+	src/NSDateStringCompletions.m
+	src/NSXPCActivationCompletions.m
+	src/NSObjectLegacyCompletions.m
+	src/NSAppleEventDescriptorValues.m
+	src/NSMiscSmallCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
@@ -216,7 +229,7 @@ set(foundation_sources
 	src/NSUserDefaults.m
 	src/NSURLComponents.m
 	src/NSURLError.m
-	# src/NSURLHandle.m # deprecated since 10.4, from GNUstep
+	src/NSURLHandle.m
 	src/NSStreamConstants.m
 	src/NSURL.m
 	src/NSUUID.m
@@ -290,6 +303,16 @@ set(foundation_sources
 	src/NSUnitDimensions.m
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
+	src/NSOrderedCollectionChange.m
+	src/NSOrderedCollectionDifference.m
+	src/NSOrderedCollectionDiffing.m
+	src/NSMorphology.m
+	src/NSMorphologyPronoun.m
+	src/NSInflectionRule.m
+	src/NSTermOfAddress.m
+	src/NSListFormatter.m
+	src/NSRelativeDateTimeFormatter.m
+	src/NSPersonNameComponentsFormatter.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC

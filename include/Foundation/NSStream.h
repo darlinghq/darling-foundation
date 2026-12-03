@@ -104,3 +104,10 @@ typedef NS_OPTIONS(NSUInteger, NSStreamEvent) {
 - (id)initWithURL:(NSURL *)url append:(BOOL)shouldAppend;
 
 @end
+
+@class NSHost;
+@interface NSStream (NSStreamBoundAndSocketPairs)
++ (void)getBoundStreamsWithBufferSize:(NSUInteger)bufferSize inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream;
++ (void)getStreamsToHostWithName:(NSString *)hostname port:(NSInteger)port inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream;
++ (void)getStreamsToHost:(NSHost *)host port:(NSInteger)port inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream;
+@end

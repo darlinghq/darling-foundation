@@ -1,6 +1,6 @@
 #import <Foundation/NSObject.h>
 
-@class NSString, NSData, NSSet<__covariant ObjectType>;
+@class NSString, NSData, NSError, NSSet<__covariant ObjectType>;
 
 typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
     NSDecodingFailurePolicyRaiseException,
@@ -70,4 +70,16 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 - (NSDictionary *)decodeDictionaryWithKeysOfClass:(Class)keyCls objectsOfClass:(Class)objectCls forKey:(NSString *)key NS_REFINED_FOR_SWIFT;
 - (NSDictionary *)decodeDictionaryWithKeysOfClasses:(NSSet<Class> *)keyClasses objectsOfClasses:(NSSet<Class> *)objectClasses forKey:(NSString *)key NS_REFINED_FOR_SWIFT;
 
+@end
+
+@interface NSCoder (NSCoderFailureAndBytes)
+@property (readonly) NSDecodingFailurePolicy decodingFailurePolicy;
+@property (nullable, readonly, copy) NSError *error;
+- (void)failWithError:(NSError *)error;
+- (nullable void *)decodeBytesWithMinimumLength:(NSUInteger)length NS_RETURNS_INNER_POINTER;
+- (const uint8_t *)decodeBytesForKey:(NSString *)key minimumLength:(NSUInteger)length NS_RETURNS_INNER_POINTER;
+- (id)decodeNXObject;
+- (void)encodeNXObject:(id)object;
+- (void)encodePropertyList:(id)plist;
+- (nullable id)decodePropertyList;
 @end

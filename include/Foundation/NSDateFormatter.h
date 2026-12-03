@@ -11,6 +11,7 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterStyle) {
 
 typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
     NSDateFormatterBehaviorDefault = 0,
+    NSDateFormatterBehavior10_0    = 1000,
     NSDateFormatterBehavior10_4    = 1040,
 };
 
@@ -89,4 +90,9 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 @property (copy) NSDate *gregorianStartDate;
 @property BOOL doesRelativeDateFormatting;
 
+@end
+
+@interface NSDateFormatter (NSDateFormatterDeprecated)
+- (instancetype)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag;
+- (BOOL)allowsNaturalLanguage;
 @end

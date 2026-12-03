@@ -45,3 +45,7 @@
 - (void)sortUsingDescriptors:(NSArray *)sortDescriptors;
 
 @end
+
+@interface NSSortDescriptor (NSSortDescriptorSecureCoding)
+- (void)allowEvaluation;
+@end

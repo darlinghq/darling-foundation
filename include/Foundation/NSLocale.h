@@ -97,6 +97,7 @@ FOUNDATION_EXPORT NSString * const NSISO8601Calendar;
 - (NSString *)localizedStringForScriptCode:(NSString *)scriptCode;
 - (NSString *)localizedStringForVariantCode:(NSString *)variantCode;
 - (NSString *)localizedStringForCollationIdentifier:(NSString *)collationIdentifier;
+- (NSString *)localizedStringForCalendarIdentifier:(NSString *)calendarIdentifier;
 - (NSString *)localizedStringForCurrencyCode:(NSString *)currencyCode;
 - (NSString *)localizedStringForCollatorIdentifier:(NSString *)collatorIdentifier;
 
