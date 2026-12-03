@@ -37,6 +37,7 @@ set(foundation_sources
 	src/NSKeyValueCodingValidation.m
 	src/NSObjectScriptKeyValueCoding.m
 	src/NSNumberFormatterSettings.m
+	src/NSBundleLocalizationCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m

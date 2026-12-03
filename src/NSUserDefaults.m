@@ -521,6 +521,14 @@ static void initQueues() {
     CFPreferencesRemoveSuitePreferencesFromApp(kCFPreferencesCurrentApplication, (CFStringRef) suiteName);
 }
 
+- (BOOL)objectIsForcedForKey:(NSString *)key {
+    return CFPreferencesAppValueIsForced((CFStringRef)key, APP_NAME);
+}
+
+- (BOOL)objectIsForcedForKey:(NSString *)key inDomain:(NSString *)domain {
+    return CFPreferencesAppValueIsForced((CFStringRef)key, (CFStringRef)domain);
+}
+
 @end
 
 
