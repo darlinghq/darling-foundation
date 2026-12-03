@@ -17,11 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Small public methods of NSScanner, NSIndexPath, NSMutableData, NSOrthography, NSRunLoop and NSProxy that the
-// headers declare and that were missing.
+// Small public methods of NSScanner, NSIndexPath, NSMutableData, NSOrthography, NSRunLoop, NSProxy, NSFileManager, NSCoder and
+// NSStream that the headers declare and that were missing.
 
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 #include <ctype.h>
+#include <dlfcn.h>
 #include <stdlib.h>
 #include <xlocale.h>
 
@@ -205,6 +207,238 @@ static BOOL DarlingIsAlphaScriptSubtag(NSString *subtag)
 // Garbage collection no longer exists; the method is declared for source compatibility and does nothing.
 - (void)finalize
 {
+}
+
+@end
+
+@implementation NSFileManager (DarlingPublicCompletions)
+
+// QUIRK: iCloud, file providers and volume unmounting have no counterpart behind this Foundation: the completion handler
+// gets an NSFeatureUnsupportedError (the choice of error is an inference). Test: tests/nsmisc-small-completions.m
+static NSError *DarlingUnsupportedFileManagerFeature(NSString *what)
+{
+    return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"%@ is not supported.", what]}];
+}
+
+- (void)fetchLatestRemoteVersionOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSFileVersion *, NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"Fetching remote file versions"));
+}
+
+- (void)getFileProviderServicesForItemAtURL:(NSURL *)url completionHandler:(void (^)(NSDictionary *, NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"File provider services"));
+}
+
+- (void)pauseSyncForUbiquitousItemAtURL:(NSURL *)url completionHandler:(void (^)(NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(DarlingUnsupportedFileManagerFeature(@"Ubiquitous item sync"));
+}
+
+- (void)resumeSyncForUbiquitousItemAtURL:(NSURL *)url withBehavior:(NSFileManagerResumeSyncBehavior)behavior completionHandler:(void (^)(NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(DarlingUnsupportedFileManagerFeature(@"Ubiquitous item sync"));
+}
+
+- (void)uploadLocalVersionOfUbiquitousItemAtURL:(NSURL *)url withConflictResolutionPolicy:(NSFileManagerUploadLocalVersionConflictPolicy)policy completionHandler:(void (^)(NSFileVersion *, NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"Uploading ubiquitous item versions"));
+}
+
+- (void)unmountVolumeAtURL:(NSURL *)url options:(NSFileManagerUnmountOptions)mask completionHandler:(void (^)(NSError *))completionHandler
+{
+    if (completionHandler)
+        completionHandler(DarlingUnsupportedFileManagerFeature(@"Unmounting volumes"));
+}
+
+@end
+
+static char DarlingCoderErrorKey;
+
+static void DarlingAppendInt32(NSMutableData *out, uint32_t value)
+{
+    uint32_t le = NSSwapHostIntToLittle(value);
+    [out appendBytes:&le length:sizeof(le)];
+}
+
+static void DarlingAppendAlignedBytes(NSMutableData *out, const void *bytes, NSUInteger length)
+{
+    if (length >= 0x80000000U)
+        [NSException raise:NSInvalidArgumentException format:@"Property list data exceeds maximum serializable length"];
+    DarlingAppendInt32(out, (uint32_t)length);
+    if (length > 0)
+        [out appendBytes:bytes length:length];
+    NSUInteger pad = (4 - (length & 3)) & 3;
+    if (pad > 0)
+    {
+        uint8_t zeros[3] = {0, 0, 0};
+        [out appendBytes:zeros length:pad];
+    }
+}
+
+// Serializes a property list in the NeXT serializer wire format expected by -[NSCoder decodePropertyList] / NSDeserializer.
+static void DarlingAppendPropertyList(id plist, NSMutableData *out)
+{
+    if (plist == nil)
+    {
+        DarlingAppendInt32(out, 8);
+        return;
+    }
+    if ([plist isKindOfClass:[NSData class]])
+    {
+        DarlingAppendInt32(out, 4);
+        DarlingAppendAlignedBytes(out, [plist bytes], [plist length]);
+    }
+    else if ([plist isKindOfClass:[NSString class]])
+    {
+        NSData *nextstep = [plist dataUsingEncoding:NSNEXTSTEPStringEncoding allowLossyConversion:NO];
+        if (nextstep != nil)
+        {
+            DarlingAppendInt32(out, 5);
+            DarlingAppendAlignedBytes(out, [nextstep bytes], [nextstep length]);
+        }
+        else
+        {
+            NSData *utf16 = [(NSData *)CFStringCreateExternalRepresentation(kCFAllocatorDefault, (CFStringRef)plist, kCFStringEncodingUnicode, 0) autorelease];
+            DarlingAppendInt32(out, 6);
+            DarlingAppendAlignedBytes(out, [utf16 bytes], [utf16 length]);
+        }
+    }
+    else if ([plist isKindOfClass:[NSArray class]])
+    {
+        DarlingAppendInt32(out, 2);
+        DarlingAppendInt32(out, (uint32_t)[plist count]);
+        for (id item in plist)
+            DarlingAppendPropertyList(item, out);
+    }
+    else if ([plist isKindOfClass:[NSDictionary class]])
+    {
+        DarlingAppendInt32(out, 7);
+        NSArray *keys = [plist allKeys];
+        DarlingAppendInt32(out, (uint32_t)[keys count]);
+        for (id key in keys)
+            DarlingAppendPropertyList(key, out);
+        for (id key in keys)
+            DarlingAppendPropertyList([plist objectForKey:key], out);
+    }
+    else
+    {
+        [NSException raise:NSInvalidArgumentException format:@"Property list contains unsupported class %@", [plist class]];
+    }
+}
+
+@implementation NSCoder (DarlingPublicCompletions)
+
+// Defaults for coders that do not track failures themselves (NSKeyedUnarchiver overrides all of them): the default
+// policy raises NSInvalidUnarchiveOperationException without storing .error; under SetErrorAndReturn the first
+// error is recorded and returned by -error.
+- (NSDecodingFailurePolicy)decodingFailurePolicy
+{
+    return NSDecodingFailurePolicyRaiseException;
+}
+
+- (NSError *)error
+{
+    return objc_getAssociatedObject(self, &DarlingCoderErrorKey);
+}
+
+- (void)failWithError:(NSError *)error
+{
+    if ([self decodingFailurePolicy] == NSDecodingFailurePolicyRaiseException)
+    {
+        NSDictionary *info = error ? @{NSUnderlyingErrorKey: error} : nil;
+        NSString *reason = [error localizedDescription] ?: @"Decoding failed.";
+        @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:reason userInfo:info];
+    }
+    if (error != nil && objc_getAssociatedObject(self, &DarlingCoderErrorKey) == nil)
+        objc_setAssociatedObject(self, &DarlingCoderErrorKey, error, OBJC_ASSOCIATION_COPY);
+}
+
+- (void *)decodeBytesWithMinimumLength:(NSUInteger)length
+{
+    NSUInteger actual = 0;
+    void *bytes = [self decodeBytesWithReturnedLength:&actual];
+    if (bytes != NULL && actual < length)
+    {
+        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The decoded bytes are shorter than the minimum length."}]];
+        return NULL;
+    }
+    return bytes;
+}
+
+- (const uint8_t *)decodeBytesForKey:(NSString *)key minimumLength:(NSUInteger)length
+{
+    NSUInteger actual = 0;
+    const uint8_t *bytes = [self decodeBytesForKey:key returnedLength:&actual];
+    if (bytes != NULL && actual < length)
+    {
+        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The decoded bytes are shorter than the minimum length."}]];
+        return NULL;
+    }
+    return bytes;
+}
+
+// The NeXT archiver object calls are the plain object calls of this coder.
+- (id)decodeNXObject
+{
+    return [self decodeObject];
+}
+
+- (void)encodeNXObject:(id)object
+{
+    [self encodeObject:object];
+}
+
+- (void)encodePropertyList:(id)plist
+{
+    NSMutableData *data = [NSMutableData data];
+    DarlingAppendPropertyList(plist, data);
+    [self encodeDataObject:data];
+}
+
+@end
+
+@implementation NSStream (DarlingPublicCompletions)
+
+// CFStreamCreateBoundPair is looked up at run time: some CoreFoundation/CFNetwork builds do not export it, and a
+// missing symbol must raise here rather than abort the process at first call.
++ (void)getBoundStreamsWithBufferSize:(NSUInteger)bufferSize inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream
+{
+    typedef void (*CreateBoundPair)(CFAllocatorRef, CFReadStreamRef *, CFWriteStreamRef *, CFIndex);
+    CreateBoundPair create = (CreateBoundPair)dlsym(RTLD_DEFAULT, "CFStreamCreateBoundPair");
+    if (create == NULL)
+        [NSException raise:NSInternalInconsistencyException format:@"+[NSStream getBoundStreamsWithBufferSize:inputStream:outputStream:]: CFStreamCreateBoundPair is not available"];
+    CFIndex clamped = (bufferSize > (NSUInteger)NSIntegerMax) ? NSIntegerMax : (CFIndex)bufferSize;
+    CFReadStreamRef read = NULL;
+    CFWriteStreamRef write = NULL;
+    create(kCFAllocatorDefault, &read, &write, clamped);
+    if (inputStream) *inputStream = [(NSInputStream *)read autorelease]; else if (read) CFRelease(read);
+    if (outputStream) *outputStream = [(NSOutputStream *)write autorelease]; else if (write) CFRelease(write);
+}
+
++ (void)getStreamsToHostWithName:(NSString *)hostname port:(NSInteger)port inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream
+{
+    if (port < 0 || port > 65535)
+    {
+        if (inputStream) *inputStream = nil;
+        if (outputStream) *outputStream = nil;
+        return;
+    }
+    CFReadStreamRef read = NULL;
+    CFWriteStreamRef write = NULL;
+    CFStreamCreatePairWithSocketToHost(kCFAllocatorDefault, (CFStringRef)hostname, (UInt32)port, inputStream ? &read : NULL, outputStream ? &write : NULL);
+    if (inputStream) *inputStream = [(NSInputStream *)read autorelease]; else if (read) CFRelease(read);
+    if (outputStream) *outputStream = [(NSOutputStream *)write autorelease]; else if (write) CFRelease(write);
+}
+
++ (void)getStreamsToHost:(NSHost *)host port:(NSInteger)port inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream
+{
+    [self getStreamsToHostWithName:([host name] ?: [host address]) port:port inputStream:inputStream outputStream:outputStream];
 }
 
 @end

@@ -123,6 +123,10 @@ id _NSDeserializeObject(NSData* data, unsigned int* cursor, BOOL mutableContaine
 
 			NSString* rv = [[NSString alloc] initWithBytes:(bytes+*cursor) length:len encoding:NSNEXTSTEPStringEncoding];
 
+			unsigned off = len + 3;
+			off &= 0xFFFFFFFC;
+			(*cursor) += off;
+
 			return rv;
 		}
 		case 4: // unicode string
@@ -135,6 +139,10 @@ id _NSDeserializeObject(NSData* data, unsigned int* cursor, BOOL mutableContaine
 				[NSException raise:NSInvalidArgumentException format:@"Deserialization error: CFString out of range"];
 
 			CFStringRef rv = CFStringCreateWithBytes(NULL, bytes + *cursor, len, kCFStringEncodingUnicode, TRUE);
+
+			unsigned off = len + 3;
+			off &= 0xFFFFFFFC;
+			(*cursor) += off;
 
 			return (NSString*)rv;
 		}
