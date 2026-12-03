@@ -573,6 +573,68 @@ static const NSCalendarUnit DarlingDateFieldUnits = NSCalendarUnitEra | NSCalend
     return [self dateFromComponents:c];
 }
 
+// The options argument is not used: the documentation gives it no role for this method. Documented: set a component to a
+// value, keeping the lower components the same where possible; when no such time
+// exists the next available time is returned. Weekday, week and quarter units move within their enclosing unit.
+- (NSDate *)dateBySettingUnit:(NSCalendarUnit)unit value:(NSInteger)value ofDate:(NSDate *)date options:(NSCalendarOptions)opts
+{
+    NSCalendarUnit lower = NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond | NSCalendarUnitNanosecond;
+    NSDateComponents *c;
+    switch (unit)
+    {
+        case NSCalendarUnitEra:
+        case NSCalendarUnitYear:
+        case NSCalendarUnitMonth:
+        case NSCalendarUnitDay:
+        case NSCalendarUnitHour:
+        case NSCalendarUnitMinute:
+        case NSCalendarUnitSecond:
+        case NSCalendarUnitNanosecond:
+            c = [self components:(DarlingDateFieldUnits | NSCalendarUnitNanosecond) fromDate:date];
+            break;
+        case NSCalendarUnitWeekday:
+            c = [self components:(NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitWeekOfYear | NSCalendarUnitWeekday | lower) fromDate:date];
+            break;
+        case NSCalendarUnitWeekOfYear:
+            c = [self components:(NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitWeekOfYear | NSCalendarUnitWeekday | lower) fromDate:date];
+            break;
+        case NSCalendarUnitYearForWeekOfYear:
+            c = [self components:(NSCalendarUnitEra | NSCalendarUnitYearForWeekOfYear | NSCalendarUnitWeekOfYear | NSCalendarUnitWeekday | lower) fromDate:date];
+            break;
+        case NSCalendarUnitWeekOfMonth:
+            c = [self components:(NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekOfMonth | NSCalendarUnitWeekday | lower) fromDate:date];
+            break;
+        case NSCalendarUnitWeekdayOrdinal:
+            c = [self components:(NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekdayOrdinal | NSCalendarUnitWeekday | lower) fromDate:date];
+            break;
+        case NSCalendarUnitQuarter:
+        {
+            c = [self components:(DarlingDateFieldUnits | NSCalendarUnitNanosecond) fromDate:date];
+            NSInteger monthInQuarter = ([c month] - 1) % 3;
+            [c setMonth:(value - 1) * 3 + monthInQuarter + 1];
+            return [self dateFromComponents:c];
+        }
+        default:
+            [NSException raise:NSInvalidArgumentException format:@"-[NSCalendar dateBySettingUnit:value:ofDate:options:]: unsupported unit %lu", (unsigned long)unit];
+            return nil;
+    }
+    [c setValue:value forComponent:unit];
+    return [self dateFromComponents:c];
+}
+
+// The intent is a date on the same day as the argument, possibly earlier than it; the seconds and nanoseconds below
+// the given time are zero. A time that does not exist on that day (a daylight saving gap) is resolved to the next
+// available time by -dateFromComponents:.
+- (NSDate *)dateBySettingHour:(NSInteger)h minute:(NSInteger)m second:(NSInteger)s ofDate:(NSDate *)date options:(NSCalendarOptions)opts
+{
+    NSDateComponents *c = [self components:(NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay) fromDate:date];
+    [c setHour:h];
+    [c setMinute:m];
+    [c setSecond:s];
+    [c setNanosecond:0];
+    return [self dateFromComponents:c];
+}
+
 - (NSDate *)nextDateAfterDate:(NSDate *)date matchingUnit:(NSCalendarUnit)unit value:(NSInteger)value options:(NSCalendarOptions)options
 {
     NSDateComponents *c = [[[NSDateComponents alloc] init] autorelease];
