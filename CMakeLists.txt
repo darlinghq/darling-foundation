@@ -39,6 +39,7 @@ set(foundation_sources
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
+	src/NSURLXMLCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
