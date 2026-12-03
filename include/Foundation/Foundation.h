@@ -101,6 +101,9 @@
 #import <Foundation/NSDateInterval.h>
 #import <Foundation/NSDateIntervalFormatter.h>
 #import <Foundation/NSPersonNameComponents.h>
+#import <Foundation/NSListFormatter.h>
+#import <Foundation/NSRelativeDateTimeFormatter.h>
+#import <Foundation/NSPersonNameComponentsFormatter.h>
 
 #import <Foundation/FoundationErrors.h>
 

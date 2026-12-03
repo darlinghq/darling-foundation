@@ -308,6 +308,9 @@ set(foundation_sources
 	src/NSMorphologyPronoun.m
 	src/NSInflectionRule.m
 	src/NSTermOfAddress.m
+	src/NSListFormatter.m
+	src/NSRelativeDateTimeFormatter.m
+	src/NSPersonNameComponentsFormatter.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
