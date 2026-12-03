@@ -152,3 +152,11 @@ typedef struct offsetDataStruct offsetDataStruct;
 + (Class)classForKeyedUnarchiver;
 
 @end
+
+@interface NSKeyedUnarchiver (NSUnarchivingOfCollections)
++ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error;
++ (NSArray *)unarchivedArrayOfObjectsOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error;
++ (NSArray *)unarchivedArrayOfObjectsOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error;
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClass:(Class)keyCls objectsOfClass:(Class)valueCls fromData:(NSData *)data error:(NSError **)error;
++ (NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)valueClasses fromData:(NSData *)data error:(NSError **)error;
+@end
