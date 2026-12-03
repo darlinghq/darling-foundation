@@ -302,6 +302,10 @@ set(foundation_sources
 	src/NSOrderedCollectionChange.m
 	src/NSOrderedCollectionDifference.m
 	src/NSOrderedCollectionDiffing.m
+	src/NSMorphology.m
+	src/NSMorphologyPronoun.m
+	src/NSInflectionRule.m
+	src/NSTermOfAddress.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC

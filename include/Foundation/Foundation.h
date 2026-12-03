@@ -51,6 +51,9 @@
 #import <Foundation/NSOrderedSet.h>
 #import <Foundation/NSOrderedCollectionChange.h>
 #import <Foundation/NSOrderedCollectionDifference.h>
+#import <Foundation/NSMorphology.h>
+#import <Foundation/NSInflectionRule.h>
+#import <Foundation/NSTermOfAddress.h>
 #import <Foundation/NSOrthography.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSPointerArray.h>
