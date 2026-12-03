@@ -41,6 +41,8 @@ set(foundation_sources
 	src/NSUndoProgressCompletions.m
 	src/NSURLXMLCompletions.m
 	src/NSDateStringCompletions.m
+	src/NSXPCActivationCompletions.m
+	src/NSObjectLegacyCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
