@@ -51,6 +51,16 @@ enum {
 
 typedef NS_OPTIONS(NSUInteger, NSCalendarOptions) {
     NSCalendarWrapComponents = kCFCalendarComponentsWrap,
+
+    NSCalendarMatchStrictly   = (1ULL << 1),
+    NSCalendarSearchBackwards = (1ULL << 2),
+
+    NSCalendarMatchPreviousTimePreservingSmallerUnits = (1ULL << 8),
+    NSCalendarMatchNextTimePreservingSmallerUnits     = (1ULL << 9),
+    NSCalendarMatchNextTime                           = (1ULL << 10),
+
+    NSCalendarMatchFirst = (1ULL << 12),
+    NSCalendarMatchLast  = (1ULL << 13),
 };
 
 enum {
@@ -109,6 +119,43 @@ FOUNDATION_EXPORT const NSCalendarIdentifier NSCalendarIdentifierRepublicOfChina
 - (NSDateComponents *)components:(NSUInteger)unitFlags fromDate:(NSDate *)startingDate toDate:(NSDate *)resultDate options:(NSUInteger)opts;
 // Documented as optional (nil for values that make no date); not marked nullable, see +calendarWithIdentifier:.
 - (NSDate *)dateWithEra:(NSInteger)era year:(NSInteger)year month:(NSInteger)month day:(NSInteger)day hour:(NSInteger)hour minute:(NSInteger)minute second:(NSInteger)second nanosecond:(NSInteger)nanosecond API_AVAILABLE(macos(10.9), ios(8.0), watchos(2.0), tvos(9.0));
+
+- (NSArray *)eraSymbols;
+- (NSArray *)longEraSymbols;
+- (NSArray *)monthSymbols;
+- (NSArray *)shortMonthSymbols;
+- (NSArray *)veryShortMonthSymbols;
+- (NSArray *)standaloneMonthSymbols;
+- (NSArray *)shortStandaloneMonthSymbols;
+- (NSArray *)veryShortStandaloneMonthSymbols;
+- (NSArray *)weekdaySymbols;
+- (NSArray *)shortWeekdaySymbols;
+- (NSArray *)veryShortWeekdaySymbols;
+- (NSArray *)standaloneWeekdaySymbols;
+- (NSArray *)shortStandaloneWeekdaySymbols;
+- (NSArray *)veryShortStandaloneWeekdaySymbols;
+- (NSArray *)quarterSymbols;
+- (NSArray *)shortQuarterSymbols;
+- (NSArray *)standaloneQuarterSymbols;
+- (NSArray *)shortStandaloneQuarterSymbols;
+- (NSString *)AMSymbol;
+- (NSString *)PMSymbol;
+- (void)getEra:(NSInteger *)eraValuePointer year:(NSInteger *)yearValuePointer month:(NSInteger *)monthValuePointer day:(NSInteger *)dayValuePointer fromDate:(NSDate *)date;
+- (void)getEra:(NSInteger *)eraValuePointer yearForWeekOfYear:(NSInteger *)yearValuePointer weekOfYear:(NSInteger *)weekValuePointer weekday:(NSInteger *)weekdayValuePointer fromDate:(NSDate *)date;
+- (void)getHour:(NSInteger *)hourValuePointer minute:(NSInteger *)minuteValuePointer second:(NSInteger *)secondValuePointer nanosecond:(NSInteger *)nanosecondValuePointer fromDate:(NSDate *)date;
+- (NSDate *)dateWithEra:(NSInteger)eraValue yearForWeekOfYear:(NSInteger)yearValue weekOfYear:(NSInteger)weekValue weekday:(NSInteger)weekdayValue hour:(NSInteger)hourValue minute:(NSInteger)minuteValue second:(NSInteger)secondValue nanosecond:(NSInteger)nanosecondValue;
+- (NSDate *)startOfDayForDate:(NSDate *)date;
+- (NSDateComponents *)componentsInTimeZone:(NSTimeZone *)timezone fromDate:(NSDate *)date;
+- (NSComparisonResult)compareDate:(NSDate *)date1 toDate:(NSDate *)date2 toUnitGranularity:(NSCalendarUnit)unit;
+- (BOOL)isDate:(NSDate *)date1 equalToDate:(NSDate *)date2 toUnitGranularity:(NSCalendarUnit)unit;
+- (BOOL)isDate:(NSDate *)date1 inSameDayAsDate:(NSDate *)date2;
+- (BOOL)isDateInToday:(NSDate *)date;
+- (BOOL)isDateInYesterday:(NSDate *)date;
+- (BOOL)isDateInTomorrow:(NSDate *)date;
+- (BOOL)isDateInWeekend:(NSDate *)date;
+- (BOOL)rangeOfWeekendStartDate:(NSDate **)datep interval:(NSTimeInterval *)tip containingDate:(NSDate *)date;
+- (BOOL)nextWeekendStartDate:(NSDate **)datep interval:(NSTimeInterval *)tip options:(NSCalendarOptions)options afterDate:(NSDate *)date;
+- (NSDateComponents *)components:(NSCalendarUnit)unitFlags fromDateComponents:(NSDateComponents *)startingDateComp toDateComponents:(NSDateComponents *)resultDateComp options:(NSCalendarOptions)options;
 
 @end
 
