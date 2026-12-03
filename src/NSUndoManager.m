@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSNotificationCenter.h>
@@ -41,6 +42,8 @@ NSString *const NSUndoManagerDidOpenUndoGroupNotification =
         @"NSUndoManagerDidOpenUndoGroupNotification";
 NSString *const NSUndoManagerWillCloseUndoGroupNotification =
         @"NSUndoManagerWillCloseUndoGroupNotification";
+NSString *const NSUndoManagerDidCloseUndoGroupNotification =
+        @"NSUndoManagerDidCloseUndoGroupNotification";
 NSString *const NSUndoManagerWillUndoChangeNotification =
         @"NSUndoManagerWillUndoChangeNotification";
 NSString *const NSUndoManagerDidUndoChangeNotification =
@@ -49,6 +52,11 @@ NSString *const NSUndoManagerWillRedoChangeNotification =
         @"NSUndoManagerWillRedoChangeNotification";
 NSString *const NSUndoManagerDidRedoChangeNotification =
         @"NSUndoManagerDidRedoChangeNotification";
+NSString *const NSUndoManagerGroupIsDiscardableKey =
+        @"NSUndoManagerGroupIsDiscardableKey";
+
+extern BOOL _NSUndoGroupIsDiscardable(id group) __attribute__((visibility("hidden")));
+extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visibility("hidden")));
 
 @implementation NSUndoManager
 
@@ -171,6 +179,8 @@ NSString *const NSUndoManagerDidRedoChangeNotification =
 - (void) endUndoGrouping {
     NSMutableArray *stack = nil;
     NSUndoGroup *parentGroup = [[_currentGroup parentGroup] retain];
+    NSDictionary *didCloseInfo = nil;
+    BOOL postDidClose = NO;
 
     if (_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
@@ -188,6 +198,10 @@ NSString *const NSUndoManagerDidRedoChangeNotification =
                     postNotificationName:
                             NSUndoManagerWillCloseUndoGroupNotification
                                   object: self];
+            // The discardable flag is reported by the notification that follows the closing, not this one.
+            postDidClose = YES;
+            if (_NSUndoGroupIsDiscardable(_currentGroup))
+                didCloseInfo = [NSDictionary dictionaryWithObject:[NSNumber numberWithBool:YES] forKey:NSUndoManagerGroupIsDiscardableKey];
 
         case NSUndoManagerRedoing:
             stack = _undoStack;
@@ -203,13 +217,21 @@ NSString *const NSUndoManagerDidRedoChangeNotification =
             if ([stack count] > _levelsOfUndo)
                 [stack removeObjectAtIndex: 0];
     } else {
-        // a nested group was closed. fold its invocations into its parent,
+        // a nested group was closed. fold its invocations and action state into its parent,
         // preserving the order for future changes on the parent.
+        if (parentGroup != nil)
+            _NSUndoGroupFoldIntoParent(_currentGroup, parentGroup);
         [parentGroup addInvocationsFromArray: [_currentGroup invocations]];
     }
 
     [_currentGroup release];
     _currentGroup = parentGroup;
+
+    if (postDidClose)
+        [[NSNotificationCenter defaultCenter]
+                postNotificationName: NSUndoManagerDidCloseUndoGroupNotification
+                              object: self
+                            userInfo: didCloseInfo];
 }
 
 - (NSInteger) groupingLevel {

@@ -38,6 +38,7 @@ set(foundation_sources
 	src/NSObjectScriptKeyValueCoding.m
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
+	src/NSUndoProgressCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
