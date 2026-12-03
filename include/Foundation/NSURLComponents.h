@@ -49,3 +49,11 @@
 @property(nullable, copy) NSArray<NSURLQueryItem *> *percentEncodedQueryItems;
 
 @end
+
+NS_ASSUME_NONNULL_BEGIN
+@interface NSURLComponents (NSURLComponentsEncodingInvalidCharacters)
++ (nullable instancetype)componentsWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
+- (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
+@property (nullable, copy) NSString *encodedHost;
+@end
+NS_ASSUME_NONNULL_END

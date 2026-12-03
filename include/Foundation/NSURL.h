@@ -293,3 +293,10 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (instancetype)initWithName:(NSString * _Nonnull)name value:(NSString * _Nullable)value;
 
 @end
+
+NS_ASSUME_NONNULL_BEGIN
+@interface NSURL (NSURLEncodingInvalidCharacters)
++ (nullable instancetype)URLWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
+- (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
+@end
+NS_ASSUME_NONNULL_END
