@@ -216,7 +216,7 @@ set(foundation_sources
 	src/NSUserDefaults.m
 	src/NSURLComponents.m
 	src/NSURLError.m
-	# src/NSURLHandle.m # deprecated since 10.4, from GNUstep
+	src/NSURLHandle.m
 	src/NSStreamConstants.m
 	src/NSURL.m
 	src/NSUUID.m
