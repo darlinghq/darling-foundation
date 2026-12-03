@@ -1955,71 +1955,42 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
     return [self getCString:buffer maxLength:maxBufferCount + 1 encoding:CFStringConvertEncodingToNSStringEncoding(encoding)];
 }
 
+// The prefix is measured in composed character sequences, so a surrogate pair or a base letter with its combining
+// marks is never split. Without NSLiteralSearch sequences are compared as canonically equivalent strings (a precomposed
+// letter equals its decomposed form), and the prefix is returned as it is spelled in the receiver; with it the
+// UTF-16 units have to be identical. NSCaseInsensitiveSearch and NSDiacriticInsensitiveSearch are honoured as in
+// -compare:options:range:; other options are ignored. QUIRK: the documentation names only NSLiteralSearch and
+// NSCaseInsensitiveSearch; NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch are also honoured, each
+// independently of the case option (the previous implementation applied diacritic insensitivity only together with
+// case insensitivity). Evidence tier: inference. Test: tests/nsstring-common-prefix.m
 - (NSString *)commonPrefixWithString:(NSString *)str options:(NSStringCompareOptions)mask
 {
-    // Documentation claims that this only supports NSLiteralSearch and NSCaseInsensitiveSearch however
-    // experementation shows that this does support NSDiacriticInsensitiveSearch, other options seem
-    // to be either nonsenical or no-op'd into NSLiteral searches
-    NSUInteger len1 = [self length];
-    NSUInteger len2 = [str length];
-    if (len1 == 0 || len2 == 0)
+    // NSCaseInsensitiveSearch, NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch have the CoreFoundation values
+    // of kCFCompareCaseInsensitive, kCFCompareDiacriticInsensitive and kCFCompareWidthInsensitive; canonical
+    // equivalence is kCFCompareNonliteral and is on unless NSLiteralSearch is given.
+    CFStringCompareFlags flags = (CFStringCompareFlags)(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch));
+    if ((mask & NSLiteralSearch) == 0)
     {
-        return @"";
+        flags |= kCFCompareNonliteral;
     }
-    NSUInteger haystack = MIN(len1, len2);
-    NSUInteger needle = 0;
-    NSUInteger sz = 1024;
-    unichar buffer1[sz];
-    unichar buffer2[sz];
-    BOOL searching = NO;
-    NSUInteger found = 0;
-    while (needle < haystack && searching)
+    NSUInteger length1 = [self length];
+    NSUInteger length2 = [str length];
+    NSUInteger i = 0;
+    NSUInteger j = 0;
+    while (i < length1 && j < length2)
     {
-        NSRange search = NSMakeRange(needle, MIN(MIN(len1 - needle, sz), MIN(len2 - needle, sz)));
-        [self getCharacters:buffer1 range:search];
-        [str getCharacters:buffer2 range:search];
-        for (NSUInteger idx = 0; idx < search.length; idx++)
+        NSRange r1 = [self rangeOfComposedCharacterSequenceAtIndex:i];
+        NSRange r2 = [str rangeOfComposedCharacterSequenceAtIndex:j];
+        NSString *s1 = [self substringWithRange:r1];
+        NSString *s2 = [str substringWithRange:r2];
+        if (CFStringCompareWithOptions((CFStringRef)s1, (CFStringRef)s2, CFRangeMake(0, [s1 length]), flags) != kCFCompareEqualTo)
         {
-            if ((mask & NSCaseInsensitiveSearch) != 0)
-            {
-                if ((mask & NSDiacriticInsensitiveSearch) != 0)
-                {
-                    UTF32Char c1[8] = {0};
-                    UTF32Char c2[8] = {0};
-                    CFUniCharDecomposeCharacter(buffer1[0], &c1[0], 8);
-                    CFUniCharDecomposeCharacter(buffer2[0], &c2[0], 8);
-                    if (u_tolower(c1[0]) != u_tolower(c2[0]))
-                    {
-                        searching = NO;
-                        break;
-                    }
-                }
-                else if (u_tolower(buffer1[0]) != u_tolower(buffer2[0]))
-                {
-                    searching = NO;
-                    break;
-                }
-            }
-            else
-            {
-                if (buffer1[idx] != buffer2[idx])
-                {
-                    searching = NO;
-                    break;
-                }
-            }
-            found = needle + idx;
+            break;
         }
-        needle += sz;
+        i = NSMaxRange(r1);
+        j = NSMaxRange(r2);
     }
-    if (found == 0)
-    {
-        return @"";
-    }
-    else
-    {
-        return [self substringWithRange:NSMakeRange(0, found)];
-    }
+    return [self substringToIndex:i];
 }
 
 
