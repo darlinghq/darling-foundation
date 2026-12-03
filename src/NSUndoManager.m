@@ -49,6 +49,11 @@ NSString *const NSUndoManagerWillRedoChangeNotification =
         @"NSUndoManagerWillRedoChangeNotification";
 NSString *const NSUndoManagerDidRedoChangeNotification =
         @"NSUndoManagerDidRedoChangeNotification";
+NSString *const NSUndoManagerGroupIsDiscardableKey =
+        @"NSUndoManagerGroupIsDiscardableKey";
+
+extern BOOL _NSUndoGroupIsDiscardable(id group) __attribute__((visibility("hidden")));
+extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visibility("hidden")));
 
 @implementation NSUndoManager
 
@@ -183,11 +188,16 @@ NSString *const NSUndoManagerDidRedoChangeNotification =
 
     if (parentGroup == nil && [[_currentGroup invocations] count] > 0) {
         switch (_state) {
-        case NSUndoManagerNormal:
+        case NSUndoManagerNormal: {
+            NSDictionary *info = _NSUndoGroupIsDiscardable(_currentGroup)
+                ? [NSDictionary dictionaryWithObject:[NSNumber numberWithBool:YES] forKey:NSUndoManagerGroupIsDiscardableKey]
+                : nil;
             [[NSNotificationCenter defaultCenter]
                     postNotificationName:
                             NSUndoManagerWillCloseUndoGroupNotification
-                                  object: self];
+                                  object: self
+                                userInfo: info];
+        }
 
         case NSUndoManagerRedoing:
             stack = _undoStack;
@@ -203,8 +213,10 @@ NSString *const NSUndoManagerDidRedoChangeNotification =
             if ([stack count] > _levelsOfUndo)
                 [stack removeObjectAtIndex: 0];
     } else {
-        // a nested group was closed. fold its invocations into its parent,
+        // a nested group was closed. fold its invocations and action state into its parent,
         // preserving the order for future changes on the parent.
+        if (parentGroup != nil)
+            _NSUndoGroupFoldIntoParent(_currentGroup, parentGroup);
         [parentGroup addInvocationsFromArray: [_currentGroup invocations]];
     }
 

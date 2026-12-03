@@ -100,3 +100,19 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 
 - (void) clearRedoStackIfStateIsNormal;
 @end
+
+typedef NSString * NSUndoManagerUserInfoKey NS_TYPED_EXTENSIBLE_ENUM;
+FOUNDATION_EXPORT NSString * const NSUndoManagerGroupIsDiscardableKey;
+
+NS_ASSUME_NONNULL_BEGIN
+@interface NSUndoManager (NSUndoManagerActionState)
+@property (readonly) NSUInteger undoCount;
+@property (readonly) NSUInteger redoCount;
+- (void)setActionIsDiscardable:(BOOL)discardable;
+@property (readonly) BOOL undoActionIsDiscardable;
+@property (readonly) BOOL redoActionIsDiscardable;
+- (void)setActionUserInfoValue:(nullable id)info forKey:(NSUndoManagerUserInfoKey)key;
+- (nullable id)undoActionUserInfoValueForKey:(NSUndoManagerUserInfoKey)key;
+- (nullable id)redoActionUserInfoValueForKey:(NSUndoManagerUserInfoKey)key;
+@end
+NS_ASSUME_NONNULL_END
