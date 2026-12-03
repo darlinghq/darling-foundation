@@ -34,6 +34,8 @@ set(foundation_sources
 	src/NSAppleScript.m
 	src/NSStringCompletions.m
 	src/NSDataCompletions.m
+	src/NSKeyValueCodingValidation.m
+	src/NSObjectScriptKeyValueCoding.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m

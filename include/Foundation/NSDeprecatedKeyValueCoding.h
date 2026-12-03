@@ -108,3 +108,9 @@ typedef NS_OPTIONS(NSUInteger, NSKeyValueBindingType) {
 - (void)unableToSetNilForKey: (NSString*)key;
 
 @end
+
+@interface NSObject (NSDeprecatedKeyValueCodingNames)
+- (void)takeValue:(id)value forKeyPath:(NSString *)keyPath;
+- (void)takeValuesFromDictionary:(NSDictionary *)properties;
+- (NSDictionary *)valuesForKeys:(NSArray *)keys;
+@end
