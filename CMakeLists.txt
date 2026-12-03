@@ -291,6 +291,7 @@ set(foundation_sources
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
 	src/NSMorphology.m
+	src/NSMorphologyPronoun.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
