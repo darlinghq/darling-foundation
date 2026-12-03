@@ -293,6 +293,7 @@ set(foundation_sources
 	src/NSMorphology.m
 	src/NSMorphologyPronoun.m
 	src/NSInflectionRule.m
+	src/NSTermOfAddress.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
