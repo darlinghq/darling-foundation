@@ -180,3 +180,8 @@ typedef struct {
     NSPurgeableDataStorage *_dataStorage;
 }
 @end
+
+@interface NSMutableData (NSMutableDataCompression)
+- (BOOL)compressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+- (BOOL)decompressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+@end
