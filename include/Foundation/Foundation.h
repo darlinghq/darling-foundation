@@ -49,6 +49,9 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSOperation.h>
 #import <Foundation/NSOrderedSet.h>
+#import <Foundation/NSMorphology.h>
+#import <Foundation/NSInflectionRule.h>
+#import <Foundation/NSTermOfAddress.h>
 #import <Foundation/NSOrthography.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSPointerArray.h>
