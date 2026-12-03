@@ -40,6 +40,7 @@ set(foundation_sources
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
 	src/NSURLXMLCompletions.m
+	src/NSDateStringCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
