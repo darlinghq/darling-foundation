@@ -143,3 +143,7 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 - (NSMutableArray<ObjectType> *)initWithContentsOfURL:(NSURL *)url;
 
 @end
+
+@interface NSArray (NSArrayURLInitialiser)
+- (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)error;
+@end
