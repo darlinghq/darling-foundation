@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSRange.h>
 
 @interface NSIndexPath : NSObject <NSCopying, NSSecureCoding>
 {
@@ -18,4 +19,8 @@
 - (void)getIndexes:(NSUInteger *)indexes;
 - (NSComparisonResult)compare:(NSIndexPath *)otherObject;
 
+@end
+
+@interface NSIndexPath (NSIndexPathRangeAccess)
+- (void)getIndexes:(NSUInteger *)indexes range:(NSRange)positionRange;
 @end

@@ -44,6 +44,7 @@ set(foundation_sources
 	src/NSXPCActivationCompletions.m
 	src/NSObjectLegacyCompletions.m
 	src/NSAppleEventDescriptorValues.m
+	src/NSMiscSmallCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m

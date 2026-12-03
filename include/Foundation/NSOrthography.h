@@ -26,3 +26,7 @@
 - (id)initWithDominantScript:(NSString *)script languageMap:(NSDictionary *)map;
 
 @end
+
+@interface NSOrthography (NSOrthographyDefaults)
++ (instancetype)defaultOrthographyForLanguage:(NSString *)language;
+@end

@@ -212,3 +212,31 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (NSNumber *)fileGroupOwnerAccountID;
 
 @end
+
+
+@class NSFileVersion;
+
+typedef NS_OPTIONS(NSUInteger, NSFileManagerUnmountOptions) {
+    NSFileManagerUnmountAllPartitionsAndEjectDisk = 1UL << 0,
+    NSFileManagerUnmountWithoutUI = 1UL << 1,
+};
+
+typedef NS_ENUM(NSInteger, NSFileManagerResumeSyncBehavior) {
+    NSFileManagerResumeSyncBehaviorPreserveLocalChanges = 0,
+    NSFileManagerResumeSyncBehaviorAfterUploadWithFailOnConflict = 1,
+    NSFileManagerResumeSyncBehaviorDropLocalChanges = 2,
+};
+
+typedef NS_ENUM(NSInteger, NSFileManagerUploadLocalVersionConflictPolicy) {
+    NSFileManagerUploadConflictPolicyDefault = 0,
+    NSFileManagerUploadConflictPolicyFailOnConflict = 1,
+};
+
+@interface NSFileManager (NSFileManagerUbiquityAndVolumes)
+- (void)unmountVolumeAtURL:(NSURL *)url options:(NSFileManagerUnmountOptions)mask completionHandler:(void (^)(NSError *errorOrNil))completionHandler;
+- (void)pauseSyncForUbiquitousItemAtURL:(NSURL *)url completionHandler:(void (^)(NSError *error))completionHandler;
+- (void)resumeSyncForUbiquitousItemAtURL:(NSURL *)url withBehavior:(NSFileManagerResumeSyncBehavior)behavior completionHandler:(void (^)(NSError *error))completionHandler;
+- (void)fetchLatestRemoteVersionOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSFileVersion *latestRemoteVersion, NSError *error))completionHandler;
+- (void)uploadLocalVersionOfUbiquitousItemAtURL:(NSURL *)url withConflictResolutionPolicy:(NSFileManagerUploadLocalVersionConflictPolicy)conflictResolutionPolicy completionHandler:(void (^)(NSFileVersion *uploadedVersion, NSError *error))completionHandler;
+- (void)getFileProviderServicesForItemAtURL:(NSURL *)url completionHandler:(void (^)(NSDictionary *services, NSError *error))completionHandler;
+@end

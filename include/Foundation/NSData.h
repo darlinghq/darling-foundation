@@ -186,3 +186,8 @@ typedef struct {
 - (NSString *)base64Encoding;
 - (instancetype)initWithBase64Encoding:(NSString *)base64String;
 @end
+
+@interface NSMutableData (NSMutableDataCompression)
+- (BOOL)compressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+- (BOOL)decompressUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error;
+@end

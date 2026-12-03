@@ -69,3 +69,7 @@ FOUNDATION_EXPORT const NSRunLoopMode NSRunLoopCommonModes;
 - (void)performBlock:(void (^ _Nonnull)(void))block;
 
 @end
+
+@interface NSRunLoop (NSRunLoopServer)
+- (void)configureAsServer;
+@end
