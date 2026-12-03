@@ -1,854 +1,258 @@
-/** NSURLHandle.m - Class NSURLHandle
-   Copyright (C) 1999 Free Software Foundation, Inc.
+/*
+ This file is part of Darling.
 
-   Written by: 	Manuel Guesdon <mguesdon@sbuilders.com>
-   Date: 	Jan 1999
-   Rewrite by:	Richard Frith-Macdonald <rfm@gnu.org>
-   Date:	Sep 2000, June 2002
+ Copyright (C) 2026 Darling Team
 
-   This file is part of the GNUstep Library.
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
 
-   This library is free software; you can redistribute it and/or
-   modify it under the terms of the GNU Lesser General Public
-   License as published by the Free Software Foundation; either
-   version 2 of the License, or (at your option) any later version.
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
 
-   This library is distributed in the hope that it will be useful,
-   but WITHOUT ANY WARRANTY; without even the implied warranty of
-   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-   Library General Public License for more details.
-
-   You should have received a copy of the GNU Lesser General Public
-   License along with this library; if not, write to the Free
-   Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
-   Boston, MA 02111 USA.
-
-   <title>NSURLHandle class reference</title>
-   $Date$ $Revision$
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import "common.h"
+// NSURLHandle (deprecated since macOS 10.4): the handle registry and cache, the load state machine and the
+// client notifications, written against the public header. A built-in handle for any URL the system can
+// read synchronously (+[NSData dataWithContentsOfURL:]) is registered first, so it has the lowest priority.
+// QUIRK: the NSHTTPProperty* and NSFTPProperty* key values are the constant names (the header gives no values).
+// Evidence: black-box observation on macOS 26.7.3 and 10.14.4 (tier 2): every key of the header is a string equal to its own
+// constant name. Test: nsurlhandle.m (quirk: property key values).
 
-#define	EXPOSE_NSURLHandle_IVARS	1
-#import "GSURLPrivate.h"
+#import <Foundation/NSURLHandle.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSData.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSError.h>
+#import <Foundation/NSException.h>
+#import <Foundation/NSMapTable.h>
+#import <Foundation/NSRunLoop.h>
+#import <Foundation/NSURL.h>
+#import <Foundation/NSDate.h>
+#import <Foundation/NSLock.h>
 
-#import "Foundation/NSURLHandle.h"
-#import "Foundation/NSRunLoop.h"
-#import "Foundation/NSFileManager.h"
+NSString * const NSHTTPPropertyStatusCodeKey = @"NSHTTPPropertyStatusCodeKey";
+NSString * const NSHTTPPropertyStatusReasonKey = @"NSHTTPPropertyStatusReasonKey";
+NSString * const NSHTTPPropertyServerHTTPVersionKey = @"NSHTTPPropertyServerHTTPVersionKey";
+NSString * const NSHTTPPropertyRedirectionHeadersKey = @"NSHTTPPropertyRedirectionHeadersKey";
+NSString * const NSHTTPPropertyErrorPageDataKey = @"NSHTTPPropertyErrorPageDataKey";
+NSString * const NSHTTPPropertyHTTPProxy = @"NSHTTPPropertyHTTPProxy";
 
+NSString * const NSFTPPropertyUserLoginKey = @"NSFTPPropertyUserLoginKey";
+NSString * const NSFTPPropertyUserPasswordKey = @"NSFTPPropertyUserPasswordKey";
+NSString * const NSFTPPropertyActiveTransferModeKey = @"NSFTPPropertyActiveTransferModeKey";
+NSString * const NSFTPPropertyFileOffsetKey = @"NSFTPPropertyFileOffsetKey";
+NSString * const NSFTPPropertyFTPProxy = @"NSFTPPropertyFTPProxy";
 
-@class	GSFTPURLHandle;
-@interface GSFTPURLHandle : NSObject	// Help the compiler
+static NSLock *registryLock;
+static NSMutableArray *registeredClasses;   // later registrations take precedence
+static NSMapTable *handleCache;             // absolute URL string -> weak NSURLHandle
+
+@interface _NSURLDataHandle : NSURLHandle
 @end
-@class	GSHTTPURLHandle;
-@interface GSHTTPURLHandle : NSObject	// Help the compiler
-@end
 
-@interface	GSFileURLHandle : NSURLHandle
-{
-  NSString		*_path;
-  NSMutableDictionary	*_attributes;
-}
-@end
-
-/*
- * Keys for NSURLHandle
- */
-NSString * const NSHTTPPropertyStatusCodeKey
-  = @"NSHTTPPropertyStatusCodeKey";
-
-NSString * const NSHTTPPropertyStatusReasonKey
-  = @"NSHTTPPropertyStatusReasonKey";
-
-NSString * const NSHTTPPropertyServerHTTPVersionKey
-  = @"NSHTTPPropertyServerHTTPVersionKey";
-
-NSString * const NSHTTPPropertyRedirectionHeadersKey
-  = @"NSHTTPPropertyRedirectionHeadersKey";
-
-NSString * const NSHTTPPropertyErrorPageDataKey
-  = @"NSHTTPPropertyErrorPageDataKey";
-
-/* These are GNUstep extras */
-NSString * const GSHTTPPropertyMethodKey
-  = @"GSHTTPPropertyMethodKey";
-
-NSString * const GSHTTPPropertyLocalHostKey
-  = @"GSHTTPPropertyLocalHostKey";
-
-NSString * const GSHTTPPropertyProxyHostKey
-  = @"GSHTTPPropertyProxyHostKey";
-
-NSString * const GSHTTPPropertyProxyPortKey
-  = @"GSHTTPPropertyProxyPortKey";
-
-NSString * const GSHTTPPropertyCertificateFileKey
-  = @"GSHTTPPropertyCertificateFileKey";
-
-NSString * const GSHTTPPropertyKeyFileKey
-  = @"GSHTTPPropertyKeyFileKey";
-
-NSString * const GSHTTPPropertyPasswordKey
-  = @"GSHTTPPropertyPasswordKey";
-
-
-/**
- * <p>
- *   An NSURLHandle instance is used to manage the resource data
- *   corresponding to an NSURL object. A single NSURLHandle can
- *   be used to manage multiple NSURL objects as long as those
- *   objects all refer to the same resource.
- * </p>
- * <p>
- *   Different NSURLHandle subclasses are used to manage different
- *   types of URL (usually based on the scheme of the URL), and you
- *   can register new subclasses to extend (or replace) the
- *   standard ones.
- * </p>
- * <p>
- *   GNUstep comes with private subclasses to handle the common
- *   URL schemes -
- * </p>
- * <list>
- *   <item>
- *     <code>file:</code> (local file I/O)
- *   </item>
- *   <item>
- *     <code>http:</code> and <code>https:</code> (webserver) access.
- *   </item>
- *   <item>
- *     <code>ftp:</code> (FTP server) access.
- *   </item>
- * </list>
- */
 @implementation NSURLHandle
 
-static NSLock		*registryLock = nil;
-static NSMutableArray	*registry = nil;
-static Class		NSURLHandleClass = 0;
-
-/**
- * Return a handle for the specified URL from the cache if possible.
- * If the cache does not contain a matching handle, returns nil.
- */
-+ (NSURLHandle*) cachedHandleForURL: (NSURL*)url
++ (void)initialize
 {
-  /*
-   * Each subclass is supposed to do its own caching, so we must
-   * find the correct subclass and ask it for its cached handle.
-   */
-  if (self == NSURLHandleClass)
-    {
-      Class	c = [self URLHandleClassForURL: url];
-
-      if (c == self || c == 0)
-	{
-	  return nil;
-	}
-      else
-	{
-	  return [c cachedHandleForURL: url];
-	}
-    }
-  else
-    {
-      [self subclassResponsibility: _cmd];
-      return nil;
-    }
+    if (self != [NSURLHandle class]) return;
+    registryLock = [[NSLock alloc] init];
+    registeredClasses = [[NSMutableArray alloc] init];
+    handleCache = [[NSMapTable strongToWeakObjectsMapTable] retain];
+    [registeredClasses addObject:[_NSURLDataHandle class]];
 }
 
-/** <override-subclass />
- * Implemented by subclasses to say which URLs they can handle.
- * This method is used to determine which subclasses can be used
- * to handle a particular URL.
- */
-+ (BOOL) canInitWithURL: (NSURL*)url
++ (void)registerURLHandleClass:(Class)cls
 {
-  /*
-   * The semi-abstract base class can't handle ANY scheme
-   */
-  return NO;
+    if (!cls || ![cls isSubclassOfClass:[NSURLHandle class]])
+        [NSException raise:NSInvalidArgumentException format:@"*** +[NSURLHandle registerURLHandleClass:]: %@ is not an NSURLHandle subclass", cls];
+    [registryLock lock];
+    [registeredClasses removeObjectIdenticalTo:cls];
+    [registeredClasses addObject:cls];
+    [registryLock unlock];
 }
 
-+ (void) initialize
++ (Class)URLHandleClassForURL:(NSURL *)url
 {
-  if (self == [NSURLHandle class])
-    {
-      NSURLHandleClass = self;
-      registry = [NSMutableArray new];
-      [[NSObject leakAt: &registry] release];
-      registryLock = [NSLock new];
-      [[NSObject leakAt: &registryLock] release];
-      [self registerURLHandleClass: [GSFileURLHandle class]];
-      [self registerURLHandleClass: [GSFTPURLHandle class]];
-      [self registerURLHandleClass: [GSHTTPURLHandle class]];
+    [registryLock lock];
+    NSArray *snapshot = [[registeredClasses copy] autorelease];
+    [registryLock unlock];
+    for (NSUInteger i = [snapshot count]; i > 0; i--) {
+        Class c = snapshot[i - 1];
+        if ([c canInitWithURL:url]) return c;
     }
+    return Nil;
 }
 
-/**
- * Used to register a subclass as being available to handle URLs.
- */
-+ (void) registerURLHandleClass: (Class)urlHandleSubclass
++ (BOOL)canInitWithURL:(NSURL *)url { return NO; }
+
++ (NSURLHandle *)cachedHandleForURL:(NSURL *)url
 {
-  /*
-   * Maintain a registry of classes that handle various schemes
-   * Re-adding a class moves it to the end of the registry - so it will
-   * be used in preference to any class added earlier.
-   */
-  [registryLock lock];
-  NS_DURING
-    {
-      [registry removeObjectIdenticalTo: urlHandleSubclass];
-      [registry addObject: urlHandleSubclass];
+    NSString *key = [url absoluteString];
+    if (!key) return nil;
+    [registryLock lock];
+    NSURLHandle *h = [[[handleCache objectForKey:key] retain] autorelease];
+    [registryLock unlock];
+    if (h) return h;
+    Class c = [self URLHandleClassForURL:url];
+    return c ? [[[c alloc] initWithURL:url cached:YES] autorelease] : nil;
+}
+
+- (id)initWithURL:(NSURL *)url cached:(BOOL)cached
+{
+    if ((self = [super init])) {
+        _clients = [[NSMutableArray alloc] init];
+        _status = NSURLHandleNotLoaded;
+        _url = [url retain];
+        if (cached && [url absoluteString]) {
+            [registryLock lock];
+            [handleCache setObject:self forKey:[url absoluteString]];
+            [registryLock unlock];
+        }
     }
-  NS_HANDLER
-    {
-      [registryLock unlock];
-      [localException raise];
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_url && [_url absoluteString]) {
+        [registryLock lock];
+        if ([handleCache objectForKey:[_url absoluteString]] == self) [handleCache removeObjectForKey:[_url absoluteString]];
+        [registryLock unlock];
     }
-  NS_ENDHANDLER
-  [registryLock unlock];
+    [_url release];
+    [_data release];
+    [_clients release];
+    [_failure release];
+    [super dealloc];
 }
 
-/**
- * Returns the most recently registered NSURLHandle subclass that
- * responds to +canInitWithURL: with YES.
- * If there is no such subclass, returns nil.
- */
-+ (Class) URLHandleClassForURL: (NSURL*)url
+- (NSURLHandleStatus)status { return _status; }
+- (NSString *)failureReason { return _status == NSURLHandleLoadFailed ? _failure : nil; }
+
+- (void)addClient:(id <NSURLHandleClient>)client
 {
-  unsigned	count;
-  Class		c = 0;
-
-  [registryLock lock];
-  NS_DURING
-    {
-      count = [registry count];
-
-      /*
-       * Find a class to handle the URL, try most recently registered first.
-       */
-      while (count-- > 0)
-	{
-	  id	found = [registry objectAtIndex: count];
-
-	  if ([found canInitWithURL: url] == YES)
-	    {
-	      c = (Class)found;
-	      break;		// Found it.
-	    }
-	}
-    }
-  NS_HANDLER
-    {
-      [registryLock unlock];
-      [localException raise];
-    }
-  NS_ENDHANDLER
-  [registryLock unlock];
-  return c;
+    if (client && [_clients indexOfObjectIdenticalTo:client] == NSNotFound) [_clients addObject:client];
 }
 
-/**
- * Add a client object, making sure that it doesn't occur more than once.<br />
- * The client object will receive messages notifying it of events on the handle.
- */
-- (void) addClient: (id <NSURLHandleClient>)client
+- (void)removeClient:(id <NSURLHandleClient>)client { [_clients removeObjectIdenticalTo:client]; }
+
+- (void)notifyClients:(SEL)selector with:(id)arg
 {
-  id	o = client;
-
-  IF_NO_GC([o retain];)
-  [_clients removeObjectIdenticalTo: o];
-  [_clients addObject: o];
-  IF_NO_GC([o release];)
-}
-
-/**
- * Returns the resource data that is currently available for the
- * handle.  This may be a partially loaded resource or may be
- * empty if no data has been loaded yet or the last load failed.
- */
-- (NSData*) availableResourceData
-{
-  return AUTORELEASE([_data copy]);
-}
-
-/**
- * This method should be called when a background load fails.<br />
- * The method passes the failure notification to the clients of
- * the handle - so subclasses should call super's implementation
- * at the end of their implementation of this method.
- */
-- (void) backgroundLoadDidFailWithReason: (NSString*)reason
-{
-  NSEnumerator			*enumerator = [_clients objectEnumerator];
-  id <NSURLHandleClient>	client;
-
-  _status = NSURLHandleLoadFailed;
-  DESTROY(_data);
-  ASSIGNCOPY(_failure, reason);
-
-  while ((client = [enumerator nextObject]) != nil)
-    {
-      [client URLHandle: self resourceDidFailLoadingWithReason: _failure];
+    for (id client in [[_clients copy] autorelease]) {
+        if (![client respondsToSelector:selector]) continue;
+        if (arg) [client performSelector:selector withObject:self withObject:arg];
+        else [client performSelector:selector withObject:self];
     }
 }
 
-/**
- * This method is called by when a background load begins.
- * Subclasses should call super's implementation at
- * the end of their implementation of this method.
- */
-- (void) beginLoadInBackground
+- (void)loadInBackground
 {
-  _status = NSURLHandleLoadInProgress;
-  DESTROY(_data);
-  _data = [NSMutableData new];
-  [_clients makeObjectsPerformSelector:
-    @selector(URLHandleResourceDidBeginLoading:)
-    withObject: self];
-}
-
-/**
- * This method should be called to cancel a load currently in
- * progress.  The method calls -endLoadInBackground
- * Subclasses should call super's implementation at
- * the end of their implementation of this method.
- */
-- (void) cancelLoadInBackground
-{
-  IF_NO_GC([self retain];)
-  [_clients makeObjectsPerformSelector:
-    @selector(URLHandleResourceDidCancelLoading:)
-    withObject: self];
-  [self endLoadInBackground];
-  IF_NO_GC(RELEASE(self);)
-}
-
-- (void) dealloc
-{
-  RELEASE(_data);
-  RELEASE(_failure);
-  RELEASE(_clients);
-  [super dealloc];
-}
-
-/**
- * Method called by subclasses during process of loading a resource.
- * The base class maintains a copy of the data being read in and
- * accumulates separate parts of the data.
- */
-- (void) didLoadBytes: (NSData*)newData
-	 loadComplete: (BOOL)loadComplete
-{
-  NSEnumerator			*enumerator;
-  id <NSURLHandleClient>	client;
-
-  /*
-   * Let clients know we are starting loading (unless this has already been
-   * done).
-   */
-  if (_status != NSURLHandleLoadInProgress)
-    {
-      _status = NSURLHandleLoadInProgress;
-      DESTROY(_data);
-      _data = [NSMutableData new];
-      [_clients makeObjectsPerformSelector:
-	@selector(URLHandleResourceDidBeginLoading:)
-	withObject: self];
+    if (_status == NSURLHandleLoadInProgress) return;
+    if (_status == NSURLHandleLoadSucceeded) {
+        [self notifyClients:@selector(URLHandleResourceDidFinishLoading:) with:nil];
+        return;
     }
-
-  /*
-   * If we have been given nil data, there must have been a failure!
-   */
-  if (newData == nil)
-    {
-      [self backgroundLoadDidFailWithReason: @"nil data"];
-      return;
-    }
-
-  /*
-   * Let clients know we have read some data.
-   */
-  enumerator = [_clients objectEnumerator];
-  while ((client = [enumerator nextObject]) != nil)
-    {
-      [client URLHandle: self resourceDataDidBecomeAvailable: newData];
-    }
-
-  /*
-   * Accumulate data in cache.
-   */
-  [_data appendData: newData];
-
-  if (loadComplete == YES)
-    {
-      id	tmp = _data;
-
-      _data = [tmp copy];
-      RELEASE(tmp);
-      /*
-       * Let clients know we have finished loading.
-       */
-      _status = NSURLHandleLoadSucceeded;
-      [_clients makeObjectsPerformSelector:
-	@selector(URLHandleResourceDidFinishLoading:)
-	withObject: self];
+    [_failure release]; _failure = nil;
+    [_data release]; _data = [[NSMutableData alloc] init];
+    _status = NSURLHandleLoadInProgress;
+    [self notifyClients:@selector(URLHandleResourceDidBeginLoading:) with:nil];
+    if (_status == NSURLHandleLoadInProgress) {
+        [self beginLoadInBackground];
     }
 }
 
-/**
- * This method is called to stop any background loading process.
- * -cancelLoadInBackground uses this method to cancel loading.
- * Subclasses should call super's implementation at
- * the end of their implementation of this method.
- */
-- (void) endLoadInBackground
+- (void)beginLoadInBackground {}
+- (void)endLoadInBackground {}
+
+- (void)cancelLoadInBackground
 {
-  _status = NSURLHandleNotLoaded;
-  DESTROY(_data);
+    if (_status != NSURLHandleLoadInProgress) return;
+    _status = NSURLHandleNotLoaded;
+    [_data release]; _data = nil;
+    [self endLoadInBackground];
+    [self notifyClients:@selector(URLHandleResourceDidCancelLoading:) with:nil];
 }
 
-/**
- * Returns the failure reason for the last failure to load
- * the resource data.
- */
-- (NSString*) failureReason
+- (void)backgroundLoadDidFailWithReason:(NSString *)reason
 {
-  if (_status == NSURLHandleLoadFailed)
-    return _failure;
-  else
-    return nil;
+    if (_status != NSURLHandleLoadInProgress) return;
+    [_failure release];
+    _failure = [reason copy];
+    _status = NSURLHandleLoadFailed;
+    [self endLoadInBackground];
+    [self notifyClients:@selector(URLHandle:resourceDidFailLoadingWithReason:) with:reason ?: @""];
 }
 
-/**
- * Flushes any cached resource data.
- */
-- (void) flushCachedData
+- (void)didLoadBytes:(NSData *)newBytes loadComplete:(BOOL)complete
 {
-  DESTROY(_data);
-}
-
-- (id) init
-{
-  return [self initWithURL: nil cached: NO];
-}
-
-/** <init />
- * Initialises a handle with the specified URL.<br />
- * The flag determines whether the handle will cache resource data
- * and respond to requests from equivalent URLs for the cached data.
- */
-- (id) initWithURL: (NSURL*)url
-	    cached: (BOOL)cached
-{
-  _status = NSURLHandleNotLoaded;
-  _clients = [NSMutableArray new];
-  return self;
-}
-
-/**
- * Starts (or queues) loading of the handle's resource data
- * in the background (asynchronously).<br />
- * The default implementation uses loadInForeground -
- * if this method is not overridden, loadInForeground MUST be.
- */
-- (void) loadInBackground
-{
-  NSData	*d;
-
-  [self beginLoadInBackground];
-  d = [self loadInForeground];
-  if (d == nil)
-    {
-      [self backgroundLoadDidFailWithReason: @"foreground load returned nil"];
+    if (_status != NSURLHandleLoadInProgress) return;
+    if ([newBytes length]) {
+        [(NSMutableData *)_data appendData:newBytes];
+        [self notifyClients:@selector(URLHandle:resourceDataDidBecomeAvailable:) with:newBytes];
     }
-  else
-    {
-      [self didLoadBytes: d loadComplete: YES];
+    if (complete) {
+        _status = NSURLHandleLoadSucceeded;
+        [self endLoadInBackground];
+        [self notifyClients:@selector(URLHandleResourceDidFinishLoading:) with:nil];
     }
 }
 
-/**
- * Loads the handle's resource data in the foreground (synchronously).<br />
- * The default implementation starts a background load and waits for
- * it to complete -
- * if this method is not overridden, loadInBackground MUST be.
- */
-- (NSData*) loadInForeground
+- (NSData *)availableResourceData { return _data ? [[_data copy] autorelease] : nil; }
+
+- (long long)expectedResourceDataSize
 {
-  NSRunLoop	*loop = [NSRunLoop currentRunLoop];
-
-  [self loadInBackground];
-  while ([self status] == NSURLHandleLoadInProgress)
-    {
-      NSDate	*limit;
-
-      limit = [[NSDate alloc] initWithTimeIntervalSinceNow: 1.0];
-      [loop runMode: NSDefaultRunLoopMode beforeDate: limit];
-      RELEASE(limit);
-    }
-  return _data;
+    return (_status == NSURLHandleLoadSucceeded && _data) ? (long long)[_data length] : -1;
 }
 
-/** <override-subclass />
- * Returns the property for the specified key, or nil if the
- * key does not exist.
- */
-- (id) propertyForKey: (NSString*)propertyKey
+- (NSData *)loadInForeground
 {
-  [self subclassResponsibility: _cmd];
-  return nil;
+    // Wait for the load that -loadInBackground starts; a handle that completes synchronously returns at once.
+    [self loadInBackground];
+    while (_status == NSURLHandleLoadInProgress)
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return _status == NSURLHandleLoadSucceeded ? [[_data copy] autorelease] : nil;
 }
 
-/** <override-subclass />
- * Returns the property for the specified key, but only if the
- * handle does not need to do any work to retrieve it.
- */
-- (id) propertyForKeyIfAvailable: (NSString*)propertyKey
+- (NSData *)resourceData
 {
-  [self subclassResponsibility: _cmd];
-  return nil;
+    if (_status == NSURLHandleLoadSucceeded) return [[_data copy] autorelease];
+    return [self loadInForeground];
 }
 
-/**
- * Removes an object from them list of clients notified of
- * resource loading events by the URL handle.
- */
-- (void) removeClient: (id <NSURLHandleClient>)client
+- (void)flushCachedData
 {
-  [_clients removeObjectIdenticalTo: client];
+    [_data release]; _data = nil;
+    if (_status != NSURLHandleLoadInProgress) _status = NSURLHandleNotLoaded;
 }
 
-/**
- * Returns the resource data belonging to the handle.
- * Calls -loadInForeground if necessary.
- * <p>
- *   The GNUstep implementation treats an <em>ftp:</em> request for a
- *   directory as a request to list the names of the directory contents.
- * </p>
- */
-- (NSData*) resourceData
-{
-  NSData        *d = nil;
-
-  if (NSURLHandleLoadSucceeded == _status)
-    {
-      d = [self availableResourceData];
-    }
-  if (nil == d
-    && _status != NSURLHandleLoadSucceeded
-    && _status != NSURLHandleLoadFailed)
-    {
-      if (_status == NSURLHandleLoadInProgress)
-	{
-	  return nil;
-	}
-      else
-	{
-	  d = [self loadInForeground];
-	  if (d != nil)
-	    {
-	      ASSIGNCOPY(_data, d);
-	    }
-	}
-    }
-  return d;
-}
-
-/* Private method ... subclasses override this to enable debug to be
- * turned off and on.
- */
-- (int) setDebug: (int)aFlag
-{
-  return NO;
-}
-
-/**
- * Returns the current status of the handle.
- */
-- (NSURLHandleStatus) status
-{
-  return _status;
-}
-
-/**
- * <p>
- *   Writes resource data to the handle.  Returns YES on success,
- *   NO on failure.
- * </p>
- * <p>
- *   The GNUstep implementation for <em>file:</em> writes the data
- *   directly to the local filesystem, and the return status reflects
- *   the result of that write operation.
- * </p>
- * <p>
- *   The GNUstep implementation for <em>http:</em> and <em>https:</em>
- *   sets the specified data as information to be POSTed to the URL next
- *   time it is loaded - so the method always returns YES.
- * </p>
- * <p>
- *   The GNUstep implementation for <em>ftp:</em> sets the specified data
- *   as information to be written to the URL next time it is loaded - so
- *   the method always returns YES.
- * </p>
- */
-- (BOOL) writeData: (NSData*)data
-{
-  [self subclassResponsibility: _cmd];
-  return NO;
-}
-
-/**
- * <p>
- *   Sets a property for handle.
- *   Returns YES on success, NO on failure.
- * </p>
- * <p>
- *   The GNUstep implementation sets the property as a header
- *   to be sent the next time the URL is loaded, and recognizes
- *   some special property keys which control the behavior of
- *   the next load.
- * </p>
- */
-- (BOOL) writeProperty: (id)propertyValue
-		forKey: (NSString*)propertyKey
-{
-  [self subclassResponsibility: _cmd];
-  return NO;
-}
+- (id)propertyForKey:(NSString *)key { return [self propertyForKeyIfAvailable:key]; }
+- (id)propertyForKeyIfAvailable:(NSString *)key { return nil; }
+- (BOOL)writeProperty:(id)value forKey:(NSString *)key { return NO; }
+- (BOOL)writeData:(NSData *)data { return NO; }
 
 @end
 
-/**
- * <p>
- *   This is a <em>PRIVATE</em> subclass of NSURLHandle.
- *   It is documented here in order to give you information about the
- *   default behavior of an NSURLHandle created to deal with a URL
- *   that has the FILE scheme.  The name and/or other
- *   implementation details of this class may be changed at any time.
- * </p>
- * <p>
- *   A GSFileURLHandle instance is used to manage files on the local
- *   file-system of your machine.
- * </p>
- */
-@implementation	GSFileURLHandle
+@implementation _NSURLDataHandle
 
-static NSMutableDictionary	*fileCache = nil;
-static NSLock			*fileLock = nil;
++ (BOOL)canInitWithURL:(NSURL *)url { return url != nil; }
 
-+ (NSURLHandle*) cachedHandleForURL: (NSURL*)url
+- (void)beginLoadInBackground
 {
-  NSURLHandle	*obj = nil;
-
-  if ([url isFileURL] == YES)
-    {
-      NSString	*path = [url path];
-
-      path = [path stringByStandardizingPath];
-      [fileLock lock];
-      NS_DURING
-	{
-	  obj = [fileCache objectForKey: path];
-	  IF_NO_GC([[obj retain] autorelease];)
-	}
-      NS_HANDLER
-	{
-	  [fileLock unlock];
-	  [localException raise];
-	}
-      NS_ENDHANDLER
-      [fileLock unlock];
-    }
-  return obj;
+    NSError *error = nil;
+    NSData *data = [NSData dataWithContentsOfURL:_url options:0 error:&error];
+    if (data) [self didLoadBytes:data loadComplete:YES];
+    else [self backgroundLoadDidFailWithReason:[error localizedDescription] ?: @"The resource could not be loaded."];
 }
 
-+ (BOOL) canInitWithURL: (NSURL*)url
+- (BOOL)writeData:(NSData *)data
 {
-  if ([url isFileURL] == YES)
-    {
-      return YES;
-    }
-  return NO;
-}
-
-+ (void) initialize
-{
-  fileCache = [NSMutableDictionary new];
-  [[NSObject leakAt: &fileCache] release];
-  fileLock = [NSLock new];
-  [[NSObject leakAt: &fileLock] release];
-}
-
-- (NSData*) availableResourceData
-{
-  if (_data != nil)
-    {
-      NSDictionary	*dict;
-
-      dict = [[NSFileManager defaultManager] fileAttributesAtPath: _path
-						     traverseLink: YES];
-      if (dict == nil)
-	{
-	  // File no longer exists.
-	  DESTROY(_data);
-	  DESTROY(_attributes);
-	}
-      else
-	{
-	  NSDate	*original;
-	  NSDate	*latest;
-
-	  original = [_attributes fileModificationDate];
-	  latest = [dict fileModificationDate];
-	  if ([latest earlierDate: original] != latest)
-	    {
-	      // File has been modified
-	      DESTROY(_data);
-	      DESTROY(_attributes);
-              _status = NSURLHandleNotLoaded;
-	    }
-	}
-    }
-  return [super availableResourceData];
-}
-
-- (void) dealloc
-{
-  RELEASE(_path);
-  RELEASE(_attributes);
-  [super dealloc];
-}
-
-- (id) initWithURL: (NSURL*)url
-	    cached: (BOOL)cached
-{
-  NSString	*path;
-
-  if ([url isFileURL] == NO)
-    {
-      NSLog(@"Attempt to init GSFileURLHandle with bad URL");
-      DESTROY(self);
-      return nil;
-    }
-  path = [url path];
-  path = [path stringByStandardizingPath];
-
-  if (cached == YES)
-    {
-      id	obj;
-
-      [fileLock lock];
-      NS_DURING
-	{
-	  obj = [fileCache objectForKey: path];
-	  if (obj != nil)
-	    {
-	      DESTROY(self);
-	      IF_NO_GC([obj retain];)
-	    }
-	}
-      NS_HANDLER
-	{
-	  obj = nil;
-	  [fileLock unlock];
-	  [localException raise];
-	}
-      NS_ENDHANDLER
-      [fileLock unlock];
-      if (obj != nil)
-	{
-	  return obj;
-	}
-    }
-
-  if ((self = [super initWithURL: url cached: cached]) != nil)
-    {
-      _path = [path copy];
-      if (cached == YES)
-	{
-	  [fileLock lock];
-	  NS_DURING
-	    {
-	      [fileCache setObject: self forKey: _path];
-	    }
-	  NS_HANDLER
-	    {
-	      [fileLock unlock];
-	      [localException raise];
-	    }
-	  NS_ENDHANDLER
-	  [fileLock unlock];
-	}
-    }
-  return self;
-}
-
-- (NSData*) loadInForeground
-{
-  NSData	*d = [NSData dataWithContentsOfFile: _path];
-  NSDictionary	*dict;
-
-  dict = [[NSFileManager defaultManager] fileAttributesAtPath: _path
-						 traverseLink: YES];
-  RELEASE(_attributes);
-  _attributes = [dict mutableCopy];
-  [self didLoadBytes: d loadComplete: YES];
-  return d;
-}
-
-/**
- * Gets file attribute information for the file represented by
- * the handle, using the same dictionary keys as the
- * <ref class="NSFileManager">NSFileManager</ref> class.
- */
-- (id) propertyForKey: (NSString*)propertyKey
-{
-  NSDictionary	*dict;
-
-  dict = [[NSFileManager defaultManager] fileAttributesAtPath: _path
-						 traverseLink: YES];
-  RELEASE(_attributes);
-  _attributes = [dict mutableCopy];
-  return [_attributes objectForKey: propertyKey];
-}
-
-- (id) propertyForKeyIfAvailable: (NSString*)propertyKey
-{
-  return [_attributes objectForKey: propertyKey];
-}
-
-/**
- * Writes the specified data as the contents of the file
- * represented by the handle.
- */
-- (BOOL) writeData: (NSData*)data
-{
-  if ([data writeToFile: _path atomically: YES] == YES)
-    {
-      ASSIGNCOPY(_data, data);
-      return YES;
-    }
-  return NO;
-}
-
-/**
- * Changes the attributes of the file represented by this handle.
- * This method uses the same dictionary keys as the
- * <ref class="NSFileManager">NSFileManger</ref> class.
- */
-- (BOOL) writeProperty: (id)propertyValue
-		forKey: (NSString*)propertyKey
-{
-  if ([self propertyForKey: propertyKey] == nil)
-    {
-      return NO;	/* Not a valid file property key.	*/
-    }
-  [_attributes setObject: propertyValue forKey: propertyKey];
-  return [[NSFileManager defaultManager] changeFileAttributes: _attributes
-						       atPath: _path];
+    return [_url isFileURL] && [data writeToURL:_url atomically:YES];
 }
 
 @end
-
