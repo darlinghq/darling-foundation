@@ -127,3 +127,12 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 }
 
 @end
+
+@interface NSXPCConnection (NSXPCConnectionActivation)
+- (void)activate;
+- (void)scheduleSendBarrierBlock:(void (^)(void))block;
+@end
+
+@interface NSXPCListener (NSXPCListenerActivation)
+- (void)activate;
+@end
