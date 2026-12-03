@@ -299,6 +299,9 @@ set(foundation_sources
 	src/NSUnitDimensions.m
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
+	src/NSOrderedCollectionChange.m
+	src/NSOrderedCollectionDifference.m
+	src/NSOrderedCollectionDiffing.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
