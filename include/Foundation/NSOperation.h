@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSProgress.h>
 #import <pthread.h>
 #import <dispatch/dispatch.h>
 
@@ -36,6 +37,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 - (BOOL)isExecuting;
 - (BOOL)isFinished;
 - (BOOL)isConcurrent;
+@property (readonly, getter=isAsynchronous) BOOL asynchronous;
 @property (readonly, getter=isReady) BOOL ready;
 - (void)addDependency:(NSOperation *)op;
 - (void)removeDependency:(NSOperation *)op;
@@ -83,7 +85,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 
 @class NSMutableArray, _NSOperationQueueInternal;
 
-@interface NSOperationQueue : NSObject
+@interface NSOperationQueue : NSObject <NSProgressReporting>
 {
     BOOL _suspended;
     NSString *_name;
@@ -120,5 +122,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 @property (assign) dispatch_queue_t underlyingQueue;
 - (void)cancelAllOperations;
 - (void)waitUntilAllOperationsAreFinished;
+- (void)addBarrierBlock:(void (^)(void))barrier;
+@property (readonly, strong) NSProgress *progress;
 
 @end
