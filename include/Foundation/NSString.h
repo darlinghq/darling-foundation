@@ -301,3 +301,13 @@ FOUNDATION_EXPORT NSStringTransform const NSStringTransformStripDiacritics;
 #else
 extern void *_NSConstantStringClassReference;
 #endif
+
+@interface NSString (NSStringValidatedFormat)
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(1, 4);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers locale:(id)locale error:(NSError **)error, ... NS_FORMAT_FUNCTION(1, 5);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers arguments:(va_list)argList error:(NSError **)error NS_FORMAT_FUNCTION(1, 0);
+- (instancetype)initWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers locale:(id)locale arguments:(va_list)argList error:(NSError **)error NS_FORMAT_FUNCTION(1, 0);
++ (instancetype)stringWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(1, 4);
++ (instancetype)localizedStringWithValidatedFormat:(NSString *)format validFormatSpecifiers:(NSString *)validFormatSpecifiers error:(NSError **)error, ... NS_FORMAT_FUNCTION(1, 4);
+- (NSString *)variantFittingPresentationWidth:(NSInteger)width;
+@end
