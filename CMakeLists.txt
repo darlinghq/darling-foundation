@@ -290,6 +290,7 @@ set(foundation_sources
 	src/NSUnitDimensions.m
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
+	src/NSMorphology.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
