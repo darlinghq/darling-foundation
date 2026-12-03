@@ -511,3 +511,274 @@ DARLING_CAL_SYMBOLS(shortStandaloneQuarterSymbols)
 }
 
 @end
+
+// Date matching, and setting a unit of a date. Matching steps a candidate date to the next value of each specified
+// unit (era, year, month, day, weekday, hour, minute, second, nanosecond), largest unit first, until every
+// specified unit matches, using calendar arithmetic (components and -dateFromComponents:, -dateByAddingUnit:...) so that
+// days of 23 and 25 hours do not shift the result. Units below the smallest specified one are at their base value
+// in a match. The date components may not name quarter, week of year, week of month, weekday ordinal or year for week
+// of year: those raise NSInvalidArgumentException (they are not implemented). Without NSCalendarMatchStrictly the search
+// is bounded as documented (the end of the next instance of the unit above the largest specified one) and, when it
+// finds nothing, the components are resolved by the calendar's own -dateFromComponents: (the next existing time). The
+// Previous/NextTimePreservingSmallerUnits variants and NSCalendarMatchLast are not distinguished from NextTime and
+// MatchFirst. A time of day that occurs twice (the end of daylight saving time) is matched at each occurrence, in order.
+// Backward search finds the last forward match before the date.
+// QUIRK: the nonexistent-time rules of the non-strict options (the three variants) are not implemented separately;
+// they resolve like NSCalendarMatchNextTime. Evidence tier: documentation for the strict behaviour, inference for
+// the rest. Test: tests/nscalendar-matching.m
+
+static const NSCalendarUnit DarlingMatchUnits[] = { NSCalendarUnitEra, NSCalendarUnitYear, NSCalendarUnitMonth, NSCalendarUnitDay, NSCalendarUnitWeekday, NSCalendarUnitHour, NSCalendarUnitMinute, NSCalendarUnitSecond, NSCalendarUnitNanosecond };
+#define DARLING_MATCH_UNIT_COUNT (sizeof(DarlingMatchUnits) / sizeof(DarlingMatchUnits[0]))
+static const NSCalendarUnit DarlingDateFieldUnits = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
+
+@interface NSCalendar (DarlingMatching)
+- (NSDate *)_darlingMatchDateAfter:(NSDate *)date components:(NSDateComponents *)comps backwards:(BOOL)backwards strict:(BOOL)strict;
+- (NSDate *)_darlingDateBySettingUnit:(NSCalendarUnit)unit value:(NSInteger)value ofDate:(NSDate *)date;
+@end
+
+@implementation NSCalendar (DarlingMatching)
+
+- (BOOL)date:(NSDate *)date matchesComponents:(NSDateComponents *)components
+{
+    NSCalendarUnit all[] = { NSCalendarUnitEra, NSCalendarUnitYear, NSCalendarUnitMonth, NSCalendarUnitDay, NSCalendarUnitHour, NSCalendarUnitMinute, NSCalendarUnitSecond, NSCalendarUnitNanosecond,
+        NSCalendarUnitWeekday, NSCalendarUnitWeekdayOrdinal, NSCalendarUnitQuarter, NSCalendarUnitWeekOfMonth, NSCalendarUnitWeekOfYear, NSCalendarUnitYearForWeekOfYear };
+    NSCalendarUnit units = 0;
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++)
+        if ([components valueForComponent:all[i]] != NSDateComponentUndefined)
+            units |= all[i];
+    NSDateComponents *actual = [self components:units fromDate:date];
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++)
+        if ((units & all[i]) && [actual valueForComponent:all[i]] != [components valueForComponent:all[i]])
+            return NO;
+    return YES;
+}
+
+// The date with one unit set and the units below it at their base value (1 for day and month): the date a person
+// means by "the 15th" or "09:00" within the interval the date is in. The result can lie before the argument.
+- (NSDate *)_darlingDateBySettingUnit:(NSCalendarUnit)unit value:(NSInteger)value ofDate:(NSDate *)date
+{
+    NSDateComponents *c = [self components:DarlingDateFieldUnits fromDate:date];
+    [c setValue:value forComponent:unit];
+    switch (unit)
+    {
+        case NSCalendarUnitEra: [c setYear:1]; [c setMonth:1]; [c setDay:1]; [c setHour:0]; [c setMinute:0]; [c setSecond:0]; break;
+        case NSCalendarUnitYear: [c setMonth:1]; [c setDay:1]; [c setHour:0]; [c setMinute:0]; [c setSecond:0]; break;
+        case NSCalendarUnitMonth: [c setDay:1]; [c setHour:0]; [c setMinute:0]; [c setSecond:0]; break;
+        case NSCalendarUnitDay: [c setHour:0]; [c setMinute:0]; [c setSecond:0]; break;
+        case NSCalendarUnitHour: [c setMinute:0]; [c setSecond:0]; break;
+        case NSCalendarUnitMinute: [c setSecond:0]; break;
+        default: break;
+    }
+    [c setNanosecond:0];
+    return [self dateFromComponents:c];
+}
+
+- (NSDate *)nextDateAfterDate:(NSDate *)date matchingUnit:(NSCalendarUnit)unit value:(NSInteger)value options:(NSCalendarOptions)options
+{
+    NSDateComponents *c = [[[NSDateComponents alloc] init] autorelease];
+    [c setValue:value forComponent:unit];
+    return [self nextDateAfterDate:date matchingComponents:c options:options];
+}
+
+- (NSDate *)nextDateAfterDate:(NSDate *)date matchingHour:(NSInteger)hour minute:(NSInteger)minute second:(NSInteger)second options:(NSCalendarOptions)options
+{
+    NSDateComponents *c = [[[NSDateComponents alloc] init] autorelease];
+    [c setHour:hour];
+    [c setMinute:minute];
+    [c setSecond:second];
+    return [self nextDateAfterDate:date matchingComponents:c options:options];
+}
+
+- (NSDate *)nextDateAfterDate:(NSDate *)date matchingComponents:(NSDateComponents *)comps options:(NSCalendarOptions)options
+{
+    BOOL backwards = (options & NSCalendarSearchBackwards) != 0;
+    BOOL strict = (options & NSCalendarMatchStrictly) != 0;
+    if (!strict && !(options & (NSCalendarMatchPreviousTimePreservingSmallerUnits | NSCalendarMatchNextTimePreservingSmallerUnits | NSCalendarMatchNextTime)))
+        [NSException raise:NSInvalidArgumentException format:@"-[NSCalendar nextDateAfterDate:matchingComponents:options:]: one of NSCalendarMatchStrictly, NSCalendarMatchPreviousTimePreservingSmallerUnits, NSCalendarMatchNextTimePreservingSmallerUnits or NSCalendarMatchNextTime is required"];
+    return [self _darlingMatchDateAfter:date components:comps backwards:backwards strict:strict];
+}
+
+- (void)enumerateDatesStartingAfterDate:(NSDate *)start matchingComponents:(NSDateComponents *)comps options:(NSCalendarOptions)opts usingBlock:(void (^)(NSDate *, BOOL, BOOL *))block
+{
+    NSDate *cursor = start;
+    BOOL stop = NO;
+    while (!stop)
+    {
+        NSDate *match = [self nextDateAfterDate:cursor matchingComponents:comps options:opts];
+        if (!match)
+        {
+            block(nil, NO, &stop);
+            return;
+        }
+        block(match, [self date:match matchesComponents:comps], &stop);
+        if (!stop && ((opts & NSCalendarSearchBackwards) ? [match compare:cursor] != NSOrderedAscending : [match compare:cursor] != NSOrderedDescending))
+            return; // no progress
+        cursor = match;
+    }
+}
+
+- (NSDate *)_darlingMatchDateAfter:(NSDate *)date components:(NSDateComponents *)comps backwards:(BOOL)backwards strict:(BOOL)strict
+{
+    NSCalendarUnit unsupported[] = { NSCalendarUnitQuarter, NSCalendarUnitWeekOfMonth, NSCalendarUnitWeekOfYear, NSCalendarUnitWeekdayOrdinal, NSCalendarUnitYearForWeekOfYear };
+    for (size_t i = 0; i < sizeof(unsupported) / sizeof(unsupported[0]); i++)
+        if ([comps valueForComponent:unsupported[i]] != NSDateComponentUndefined)
+            [NSException raise:NSInvalidArgumentException format:@"-[NSCalendar nextDateAfterDate:matchingComponents:options:]: matching on quarter, week of year, week of month, weekday ordinal or year for week of year is not supported"];
+    NSInteger want[DARLING_MATCH_UNIT_COUNT];
+    BOOL set[DARLING_MATCH_UNIT_COUNT];
+    int smallest = -1, largest = -1;
+    for (size_t i = 0; i < DARLING_MATCH_UNIT_COUNT; i++)
+    {
+        want[i] = [comps valueForComponent:DarlingMatchUnits[i]];
+        set[i] = want[i] != NSDateComponentUndefined;
+        if (set[i]) { if (largest < 0) largest = (int)i; smallest = (int)i; }
+    }
+    if (largest < 0)
+        [NSException raise:NSInvalidArgumentException format:@"-[NSCalendar nextDateAfterDate:matchingComponents:options:]: no component is set"];
+
+    if (backwards)
+    {
+        NSCalendarUnit period = NSCalendarUnitYear;
+        NSInteger count = 5;
+        switch (DarlingMatchUnits[largest])
+        {
+            case NSCalendarUnitNanosecond: period = NSCalendarUnitSecond; count = 2; break;
+            case NSCalendarUnitSecond: period = NSCalendarUnitMinute; count = 2; break;
+            case NSCalendarUnitMinute: period = NSCalendarUnitHour; count = 2; break;
+            case NSCalendarUnitHour: period = NSCalendarUnitDay; count = 2; break;
+            case NSCalendarUnitWeekday: period = NSCalendarUnitDay; count = 14; break;
+            case NSCalendarUnitDay: period = NSCalendarUnitMonth; count = 14; break;
+            case NSCalendarUnitMonth: period = NSCalendarUnitYear; count = 2; break;
+            default: break;
+        }
+        NSDate *cursor = [self dateByAddingUnit:period value:-count toDate:date options:0];
+        NSDate *best = nil;
+        for (int i = 0; i < 400; i++)
+        {
+            NSDate *m = [self _darlingMatchDateAfter:cursor components:comps backwards:NO strict:strict];
+            if (!m || [m compare:date] != NSOrderedAscending)
+                break;
+            best = m;
+            cursor = m;
+        }
+        return best;
+    }
+
+    // Strictly after the date and past the whole interval of the smallest specified unit the date is in, so a date
+    // that already matches is not returned again.
+    NSDate *cand = [date dateByAddingTimeInterval:0.000000001];
+    NSCalendarUnit smallUnit = DarlingMatchUnits[smallest] == NSCalendarUnitWeekday ? NSCalendarUnitDay : DarlingMatchUnits[smallest];
+    {
+        NSDate *s0 = nil; NSTimeInterval t0 = 0;
+        if (smallUnit != NSCalendarUnitNanosecond && [self rangeOfUnit:smallUnit startDate:&s0 interval:&t0 forDate:date])
+            cand = [s0 dateByAddingTimeInterval:t0];
+    }
+    NSDate *limit = nil;
+    if (!strict && largest > 0)
+    {
+        NSCalendarUnit up = DarlingMatchUnits[largest - 1] == NSCalendarUnitWeekday ? NSCalendarUnitDay : DarlingMatchUnits[largest - 1];
+        NSDate *s = nil; NSTimeInterval t = 0;
+        if ([self rangeOfUnit:up startDate:&s interval:&t forDate:date])
+            limit = [[s dateByAddingTimeInterval:t] dateByAddingTimeInterval:t];
+    }
+    static const NSCalendarUnit parentOf[] = { 0, 0, NSCalendarUnitYear, NSCalendarUnitMonth, NSCalendarUnitDay, NSCalendarUnitDay, NSCalendarUnitHour, NSCalendarUnitMinute, NSCalendarUnitSecond };
+    for (int iter = 0; iter < 6000; iter++)
+    {
+        if (limit && [cand compare:limit] != NSOrderedAscending)
+            break;
+        NSDateComponents *cur = [self components:(DarlingDateFieldUnits | NSCalendarUnitWeekday | NSCalendarUnitNanosecond) fromDate:cand];
+        int mismatch = -1;
+        for (size_t i = 0; i < DARLING_MATCH_UNIT_COUNT && mismatch < 0; i++)
+            if (set[i] && [cur valueForComponent:DarlingMatchUnits[i]] != want[i])
+                mismatch = (int)i;
+        if (mismatch < 0)
+        {
+            if (smallest < (int)DARLING_MATCH_UNIT_COUNT - 1 && DarlingMatchUnits[smallest] != NSCalendarUnitNanosecond)
+            {
+                NSDate *s = nil;
+                if ([self rangeOfUnit:smallUnit startDate:&s interval:NULL forDate:cand])
+                    cand = s;
+            }
+            return cand;
+        }
+        NSCalendarUnit u = DarlingMatchUnits[mismatch];
+        NSInteger have = [cur valueForComponent:u];
+        NSDate *next = nil;
+        switch (u)
+        {
+            case NSCalendarUnitEra:
+                return nil;
+            case NSCalendarUnitYear:
+                if (want[mismatch] < have)
+                    return nil;
+                next = [self _darlingDateBySettingUnit:u value:want[mismatch] ofDate:cand];
+                break;
+            case NSCalendarUnitWeekday:
+            {
+                NSDate *dayStart = nil;
+                [self rangeOfUnit:NSCalendarUnitDay startDate:&dayStart interval:NULL forDate:cand];
+                next = [self dateByAddingUnit:NSCalendarUnitDay value:((want[mismatch] - have + 7) % 7) toDate:dayStart options:0];
+                break;
+            }
+            case NSCalendarUnitNanosecond:
+            {
+                NSDate *secStart = nil;
+                [self rangeOfUnit:NSCalendarUnitSecond startDate:&secStart interval:NULL forDate:cand];
+                next = [secStart dateByAddingTimeInterval:(NSTimeInterval)want[mismatch] / 1e9];
+                if ([next compare:cand] != NSOrderedDescending)
+                    next = [[self dateByAddingUnit:NSCalendarUnitSecond value:1 toDate:secStart options:0] dateByAddingTimeInterval:(NSTimeInterval)want[mismatch] / 1e9];
+                break;
+            }
+            default:
+            {
+                // Set the unit in the interval the candidate is in; when that is not after the candidate, or the unit
+                // did not take the value (a nonexistent time, or a day number the month lacks), move to the next
+                // interval of the parent unit and set it there.
+                next = [self _darlingDateBySettingUnit:u value:want[mismatch] ofDate:cand];
+                BOOL took = next && [self component:u fromDate:next] == want[mismatch];
+                if (!next || !took || [next compare:cand] != NSOrderedDescending)
+                {
+                    NSCalendarUnit parent = parentOf[mismatch];
+                    NSDate *parentStart = nil;
+                    [self rangeOfUnit:parent startDate:&parentStart interval:NULL forDate:cand];
+                    NSDate *following = [self dateByAddingUnit:parent value:1 toDate:parentStart options:0];
+                    next = [self _darlingDateBySettingUnit:u value:want[mismatch] ofDate:following];
+                    if (next && [self component:u fromDate:next] != want[mismatch])
+                        next = following; // does not exist here; try again from the start of the following interval
+                }
+                // A time of day that occurs twice (the end of daylight saving time) can be resolved to the earlier
+                // occurrence by -dateFromComponents:, which is not after the candidate: step through absolute time, one
+                // interval of the unit at a time, to the next point where the unit has the value.
+                if ((u == NSCalendarUnitHour || u == NSCalendarUnitMinute || u == NSCalendarUnitSecond) && (!next || [next compare:cand] != NSOrderedDescending))
+                {
+                    NSDate *probe = cand;
+                    next = nil;
+                    for (int k = 0; k < 200 && !next; k++)
+                    {
+                        NSDate *unitStart = nil;
+                        NSTimeInterval length = 0;
+                        if (![self rangeOfUnit:u startDate:&unitStart interval:&length forDate:probe])
+                            break;
+                        probe = [unitStart dateByAddingTimeInterval:length];
+                        if ([self component:u fromDate:probe] == want[mismatch])
+                            next = probe;
+                    }
+                }
+                break;
+            }
+        }
+        if (!next || [next compare:cand] != NSOrderedDescending)
+            return nil;
+        cand = next;
+    }
+    if (strict)
+        return nil;
+    // No exact match inside the bound: let the calendar resolve the components itself (the next existing time).
+    NSDateComponents *resolve = [self components:DarlingDateFieldUnits fromDate:date];
+    for (size_t i = 0; i < DARLING_MATCH_UNIT_COUNT; i++)
+        if (set[i] && DarlingMatchUnits[i] != NSCalendarUnitWeekday)
+            [resolve setValue:want[i] forComponent:DarlingMatchUnits[i]];
+    NSDate *r = [self dateFromComponents:resolve];
+    return (r && [r compare:date] == NSOrderedDescending) ? r : nil;
+}
+
+@end
