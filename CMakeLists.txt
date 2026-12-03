@@ -33,6 +33,7 @@ set(foundation_sources
 	src/_DebugUtils.m
 	src/NSAppleScript.m
 	src/NSKeyValueCodingValidation.m
+	src/NSObjectScriptKeyValueCoding.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
