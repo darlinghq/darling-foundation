@@ -292,6 +292,7 @@ set(foundation_sources
 	src/NSCFType.m
 	src/NSListFormatter.m
 	src/NSRelativeDateTimeFormatter.m
+	src/NSPersonNameComponentsFormatter.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
