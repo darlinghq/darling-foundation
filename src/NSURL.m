@@ -435,6 +435,11 @@ OBJC_PROTOCOL_IMPL_PUSH
         }
         relative = [coder decodeObject];
     }
+    if (![relative isKindOfClass:[NSString class]] || (base != nil && ![base isKindOfClass:[NSURL class]]))
+    {
+        [self release];
+        return nil;
+    }
     return [self initWithString:relative relativeToURL:base];
 }
 

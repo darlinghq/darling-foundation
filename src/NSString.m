@@ -2769,6 +2769,14 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
             out[outPos++] = '\\';
             out[outPos++] = '"';
         }
+        else if (c == '\\' || (c >= 0x07 && c <= 0x0c))
+        {
+            // The escapes macOS writes (checked on macOS 26.7.3 and 10.14.4): backslash, bell, backspace, tab, newline,
+            // vertical tab and form feed. Other ASCII characters, including carriage return, are copied.
+            static const char escaped[] = "abtnvf";
+            out[outPos++] = '\\';
+            out[outPos++] = (c == '\\') ? '\\' : escaped[c - 0x07];
+        }
         else if (c < 0x80)
         {
             out[outPos++] = c;
@@ -2780,10 +2788,9 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
             out[outPos++] = '\\';
             out[outPos++] = 'U';
 
-            unichar c = c;
-            out[outPos++] = hex[(c >> 24) & 0xf];
-            out[outPos++] = hex[(c >> 16) & 0xf];
+            out[outPos++] = hex[(c >> 12) & 0xf];
             out[outPos++] = hex[(c >> 8) & 0xf];
+            out[outPos++] = hex[(c >> 4) & 0xf];
             out[outPos++] = hex[c & 0xf];
         }
     }
