@@ -561,6 +561,7 @@ CFNumberRef _NSXPCSerializationNumberForObject(
                 object
             );
             number = CFNumberCreate(NULL, kCFNumberFloat32Type, &value);
+            break;
         }
 
     case NSXPC_FLOAT64:
@@ -570,6 +571,7 @@ CFNumberRef _NSXPCSerializationNumberForObject(
                 object
             );
             number = CFNumberCreate(NULL, kCFNumberFloat64Type, &value);
+            break;
         }
 
     default:  // NSXPC_INTEGER | length
@@ -937,7 +939,7 @@ Boolean _NSXPCSerializationCreateObjectInDictionaryForGenericKey(
         const struct NSXPCObject *aKey,
         const struct NSXPCObject *aValue
     ) {
-        if (_NSXPCSerializationNullForObject(deserializer, aValue)) {
+        if (_NSXPCSerializationNullForObject(deserializer, aKey)) {
             if (currentIndex == key) {
                 *value = *aValue;
                 found = true;
