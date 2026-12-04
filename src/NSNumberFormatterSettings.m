@@ -85,46 +85,46 @@ static NSDictionary *DarlingFirstAttributes(NSAttributedString *string)
 
 - (id)roundingBehavior
 {
-    return _attributes[@"roundingBehavior"] ?: [NSDecimalNumberHandler defaultDecimalNumberHandler];
+    return [_attributes objectForKey:@"roundingBehavior"] ?: [NSDecimalNumberHandler defaultDecimalNumberHandler];
 }
 
 - (void)setRoundingBehavior:(id)behavior
 {
     if (behavior)
-        _attributes[@"roundingBehavior"] = behavior;
+        [_attributes setObject:behavior forKeyedSubscript:@"roundingBehavior"];
     else
         [_attributes removeObjectForKey:@"roundingBehavior"];
 }
 
 - (NSFormattingContext)formattingContext
 {
-    return (NSFormattingContext)[_attributes[@"formattingContext"] integerValue];
+    return (NSFormattingContext)[[_attributes objectForKey:@"formattingContext"] integerValue];
 }
 
 - (void)setFormattingContext:(NSFormattingContext)context
 {
-    _attributes[@"formattingContext"] = @(context);
+    [_attributes setObject:[NSNumber numberWithInt:context] forKeyedSubscript:@"formattingContext"];
 }
 
 - (BOOL)isPartialStringValidationEnabled
 {
-    return [_attributes[@"partialStringValidationEnabled"] boolValue];
+    return [[_attributes objectForKey:@"partialStringValidationEnabled"] boolValue];
 }
 
 - (void)setPartialStringValidationEnabled:(BOOL)enabled
 {
-    _attributes[@"partialStringValidationEnabled"] = @(enabled);
+    [_attributes setObject:[NSNumber numberWithBool:enabled] forKeyedSubscript:@"partialStringValidationEnabled"];
 }
 
 - (NSUInteger)minimumGroupingDigits
 {
-    NSNumber *digits = _attributes[@"minimumGroupingDigits"];
+    NSNumber *digits = [_attributes objectForKey:@"minimumGroupingDigits"];
     return digits ? [digits unsignedIntegerValue] : 1;
 }
 
 - (void)setMinimumGroupingDigits:(NSUInteger)digits
 {
-    _attributes[@"minimumGroupingDigits"] = @(digits);
+    [_attributes setObject:[NSNumber numberWithUnsignedInteger:digits] forKeyedSubscript:@"minimumGroupingDigits"];
 }
 
 @end

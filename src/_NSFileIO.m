@@ -40,7 +40,7 @@ void *_NSReadBytesFromFile(NSString *path, NSDataReadingOptions readOptionsMask,
         if (err != NULL)
         {
             *err = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError
-                                   userInfo:@{NSFilePathErrorKey: path ?: @""}];
+                                   userInfo:[NSDictionary dictionaryWithObjects:(id[]){ path ?: @"" } forKeys:(id[]){ NSFilePathErrorKey } count:1]];
         }
         return NULL;
     }
@@ -188,7 +188,7 @@ BOOL _NSWriteBytesToFile(NSData *data, id pathOrURL, NSDataWritingOptions option
             if (errorPtr != NULL)
             {
                 *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnsupportedSchemeError
-                    userInfo:@{ NSURLErrorKey: pathOrURL }];
+                    userInfo:[NSDictionary dictionaryWithObjects:(id[]){ pathOrURL } forKeys:(id[]){ NSURLErrorKey } count:1]];
             }
             return NO;
         }
@@ -233,7 +233,7 @@ BOOL _NSWriteBytesToFile(NSData *data, id pathOrURL, NSDataWritingOptions option
             // macOS 10.14.4 and 26.7.3 (tier 2). Test: tests/nsfilemanager-cocoa-errors.m,
             // "atomic write into an unwritable folder carries the Folder variant".
             NSDictionary *extra = (atomic && (openErrno == ENOENT || openErrno == EACCES))
-                ? @{ @"NSUserStringVariant": @"Folder" } : nil;
+                ? [NSDictionary dictionaryWithObjects:(id[]){ @"Folder" } forKeys:(id[]){ @"NSUserStringVariant" } count:1] : nil;
             *errorPtr = _NSFileErrorWithErrno(openErrno, dest, NO, extra);
         }
         return NO;

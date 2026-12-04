@@ -34,7 +34,9 @@ typedef NSString *NSNotificationName NS_EXTENSIBLE_STRING_ENUM;
 - (void)removeObserver:(id _Nonnull)observer;
 - (void)removeObserver:(id _Nonnull)observer name:(NSNotificationName _Nullable)aName object:(id _Nullable)anObject;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (id <NSObject> _Nonnull)addObserverForName:(NSNotificationName _Nullable)name object:(id _Nullable)obj queue:(NSOperationQueue * _Nullable)queue usingBlock:(void (^ _Nonnull)(NSNotification * _Nonnull note))block NS_AVAILABLE(10_6, 4_0);
+#endif /* __BLOCKS__ */
 #endif
 
 @end

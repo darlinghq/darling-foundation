@@ -1,3 +1,4 @@
+#if !DARLING_NO_LIBDISPATCH /* xpc and its connections need Blocks and libdispatch */
 /*
   This file is part of Darling.
 
@@ -23,9 +24,14 @@
 
 @required
 - (id) remoteObjectProxy;
+#if __BLOCKS__
 - (id) remoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler;
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 @optional
 - (id) synchronousRemoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler;
+#endif /* __BLOCKS__ */
 
 @end
+#endif /* !DARLING_NO_LIBDISPATCH */

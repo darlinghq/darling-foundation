@@ -6,8 +6,11 @@
 //
 
 #import "NSCompoundPredicateOperator.h"
+#include "CFOnce.h"
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <Foundation/NSCompoundPredicate.h>
 
 @implementation NSCompoundPredicateOperator
@@ -15,30 +18,30 @@
 + (NSCompoundPredicateOperator *)notPredicateOperator
 {
     static NSCompoundPredicateOperator *notPO;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         notPO = [[NSCompoundPredicateOperator alloc] initWithOperatorType:(NSPredicateOperatorType)NSNotPredicateType];
-    });
+    CF_ONCE_END(once);
     return notPO;
 }
 
 + (NSCompoundPredicateOperator *)orPredicateOperator
 {
     static NSCompoundPredicateOperator *orPO;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         orPO = [[NSCompoundPredicateOperator alloc] initWithOperatorType:(NSPredicateOperatorType)NSOrPredicateType];
-    });
+    CF_ONCE_END(once);
     return orPO;
 }
 
 + (NSCompoundPredicateOperator *)andPredicateOperator
 {
     static NSCompoundPredicateOperator *andPO;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         andPO = [[NSCompoundPredicateOperator alloc] initWithOperatorType:(NSPredicateOperatorType)NSAndPredicateType];
-    });
+    CF_ONCE_END(once);
     return andPO;
 }
 

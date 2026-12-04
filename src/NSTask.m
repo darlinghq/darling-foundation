@@ -13,10 +13,15 @@
 #import <Foundation/NSNotificationCenter.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSProcessInfo.h>
+#import <Foundation/NSThread.h>
 
 #import <CoreFoundation/CFRunLoop.h>
 
+#if !DARLING_NO_LIBDISPATCH
+#if __BLOCKS__
 #import <dispatch/dispatch.h>
+#endif
+#endif
 
 #include <spawn.h>
 #include <stdlib.h>
@@ -25,7 +30,15 @@
 #include <stdio.h>
 #include <sys/wait.h>
 #include <signal.h>
+#if __BLOCKS__
 #include <os/log.h>
+#else
+// Mac OS X 10.5 has no os_log: the debug messages are not written
+typedef void *os_log_t;
+#define os_log_create(subsystem, category) ((os_log_t)0)
+#define os_log_debug(log, ...) ((void)(log))
+#define os_log_info(log, ...) ((void)(log))
+#endif
 #include <pthread/private.h>
 
 #import "NSObjectInternal.h"
@@ -68,10 +81,10 @@ static const char** dupStringArray(const char** array, size_t length) {
 
 static os_log_t nstask_get_log(void) {
 	static os_log_t logger = NULL;
-	static dispatch_once_t token;
-	dispatch_once(&token, ^{
+	static __CFOnceToken token;
+	CF_ONCE_BEGIN(token)
 		logger = os_log_create("org.darlinghq.Foundation", "NSTask");
-	});
+	CF_ONCE_END(token);
 	return logger;
 };
 
@@ -79,12 +92,16 @@ static os_log_t nstask_get_log(void) {
 	NSMutableDictionary* _launchInfo;
 	pid_t _pid;
 	NSQualityOfService _qos;
+#if __BLOCKS__
 	void (^_terminationHandler)(NSTask*);
+#endif
 	NSTaskTerminationReason _reason;
 	int _code;
 	NSInteger _suspensionCount;
 	BOOL _launched;
+#if __BLOCKS__
 	dispatch_source_t _monitor;
+#endif
 	CFRunLoopSourceRef _waiter;
 	NSMutableArray* _waitingLoops;
 }
@@ -95,11 +112,46 @@ static os_log_t nstask_get_log(void) {
 
 @implementation NSConcreteTask
 
+#if !__BLOCKS__
+// The work that the dispatch source of the Block configuration does when the process exits
+- (void)_waitForProcessExit
+{
+	NS_AUTORELEASEPOOL_BEGIN
+		int status = 0;
+
+		waitpid(_pid, &status, 0);
+
+		@synchronized(self) {
+			_code = WEXITSTATUS(status);
+			_reason = WIFSIGNALED(status) ? NSTaskTerminationReasonUncaughtSignal : NSTaskTerminationReasonExit;
+
+			[[NSNotificationCenter defaultCenter] postNotificationName: NSTaskDidTerminateNotification object: self];
+
+			// stop everyone that was waiting
+			for (id runloop in _waitingLoops) {
+				CFRunLoopRemoveSource((CFRunLoopRef)runloop, _waiter, kCFRunLoopDefaultMode);
+				CFRunLoopWakeUp((CFRunLoopRef)runloop);
+				CFRunLoopStop((CFRunLoopRef)runloop);
+			}
+			[_waitingLoops removeAllObjects];
+
+			CFRunLoopSourceInvalidate(_waiter);
+		}
+	NS_AUTORELEASEPOOL_END
+	[self release];
+}
+#endif
+
+
 - (void)dealloc
 {
 	[_launchInfo release];
+#if __BLOCKS__
 	[_terminationHandler release];
+#endif
+#if __BLOCKS__
 	[_monitor release];
+#endif
 	if (_waiter != NULL) {
 		CFRelease(_waiter);
 	}
@@ -110,7 +162,7 @@ static os_log_t nstask_get_log(void) {
 - (id)_getInfoForKey: (NSString*)key
 {
 	@synchronized(self) {
-		id val = _launchInfo[key];
+		id val = [_launchInfo objectForKey:key];
 		if ([val respondsToSelector: @selector(copyWithZone:)]) {
 			return [val copy];
 		}
@@ -127,7 +179,7 @@ static os_log_t nstask_get_log(void) {
 		if (copy) {
 			info = [info copy];
 		}
-		_launchInfo[key] = info;
+		[_launchInfo setObject:info forKeyedSubscript:key];
 	}
 }
 
@@ -219,17 +271,25 @@ static os_log_t nstask_get_log(void) {
 	}
 }
 
+#if __BLOCKS__
+#if __BLOCKS__
 - (void(^)(NSTask*))terminationHandler
 {
 	return [[_terminationHandler retain] autorelease];
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
+#if __BLOCKS__
 - (void)setTerminationHandler: (void(^)(NSTask*))terminationHandler
 {
 	void (^oldHandler)(NSTask*) = _terminationHandler;
 	_terminationHandler = [terminationHandler copy];
 	[oldHandler release];
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
 - (NSQualityOfService)qualityOfService
 {
@@ -364,7 +424,7 @@ static void waiterCallback(void* info) {
 {
 	@synchronized(self) {
 		NSMutableDictionary* oldInfo = nil;
-		BOOL useErrors = ((NSNumber*)info[kErrs]).boolValue;
+		BOOL useErrors = ((NSNumber*)[info objectForKey:kErrs]).boolValue;
 		NSString* execPath = nil;
 		NSString* cwd = nil;
 		NSArray<NSString*>* args = nil;
@@ -407,14 +467,14 @@ static void waiterCallback(void* info) {
 		_launchInfo = [info mutableCopy];
 		[oldInfo release];
 
-		execPath = ((NSString*)info[kExec]).stringByStandardizingPath;
-		cwd = ((NSString*)info[kCWD]).stringByStandardizingPath;
-		args = info[kArgs];
-		env = info[kEnv];
-		stdin = info[kStdin];
-		stdout = info[kStdout];
-		stderrHandle = info[kStderr];
-		setProcessGroup = !((NSNumber*)info[kNoProcGroup]).boolValue;
+		execPath = ((NSString*)[info objectForKey:kExec]).stringByStandardizingPath;
+		cwd = ((NSString*)[info objectForKey:kCWD]).stringByStandardizingPath;
+		args = [info objectForKey:kArgs];
+		env = [info objectForKey:kEnv];
+		stdin = [info objectForKey:kStdin];
+		stdout = [info objectForKey:kStdout];
+		stderrHandle = [info objectForKey:kStderr];
+		setProcessGroup = !((NSNumber*)[info objectForKey:kNoProcGroup]).boolValue;
 
 		if ([stdin isKindOfClass: [NSPipe class]]) {
 			stdin = [(NSPipe*)stdin fileHandleForReading];
@@ -434,9 +494,7 @@ static void waiterCallback(void* info) {
 				if (outError) {
 					NSDictionary* info = nil;
 					if (execPath) {
-						info = @{
-							NSFilePathErrorKey: execPath,
-						};
+						info = [NSDictionary dictionaryWithObjects:(id[]){ execPath } forKeys:(id[]){ NSFilePathErrorKey } count:1];
 					}
 					*outError = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileNoSuchFileError userInfo: info];
 				}
@@ -450,9 +508,7 @@ static void waiterCallback(void* info) {
 		if (cwd && ![[NSFileManager defaultManager] fileExistsAtPath: cwd]) {
 			if (useErrors) {
 				if (outError) {
-					*outError = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileNoSuchFileError userInfo: @{
-						NSFilePathErrorKey: cwd,
-					}];
+					*outError = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileNoSuchFileError userInfo: [NSDictionary dictionaryWithObjects:(id[]){ cwd } forKeys:(id[]){ NSFilePathErrorKey } count:1]];
 				}
 			} else {
 				[NSException raise: NSInvalidArgumentException format: @"Working directory cannot be accessed (permissions/existence error)"];
@@ -503,7 +559,7 @@ static void waiterCallback(void* info) {
 			size_t index = 0;
 			for (NSString* key in env) {
 				// ditto
-				cEnv[index++] = [NSString stringWithFormat: @"%@=%@", key, env[key]].fileSystemRepresentation;
+				cEnv[index++] = [[NSString stringWithFormat: @"%@=%@", key, [env objectForKey:key]] fileSystemRepresentation];
 			}
 			cEnv[index] = NULL;
 		} else {
@@ -583,13 +639,13 @@ static void waiterCallback(void* info) {
 		// so that readDataToEndOfFile gets EOF when the child terminates.
 		// If the caller supplied an NSFileHandle (including standard I/O singletons),
 		// do not close it — caller retains ownership.
-		if ([info[kStdin] isKindOfClass: [NSPipe class]]) {
+		if ([[info objectForKey:kStdin] isKindOfClass: [NSPipe class]]) {
 			[stdin closeFile];
 		}
-		if ([info[kStdout] isKindOfClass: [NSPipe class]]) {
+		if ([[info objectForKey:kStdout] isKindOfClass: [NSPipe class]]) {
 			[stdout closeFile];
 		}
-		if ([info[kStderr] isKindOfClass: [NSPipe class]]) {
+		if ([[info objectForKey:kStderr] isKindOfClass: [NSPipe class]]) {
 			[stderrHandle closeFile];
 		}
 
@@ -622,6 +678,7 @@ static void waiterCallback(void* info) {
 		_waiter = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &waiterContext);
 
 		// the monitor is used to actually monitor the state of the process and get notified by the system when it exits
+#if __BLOCKS__
 		_monitor = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, _pid, DISPATCH_PROC_EXIT, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
 
 		dispatch_source_set_event_handler(_monitor, ^{
@@ -662,6 +719,11 @@ static void waiterCallback(void* info) {
 		});
 
 		dispatch_resume(_monitor);
+#else
+		// without libdispatch the exit of the process is waited for by a thread of its own
+		[self retain];
+		[NSThread detachNewThreadSelector: @selector(_waitForProcessExit) toTarget: self withObject: nil];
+#endif /* __BLOCKS__ */
 
 		return YES;
 	}
@@ -671,7 +733,7 @@ static void waiterCallback(void* info) {
 {
 	@synchronized(self) {
 		NSMutableDictionary* dict = [_launchInfo mutableCopy];
-		dict[kErrs] = [NSNumber numberWithBool: YES];
+		[dict setObject:[NSNumber numberWithBool: YES] forKey:kErrs];
 		return [self launchWithDictionary: dict error: error];
 	}
 }
@@ -696,6 +758,7 @@ static void waiterCallback(void* info) {
 	return NSAllocateObject(class, 0, zone);
 }
 
+#if __BLOCKS__
 + (NSTask*)launchedTaskWithExecutableURL: (NSURL*)executableURL arguments: (NSArray<NSString*>*)arguments error: (out NSError**)error terminationHandler: (void (^)(NSTask*))terminationHandler
 {
 	NSTask* task = [[[NSTask alloc] init] autorelease];
@@ -710,6 +773,7 @@ static void waiterCallback(void* info) {
 
 	return task;
 }
+#endif /* __BLOCKS__ */
 
 + (NSTask*)launchedTaskWithLaunchPath: (NSString*)launchPath arguments: (NSArray<NSString*>*)arguments
 {
@@ -882,16 +946,24 @@ static void waiterCallback(void* info) {
 	return 0;
 }
 
+#if __BLOCKS__
+#if __BLOCKS__
 - (void(^)(NSTask*))terminationHandler
 {
 	NSRequestConcreteImplementation();
 	return nil;
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
+#if __BLOCKS__
 - (void)setTerminationHandler: (void(^)(NSTask*))terminationHandler
 {
 	NSRequestConcreteImplementation();
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
 - (NSQualityOfService)qualityOfService
 {

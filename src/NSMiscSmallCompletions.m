@@ -168,7 +168,7 @@ static BOOL DarlingIsAlphaScriptSubtag(NSString *subtag)
     NSString *script = nil;
     for (NSUInteger i = 1; i < [parts count]; i++)
     {
-        NSString *part = parts[i];
+        NSString *part = [parts objectAtIndex:i];
         if (DarlingIsAlphaScriptSubtag(part))
         {
             script = [NSString stringWithFormat:@"%@%@", [[part substringToIndex:1] uppercaseString], [[part substringFromIndex:1] lowercaseString]];
@@ -177,15 +177,10 @@ static BOOL DarlingIsAlphaScriptSubtag(NSString *subtag)
     }
     if (script == nil)
     {
-        NSDictionary *scripts = @{@"ru": @"Cyrl", @"uk": @"Cyrl", @"bg": @"Cyrl", @"mk": @"Cyrl", @"be": @"Cyrl", @"kk": @"Cyrl",
-            @"ar": @"Arab", @"fa": @"Arab", @"ur": @"Arab", @"ps": @"Arab", @"pa": @"Arab", @"sd": @"Arab",
-            @"he": @"Hebr", @"iw": @"Hebr", @"el": @"Grek", @"zh": @"Hans", @"ja": @"Jpan", @"ko": @"Kore",
-            @"hi": @"Deva", @"mr": @"Deva", @"ne": @"Deva", @"th": @"Thai", @"bn": @"Beng", @"ta": @"Taml", @"te": @"Telu",
-            @"kn": @"Knda", @"ml": @"Mlym", @"gu": @"Gujr", @"or": @"Orya", @"si": @"Sinh", @"my": @"Mymr", @"km": @"Khmr",
-            @"lo": @"Laoo", @"ka": @"Geor", @"hy": @"Armn", @"am": @"Ethi", @"bo": @"Tibt"};
-        script = scripts[code] ?: @"Latn";
+        NSDictionary *scripts = [NSDictionary dictionaryWithObjects:(id[]){ @"Cyrl", @"Cyrl", @"Cyrl", @"Cyrl", @"Cyrl", @"Cyrl", @"Arab", @"Arab", @"Arab", @"Arab", @"Arab", @"Arab", @"Hebr", @"Hebr", @"Grek", @"Hans", @"Jpan", @"Kore", @"Deva", @"Deva", @"Deva", @"Thai", @"Beng", @"Taml", @"Telu", @"Knda", @"Mlym", @"Gujr", @"Orya", @"Sinh", @"Mymr", @"Khmr", @"Laoo", @"Geor", @"Armn", @"Ethi", @"Tibt" } forKeys:(id[]){ @"ru", @"uk", @"bg", @"mk", @"be", @"kk", @"ar", @"fa", @"ur", @"ps", @"pa", @"sd", @"he", @"iw", @"el", @"zh", @"ja", @"ko", @"hi", @"mr", @"ne", @"th", @"bn", @"ta", @"te", @"kn", @"ml", @"gu", @"or", @"si", @"my", @"km", @"lo", @"ka", @"hy", @"am", @"bo" } count:37];
+        script = [scripts objectForKey:code] ?: @"Latn";
     }
-    return [self orthographyWithDominantScript:script languageMap:@{script: @[language]}];
+    return [self orthographyWithDominantScript:script languageMap:[NSDictionary dictionaryWithObjects:(id[]){ [NSArray arrayWithObjects:(id[]){ language } count:1] } forKeys:(id[]){ script } count:1]];
 }
 
 @end
@@ -217,44 +212,56 @@ static BOOL DarlingIsAlphaScriptSubtag(NSString *subtag)
 // gets an NSFeatureUnsupportedError (the choice of error is an inference). Test: tests/nsmisc-small-completions.m
 static NSError *DarlingUnsupportedFileManagerFeature(NSString *what)
 {
-    return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"%@ is not supported.", what]}];
+    return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSString stringWithFormat:@"%@ is not supported.", what] } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }
 
+#if __BLOCKS__
 - (void)fetchLatestRemoteVersionOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSFileVersion *, NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"Fetching remote file versions"));
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)getFileProviderServicesForItemAtURL:(NSURL *)url completionHandler:(void (^)(NSDictionary *, NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"File provider services"));
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)pauseSyncForUbiquitousItemAtURL:(NSURL *)url completionHandler:(void (^)(NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(DarlingUnsupportedFileManagerFeature(@"Ubiquitous item sync"));
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)resumeSyncForUbiquitousItemAtURL:(NSURL *)url withBehavior:(NSFileManagerResumeSyncBehavior)behavior completionHandler:(void (^)(NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(DarlingUnsupportedFileManagerFeature(@"Ubiquitous item sync"));
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)uploadLocalVersionOfUbiquitousItemAtURL:(NSURL *)url withConflictResolutionPolicy:(NSFileManagerUploadLocalVersionConflictPolicy)policy completionHandler:(void (^)(NSFileVersion *, NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(nil, DarlingUnsupportedFileManagerFeature(@"Uploading ubiquitous item versions"));
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)unmountVolumeAtURL:(NSURL *)url options:(NSFileManagerUnmountOptions)mask completionHandler:(void (^)(NSError *))completionHandler
 {
     if (completionHandler)
         completionHandler(DarlingUnsupportedFileManagerFeature(@"Unmounting volumes"));
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -351,7 +358,7 @@ static void DarlingAppendPropertyList(id plist, NSMutableData *out)
 {
     if ([self decodingFailurePolicy] == NSDecodingFailurePolicyRaiseException)
     {
-        NSDictionary *info = error ? @{NSUnderlyingErrorKey: error} : nil;
+        NSDictionary *info = error ? [NSDictionary dictionaryWithObjects:(id[]){ error } forKeys:(id[]){ NSUnderlyingErrorKey } count:1] : nil;
         NSString *reason = [error localizedDescription] ?: @"Decoding failed.";
         @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:reason userInfo:info];
     }
@@ -365,7 +372,7 @@ static void DarlingAppendPropertyList(id plist, NSMutableData *out)
     void *bytes = [self decodeBytesWithReturnedLength:&actual];
     if (bytes != NULL && actual < length)
     {
-        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The decoded bytes are shorter than the minimum length."}]];
+        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The decoded bytes are shorter than the minimum length." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
         return NULL;
     }
     return bytes;
@@ -377,7 +384,7 @@ static void DarlingAppendPropertyList(id plist, NSMutableData *out)
     const uint8_t *bytes = [self decodeBytesForKey:key returnedLength:&actual];
     if (bytes != NULL && actual < length)
     {
-        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The decoded bytes are shorter than the minimum length."}]];
+        [self failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The decoded bytes are shorter than the minimum length." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
         return NULL;
     }
     return bytes;
@@ -409,6 +416,7 @@ static void DarlingAppendPropertyList(id plist, NSMutableData *out)
 // (it is exported from CFNetwork, which Foundation links, as NSNetServices relies on for the net service stream pair).
 extern void CFStreamCreateBoundPair(CFAllocatorRef alloc, CFReadStreamRef *readStream, CFWriteStreamRef *writeStream, CFIndex transferBufferSize);
 
+#if !defined(__ppc__) /* bound streams are Mac OS X 10.10 and later */
 + (void)getBoundStreamsWithBufferSize:(NSUInteger)bufferSize inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream
 {
     CFIndex clamped = (bufferSize > (NSUInteger)NSIntegerMax) ? NSIntegerMax : (CFIndex)bufferSize;
@@ -418,6 +426,7 @@ extern void CFStreamCreateBoundPair(CFAllocatorRef alloc, CFReadStreamRef *readS
     if (inputStream) *inputStream = [(NSInputStream *)read autorelease]; else if (read) CFRelease(read);
     if (outputStream) *outputStream = [(NSOutputStream *)write autorelease]; else if (write) CFRelease(write);
 }
+#endif
 
 + (void)getStreamsToHostWithName:(NSString *)hostname port:(NSInteger)port inputStream:(NSInputStream **)inputStream outputStream:(NSOutputStream **)outputStream
 {

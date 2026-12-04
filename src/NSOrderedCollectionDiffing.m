@@ -1,3 +1,4 @@
+#if !defined(__ppc__) /* WHOLE-FILE: ordered collection differences are Mac OS X 10.15 and later */
 /*
  This file is part of Darling.
 
@@ -31,6 +32,7 @@
 #import <stdlib.h>
 
 // Myers' O(ND) shortest edit script. `eq(i, j)` compares element i of the old sequence with element j of the new one.
+#if __BLOCKS__
 static void computeEdits(NSUInteger n, NSUInteger m, BOOL (^eq)(NSUInteger, NSUInteger), NSMutableIndexSet *removes, NSMutableIndexSet *inserts)
 {
     if (n == 0) { if (m) [inserts addIndexesInRange:NSMakeRange(0, m)]; return; }
@@ -66,7 +68,9 @@ static void computeEdits(NSUInteger n, NSUInteger m, BOOL (^eq)(NSUInteger, NSUI
     free(trace);
     free(v);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static NSOrderedCollectionDifference *makeDifference(NSArray *oldObjects, NSArray *newObjects, NSOrderedCollectionDifferenceCalculationOptions options, BOOL (^test)(id, id))
 {
     NSMutableIndexSet *removes = [NSMutableIndexSet indexSet], *inserts = [NSMutableIndexSet indexSet];
@@ -85,8 +89,8 @@ static NSOrderedCollectionDifference *makeDifference(NSArray *oldObjects, NSArra
         assoc = [NSMutableDictionary dictionary];
         NSArray *rl = nil, *il = nil;
         NSMutableArray *r = [NSMutableArray array], *i2 = [NSMutableArray array];
-        for (NSUInteger i = [removes firstIndex]; i != NSNotFound; i = [removes indexGreaterThanIndex:i]) [r addObject:@(i)];
-        for (NSUInteger i = [inserts firstIndex]; i != NSNotFound; i = [inserts indexGreaterThanIndex:i]) [i2 addObject:@(i)];
+        for (NSUInteger i = [removes firstIndex]; i != NSNotFound; i = [removes indexGreaterThanIndex:i]) [r addObject:[NSNumber numberWithUnsignedLong:i]];
+        for (NSUInteger i = [inserts firstIndex]; i != NSNotFound; i = [inserts indexGreaterThanIndex:i]) [i2 addObject:[NSNumber numberWithUnsignedLong:i]];
         rl = r; il = i2;
         for (NSNumber *ri in rl) {
             id a = oldObjects[[ri unsignedIntegerValue]];
@@ -108,15 +112,16 @@ static NSOrderedCollectionDifference *makeDifference(NSArray *oldObjects, NSArra
     NSMutableDictionary *back = [NSMutableDictionary dictionary];
     [assoc enumerateKeysAndObjectsUsingBlock:^(NSNumber *k, NSNumber *val, BOOL *stop) { back[val] = k; }];
     for (NSUInteger i = [removes firstIndex]; i != NSNotFound; i = [removes indexGreaterThanIndex:i]) {
-        NSNumber *a = assoc[@(i)];
+        NSNumber *a = assoc[[NSNumber numberWithUnsignedLong:i]];
         [changes addObject:[NSOrderedCollectionChange changeWithObject:omitOld ? nil : oldObjects[i] type:NSCollectionChangeRemove index:i associatedIndex:a ? [a unsignedIntegerValue] : NSNotFound]];
     }
     for (NSUInteger i = [inserts firstIndex]; i != NSNotFound; i = [inserts indexGreaterThanIndex:i]) {
-        NSNumber *a = back[@(i)];
+        NSNumber *a = back[[NSNumber numberWithUnsignedLong:i]];
         [changes addObject:[NSOrderedCollectionChange changeWithObject:omitNew ? nil : newObjects[i] type:NSCollectionChangeInsert index:i associatedIndex:a ? [a unsignedIntegerValue] : NSNotFound]];
     }
     return [[[NSOrderedCollectionDifference alloc] initWithChanges:changes] autorelease];
 }
+#endif /* __BLOCKS__ */
 
 // Applies the removals in descending index order, then the insertions in ascending order. Returns nil with *reason set when the
 // difference does not fit the collection.
@@ -149,11 +154,13 @@ static NSMutableArray *applyToArray(NSArray *source, NSOrderedCollectionDifferen
 
 @implementation NSArray (NSArrayDiffing)
 
+#if __BLOCKS__
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options usingEquivalenceTest:(BOOL (NS_NOESCAPE ^)(id, id))block
 {
     if (!other) [NSException raise:NSInvalidArgumentException format:@"*** -[NSArray differenceFromArray:]: nil array"];
     return makeDifference(other, self, options, block);
 }
+#endif /* __BLOCKS__ */
 
 - (NSOrderedCollectionDifference *)differenceFromArray:(NSArray *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
 {
@@ -188,11 +195,13 @@ static NSMutableArray *applyToArray(NSArray *source, NSOrderedCollectionDifferen
 
 @implementation NSOrderedSet (NSOrderedSetDiffing)
 
+#if __BLOCKS__
 - (NSOrderedCollectionDifference *)differenceFromOrderedSet:(NSOrderedSet *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options usingEquivalenceTest:(BOOL (NS_NOESCAPE ^)(id, id))block
 {
     if (!other) [NSException raise:NSInvalidArgumentException format:@"*** -[NSOrderedSet differenceFromOrderedSet:]: nil ordered set"];
     return makeDifference([other array], [self array], options, block);
 }
+#endif /* __BLOCKS__ */
 
 - (NSOrderedCollectionDifference *)differenceFromOrderedSet:(NSOrderedSet *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options
 {
@@ -234,3 +243,4 @@ static NSOrderedSet *applyToSet(NSOrderedSet *source, NSOrderedCollectionDiffere
 }
 
 @end
+#endif /* !__ppc__ */

@@ -55,7 +55,7 @@
         _components = [components mutableCopy];
         NSError *error = nil;
         _root = [NSPropertyListSerialization
-                    propertyListWithData: _components[0]
+                    propertyListWithData: [_components objectAtIndex:0]
                                  options: 0
                                   format: NULL
                                    error: &error
@@ -136,13 +136,13 @@ static void putValue(NSKeyedPortCoder *self, id object, NSString *key) {
     ContainerType topContainer = [self->_containerStack lastObject];
     if (key != nil) {
         // Easy case: just put it there.
-        topContainer[key] = object;
+        [topContainer setObject:object forKeyedSubscript:key];
     } else {
         // All objects that lack a key are stored in a special array.
-        NSMutableArray *unkeyedObjects = topContainer[unkeyedObjectsKey];
+        NSMutableArray *unkeyedObjects = [topContainer objectForKeyedSubscript:unkeyedObjectsKey];
         if (unkeyedObjects == nil) {
             unkeyedObjects = [NSMutableArray arrayWithCapacity: 1];
-            topContainer[unkeyedObjectsKey] = unkeyedObjects;
+            [topContainer setObject:unkeyedObjects forKeyedSubscript:unkeyedObjectsKey];
         }
         [unkeyedObjects addObject: object];
     }
@@ -153,11 +153,11 @@ static id readValue(NSKeyedPortCoder *self, NSString *key) {
     ContainerType topContainer = [self->_containerStack lastObject];
     if (key != nil) {
         // Easy case: just get it from there.
-        return topContainer[key];
+        return [topContainer objectForKeyedSubscript:key];
     } else {
         // All objects that lack a key are stored in a special array.
-        NSMutableArray *unkeyedObjects = topContainer[unkeyedObjectsKey];
-        return unkeyedObjects[self->_genericKey++];
+        NSMutableArray *unkeyedObjects = [topContainer objectForKeyedSubscript:unkeyedObjectsKey];
+        return [unkeyedObjects objectAtIndex:self->_genericKey++];
     }
 }
 
@@ -169,10 +169,10 @@ static void putOOLValue(NSKeyedPortCoder *self, id object, NSString *key) {
 
     // We encode the key and the index of the OOL object in a special dictionary.
     ContainerType topContainer = [self->_containerStack lastObject];
-    NSMutableDictionary *oolObjects = topContainer[oolKey];
+    NSMutableDictionary *oolObjects = [topContainer objectForKeyedSubscript:oolKey];
     if (oolObjects == nil) {
         oolObjects = [NSMutableDictionary dictionaryWithCapacity: 1];
-        topContainer[oolKey] = oolObjects;
+        [topContainer setObject:oolObjects forKeyedSubscript:oolKey];
     }
 
     // If the key is nil, we have to synthesize a key.
@@ -184,12 +184,12 @@ static void putOOLValue(NSKeyedPortCoder *self, id object, NSString *key) {
                         (unsigned long) self->_genericOOLKey++];
     }
 
-    oolObjects[key] = @(index);
+    [oolObjects setObject:[NSNumber numberWithUnsignedInteger:index] forKeyedSubscript:key];
 }
 
 static id readOOLValue(NSKeyedPortCoder *self, NSString *key) {
     ContainerType topContainer = [self->_containerStack lastObject];
-    NSMutableDictionary *oolObjects = topContainer[oolKey];
+    NSMutableDictionary *oolObjects = [topContainer objectForKeyedSubscript:oolKey];
 
     // If the key is nil, we have to synthesize a key.
     if (key == nil) {
@@ -198,14 +198,14 @@ static id readOOLValue(NSKeyedPortCoder *self, NSString *key) {
                         (unsigned long) self->_genericOOLKey++];
     }
 
-    NSUInteger index = [oolObjects[key] integerValue];
+    NSUInteger index = [[oolObjects objectForKey:key] integerValue];
     if (index == 0) {
         // You're not supposed to reference the first component (it contains the
         // main data, not OOL objects), and if we get here, oolObjects was
         // likely nil in the first place...
         return nil;
     }
-    return self->_components[index];
+    return [self->_components objectAtIndex:index];
 }
 
 static void beginEncodingObject(NSKeyedPortCoder *self, NSString *key) {
@@ -220,7 +220,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeBool: (BOOL) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithBool:value], key);
 }
 
 - (BOOL) decodeBoolForKey: (NSString *) key {
@@ -228,7 +228,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeInt: (int) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithInt:value], key);
 }
 
 - (int) decodeIntForKey: (NSString *) key {
@@ -236,7 +236,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeInteger: (NSInteger) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithInteger:value], key);
 }
 
 - (NSInteger) decodeIntegerForKey: (NSString *) key {
@@ -244,7 +244,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeInt32: (int32_t) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithInt:value], key);
 }
 
 - (int32_t) decodeInt32ForKey: (NSString *) key {
@@ -252,7 +252,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeInt64: (int64_t) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithLongLong:value], key);
 }
 
 - (int64_t) decodeInt64ForKey: (NSString *) key {
@@ -260,7 +260,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeFloat: (float) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithFloat:value], key);
 }
 
 - (float) decodeFloatForKey: (NSString *) key {
@@ -268,7 +268,7 @@ static void endObject(NSKeyedPortCoder *self) {
 }
 
 - (void) encodeDouble: (double) value forKey: (NSString *) key {
-    putValue(self, @(value), key);
+    putValue(self, [NSNumber numberWithDouble:value], key);
 }
 
 - (double) decodeDoubleForKey: (NSString *) key {
@@ -332,45 +332,45 @@ static void endObject(NSKeyedPortCoder *self) {
         object = *(id *) addr;
         break;
     case _C_CHR:
-        object = @(*(char *) addr);
+        object = [NSNumber numberWithChar:*(char *) addr];
         break;
     case _C_UCHR:
-        object = @(*(unsigned char *) addr);
+        object = [NSNumber numberWithUnsignedChar:*(unsigned char *) addr];
         break;
     case _C_SHT:
-        object = @(*(short *) addr);
+        object = [NSNumber numberWithShort:*(short *) addr];
     case _C_USHT:
-        object = @(*(unsigned short *) addr);
+        object = [NSNumber numberWithUnsignedShort:*(unsigned short *) addr];
         break;
     case _C_BOOL:
         // Note: _C_BOOL actually represents a C _Bool, not a objc BOOL (which
         // is a _C_CHR), but a _C_BOOL gets encoded as a CFBoolean, so this is
         // what we do.
-        object = @(*(BOOL *) addr);
+        object = [NSNumber numberWithBool:*(BOOL *) addr];
         break;
     case _C_INT:
-        object = @(*(int *) addr);
+        object = [NSNumber numberWithInt:*(int *) addr];
         break;
     case _C_UINT:
-        object = @(*(unsigned int *) addr);
+        object = [NSNumber numberWithUnsignedInt:*(unsigned int *) addr];
         break;
     case _C_LNG:
-        object = @(*(long *) addr);
+        object = [NSNumber numberWithLong:*(long *) addr];
         break;
     case _C_ULNG:
-        object = @(*(unsigned long *) addr);
+        object = [NSNumber numberWithUnsignedLong:*(unsigned long *) addr];
         break;
     case _C_LNG_LNG:
-        object = @(*(long long *) addr);
+        object = [NSNumber numberWithLongLong:*(long long *) addr];
         break;
     case _C_ULNG_LNG:
-        object = @(*(unsigned long long *) addr);
+        object = [NSNumber numberWithUnsignedLongLong:*(unsigned long long *) addr];
         break;
     case _C_FLT:
-        object = @(*(float *) addr);
+        object = [NSNumber numberWithFloat:*(float *) addr];
         break;
     case _C_DBL:
-        object = @(*(double *) addr);
+        object = [NSNumber numberWithDouble:*(double *) addr];
         break;
     case _C_CHARPTR:
         {
@@ -382,7 +382,7 @@ static void endObject(NSKeyedPortCoder *self) {
         {
             SEL selector = *(SEL *) addr;
             if (selector) {
-                object = @(sel_getName(selector));
+                object = [NSString stringWithUTF8String:sel_getName(selector)];
             } else {
                 object = nil;
             }
@@ -434,8 +434,8 @@ static void endObject(NSKeyedPortCoder *self) {
             // would encode explicitly.
             Class class = *(Class *) addr;
             beginEncodingObject(self, nil);
-            putValue(self, @(class_getName(class)), classNameKey);
-            putValue(self, @YES, metaClassKey);
+            putValue(self, [NSString stringWithUTF8String:class_getName(class)], classNameKey);
+            putValue(self, [NSNumber numberWithBool:YES], metaClassKey);
             endObject(self);
             return;
         }
@@ -619,7 +619,7 @@ static void encodeObject(NSKeyedPortCoder *self, id object, BOOL isBycopy, BOOL 
     beginEncodingObject(self, key);
 
     if (object == nil) {
-        putValue(self, @YES, nilKey);
+        putValue(self, [NSNumber numberWithBool:YES], nilKey);
         goto out;
     }
 
@@ -628,8 +628,8 @@ static void encodeObject(NSKeyedPortCoder *self, id object, BOOL isBycopy, BOOL 
     // Apple's version appears to do.
     Class class = [object class];
     if (class_isMetaClass(class)) {
-        putValue(self, @(class_getName(object)), classNameKey);
-        putValue(self, @YES, metaClassKey);
+        putValue(self, [NSString stringWithUTF8String:class_getName(object)], classNameKey);
+        putValue(self, [NSNumber numberWithBool:YES], metaClassKey);
         goto out;
     }
 
@@ -646,7 +646,7 @@ static void encodeObject(NSKeyedPortCoder *self, id object, BOOL isBycopy, BOOL 
     }
 
     // Save the class name...
-    putValue(self, @(class_getName(class)), classNameKey);
+    putValue(self, [NSString stringWithUTF8String:class_getName(class)], classNameKey);
 
     // Now, ask the object to encode itself.
     // Treat NSInvocation specially, because it doesn't support NSCoding;
@@ -748,7 +748,7 @@ out:
             [invocation getArgument: &ptr atIndex: index];
             // Record whether the pointer is NULL or not.
             BOOL isNull = ptr == NULL;
-            [pointersAreNull addObject: @(isNull)];
+            [pointersAreNull addObject: [NSNumber numberWithBool:isNull]];
             // Only encode the pointee if the pointer is not NULL and
             // is not out-only.
             if (ptr != NULL && !hasQualifier(arg->type, type, 'o')) {
@@ -805,7 +805,7 @@ out:
                 // There's nothing for us to decode.
                 continue;
             }
-            BOOL isNull = [pointersAreNull[index - 2] boolValue];
+            BOOL isNull = [[pointersAreNull objectAtIndex:index - 2] boolValue];
             void *ptr = NULL;
             // Only decode the pointee value is the pointer was not NULL
             // and was not out-only.
@@ -869,7 +869,7 @@ out:
         [invocation getArgument: &ptr atIndex: index];
         // Record whether the pointer is NULL or not.
         BOOL isNull = ptr == NULL;
-        [pointersAreNull addObject: @(isNull)];
+        [pointersAreNull addObject: [NSNumber numberWithBool:isNull]];
         // Only encode the pointee if the pointer was not NULL and
         // is not in-only.
         if (ptr != NULL && !hasQualifier(arg->type, type, 'n')) {
@@ -950,7 +950,7 @@ out:
         [invocation getArgument: &ptr atIndex: index];
         // Only decode the pointee if the pointer was not NULL and
         // is not in-only.
-        BOOL isNull = [pointersAreNull[index - 2] boolValue];
+        BOOL isNull = [[pointersAreNull objectAtIndex:index - 2] boolValue];
         NSAssert(isNull == (ptr == NULL), @"nullness mismatch");
         if (!isNull && !hasQualifier(arg->type, type, 'n')) {
             [self decodeValueOfObjCType: type + 1 at: ptr];
@@ -974,7 +974,7 @@ out:
                         format: @"Failed to serialize port coder data: %@", error];
         }
 
-        _components[0] = data;
+        [_components setObject:data atIndexedSubscript:0];
         _finished = YES;
     }
 

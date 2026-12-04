@@ -38,7 +38,11 @@
 #endif
 
 #if !defined(NS_REQUIRES_NIL_TERMINATION)
+#if defined(__clang__)
 #define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel(0,1)))
+#else
+#define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel))
+#endif
 #endif
 
 #if !defined(NS_BLOCKS_AVAILABLE)
@@ -367,6 +371,8 @@ typedef unsigned int NSUInteger;
 #define NSINTEGER_DEFINED 1
 
 @class NSString, Protocol;
+// named by the declarations of the headers that come before their own (clang knows them from its modules)
+@class NSError, NSCharacterSet, NSArray, NSDictionary, NSSet, NSData, NSURL, NSDate, NSNumber, NSLocale;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -389,7 +395,9 @@ FOUNDATION_EXPORT void NSLogv(NSString *format, va_list args) NS_FORMAT_FUNCTION
 typedef NS_ENUM(NSInteger, NSComparisonResult) {NSOrderedAscending = -1L, NSOrderedSame, NSOrderedDescending};
 
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 typedef NSComparisonResult (^NSComparator)(id obj1, id obj2);
+#endif /* __BLOCKS__ */
 #endif
 
 enum {

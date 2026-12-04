@@ -21,13 +21,16 @@
 // class and ID; they are called from the AE event handler table when an event arrives.
 
 #import <Foundation/NSAppleEventManager.h>
+#include "CFOnce.h"
 #import <Foundation/NSAppleEventDescriptor.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSThread.h>
 #import <Foundation/NSLock.h>
 #include <dlfcn.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 
 // AE links against Foundation (through CarbonCore), so Foundation looks AE up when it is first needed;
 // see NSAppleEventDescriptor.m.
@@ -43,19 +46,19 @@ static struct {
 
 static BOOL loadAE(void)
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static BOOL loaded;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         void *h = dlopen(AE_PATH, RTLD_LAZY | RTLD_GLOBAL);
-        if (h == NULL)
-            return;
+        if (h != NULL) {
         ae.installHandler = dlsym(h, "AEInstallEventHandler");
         ae.removeHandler = dlsym(h, "AERemoveEventHandler");
         ae.duplicateDesc = dlsym(h, "AEDuplicateDesc");
         ae.disposeDesc = dlsym(h, "AEDisposeDesc");
         ae.getAttributePtr = dlsym(h, "AEGetAttributePtr");
         loaded = ae.installHandler && ae.removeHandler && ae.duplicateDesc && ae.disposeDesc && ae.getAttributePtr;
-    });
+        }
+    CF_ONCE_END(once);
     return loaded;
 }
 
@@ -86,7 +89,7 @@ static NSString *const kCurrentReplyKey = @"NSAppleEventManager.currentReply";
 // The AE handler for every registered class and ID.
 static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCon refcon) {
     OSErr err = noErr;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         DescType type;
         Size size;
         AEEventClass eventClass = 0;
@@ -130,7 +133,7 @@ static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCo
             ae.disposeDesc(reply);
             ae.duplicateDesc([replyDescriptor aeDesc], reply);
         }
-    }
+    NS_AUTORELEASEPOOL_END
     return err;
 }
 
@@ -144,11 +147,11 @@ static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCo
     if (handler == nil || selector == NULL || !loadAE())
         return;
 
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         handlerRecords = [[NSMutableDictionary alloc] init];
         handlerLock = [[NSRecursiveLock alloc] init];
-    });
+    CF_ONCE_END(once);
 
     NSAppleEventHandlerRecord *record = [[[NSAppleEventHandlerRecord alloc] init] autorelease];
     record->target = [handler retain];

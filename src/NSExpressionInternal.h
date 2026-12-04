@@ -39,6 +39,7 @@ CF_PRIVATE
 @interface NSAnyKeyExpression : NSExpression
 @end
 
+#if __BLOCKS__ /* the Block classes are post-10.5 */
 @interface NSBlockExpression : NSExpression
 {
     id (^_block)(id, NSArray *, NSMutableDictionary *);
@@ -46,6 +47,7 @@ CF_PRIVATE
 }
 - (id)initWithType:(NSExpressionType)type block:(id (^)(id, NSArray *, NSMutableDictionary *))block arguments:(NSArray *)arguments;
 @end
+#endif
 
 @interface NSConstantValueExpression : NSExpression
 {

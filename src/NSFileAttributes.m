@@ -126,58 +126,58 @@
         switch (info->st_mode & S_IFMT)
         {
             case S_IFREG:
-                dict[NSFileType] = NSFileTypeRegular;
+                [dict setObject:NSFileTypeRegular forKeyedSubscript:NSFileType];
                 break;
             case S_IFDIR:
-                dict[NSFileType] = NSFileTypeDirectory;
+                [dict setObject:NSFileTypeDirectory forKeyedSubscript:NSFileType];
                 break;
             case S_IFLNK:
-                dict[NSFileType] = NSFileTypeSymbolicLink;
+                [dict setObject:NSFileTypeSymbolicLink forKeyedSubscript:NSFileType];
                 break;
             case S_IFSOCK:
-                dict[NSFileType] = NSFileTypeSocket;
+                [dict setObject:NSFileTypeSocket forKeyedSubscript:NSFileType];
                 break;
             case S_IFBLK:
-                dict[NSFileType] = NSFileTypeBlockSpecial;
+                [dict setObject:NSFileTypeBlockSpecial forKeyedSubscript:NSFileType];
                 break;
             case S_IFIFO:
-                dict[NSFileType] = NSFileTypeCharacterSpecial; // verify
+                [dict setObject:NSFileTypeCharacterSpecial forKeyedSubscript:NSFileType]; // verify
                 break;
             default:
-                dict[NSFileType] = NSFileTypeUnknown;
+                [dict setObject:NSFileTypeUnknown forKeyedSubscript:NSFileType];
                 break;
         }
 
-        dict[NSFileSize] = [NSNumber numberWithLongLong:info->st_size];
+        [dict setObject:[NSNumber numberWithLongLong:info->st_size] forKey:NSFileSize];
 #ifdef ANDROID
         dict[NSFileCreationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
         dict[NSFileModificationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
 #elif defined(__APPLE__)
-        dict[NSFileCreationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-        dict[NSFileModificationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
+        [dict setObject:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC] forKeyedSubscript:NSFileCreationDate];
+        [dict setObject:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC] forKeyedSubscript:NSFileModificationDate];
 #else
 #error Implementation needed for file time specs
 #endif
-        dict[NSFileDeviceIdentifier] = [NSNumber numberWithUnsignedLongLong:info->st_dev];
-        dict[NSFileSystemNumber] = [NSNumber numberWithUnsignedLongLong:info->st_ino];
-        dict[NSFileSystemFileNumber] = [NSNumber numberWithUnsignedLongLong:info->st_ino];
+        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_dev] forKey:NSFileDeviceIdentifier];
+        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_ino] forKey:NSFileSystemNumber];
+        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_ino] forKey:NSFileSystemFileNumber];
 
 
-        dict[NSFileOwnerAccountID] = [NSNumber numberWithLong:info->st_uid];
+        [dict setObject:[NSNumber numberWithLong:info->st_uid] forKey:NSFileOwnerAccountID];
         struct passwd *pw = getpwuid(info->st_uid);
         if (pw && pw->pw_name != NULL)
         {
-            dict[NSFileOwnerAccountName] = [NSString stringWithUTF8String:pw->pw_name];   
+            [dict setObject:[NSString stringWithUTF8String:pw->pw_name] forKey:NSFileOwnerAccountName];   
         }
         
-        dict[NSFileGroupOwnerAccountID] = [NSNumber numberWithLong:info->st_gid];
+        [dict setObject:[NSNumber numberWithLong:info->st_gid] forKey:NSFileGroupOwnerAccountID];
         struct group *grp = getgrgid(info->st_gid);
         if (grp != NULL && grp->gr_name != NULL)
         {
-            dict[NSFileGroupOwnerAccountName] = [NSString stringWithUTF8String:grp->gr_name];
+            [dict setObject:[NSString stringWithUTF8String:grp->gr_name] forKey:NSFileGroupOwnerAccountName];
         }
 
-        dict[NSFilePosixPermissions] = [NSNumber numberWithInt:info->st_mode & ~(S_IFMT)];
+        [dict setObject:[NSNumber numberWithInt:info->st_mode & ~(S_IFMT)] forKey:NSFilePosixPermissions];
     }
     return self;
 }
@@ -194,12 +194,12 @@
 
 - (NSDate *)fileModificationDate
 {
-    return dict[NSFileModificationDate];
+    return [dict objectForKey:NSFileModificationDate];
 }
 
 - (NSString *)fileType
 {
-    return dict[NSFileType];
+    return [dict objectForKey:NSFileType];
 }
 
 - (NSUInteger)filePosixPermissions
@@ -209,12 +209,12 @@
 
 - (NSString *)fileOwnerAccountName
 {
-    return dict[NSFileOwnerAccountName];
+    return [dict objectForKey:NSFileOwnerAccountName];
 }
 
 - (NSString *)fileGroupOwnerAccountName
 {
-    return dict[NSFileGroupOwnerAccountName];
+    return [dict objectForKey:NSFileGroupOwnerAccountName];
 }
 
 - (NSInteger)fileSystemNumber
@@ -255,17 +255,17 @@
 
 - (NSDate *)fileCreationDate
 {
-    return dict[NSFileCreationDate];
+    return [dict objectForKey:NSFileCreationDate];
 }
 
 - (NSNumber *)fileOwnerAccountID
 {
-    return dict[NSFileOwnerAccountID];
+    return [dict objectForKey:NSFileOwnerAccountID];
 }
 
 - (NSNumber *)fileGroupOwnerAccountID
 {
-    return dict[NSFileGroupOwnerAccountID];
+    return [dict objectForKey:NSFileGroupOwnerAccountID];
 }
 
 - (id)keyEnumerator

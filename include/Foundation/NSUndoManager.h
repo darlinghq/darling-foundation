@@ -84,8 +84,10 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 - (void) removeAllActions;
 - (void) removeAllActionsWithTarget: (id) target;
 
+#if __BLOCKS__
 - (void) registerUndoWithTarget: (id) target
                         handler: (void (^)(id target)) undoHandler NS_REFINED_FOR_SWIFT;
+#endif /* __BLOCKS__ */
 
 - (id) prepareWithInvocationTarget: (id) target;
 - (void) forwardInvocation: (NSInvocation *) invocation;

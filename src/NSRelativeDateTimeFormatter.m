@@ -25,7 +25,9 @@
 #import <Foundation/NSRelativeDateTimeFormatter.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSCalendar.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSNumberFormatter.h>
 #import <Foundation/NSCoder.h>
@@ -126,9 +128,9 @@ static UDisplayContext capitalizationFor(NSFormattingContext c)
         NSString *digits = [NSString stringWithFormat:@"%.0f", mag];
         NSNumberFormatter *dec = [[[NSNumberFormatter alloc] init] autorelease];
         [dec setLocale:[self locale]]; [dec setNumberStyle:NSNumberFormatterDecimalStyle];
-        NSString *localDigits = (NSString *)[dec stringFromNumber:@(mag)];
+        NSString *localDigits = (NSString *)[dec stringFromNumber:[NSNumber numberWithDouble:mag]];
         [nf setNumberStyle:NSNumberFormatterSpellOutStyle];
-        NSString *words = (NSString *)[nf stringFromNumber:@(mag)];
+        NSString *words = (NSString *)[nf stringFromNumber:[NSNumber numberWithDouble:mag]];
         NSRange r = NSMakeRange(NSNotFound, 0);
         if (localDigits) r = [s rangeOfString:localDigits];
         if (r.location == NSNotFound) r = [s rangeOfString:digits];

@@ -22,8 +22,11 @@
 // documentation. The descriptor types are the Apple Event Manager type codes.
 
 #import <Foundation/Foundation.h>
+#include "CFOnce.h"
 #import <Foundation/NSAppleEventDescriptor.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <dlfcn.h>
 #include <limits.h>
 #include <math.h>
@@ -53,8 +56,8 @@ static struct {
 
 static void loadAEExtras(void)
 {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         void *h = dlopen(AE_PATH, RTLD_LAZY | RTLD_GLOBAL);
         if (h == NULL)
             return;
@@ -62,7 +65,7 @@ static void loadAEExtras(void)
         aeExtras.disposeDesc = dlsym(h, "AEDisposeDesc");
         aeExtras.checkIsRecord = dlsym(h, "AECheckIsRecord");
         aeExtras.sendMessage = dlsym(h, "AESendMessage");
-    });
+    CF_ONCE_END(once);
 }
 
 @implementation NSAppleEventDescriptor (NSAppleEventDescriptorValues)
@@ -169,7 +172,7 @@ static void loadAEExtras(void)
     if (aeExtras.sendMessage == NULL || aeExtras.disposeDesc == NULL || aeExtras.initializeDesc == NULL)
     {
         if (error)
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:@{NSLocalizedDescriptionKey: @"Sending Apple events is not supported."}];
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"Sending Apple events is not supported." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
         return nil;
     }
     long ticks;

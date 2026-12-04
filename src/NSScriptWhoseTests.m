@@ -68,7 +68,7 @@ typedef NS_ENUM(NSUInteger, DarlingLogicalTestOperation) {
         [self release];
         [NSException raise:NSInvalidArgumentException format:@"-initNotTestWithTest: requires a test"];
     }
-    return [self _darlingInitWithOperation:DarlingLogicalTestNot subTests:@[subTest]];
+    return [self _darlingInitWithOperation:DarlingLogicalTestNot subTests:[NSArray arrayWithObjects:(id[]){ subTest } count:1]];
 }
 
 - (void)dealloc

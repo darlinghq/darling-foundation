@@ -4,10 +4,13 @@
 // See http://swift.org/LICENSE.txt for license information
 
 #import <Foundation/NSCoder.h>
+#include "CFOnce.h"
 #import <Foundation/NSEnergyFormatter.h>
 #import <Foundation/NSSet.h>
 #import "NSUnitFormatterInternal.h"
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 
 typedef struct {
     NSEnergyFormatterUnit unit;
@@ -91,11 +94,11 @@ static const NSEnergyFormatterUnitInfo *NSEnergyFormatterUnitInfoFor(NSEnergyFor
 - (BOOL)_usesCalories
 {
     static NSSet *regions;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         regions = [[NSSet alloc] initWithObjects:@"en_US", @"en_US_POSIX", @"haw_US", @"es_US", @"chr_US",
                                                  @"en_GB", @"kw_GB", @"cy_GB", @"gv_GB", nil];
-    });
+    CF_ONCE_END(once);
     return [regions containsObject:[[_numberFormatter locale] localeIdentifier]];
 }
 

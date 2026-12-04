@@ -1,6 +1,9 @@
 #import <Foundation/NSString.h>
+#include "CFOnce.h"
 #import <Foundation/NSSet.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 // Shared by the morphology classes.
 
@@ -17,7 +20,7 @@ static inline NSString *baseLanguage(NSString *language)
 static inline BOOL languageSupportsInflection(NSString *language)
 {
     static NSSet *langs;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ langs = [[NSSet alloc] initWithObjects:@"en", @"fr", @"de", @"it", @"pt", @"es", @"hi", nil]; });
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once) langs = [[NSSet alloc] initWithObjects:@"en", @"fr", @"de", @"it", @"pt", @"es", @"hi", nil]; CF_ONCE_END(once);
     return language && [langs containsObject:baseLanguage(language)];
 }

@@ -1,7 +1,9 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSProgress.h>
 #import <pthread.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 @class NSArray, NSSet;
 
@@ -45,8 +47,12 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 - (NSOperationQueuePriority)queuePriority;
 - (void)setQueuePriority:(NSOperationQueuePriority)p;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void (^)(void))completionBlock;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)setCompletionBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
 #endif
 - (void)waitUntilFinished;
 - (double)threadPriority;
@@ -57,15 +63,23 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 @class NSMutableArray;
 @interface NSBlockOperation : NSOperation
 {
+#if !DARLING_NO_LIBDISPATCH
     dispatch_block_t _block;
+#endif /* !DARLING_NO_LIBDISPATCH */
     NSMutableArray *_blocks;
 }
 
 #if NS_BLOCKS_AVAILABLE
 // Implemented by NSBlockOperation; expose it to Swift as BlockOperation(block:).
+#if __BLOCKS__
 - (instancetype)initWithBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 + (id)blockOperationWithBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)addExecutionBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
 - (NSArray *)executionBlocks;
 #endif
 
@@ -110,7 +124,9 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 - (void)addOperation:(NSOperation *)op;
 - (void)addOperations:(NSArray *)ops waitUntilFinished:(BOOL)wait;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)addOperationWithBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
 #endif
 @property (readonly, copy) NSArray *operations;
 @property (readonly) NSUInteger operationCount;
@@ -119,10 +135,14 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 @property (copy) NSString *name;
 // The dispatch queue the operations run on (the main queue's for the main
 // operation queue); it can be set only while the queue has no operations.
+#if !DARLING_NO_LIBDISPATCH
 @property (assign) dispatch_queue_t underlyingQueue;
+#endif /* !DARLING_NO_LIBDISPATCH */
 - (void)cancelAllOperations;
 - (void)waitUntilAllOperationsAreFinished;
+#if __BLOCKS__
 - (void)addBarrierBlock:(void (^)(void))barrier;
+#endif /* __BLOCKS__ */
 @property (readonly, strong) NSProgress *progress;
 
 @end

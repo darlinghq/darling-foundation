@@ -57,7 +57,7 @@ enum {
 - (void)recordParseFailure:(NSString *)reason code:(NSXMLParserError)code {
     if (_parserError != nil) return;
     _parserError = [[NSError alloc] initWithDomain:NSXMLParserErrorDomain
-        code:code userInfo:@{NSLocalizedDescriptionKey: reason}];
+        code:code userInfo:[NSDictionary dictionaryWithObjects:(id[]){ reason } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
     if ([_delegate respondsToSelector:@selector(parser:parseErrorOccurred:)])
         [_delegate parser:self parseErrorOccurred:_parserError];
 }

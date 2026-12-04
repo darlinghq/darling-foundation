@@ -28,11 +28,11 @@ static inline id newDecodedNumber(NSCoder *coder)
         {
             if ([coder decodeBoolForKey:NS_boolval])
             {
-                return [@YES retain];
+                return [[NSNumber numberWithBool:YES] retain];
             }
             else
             {
-                return [@NO retain];
+                return [[NSNumber numberWithBool:NO] retain];
             }
         }
         else if ([coder containsValueForKey:NS_intval])

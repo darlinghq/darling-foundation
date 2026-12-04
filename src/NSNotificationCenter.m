@@ -6,13 +6,23 @@
 //
 
 #import <Foundation/NSNotification.h>
+#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSOperation.h>
 #import "NSNotificationInternal.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <pthread.h>
 #import <objc/objc-internal.h>
+
+#if __BLOCKS__
+typedef void (^_NSNotificationBlock)(NSNotification *note);
+#else
+// Mac OS X 10.5 has no Blocks: the observer never has one
+typedef void *_NSNotificationBlock;
+#endif
 
 @interface _NSNotificationObserver : NSObject
 {
@@ -23,16 +33,16 @@
 	NSString* _name;
 	id _object;
 	NSOperationQueue* _queue;
-	void (^_block)(NSNotification *note);
+	_NSNotificationBlock _block;
 }
 
 @property (nonatomic, readonly) SEL selector;
 @property (nonatomic, readonly) NSString *name;
 @property (nonatomic, readonly) id object;
 @property (nonatomic, readonly) NSOperationQueue *queue;
-@property (nonatomic, readonly) void (^block)(NSNotification *note);
+@property (nonatomic, readonly) _NSNotificationBlock block;
 
-- (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(void (^)(NSNotification *note))block;
+- (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(_NSNotificationBlock)block;
 - (BOOL)matchesObserver:(id)observer;
 @end
 
@@ -44,7 +54,7 @@
 @synthesize queue = _queue;
 @synthesize block = _block;
 
-- (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(void (^)(NSNotification *note))block
+- (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(_NSNotificationBlock)block
 {
     self = [super init];
     if (self)
@@ -65,7 +75,9 @@
         _name = [name copy];
         _object = object;
         _queue = [queue retain];
+#if __BLOCKS__
         _block = Block_copy(block);
+#endif
     }
     return self;
 }
@@ -82,12 +94,15 @@
         objc_storeWeak(&_observer, nil);
     [_name release];
     [_queue release];
+#if __BLOCKS__
     [_block release];
+#endif
     [super dealloc];
 }
 
 - (void)postNotification:(NSNotification *)notif
 {
+#if __BLOCKS__
     if (_queue != nil && _block != NULL)
     {
         #warning TODO: Should not copy. If you post an NSNotification, you should get the same object on all listeners, regardless of thread
@@ -102,7 +117,9 @@
     {
         _block(notif);
     }
-    else if (_selector != NULL)
+    else
+#endif
+    if (_selector != NULL)
     {
         // Keep the observer alive while it handles the notification, even if it releases itself.
         id observer = _observerIsUnsafe ? _observer : objc_loadWeakRetained(&_observer);
@@ -119,10 +136,10 @@
 + (NSNotificationCenter *)defaultCenter
 {
     static NSNotificationCenter *defaultCenter = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         defaultCenter = [[NSNotificationCenter alloc] init];
-    });
+    CF_ONCE_END(once);
     return defaultCenter;
 }
 
@@ -197,18 +214,28 @@
 - (void)removeObserver:(id)observer
 {
     pthread_mutex_lock(&_observersLock);
+#if __BLOCKS__
     NSIndexSet *indicies = [_observers indexesOfObjectsPassingTest:^BOOL(_NSNotificationObserver *notifObserver, NSUInteger idx, BOOL *stop) {
         // observer may be a user controlled object, or an instance of _NSNotificationObserver if the block version of 
         // addObserverForName was used
         return notifObserver == observer || [notifObserver matchesObserver:observer];
     }];
     [_observers removeObjectsAtIndexes:indicies];
+#else
+    for (NSUInteger idx = [_observers count]; idx > 0; idx--)
+    {
+        _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
+        if (notifObserver == observer || [notifObserver matchesObserver:observer])
+            [_observers removeObjectAtIndex:idx - 1];
+    }
+#endif
     pthread_mutex_unlock(&_observersLock);
 }
 
 - (void)removeObserver:(id)observer name:(NSString *)aName object:(id)anObject
 {
     pthread_mutex_lock(&_observersLock);
+#if __BLOCKS__
     NSIndexSet *indicies = [_observers indexesOfObjectsPassingTest:^BOOL(_NSNotificationObserver *notifObserver, NSUInteger idx, BOOL *stop) {
         BOOL matchesObject = YES;
         if (anObject != nil)
@@ -218,9 +245,23 @@
         return [notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName];
     }];
     [_observers removeObjectsAtIndexes:indicies];
+#else
+    for (NSUInteger idx = [_observers count]; idx > 0; idx--)
+    {
+        _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
+        BOOL matchesObject = YES;
+        if (anObject != nil)
+        {
+            matchesObject = notifObserver.object == anObject;
+        }
+        if ([notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName])
+            [_observers removeObjectAtIndex:idx - 1];
+    }
+#endif
     pthread_mutex_unlock(&_observersLock);
 }
 
+#if __BLOCKS__
 - (id)addObserverForName:(NSString *)name object:(id)obj queue:(NSOperationQueue *)queue usingBlock:(void (^)(NSNotification *note))block
 {
     _NSNotificationObserver *notifObserver = [[_NSNotificationObserver alloc] initWithObserver:nil selector:NULL name:name object:obj queue:queue block:block];
@@ -230,5 +271,6 @@
     [notifObserver release];
     return notifObserver;
 }
+#endif /* __BLOCKS__ */
 
 @end

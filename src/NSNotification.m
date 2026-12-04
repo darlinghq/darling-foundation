@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSNotification.h>
+#include "CFOnce.h"
 #import "NSNotificationInternal.h"
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSPortCoder.h>
@@ -132,10 +133,10 @@ static NSMutableSet *notificationPool = nil;
 
 + (id)newTempNotificationWithName:(NSString *)name object:(id)anObject userInfo:(NSDictionary *)aUserInfo
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         notificationPool = [[NSMutableSet alloc] init];
-    });
+    CF_ONCE_END(once);
     OSSpinLockLock(&notificationPoolLock);
     NSConcreteNotification *notif = [[notificationPool anyObject] retain];
     if (notif == nil) 

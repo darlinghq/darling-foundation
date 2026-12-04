@@ -139,7 +139,7 @@
     
     if ([contents count] > idx && item == nil)
     {
-        item = contents[idx];
+        item = [contents objectAtIndex:idx];
         pathToLastReportedItem = [[path stringByAppendingPathComponent:item] retain];
         // A symbolic link to a directory is reported but not entered, as on macOS.
         struct stat st;
@@ -236,10 +236,12 @@ static NSError *NSURLDirectoryEnumeratorErrorFromCFError(NSURL *url, CFErrorRef 
     return NSURLDirectoryEnumeratorError(url, EIO);
 }
 
+#if __BLOCKS__ /* enumeratorAtURL: with an error handler Block is Mac OS X 10.6 */
 @implementation NSURLDirectoryEnumerator
 
 @synthesize errorHandler = _errorHandler;
 
+#if __BLOCKS__
 - (id)initWithURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)properties options:(NSDirectoryEnumerationOptions)options errorHandler:(BOOL (^)(NSURL *url, NSError *error))handler
 {
     self = [super init];
@@ -277,6 +279,7 @@ static NSError *NSURLDirectoryEnumeratorErrorFromCFError(NSURL *url, CFErrorRef 
     }
     return self;
 }
+#endif /* __BLOCKS__ */
 
 - (void)dealloc
 {
@@ -284,7 +287,11 @@ static NSError *NSURLDirectoryEnumeratorErrorFromCFError(NSURL *url, CFErrorRef 
     {
         CFRelease(_enumerator);
     }
-    self.errorHandler = nil;
+    
+#if __BLOCKS__
+self.errorHandler = nil;
+#endif /* __BLOCKS__ */
+
     [_pendingErrorURL release];
     [_pendingError release];
     [super dealloc];
@@ -319,10 +326,14 @@ static NSError *NSURLDirectoryEnumeratorErrorFromCFError(NSURL *url, CFErrorRef 
 // Without a handler it goes on, as if the handler had returned YES.
 - (void)_reportError:(NSError *)error forURL:(NSURL *)url
 {
-    if (self.errorHandler != NULL)
+    
+#if __BLOCKS__
+if (self.errorHandler != NULL)
     {
         shouldContinue = self.errorHandler(url, error);
     }
+#endif /* __BLOCKS__ */
+
 }
 
 - (id)nextObject
@@ -381,3 +392,5 @@ static NSError *NSURLDirectoryEnumeratorErrorFromCFError(NSURL *url, CFErrorRef 
 }
 
 @end
+
+#endif /* __BLOCKS__ */

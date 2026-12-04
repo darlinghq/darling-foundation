@@ -875,6 +875,8 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
     return setter;
 }
 
+static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen);
+
 + (NSKeyValueSetter*)_createValuePrimitiveSetterWithContainerClassID:(Class)cls key:(NSString *)key
 {
     NSKeyValueSetter *setter = nil;

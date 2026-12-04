@@ -6,6 +6,7 @@
 //
 
 #import <CoreFoundation/CFBundle.h>
+#include "CFOnce.h"
 #import <Foundation/NSObject.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
@@ -51,7 +52,7 @@ static void NSPlatformInitialize()
 
     _NSToDoAtProcessStart();
 
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
 #if 0
         NSString* appName = [[[NSBundle mainBundle] infoDictionary] objectForKey:(id)kCFBundleExecutableKey];
         __printf_tag = strdup([appName UTF8String]);
@@ -59,7 +60,7 @@ static void NSPlatformInitialize()
         snprintf((*argv)[0], PATH_MAX, "%s/%s", __virtual_prefix(virtual_bundle), __printf_tag);
 #endif
         objc_setEnumerationMutationHandler(_enumerationMutationHandler);
-    }
+    NS_AUTORELEASEPOOL_END
 
     // TODO: we also need to setup a bridge for NSData to dispatch_data
 }

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSOperation.h>
+#include "CFOnce.h"
 #import <Foundation/NSProgress.h>
 #import <objc/runtime.h>
 #import <Foundation/NSString.h>
@@ -19,7 +20,9 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSMethodSignature.h>
 #import <pthread.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <libkern/OSAtomic.h>
 
 #import "CFSortFunctions.h"
@@ -33,6 +36,40 @@ enum __NSOperationState {
 };
 
 typedef NSUInteger _NSOperationState;
+
+#if !__BLOCKS__
+// Without libdispatch the work that is handed to a queue of it runs on a thread of its own
+struct NSOperationBackgroundWork {
+    void (*function)(void *);
+    void *argument;
+};
+
+static void *NSOperationBackgroundMain(void *info)
+{
+    struct NSOperationBackgroundWork *work = (struct NSOperationBackgroundWork *)info;
+    NS_AUTORELEASEPOOL_BEGIN
+        work->function(work->argument);
+    NS_AUTORELEASEPOOL_END
+    free(work);
+    return NULL;
+}
+
+static void NSOperationRunInBackground(void (*function)(void *), void *argument)
+{
+    struct NSOperationBackgroundWork *work = malloc(sizeof(*work));
+    work->function = function;
+    work->argument = argument;
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&thread, &attr, NSOperationBackgroundMain, work) != 0)
+    {
+        NSOperationBackgroundMain(work);
+    }
+    pthread_attr_destroy(&attr);
+}
+#endif
 
 @interface NSOperation()
 
@@ -64,7 +101,11 @@ typedef NSUInteger _NSOperationState;
     BOOL _cancelled;
     pthread_mutex_t _waitlock;
     pthread_cond_t _waitcondition;
-    void (^_completionBlock)(void);
+    
+#if __BLOCKS__
+void (^_completionBlock)(void);
+#endif /* __BLOCKS__ */
+
     double _threadPriority;
     NSOperationQueuePriority _queuePriority;
     int _waiting_deps;
@@ -91,6 +132,44 @@ static volatile int32_t _NSOperationQueueID = 0;
 
 static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 
+#if !__BLOCKS__
+static void NSOperationTriggerReady(void *info)
+{
+    _NSOperationInternal *opi = (_NSOperationInternal *)info;
+    if (opi->_state == NSOperationStateNotReady)
+    {
+        //lets trigger off an isReady for them
+        [opi->_operation willChangeValueForKey:@"isReady"];
+        pthread_mutex_lock(&_NSOperationLock);
+        //in canceled situtations, it doesn't matter if this operation is waiting.
+        if (!opi->_cancelled && opi->_waiting_deps > 0) {
+            opi->_waiting_deps--;
+        }
+        pthread_mutex_unlock(&_NSOperationLock);
+        [opi->_operation didChangeValueForKey:@"isReady"];
+    }
+    [opi release];
+}
+
+static void NSOperationClearInverseDependencies(void *info)
+{
+    _NSOperationInternal *opi = (_NSOperationInternal *)info;
+    pthread_mutex_lock(&_NSOperationLock);
+    [opi->_inverse_dependencies removeAllObjects];
+    pthread_mutex_unlock(&_NSOperationLock);
+    [opi release];
+}
+
+static void NSOperationRemoveFinishedOperation(void *info)
+{
+    _NSOperationInternal *opi = (_NSOperationInternal *)info;
+    usleep(6000); // as long as the queue waits before it forgets a finished operation
+    [opi->_queue _removeFinishedOperation:opi];
+    [opi->_queue release];
+    [opi release];
+}
+#endif
+
 @implementation _NSOperationInternal
 
 @synthesize dependencies=_dependencies;
@@ -103,7 +182,11 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
     self = [super init];
     if (self)
     {
-        _completionBlock = nil;
+        
+#if __BLOCKS__
+_completionBlock = nil;
+#endif /* __BLOCKS__ */
+
         _operation = operation;
         _dependencies = [[NSMutableArray alloc] initWithCapacity:2];
         _inverse_dependencies = [[NSMutableSet alloc] initWithCapacity:2];
@@ -113,7 +196,11 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
         _cancelled = NO;
         pthread_mutex_init(&_waitlock, NULL);
         pthread_cond_init(&_waitcondition, NULL);
-        _completionBlock = NULL;
+        
+#if __BLOCKS__
+_completionBlock = NULL;
+#endif /* __BLOCKS__ */
+
         _threadPriority = 0.5;
         _queuePriority = NSOperationQueuePriorityNormal;
         _waiting_deps = 0;
@@ -264,7 +351,7 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 
 - (void)start
 {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         [_operation retain];
         if ([_operation isExecuting])
         {
@@ -314,7 +401,7 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
         }
         [_operation didChangeValueForKey:@"isFinished"];
         [_operation release];
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
@@ -342,7 +429,9 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
                     //we are done so the is ready fires after we really have gone away overselves.
 
                     //Magic number. just bigger then the quantom in the OS to force it happen in a second.
-                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0), ^{
+                    
+#if __BLOCKS__
+dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW,0), ^{
                         if (_opi->_state != NSOperationStateNotReady)
                             return;
                         //lets trigger off an isReady for them
@@ -356,14 +445,26 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
                         pthread_mutex_unlock(&_NSOperationLock);
                         [_opi->_operation didChangeValueForKey:@"isReady"];
                     });
+#else
+[_opi retain];
+NSOperationRunInBackground(NSOperationTriggerReady, _opi);
+#endif /* __BLOCKS__ */
+
                 }
             }
 
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+            
+#if __BLOCKS__
+dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
                 pthread_mutex_lock(&_NSOperationLock);
                 [_inverse_dependencies removeAllObjects];
                 pthread_mutex_unlock(&_NSOperationLock);
             });
+#else
+[self retain];
+NSOperationRunInBackground(NSOperationClearInverseDependencies, self);
+#endif /* __BLOCKS__ */
+
 
             //Let any one know that is doing a waitUntilFinished on us.
             pthread_mutex_lock(&_waitlock);
@@ -373,22 +474,43 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 
 
             pthread_mutex_lock(&_NSOperationLock);
-            void (^block)(void) =[[_operation completionBlock] retain];
+            
+#if __BLOCKS__
+void (^block)(void) =[[_operation completionBlock] retain];
+#endif /* __BLOCKS__ */
+
             pthread_mutex_unlock(&_NSOperationLock);
-            if (block)
+            
+#if __BLOCKS__
+if (block)
             {
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+                
+#if __BLOCKS__
+dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
                     block();
                     [block release];
                 });
+#endif /* __BLOCKS__ */
+
             }
+#endif /* __BLOCKS__ */
+
+#if __BLOCKS__
             dispatch_time_t val = dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_MSEC);
+#endif
             [_queue retain];
-            dispatch_after(val, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0), ^{
+            
+#if __BLOCKS__
+dispatch_after(val, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0), ^{
                 [_queue _removeFinishedOperation:self];
                 [_queue release];
                 //TODO: make call to remove this operation from the dispatch queue and re-run the queue scheduler.
             });
+#else
+[self retain];
+NSOperationRunInBackground(NSOperationRemoveFinishedOperation, self);
+#endif /* __BLOCKS__ */
+
 
         }
         else if ([keyPath isEqualToString:@"isExecuting"])
@@ -422,11 +544,14 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
     }
 }
 
+#if __BLOCKS__
 - (void (^)(void))completionBlock
 {
     return _completionBlock;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setCompletionBlock:(void (^)(void))block
 {
     [_operation willChangeValueForKey:@"completionBlock"];
@@ -439,6 +564,7 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
     pthread_mutex_unlock(&_NSOperationLock);
     [_operation didChangeValueForKey:@"completionBlock"];
 }
+#endif /* __BLOCKS__ */
 
 - (NSOperationQueuePriority)queuePriority
 {
@@ -634,15 +760,19 @@ static char NSOperationNameKey;
 
 /** completions */
 
+#if __BLOCKS__
 - (void(^)(void))completionBlock
 {
     return [_internal completionBlock];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setCompletionBlock:(void(^)(void))block
 {
     [_internal setCompletionBlock:block];
 }
+#endif /* __BLOCKS__ */
 
 /** priorities */
 
@@ -687,17 +817,21 @@ static char NSOperationNameKey;
     if (self)
     {
         _name = [name retain];
+#if __BLOCKS__
         _schedule_queue = dispatch_queue_create([_name UTF8String], DISPATCH_QUEUE_SERIAL);
+#endif /* __BLOCKS__ */
     }
     return self;
 }
 
 - (void)dealloc
 {
+#if __BLOCKS__
     dispatch_release(_schedule_queue);
     _schedule_queue = NULL;
     if (_underlying_queue)
         dispatch_release(_underlying_queue);
+#endif /* __BLOCKS__ */
     [_name release];
     _name = nil;
     [super dealloc];
@@ -901,6 +1035,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     }
 }
 
+#if __BLOCKS__
 - (void)addOperationWithBlock:(void (^)(void))block
 {
     if (block == nil)
@@ -911,6 +1046,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
     [self addOperation:[NSBlockOperation blockOperationWithBlock:block]];
 }
+#endif /* __BLOCKS__ */
 
 - (NSArray *)operations
 {
@@ -1051,13 +1187,49 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 //called when things need to happen.
 
+#if !__BLOCKS__
+- (void)_schedulerThread
+{
+    [self _schedulerRun];
+    [self release];
+}
+
+// What the Block of _schedulerRun does for each operation it starts
+- (void)_startOperation:(NSOperation *)op
+{
+    NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
+    NSOperationQueue *previousValue = [threadDictionary objectForKey:NSOperationQueueKey];
+    [threadDictionary setObject:self forKey:NSOperationQueueKey];
+    [op start];
+    if ([op isFinished] && op._internal->_state != NSOperationStateFinished)
+    {
+        [op._internal observeValueForKeyPath:@"isFinished" ofObject:op change:nil context:nil];
+    }
+    if (!previousValue)
+    {
+        [threadDictionary removeObjectForKey:NSOperationQueueKey];
+    }
+    else
+    {
+        [threadDictionary setObject:previousValue forKey:NSOperationQueueKey];
+    }
+    [op release];
+}
+#endif
+
 - (void)_queueSchedulerRun
 {
     [self retain];
-    dispatch_async(_internal->_schedule_queue, ^{
+    
+#if __BLOCKS__
+dispatch_async(_internal->_schedule_queue, ^{
         [self _schedulerRun];
         [self release];
     });
+#else
+[NSThread detachNewThreadSelector:@selector(_schedulerThread) toTarget:self withObject:nil];
+#endif /* __BLOCKS__ */
+
 }
 
 static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, void *context)
@@ -1099,9 +1271,13 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     CFIndex indexes[kMaxCount];
     [_pendingOperations getObjects:objs range:range];
     id *pobjs = objs;
-    CFSortIndexes(indexes, count, 0, ^(CFIndex i1, CFIndex i2) {
+    
+#if __BLOCKS__
+CFSortIndexes(indexes, count, 0, ^(CFIndex i1, CFIndex i2) {
         return (CFComparisonResult)compareOperationEffectivePriorities(pobjs[i1], pobjs[i2], _pendingOperations);
     });
+#endif /* __BLOCKS__ */
+
     assert(sizeof(id) == sizeof(CFIndex));
     for (int i = 0; i < count; i++) {
         indexes[i] = (CFIndex)objs[indexes[i]]; // re-use indexes allocation
@@ -1147,7 +1323,9 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
         {
             [_pendingOperations removeObjectIdenticalTo:op];
             [_operations addObject:op];
-            void (^start)(void) = ^{
+            
+#if __BLOCKS__
+void (^start)(void) = ^{
                 NSOperation *o = [op retain];
                 NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
                 NSOperationQueue *previousValue = [threadDictionary objectForKey:NSOperationQueueKey];
@@ -1171,18 +1349,41 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
                 }
                 [op release];
             };
+#endif /* __BLOCKS__ */
+
 
             if (_isMainQueue)
             {
-                dispatch_async(dispatch_get_main_queue(), start);
+                
+#if __BLOCKS__
+dispatch_async(dispatch_get_main_queue(), start);
+#else
+[op retain];
+[NSThread detachNewThreadSelector:@selector(_startOperation:) toTarget:self withObject:op];
+#endif /* __BLOCKS__ */
+
             }
             else if (_internal->_underlying_queue)
             {
-                dispatch_async(_internal->_underlying_queue, start);
+                
+#if __BLOCKS__
+dispatch_async(_internal->_underlying_queue, start);
+#else
+[op retain];
+[NSThread detachNewThreadSelector:@selector(_startOperation:) toTarget:self withObject:op];
+#endif /* __BLOCKS__ */
+
             }
             else
             {
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), start);
+                
+#if __BLOCKS__
+dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), start);
+#else
+[op retain];
+[NSThread detachNewThreadSelector:@selector(_startOperation:) toTarget:self withObject:op];
+#endif /* __BLOCKS__ */
+
             }
         }
         [_operationsToStart removeAllObjects];
@@ -1193,6 +1394,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
 // The dispatch queue the operations run on: the main queue for the main
 // operation queue, and otherwise the one set, if any.
+#if __BLOCKS__
 - (dispatch_queue_t)underlyingQueue
 {
     if (_isMainQueue)
@@ -1202,7 +1404,9 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     pthread_mutex_unlock(&_queuelock);
     return queue;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setUnderlyingQueue: (dispatch_queue_t)underlyingQueue
 {
     // QUIRK: setting the main operation queue's underlying queue is ignored
@@ -1228,6 +1432,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     if (oldQueue)
         dispatch_release(oldQueue);
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -1294,6 +1499,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
 @implementation NSBlockOperation
 
+#if __BLOCKS__
 - (id)initWithBlock:(void (^)(void))block
 {
     if (block == NULL)
@@ -1310,25 +1516,33 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     }
     return self;
 }
+#endif /* __BLOCKS__ */
 
 - (void)dealloc
 {
     [_blocks release];
     _blocks = NULL;
 
-    if (_block != NULL)
+    
+#if __BLOCKS__
+if (_block != NULL)
     {
         Block_release(_block);
     }
+#endif /* __BLOCKS__ */
+
 
     [super dealloc];
 }
 
+#if __BLOCKS__
 + (id)blockOperationWithBlock:(void (^)(void))block
 {
     return [[[self alloc] initWithBlock:block] autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)addExecutionBlock:(void (^)(void))block
 {
     if (block == NULL)
@@ -1348,16 +1562,21 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     }
     Block_release(item);
 }
+#endif /* __BLOCKS__ */
 
 - (NSArray *)executionBlocks
 {
     NSMutableArray *blocks = [[NSMutableArray alloc] init];
     @synchronized(self)
     {
-        if (_block != nil)
+        
+#if __BLOCKS__
+if (_block != nil)
         {
             [blocks addObject:_block];
         }
+#endif /* __BLOCKS__ */
+
         if (_blocks != nil)
         {
             [blocks addObjectsFromArray:_blocks];
@@ -1369,14 +1588,24 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
 - (void)main
 {
-    dispatch_block_t block = NULL;
+    
+#if __BLOCKS__
+dispatch_block_t block = NULL;
+
+#if __BLOCKS__
+#endif /* __BLOCKS__ */
+
 
     @synchronized(self)
     {
-        if (_block != NULL)
+        
+#if __BLOCKS__
+if (_block != NULL)
         {
             block = Block_copy(_block);
         }
+#endif /* __BLOCKS__ */
+
     }
 
     if (block != NULL)
@@ -1386,14 +1615,28 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     }
 
     NSUInteger count = 0;
-    dispatch_block_t *blocks = NULL;
+#endif /* __BLOCKS__ */
+
+    
+#if __BLOCKS__
+dispatch_block_t *blocks = NULL;
+
+#if __BLOCKS__
+#endif /* __BLOCKS__ */
+
 
     @synchronized(self)
     {
         count = [_blocks count];
         if (count > 0)
         {
-            blocks = malloc(sizeof(dispatch_block_t) * count);
+            
+#if __BLOCKS__
+blocks = malloc(sizeof(dispatch_block_t) * count);
+
+#if __BLOCKS__
+#endif /* __BLOCKS__ */
+
             if (blocks != NULL)
             {
                 [_blocks getObjects:(id *)blocks range:NSMakeRange(0, count)];
@@ -1402,7 +1645,9 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
                     blocks[i] = Block_copy(blocks[i]);
                 }
             }
-        }
+        
+#endif /* __BLOCKS__ */
+}
     }
 
     if (blocks != NULL)
@@ -1415,6 +1660,8 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
         free(blocks);
     }
+
+#endif /* __BLOCKS__ */
 }
 
 @end
@@ -1424,6 +1671,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 // Documented: the block runs once every operation added before it has finished, and operations added after it wait
 // until it has run. Both are dependencies: the barrier operation depends on the operations in the queue (and on the
 // previous barrier), and -addOperation: makes later operations depend on the latest unfinished barrier.
+#if __BLOCKS__
 - (void)addBarrierBlock:(void (^)(void))barrier
 {
     if (barrier == nil)
@@ -1432,7 +1680,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
         return;
     }
     NSBlockOperation *op = [NSBlockOperation blockOperationWithBlock:barrier];
-    objc_setAssociatedObject(op, &DarlingBarrierOpKey, @YES, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(op, &DarlingBarrierOpKey, [NSNumber numberWithBool:YES], OBJC_ASSOCIATION_RETAIN);
     pthread_mutex_lock(&_queuelock);
     NSOperation *previous = [objc_getAssociatedObject(self, &DarlingBarrierKey) retain];
     NSArray *existingOps = [[self operations] retain];
@@ -1449,6 +1697,7 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
     [previous release];
     [self addOperation:op];
 }
+#endif /* __BLOCKS__ */
 
 // Documented (NSOperation.h): progress starts at totalUnitCount = 0 and does not report progress until
 // totalUnitCount is set; each completed user operation then adds 1 to completedUnitCount.

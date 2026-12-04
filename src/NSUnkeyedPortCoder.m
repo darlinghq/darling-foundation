@@ -99,13 +99,13 @@
 }
 
 - (NSPort *) decodePortObject {
-    return _components[_componentIndex++];
+    return [_components objectAtIndex:_componentIndex++];
 }
 
 - (BOOL) _hasMoreData {
     // Handle the case where we haven't even started reading the data specially.
     if (_componentIndex == 0) {
-        if ([_components count] == 0 || [_components[0] length] == 0) {
+        if ([_components count] == 0 || [[_components objectAtIndex:0] length] == 0) {
             return NO;
         }
     }
@@ -128,7 +128,7 @@ static void appendByte(NSUnkeyedPortCoder *self, char byte) {
 }
 
 static void advanceComponentIfNeeded(NSUnkeyedPortCoder *self) {
-    NSData *data = self->_components[self->_componentIndex];
+    NSData *data = [self->_components objectAtIndex:self->_componentIndex];
     if (self->_readingOffset == [data length]) {
         self->_componentIndex++;
         self->_readingOffset = 0;
@@ -140,7 +140,7 @@ static void readBytes(NSUnkeyedPortCoder *self, void *buffer, size_t count) {
         // Make sure not to try to access the components at all in this case.
         return;
     }
-    NSData *data = self->_components[self->_componentIndex];
+    NSData *data = [self->_components objectAtIndex:self->_componentIndex];
     [data getBytes: buffer range: NSMakeRange(self->_readingOffset, count)];
     self->_readingOffset += count;
     advanceComponentIfNeeded(self);
@@ -205,7 +205,7 @@ static NSData *decodeString(NSUnkeyedPortCoder *self) {
     NSRange range;
     decodeInteger(self, &range.length, sizeof(range.length));
     range.location = self->_readingOffset;
-    NSData *data = [self->_components[self->_componentIndex] subdataWithRange: range];
+    NSData *data = [[self->_components objectAtIndex:self->_componentIndex] subdataWithRange: range];
     self->_readingOffset += range.length;
     advanceComponentIfNeeded(self);
     return data;
@@ -914,12 +914,12 @@ static unsigned int encodeReturnValueType(const char *type) {
 - (NSData *) decodeDataObject {
     BOOL isLarge = readByte(self);
     if (isLarge) {
-        return _components[_componentIndex++];
+        return [_components objectAtIndex:_componentIndex++];
     } else {
         NSRange range;
         decodeInteger(self, &range.length, sizeof(range.length));
         range.location = _readingOffset;
-        NSData *data = [_components[_componentIndex] subdataWithRange: range];
+        NSData *data = [[_components objectAtIndex:_componentIndex] subdataWithRange: range];
         _readingOffset += range.length;
         advanceComponentIfNeeded(self);
         return data;

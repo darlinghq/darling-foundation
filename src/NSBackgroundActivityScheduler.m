@@ -1,3 +1,4 @@
+#if __BLOCKS__ /* whole file: NSBackgroundActivityScheduler is Mac OS X 10.10 and later and uses Blocks and dispatch */
 /*
  This file is part of Darling.
 
@@ -20,7 +21,9 @@
 #import <Foundation/NSBackgroundActivityScheduler.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 // The activity is run from a dispatch timer. A run is due one interval after
 // scheduling (and after each completed run), and may happen anywhere within
@@ -131,6 +134,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     @synchronized (self) { return _tolerance; }
 }
 
+#if __BLOCKS__
 - (void)setTolerance:(NSTimeInterval)tolerance
 {
     if (!(tolerance >= 0))
@@ -140,6 +144,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     @synchronized (self) { _tolerance = tolerance; }
 }
 
+#if __BLOCKS__
 - (BOOL)shouldDefer
 {
     BOOL executing;
@@ -152,6 +157,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     return NO;
 }
 
+#if __BLOCKS__
 - (void)invalidate
 {
     dispatch_source_t timer;
@@ -169,8 +175,10 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
         dispatch_release(timer);
     }
 }
+#endif /* __BLOCKS__ */
 
 // Arms a one-shot timer for the next run. Called with the lock held.
+#if __BLOCKS__
 - (void)_armTimerForGeneration:(NSUInteger)generation
 {
     if (_timer != NULL)
@@ -198,7 +206,10 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     _timer = timer;
     dispatch_resume(timer);
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)_fireForGeneration:(NSUInteger)generation
 {
     void (^block)(NSBackgroundActivityCompletionHandler);
@@ -237,7 +248,10 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     block(completion);
     [block release];
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)scheduleWithBlock:(void (^)(NSBackgroundActivityCompletionHandler))block
 {
     if (block == nil)
@@ -283,5 +297,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
         dispatch_release(oldTimer);
     }
 }
+#endif /* __BLOCKS__ */
 
 @end
+#endif /* __BLOCKS__ */

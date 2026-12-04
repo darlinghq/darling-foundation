@@ -39,5 +39,7 @@ FOUNDATION_EXPORT NSString * const NSHTTPCookieManagerCookiesChangedNotification
 // these, so a subclass can see and change them.
 @interface NSHTTPCookieStorage (NSURLSessionTaskAdditions)
 - (void)storeCookies:(NSArray *)cookies forTask:(NSURLSessionTask *)task;
+#if __BLOCKS__
 - (void)getCookiesForTask:(NSURLSessionTask *)task completionHandler:(void (^)(NSArray *cookies))completionHandler;
+#endif /* __BLOCKS__ */
 @end

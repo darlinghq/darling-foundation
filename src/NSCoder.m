@@ -7,6 +7,7 @@
 //
 
 #import "NSCoderInternal.h"
+#include "CFOnce.h"
 #import <Foundation/NSSet.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDate.h>
@@ -439,6 +440,7 @@ static inline const char *nextType(const char *type)
 // Runs a decode and reports a failure as an error: an exception raised while decoding becomes
 // NSCoderReadCorruptError, and an error the coder recorded (NSKeyedUnarchiver failWithError:)
 // is returned as it is. A failed decode returns nil.
+#if __BLOCKS__
 - (id)_decodeTopLevelWithError:(NSError **)error using:(id (^)(void))decode
 {
     id result = nil;
@@ -468,11 +470,14 @@ static inline const char *nextType(const char *type)
     }
     return result;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (id)decodeTopLevelObjectAndReturnError:(NSError **)error
 {
     return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObject]; }];
 }
+#endif /* __BLOCKS__ */
 
 // A key that the archive does not contain is an error (NSCoderValueNotFoundError), unlike the
 // plain decode, which returns nil.
@@ -490,6 +495,7 @@ static inline const char *nextType(const char *type)
     return YES;
 }
 
+#if __BLOCKS__
 - (id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error
 {
     if ([self _reportMissingTopLevelKey:key error:error])
@@ -498,12 +504,14 @@ static inline const char *nextType(const char *type)
     }
     return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObjectForKey:key]; }];
 }
+#endif /* __BLOCKS__ */
 
 - (id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error
 {
     return [self decodeTopLevelObjectOfClasses:[NSSet setWithObject:aClass] forKey:key error:error];
 }
 
+#if __BLOCKS__
 - (id)decodeTopLevelObjectOfClasses:(NSSet *)classes forKey:(NSString *)key error:(NSError **)error
 {
     if ([self _reportMissingTopLevelKey:key error:error])
@@ -512,6 +520,7 @@ static inline const char *nextType(const char *type)
     }
     return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObjectOfClasses:classes forKey:key]; }];
 }
+#endif /* __BLOCKS__ */
 
 // The collection class is added to the allowed classes next to the element classes; what is
 // decoded is then what the coder's class checks (secure coding) let through.
@@ -547,10 +556,10 @@ static inline const char *nextType(const char *type)
         return nil;
     }
     static NSSet *plistClasses = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         plistClasses = [[NSSet alloc] initWithObjects:[NSData class], [NSString class], [NSArray class], [NSDictionary class], [NSDate class], [NSNumber class], nil];
-    });
+    CF_ONCE_END(once);
     return [self decodeObjectOfClasses:plistClasses forKey:key];
 }
 

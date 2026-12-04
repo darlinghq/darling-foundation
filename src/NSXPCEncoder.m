@@ -18,6 +18,7 @@
 */
 
 #import "NSXPCEncoder.h"
+#include "CFOnce.h"
 #import "NSXPCSerialization.h"
 #import "NSXPCSerializationObjC.h"
 #import <Foundation/NSData.h>
@@ -64,7 +65,7 @@
  * This function merely creates an array and calls `_NSXPCSerializationAddTypedObjCValuesToArray` on each argument.
  */
 
-static dispatch_once_t _XPCObjectClass_once;
+static __CFOnceToken _XPCObjectClass_once;
 static Class _XPCObjectClass = nil;
 
 @implementation NSXPCEncoder
@@ -76,13 +77,13 @@ static Class _XPCObjectClass = nil;
 - (instancetype) initWithStackSpace: (unsigned char *) buffer
                                size: (size_t) bufferSize
 {
-    dispatch_once(&_XPCObjectClass_once, ^{
+    CF_ONCE_BEGIN(_XPCObjectClass_once)
         // fetch the base XPC object class.
         // any object will do; null works nicely
         xpc_object_t xpc_null = xpc_null_create();
         _XPCObjectClass = [xpc_null superclass];
         [xpc_null release];
-    });
+    CF_ONCE_END(_XPCObjectClass_once);
     self = [super init];
     if (self == nil) {
         return nil;

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSProxy.h>
+#include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSMethodSignature.h>
@@ -160,9 +161,9 @@ OBJC_EXPORT void _objc_rootDealloc(id obj);
 + (NSString *)_copyDescription
 {
     NSString *desc = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         desc = [[self description] retain];
-    }
+    NS_AUTORELEASEPOOL_END
     return desc;
 }
 
@@ -439,9 +440,9 @@ OBJC_EXPORT void _objc_rootDealloc(id obj);
 - (NSString *)_copyDescription
 {
     NSString *desc = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         desc = [[self description] retain];
-    }
+    NS_AUTORELEASEPOOL_END
     return desc;
 }
 

@@ -5,7 +5,7 @@
 @interface NSAddressCheckingResult : NSTextCheckingResult {
     NSRange _range;
     NSDictionary *_components;
-    id _underlyingResult;
+    void *_underlyingResult;
 }
 
 @property(readonly) void *underlyingResult;

@@ -126,7 +126,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) setChildren: (NSArray *) children {
-    [_dtdChildren setArray: children ?: @[]];
+    [_dtdChildren setArray: children ?: [NSArray array]];
 }
 
 - (void) addChild: (NSXMLNode *) node {

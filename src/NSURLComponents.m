@@ -1,3 +1,4 @@
+#if !defined(__ppc__) /* WHOLE-FILE: NSURLComponents is Mac OS X 10.9 and later, built on CFURLComponents (which uses Blocks) */
 #import <Foundation/NSURLComponents.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
@@ -355,3 +356,4 @@ static NSRange rangeFromCF(CFRange range)
 }
 
 @end
+#endif /* !__ppc__ */

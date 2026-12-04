@@ -1,3 +1,4 @@
+#if !DARLING_NO_LIBDISPATCH /* xpc and its connections need Blocks and libdispatch */
 /*
  This file is part of Darling.
 
@@ -20,7 +21,9 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSDate.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,7 +32,9 @@ typedef NS_ENUM(NSInteger, NSBackgroundActivityResult) {
     NSBackgroundActivityResultDeferred = 2,
 };
 
+#if __BLOCKS__
 typedef void (^NSBackgroundActivityCompletionHandler)(NSBackgroundActivityResult result);
+#endif /* __BLOCKS__ */
 
 @interface NSBackgroundActivityScheduler : NSObject {
 @private
@@ -39,9 +44,15 @@ typedef void (^NSBackgroundActivityCompletionHandler)(NSBackgroundActivityResult
     NSTimeInterval _interval;
     NSTimeInterval _tolerance;
 
+#if !DARLING_NO_LIBDISPATCH
     dispatch_queue_t _queue;
+#endif /* !DARLING_NO_LIBDISPATCH */
+#if !DARLING_NO_LIBDISPATCH
     dispatch_source_t _timer;
+#endif /* !DARLING_NO_LIBDISPATCH */
+#if __BLOCKS__
     void (^_block)(NSBackgroundActivityCompletionHandler);
+#endif /* __BLOCKS__ */
     NSUInteger _generation;
     BOOL _executing;
 }
@@ -54,10 +65,13 @@ typedef void (^NSBackgroundActivityCompletionHandler)(NSBackgroundActivityResult
 @property NSTimeInterval interval;
 @property NSTimeInterval tolerance;
 
+#if __BLOCKS__
 - (void)scheduleWithBlock:(void (^)(NSBackgroundActivityCompletionHandler completionHandler))block;
+#endif /* __BLOCKS__ */
 - (void)invalidate;
 @property (readonly) BOOL shouldDefer;
 
 @end
 
 NS_ASSUME_NONNULL_END
+#endif /* !DARLING_NO_LIBDISPATCH */

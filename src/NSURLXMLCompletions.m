@@ -57,7 +57,7 @@ static char DarlingXMLPolicyKey, DarlingXMLAllowedKey;
 
 - (void)setExternalEntityResolvingPolicy:(NSXMLParserExternalEntityResolvingPolicy)policy
 {
-    objc_setAssociatedObject(self, &DarlingXMLPolicyKey, @(policy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &DarlingXMLPolicyKey, [NSNumber numberWithUnsignedInt:policy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (NSSet<NSURL *> *)allowedExternalEntityURLs

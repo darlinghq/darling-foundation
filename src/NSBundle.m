@@ -5,7 +5,10 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#include "CFOnce.h"
+#endif
 #import <CoreFoundation/CFBundle.h>
 #import <CoreFoundation/CFBundlePriv.h>
 #import <CoreFoundation/CFPropertyList.h>
@@ -100,27 +103,27 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
 + (void)initialize
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         bundlesByIdentifier = [[NSMutableDictionary alloc] init];
         classToBundle = (NSMutableDictionary *) CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
         bundlesByPath = [NSMutableDictionary new];
         frameworkBundlesByPath = [NSMutableDictionary new];
         otherBundlesByPath = [NSMutableDictionary new];
-    });
+    CF_ONCE_END(once);
 }
 
 + (NSBundle *)mainBundle
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         CFBundleRef cfBundle = CFBundleGetMainBundle();
         if (cfBundle != NULL) {
             mainBundle = [[NSBundle alloc] init];
             mainBundle->_cfBundle = (CFBundleRef) CFRetain(cfBundle);
             [mainBundle load];
         }
-    });
+    CF_ONCE_END(once);
 
     return mainBundle;
 }
@@ -150,23 +153,23 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
     if (bundleIdentifier != nil) {
         @synchronized(bundlesByIdentifier) {
-            bundlesByIdentifier[bundleIdentifier] = self;
+            [bundlesByIdentifier setObject:self forKeyedSubscript:bundleIdentifier];
         }
     }
 
     if (bundlePath != nil) {
         @synchronized(bundlesByPath) {
-            bundlesByPath[bundlePath] = self;
+            [bundlesByPath setObject:self forKeyedSubscript:bundlePath];
         }
 
         if (self != [NSBundle mainBundle] && frameworkPathForPath([self executablePath]) != nil) {
             @synchronized(frameworkBundlesByPath) {
-                frameworkBundlesByPath[bundlePath] = self;
+                [frameworkBundlesByPath setObject:self forKeyedSubscript:bundlePath];
             }
         } else if (self != [NSBundle mainBundle]) {
             // otherwise, it's not a framework and not the main bundle; it's some other bundle of code
             @synchronized(otherBundlesByPath) {
-                otherBundlesByPath[bundlePath] = self;
+                [otherBundlesByPath setObject:self forKeyedSubscript:bundlePath];
             }
         }
     }
@@ -269,7 +272,7 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     NSBundle *bundle = nil;
     @synchronized(bundlesByIdentifier)
     {
-        bundle = [bundlesByIdentifier[identifier] retain];
+        bundle = [[bundlesByIdentifier objectForKey:identifier] retain];
     }
     if (bundle != nil) {
         return [bundle autorelease];
@@ -303,24 +306,24 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
 + (NSArray *)allFrameworks
 {
-    static dispatch_once_t onceToken = 0;
-    dispatch_once(&onceToken, ^{
+    static __CFOnceToken onceToken = 0;
+    CF_ONCE_BEGIN(onceToken)
         unsigned int imageCount = 0;
         const char **imageNames = objc_copyImageNames(&imageCount);
         if (imageNames != nil) {
             for (unsigned int i = 0; i < imageCount; ++i) {
-                @autoreleasepool {
+                NS_AUTORELEASEPOOL_BEGIN
                     NSString *path = [[NSFileManager defaultManager] stringWithFileSystemRepresentation: imageNames[i] length: strlen(imageNames[i])];
                     NSString *frameworkPath = frameworkPathForPath(path);
                     if (frameworkPath != nil) {
                         [NSBundle bundleWithPath: frameworkPath];
                         // the bundle will automatically register itself to the framework table if it refers to one
                     }
-                }
+                NS_AUTORELEASEPOOL_END
             }
             free(imageNames);
         }
-    });
+    CF_ONCE_END(onceToken);
 
     NSArray *allFrameworks = nil;
     @synchronized(frameworkBundlesByPath) {
@@ -353,7 +356,7 @@ static NSString* frameworkPathForPath(NSString *filePath) {
         // only add it to the global table after we've initialized `_cfBundle`
         NSBundle *existingOne = nil;
         @synchronized(bundlesByPath) {
-            existingOne = bundlesByPath[[url path]];
+            existingOne = [bundlesByPath objectForKey:[url path]];
             if (existingOne == nil) {
                 [self _addToGlobalTables];
             }

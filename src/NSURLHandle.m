@@ -83,7 +83,7 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
     NSArray *snapshot = [[registeredClasses copy] autorelease];
     [registryLock unlock];
     for (NSUInteger i = [snapshot count]; i > 0; i--) {
-        Class c = snapshot[i - 1];
+        Class c = [snapshot objectAtIndex:i - 1];
         if ([c canInitWithURL:url]) return c;
     }
     return Nil;

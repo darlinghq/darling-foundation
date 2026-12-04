@@ -20,6 +20,7 @@
 // NSInflectionRule and NSInflectionRuleExplicit.
 
 #import <Foundation/NSInflectionRule.h>
+#include "CFOnce.h"
 #import <Foundation/NSMorphology.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSCoder.h>
@@ -39,8 +40,8 @@
 + (NSInflectionRule *)automaticRule
 {
     static NSInflectionRule *rule;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ rule = [[NSInflectionRule alloc] initInternal]; });
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once) rule = [[NSInflectionRule alloc] initInternal]; CF_ONCE_END(once);
     return rule;
 }
 

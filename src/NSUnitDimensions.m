@@ -24,7 +24,10 @@
 // information, and the notes at each dimension.
 
 #import <Foundation/NSUnit.h>
+#include "CFOnce.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <math.h>
 #import <objc/runtime.h>
 #import "NSUnitInternal.h"
@@ -34,12 +37,12 @@
 + (Class *)name \
 { \
     static Class *unit; \
-    static dispatch_once_t once; \
-    dispatch_once(&once, ^{ \
+    static __CFOnceToken once; \
+    CF_ONCE_BEGIN(once) \
         NSUnitConverter *converter = converterExpression; \
         unit = [[Class alloc] initWithSymbol:symbol converter:converter]; \
         [converter release]; \
-    }); \
+    CF_ONCE_END(once); \
     return unit; \
 }
 

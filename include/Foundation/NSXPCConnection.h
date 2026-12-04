@@ -1,3 +1,4 @@
+#if !DARLING_NO_LIBDISPATCH /* xpc and its connections need Blocks and libdispatch */
 /*
  This file is part of Darling.
 
@@ -21,7 +22,9 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSXPCProxyCreating.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <xpc/xpc.h>
 #import <bsm/audit.h>
 #import <xpc/connection.h>
@@ -43,11 +46,19 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
     NSString * _serviceName;
 
     xpc_connection_t _xpcConnection;
+#if !DARLING_NO_LIBDISPATCH
     dispatch_queue_t _queue;
+#endif /* !DARLING_NO_LIBDISPATCH */
+#if !DARLING_NO_LIBDISPATCH
     dispatch_group_t _outstandingRepliesGroup;
+#endif /* !DARLING_NO_LIBDISPATCH */
 
+#if __BLOCKS__
     void (^_invalidationHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
     void (^_interruptionHandler)(void);
+#endif /* __BLOCKS__ */
 
     _NSXPCConnectionImportInfo* _importInfo;
     NSMutableDictionary<NSNumber *, _NSXPCConnectionExportInfo *> *_exported;
@@ -60,8 +71,12 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 @property(nullable, readonly, copy) NSString *serviceName;
 @property(readonly, retain) NSXPCListenerEndpoint *endpoint;
 
+#if __BLOCKS__
 @property(copy) void (^invalidationHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 @property(copy) void (^interruptionHandler)(void);
+#endif /* __BLOCKS__ */
 
 @property(retain) NSXPCInterface *exportedInterface;
 @property(retain) id exportedObject;
@@ -89,8 +104,12 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 - (void) resume;
 - (void) suspend;
 
+#if __BLOCKS__
 - (id) remoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (id) synchronousRemoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -102,7 +121,9 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 
 @interface NSXPCListener : NSObject {
     xpc_connection_t _xpcConnection;
+#if !DARLING_NO_LIBDISPATCH
     dispatch_queue_t _queue;
+#endif /* !DARLING_NO_LIBDISPATCH */
     id<NSXPCListenerDelegate> _delegate;
     NSString* _serviceName;
 }
@@ -130,9 +151,12 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 
 @interface NSXPCConnection (NSXPCConnectionActivation)
 - (void)activate;
+#if __BLOCKS__
 - (void)scheduleSendBarrierBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
 @end
 
 @interface NSXPCListener (NSXPCListenerActivation)
 - (void)activate;
 @end
+#endif /* !DARLING_NO_LIBDISPATCH */

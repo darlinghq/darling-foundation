@@ -65,8 +65,12 @@ FOUNDATION_EXPORT const NSRunLoopMode NSRunLoopCommonModes;
 - (void)performSelector:(SEL)aSelector target:(id)target argument:(id)arg order:(NSUInteger)order modes:(NSArray *)modes;
 - (void)cancelPerformSelector:(SEL)aSelector target:(id)target argument:(id)arg;
 - (void)cancelPerformSelectorsWithTarget:(id)target;
+#if __BLOCKS__
 - (void)performInModes:(NSArray<NSRunLoopMode> * _Nonnull)modes block:(void (^ _Nonnull)(void))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)performBlock:(void (^ _Nonnull)(void))block;
+#endif /* __BLOCKS__ */
 
 @end
 

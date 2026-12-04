@@ -18,7 +18,9 @@
 #import <Foundation/NSThread.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSKeyValueObserving.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 #import <math.h>
 #import "NSProgressInternal.h"
@@ -255,11 +257,13 @@ static NSObject *progressTreeLock;
     return progress;
 }
 
+#if __BLOCKS__
 - (instancetype)init
 {
     return [self initWithParent: nil userInfo: nil];
 }
 
+#if __BLOCKS__
 - (instancetype)initWithParent: (NSProgress *)parent userInfo: (NSDictionary *)userInfo
 {
     self = [super init];
@@ -288,6 +292,7 @@ static NSObject *progressTreeLock;
     return self;
 }
 
+#if __BLOCKS__
 - (void)dealloc
 {
     [self unpublish];
@@ -302,6 +307,9 @@ static NSObject *progressTreeLock;
     [_resumingHandler release];
     [super dealloc];
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
 - (void)becomeCurrentWithPendingUnitCount: (int64_t)unitCount
 {
@@ -578,20 +586,25 @@ static NSObject *progressTreeLock;
     }
 }
 
+#if __BLOCKS__
 static void runHandler(void (^handler)(void))
 {
     if (handler) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), handler);
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void (^)(void))cancellationHandler
 {
     @synchronized (progressTreeLock) {
         return [[_cancellationHandler retain] autorelease];
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setCancellationHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
@@ -603,14 +616,18 @@ static void runHandler(void (^handler)(void))
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void (^)(void))pausingHandler
 {
     @synchronized (progressTreeLock) {
         return [[_pausingHandler retain] autorelease];
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setPausingHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
@@ -621,14 +638,18 @@ static void runHandler(void (^handler)(void))
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void (^)(void))resumingHandler
 {
     @synchronized (progressTreeLock) {
         return [[_resumingHandler retain] autorelease];
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)setResumingHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
@@ -636,7 +657,9 @@ static void runHandler(void (^handler)(void))
         _resumingHandler = [handler copy];
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)cancel
 {
     @synchronized (progressTreeLock) {
@@ -652,7 +675,9 @@ static void runHandler(void (^handler)(void))
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)pause
 {
     @synchronized (progressTreeLock) {
@@ -668,7 +693,9 @@ static void runHandler(void (^handler)(void))
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)resume
 {
     @synchronized (progressTreeLock) {
@@ -684,6 +711,7 @@ static void runHandler(void (^handler)(void))
         }
     }
 }
+#endif /* __BLOCKS__ */
 
 - (NSDictionary *)userInfo
 {
@@ -755,6 +783,7 @@ static void runHandler(void (^handler)(void))
     [self setUserInfoObject: value forKey: NSProgressFileURLKey];
 }
 
+#if __BLOCKS__
 - (void)performAsCurrentWithPendingUnitCount: (int64_t)unitCount usingBlock: (void (^)(void))work
 {
     [self becomeCurrentWithPendingUnitCount: unitCount];
@@ -764,6 +793,7 @@ static void runHandler(void (^handler)(void))
     work();
     [self resignCurrent];
 }
+#endif /* __BLOCKS__ */
 
 - (NSNumber *)throughput
 {

@@ -27,10 +27,18 @@
 - (NSSet<ObjectType> *)setByAddingObjectsFromSet:(NSSet<ObjectType> *)other;
 - (NSSet<ObjectType> *)setByAddingObjectsFromArray:(NSArray<ObjectType> *)other;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)enumerateObjectsUsingBlock:(void (^)(ObjectType obj, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void (^)(ObjectType obj, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSSet *)objectsPassingTest:(BOOL (^)(ObjectType obj, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSSet *)objectsWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(ObjectType obj, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
 #endif
 
 @end

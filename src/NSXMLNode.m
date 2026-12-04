@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSArray.h>
+#include "CFOnce.h"
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
@@ -27,17 +28,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSXMLDTD.h>
 #import <Foundation/NSXMLParser.h>
 #import "NSXMLNodeInternal.h"
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <libxml/parser.h>
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
 
 void _NSXMLInitialize(void)
 {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         xmlInitParser();
-    });
+    CF_ONCE_END(once);
 }
 
 #pragma mark - libxml2 node helpers
@@ -181,6 +184,7 @@ static xmlNodePtr previousListed(xmlNodePtr node)
 
 // Calls block for node and everything below it that can have an object:
 // children, attributes and namespace declarations.
+#if __BLOCKS__
 static void walk(xmlNodePtr node, void (^block)(xmlNodePtr))
 {
     block(node);
@@ -197,7 +201,26 @@ static void walk(xmlNodePtr node, void (^block)(xmlNodePtr))
             walk(c, block);
     }
 }
+#else
+static void walk(xmlNodePtr node, void (*function)(xmlNodePtr, void *), void *context)
+{
+    function(node, context);
+    if (isNamespace(node))
+        return;
+    if (node->type == XML_ELEMENT_NODE) {
+        for (xmlNsPtr ns = node->nsDef; ns != NULL; ns = ns->next)
+            function((xmlNodePtr)ns, context);
+        for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next)
+            function((xmlNodePtr)attr, context);
+    }
+    if (node->type != XML_ATTRIBUTE_NODE && node->type != XML_ENTITY_REF_NODE) {
+        for (xmlNodePtr c = node->children; c != NULL; c = c->next)
+            walk(c, function, context);
+    }
+}
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static BOOL subtreeHasObjects(xmlNodePtr node)
 {
     __block BOOL found = NO;
@@ -207,14 +230,40 @@ static BOOL subtreeHasObjects(xmlNodePtr node)
     });
     return found;
 }
+#else
+static void noteObject(xmlNodePtr n, void *context)
+{
+    if (privateObject(n) != nil)
+        *(BOOL *)context = YES;
+}
+
+static BOOL subtreeHasObjects(xmlNodePtr node)
+{
+    BOOL found = NO;
+    walk(node, noteObject, &found);
+    return found;
+}
+#endif /* __BLOCKS__ */
 
 // libxml2 may copy _private along with a node; a copy must start without objects.
+#if __BLOCKS__
 static void clearObjects(xmlNodePtr node)
 {
     walk(node, ^(xmlNodePtr n) {
         setPrivateObject(n, nil);
     });
 }
+#else
+static void clearObject(xmlNodePtr n, void *context)
+{
+    setPrivateObject(n, nil);
+}
+
+static void clearObjects(xmlNodePtr node)
+{
+    walk(node, clearObject, NULL);
+}
+#endif /* __BLOCKS__ */
 
 static void freeTree(xmlNodePtr node)
 {
@@ -261,6 +310,7 @@ static NSString *qualifiedName(xmlNodePtr node)
 
 static void setOwner(NSXMLNode *object, NSXMLNode *owner);
 
+#if __BLOCKS__
 void _NSXMLDisposeUnlinkedNode(xmlNodePtr node)
 {
     NSXMLNode *object = privateObject(node);
@@ -278,7 +328,37 @@ void _NSXMLDisposeUnlinkedNode(xmlNodePtr node)
     });
     [object autorelease];
 }
+#else
+struct OwnerContext {
+    xmlNodePtr top;
+    NSXMLNode *owner;
+};
 
+static void setOwnerOfObject(xmlNodePtr n, void *context)
+{
+    struct OwnerContext *c = (struct OwnerContext *)context;
+    NSXMLNode *o = privateObject(n);
+    if (o != nil)
+        setOwner(o, c->top != NULL && n == c->top ? nil : c->owner);
+}
+
+void _NSXMLDisposeUnlinkedNode(xmlNodePtr node)
+{
+    NSXMLNode *object = privateObject(node);
+    if (object == nil && !subtreeHasObjects(node)) {
+        freeTree(node);
+        return;
+    }
+    if (object == nil)
+        object = [[[classForKind(kindOf(node)) alloc] _initWithXMLNode:node] autorelease];
+    [object retain];
+    struct OwnerContext context = { node, object };
+    walk(node, setOwnerOfObject, &context);
+    [object autorelease];
+}
+#endif /* __BLOCKS__ */
+
+#if __BLOCKS__
 void _NSXMLAdoptIntoTree(NSXMLNode *node, xmlNodePtr top)
 {
     NSXMLNode *topObject = _NSXMLNodeForXMLNode(top);
@@ -292,6 +372,18 @@ void _NSXMLAdoptIntoTree(NSXMLNode *node, xmlNodePtr top)
     [topObject release];
     [node autorelease];
 }
+#else
+void _NSXMLAdoptIntoTree(NSXMLNode *node, xmlNodePtr top)
+{
+    NSXMLNode *topObject = _NSXMLNodeForXMLNode(top);
+    [node retain];
+    [topObject retain];
+    struct OwnerContext context = { NULL, topObject };
+    walk(_NSXMLNodeGetXMLNode(node), setOwnerOfObject, &context);
+    [topObject release];
+    [node autorelease];
+}
+#endif /* __BLOCKS__ */
 
 // Unlinks node from its parent and makes it the top of its own tree.
 static void unlinkNode(xmlNodePtr node)
@@ -853,17 +945,11 @@ static void setOwner(NSXMLNode *object, NSXMLNode *owner)
 
 + (NSXMLNode *) predefinedNamespaceForPrefix: (NSString *) prefix {
     static NSDictionary *uris;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        uris = [@{
-            @"xml": @"http://www.w3.org/XML/1998/namespace",
-            @"xs": @"http://www.w3.org/2001/XMLSchema",
-            @"xsi": @"http://www.w3.org/2001/XMLSchema-instance",
-            @"fn": @"http://www.w3.org/2003/11/xpath-functions",
-            @"local": @"http://www.w3.org/2003/11/xpath-local-functions",
-        } retain];
-    });
-    NSString *uri = prefix ? uris[prefix] : nil;
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
+        uris = [[NSDictionary dictionaryWithObjects:(id[]){ @"http://www.w3.org/XML/1998/namespace", @"http://www.w3.org/2001/XMLSchema", @"http://www.w3.org/2001/XMLSchema-instance", @"http://www.w3.org/2003/11/xpath-functions", @"http://www.w3.org/2003/11/xpath-local-functions" } forKeys:(id[]){ @"xml", @"xs", @"xsi", @"fn", @"local" } count:5] retain];
+    CF_ONCE_END(once);
+    NSString *uri = prefix ? [uris objectForKey:prefix] : nil;
     return uri ? [self namespaceWithName: prefix stringValue: uri] : nil;
 }
 
@@ -1290,7 +1376,7 @@ static void setOwner(NSXMLNode *object, NSXMLNode *owner)
     if (doc == NULL && [xpath hasPrefix: @"/"]) {
         // an absolute path needs a document to start from
         if (error != NULL)
-            *error = [NSError errorWithDomain: @"XQueryErrorDomain" code: XPATH_INVALID_TYPE userInfo: @{NSLocalizedDescriptionKey: @"invalid type"}];
+            *error = [NSError errorWithDomain: @"XQueryErrorDomain" code: XPATH_INVALID_TYPE userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"invalid type" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
         return nil;
     }
     xmlXPathContextPtr ctxt = xmlXPathNewContext(doc);

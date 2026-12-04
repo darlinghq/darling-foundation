@@ -336,7 +336,7 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
         CFDictionarySetValue(self->_connectors, address, acceptedSocket);
 
         for (NSRunLoopMode mode in self->_loops) {
-            for (NSRunLoop *runLoop in self->_loops[mode]) {
+            for (NSRunLoop *runLoop in [self->_loops objectForKey:mode]) {
                 CFRunLoopRef cfRunLoop = [runLoop getCFRunLoop];
                 CFRunLoopSourceRef source = CFSocketCreateRunLoopSource(NULL, acceptedSocket, 0);
                 CFRunLoopAddSource(cfRunLoop, source, (CFStringRef) mode);
@@ -383,14 +383,14 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
     _signature = [remoteSignature retain];
 
     @synchronized (remoteSignatureToPort) {
-        NSSocketPort *existing = remoteSignatureToPort[remoteSignature];
+        NSSocketPort *existing = [remoteSignatureToPort objectForKey:remoteSignature];
         if (existing != nil) {
             [_signature release];
             _signature = nil;
             [self release];
             return [existing retain];
         }
-        remoteSignatureToPort[remoteSignature] = self;
+        [remoteSignatureToPort setObject:self forKeyedSubscript:remoteSignature];
         // It's important here that by the point we release the lock, self is
         // fully initialized and ready to be seen by other threads.
     }
@@ -430,7 +430,7 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
     if (host != nil) {
         addresses = [[host addresses] arrayByAddingObject: hostName];
     } else {
-        addresses = @[hostName];
+        addresses = [NSArray arrayWithObjects:(id[]){ hostName } count:1];
     }
 
     for (NSString *addressString in addresses) {
@@ -570,7 +570,7 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
         _receiver = NULL;
     } else if (_signature != nil) {
         @synchronized (remoteSignatureToPort) {
-            NSSocketPort *existing = remoteSignatureToPort[_signature];
+            NSSocketPort *existing = [remoteSignatureToPort objectForKey:_signature];
             if (existing == self) {
                 [remoteSignatureToPort removeObjectForKey: _signature];
             }
@@ -627,13 +627,13 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
     CFRunLoopRef cfRunLoop = [runLoop getCFRunLoop];
     @synchronized (self) {
         // Insert the loop/mode pair into _loops.
-        NSMutableArray *loops = _loops[mode];
+        NSMutableArray *loops = [_loops objectForKey:mode];
         if (loops != nil) {
             [loops addObject: runLoop];
         } else {
             loops = [NSMutableArray new];
             [loops addObject: runLoop];
-            _loops[mode] = loops;
+            [_loops setObject:loops forKeyedSubscript:mode];
             [loops release];
         }
 
@@ -671,7 +671,7 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
     CFRunLoopRef cfRunLoop = [runLoop getCFRunLoop];
     @synchronized (self) {
         // Remove the loop/mode pair into _loops.
-        NSMutableArray *loops = _loops[mode];
+        NSMutableArray *loops = [_loops objectForKey:mode];
         [loops removeObject: runLoop];
 
         // Now, actually remove the run loop sources.
@@ -757,7 +757,7 @@ static void __NSFireSocketAccept(CFSocketRef listeningSocket, CFSocketCallBackTy
 
         // And add it to the run loops.
         for (NSRunLoopMode mode in _loops) {
-            for (NSRunLoop *runLoop in _loops[mode]) {
+            for (NSRunLoop *runLoop in [_loops objectForKey:mode]) {
                 CFRunLoopAddSource([runLoop getCFRunLoop], source, (CFStringRef) mode);
             }
         }

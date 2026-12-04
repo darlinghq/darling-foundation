@@ -1,3 +1,4 @@
+#if !defined(__ppc__) /* WHOLE-FILE: NSUserNotification is Mac OS X 10.8 and later and talks XPC */
 /*
  This file is part of Darling.
 
@@ -19,13 +20,16 @@
 */
 
 #import <Foundation/NSUserNotification.h>
+#include "CFOnce.h"
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
 #import <Foundation/NSUUID.h>
 #import <Foundation/NSCoder.h>
 
 #include <xpc/xpc.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 
 #define USERNOTED_MACH_SERVICE "com.apple.usernoted"
 #define USERNOTED_SERVICE_ENV "__USERNOTED_SERVICE_NAME"
@@ -216,10 +220,11 @@
 
 static NSUserNotificationCenter *_defaultUserNotificationCenter = nil;
 static xpc_connection_t s_foundation_usernoted_conn = NULL;
-static dispatch_once_t s_foundation_conn_once;
+static __CFOnceToken s_foundation_conn_once;
 
 @synthesize delegate = _delegate;
 
+#if __BLOCKS__
 static void handle_foundation_daemon_message(xpc_object_t msg)
 {
     const char *op = xpc_dictionary_get_string(msg, UN_KEY_OP);
@@ -270,10 +275,12 @@ static void handle_foundation_daemon_message(xpc_object_t msg)
         }
     });
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static xpc_connection_t get_foundation_usernoted_conn(void)
 {
-    dispatch_once(&s_foundation_conn_once, ^{
+    CF_ONCE_BEGIN(s_foundation_conn_once)
         const char *service_name = getenv(USERNOTED_SERVICE_ENV);
         if (!service_name)
             service_name = USERNOTED_MACH_SERVICE;
@@ -301,16 +308,17 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 
         xpc_connection_send_message(s_foundation_usernoted_conn, checkin);
         xpc_release(checkin);
-    });
+    CF_ONCE_END(s_foundation_conn_once);
 
     return s_foundation_usernoted_conn;
 }
+#endif /* __BLOCKS__ */
 
 + (NSUserNotificationCenter *)defaultUserNotificationCenter {
-	static dispatch_once_t onceToken;
-	dispatch_once(&onceToken, ^{
+	static __CFOnceToken onceToken;
+	CF_ONCE_BEGIN(onceToken)
 		_defaultUserNotificationCenter = [[NSUserNotificationCenter alloc] init];
-	});
+	CF_ONCE_END(onceToken);
 	return _defaultUserNotificationCenter;
 }
 
@@ -342,6 +350,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 	}
 }
 
+#if __BLOCKS__
 - (void)deliverNotification:(NSUserNotification *)notification {
 	if (!notification)
 		return;
@@ -393,6 +402,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 	});
 	xpc_release(msg);
 }
+#endif /* __BLOCKS__ */
 
 - (void)removeDeliveredNotification:(NSUserNotification *)notification {
 	if (!notification)
@@ -503,3 +513,4 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 @end
 
 NSString * const NSUserNotificationDefaultSoundName = @"DefaultSoundName";
+#endif /* !__ppc__ */

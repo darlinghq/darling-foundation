@@ -1,3 +1,4 @@
+#if __BLOCKS__ /* NSFileCoordinator is Mac OS X 10.7 and later */
 #import <Foundation/NSFileCoordinator.h>
 #include <stdint.h>
 #include <xpc/xpc.h>
@@ -203,3 +204,4 @@ typedef void (^NSFileAccessIntentBlock)(NSError* error);
 - (void)submitCancellationWithToken: (NSFileAccessCancellationToken*)cancellationToken;
 
 @end
+#endif /* __BLOCKS__ */

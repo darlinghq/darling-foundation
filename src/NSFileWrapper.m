@@ -125,12 +125,13 @@ static void applyRecordedAttributes(NSDictionary* recorded, NSURL* url)
 // the unknown write error with EISDIR as the cause (observed on macOS 26.7.3 and 10.14.4). Other names are used
 // as they are, also those that lead out of the destination, which is what macOS does (observed: "a/b" is only
 // refused because a does not exist). Pinned by tests/nsfilewrapper-write-url.m.
+#if __BLOCKS__
 static NSError* childNameError(NSString* name, NSURL* target)
 {
 	if ([name isEqualToString: @"."] || [name isEqualToString: @".."]) {
 		NSError* cause = [NSError errorWithDomain: NSPOSIXErrorDomain code: EISDIR userInfo: nil];
 		return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError
-		                       userInfo: @{ NSURLErrorKey: target, NSUnderlyingErrorKey: cause }];
+		                       userInfo: [NSDictionary dictionaryWithObjects:(id[]){ target, cause } forKeys:(id[]){ NSURLErrorKey, NSUnderlyingErrorKey } count:2]];
 	}
 	return nil;
 }
@@ -145,7 +146,7 @@ static BOOL writeNode(NSFileWrapper* wrapper, NSURL* url, NSFileWrapperWritingOp
 	BOOL done = NO;
 	if (![url isFileURL]) {
 		error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnsupportedSchemeError
-		                        userInfo: url ? @{ NSURLErrorKey: url } : nil];
+		                        userInfo: url ? [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1] : nil];
 	} else if (!(options & NSFileWrapperWritingAtomic)) {
 		done = write(url, &error);
 	} else {
@@ -161,10 +162,11 @@ static BOOL writeNode(NSFileWrapper* wrapper, NSURL* url, NSFileWrapperWritingOp
 	if (!done && outError) {
 		// Every failure above carries an error; this only covers one that did not.
 		*outError = error ? error :
-		            [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError userInfo: url ? @{ NSURLErrorKey: url } : nil];
+		            [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError userInfo: url ? [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1] : nil];
 	}
 	return done;
 }
+#endif /* __BLOCKS__ */
 
 static NSDataReadingOptions dataReadingOptions(NSFileWrapperReadingOptions options)
 {
@@ -176,15 +178,15 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 {
 	if (!path) {
 		return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileReadUnsupportedSchemeError
-		                       userInfo: url ? @{ NSURLErrorKey: url } : nil];
+		                       userInfo: url ? [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1] : nil];
 	}
 	// Preserve the existing missing-file Cocoa error while retaining its cause.
 	if ([[cause domain] isEqualToString: NSPOSIXErrorDomain] && [cause code] == ENOENT) {
 		return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileReadNoSuchFileError
-		                       userInfo: @{ NSURLErrorKey: url, NSUnderlyingErrorKey: cause }];
+		                       userInfo: [NSDictionary dictionaryWithObjects:(id[]){ url, cause } forKeys:(id[]){ NSURLErrorKey, NSUnderlyingErrorKey } count:2]];
 	}
 	return cause ?: [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileReadUnknownError
-	                                userInfo: @{ NSURLErrorKey: url, NSFilePathErrorKey: path }];
+	                                userInfo: [NSDictionary dictionaryWithObjects:(id[]){ url, path } forKeys:(id[]){ NSURLErrorKey, NSFilePathErrorKey } count:2]];
 }
 
 @implementation NSFileWrapper
@@ -841,6 +843,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	return YES;
 }
 
+#if __BLOCKS__
 - (BOOL) writeToURL: (NSURL*) url options: (NSFileWrapperWritingOptions) options
  originalContentsURL: (NSURL*) originalContentsURL error: (NSError**) outError
 {
@@ -879,6 +882,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 		return YES;
 	});
 }
+#endif /* __BLOCKS__ */
 
 - (void) removeFileWrapper: (NSFileWrapper*) wrapper
 {
@@ -965,6 +969,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	return result;
 }
 
+#if __BLOCKS__
 - (BOOL) writeToURL: (NSURL*) url options: (NSFileWrapperWritingOptions) options
  originalContentsURL: (NSURL*) originalContentsURL error: (NSError**) outError
 {
@@ -975,6 +980,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 		return [[NSFileManager defaultManager] createSymbolicLinkAtPath: [target path] withDestinationPath: destination error: error];
 	});
 }
+#endif /* __BLOCKS__ */
 
 - (BOOL) readContentsFromURL: (NSURL*) url attributes: (NSDictionary*) attributes options: (NSFileWrapperReadingOptions) options error: (NSError**) outError
 {

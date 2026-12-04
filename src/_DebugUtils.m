@@ -89,7 +89,7 @@ NSString* debug_dumpObjectMatching(id obj, char* filter) {
     NSString* full_dump = debug_dumpObject(obj);
     NSMutableString* filtered_dump = [NSMutableString new];
     
-    NSString* nsFilter = @(filter);
+    NSString* nsFilter = [NSString stringWithUTF8String:filter];
     for (NSString* line in [full_dump componentsSeparatedByString:@"\n"]) {
         NSRange range = [line rangeOfString:nsFilter options:NSCaseInsensitiveSearch];
         if (range.location != NSNotFound) {

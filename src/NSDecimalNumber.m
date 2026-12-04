@@ -6,6 +6,7 @@
 //
 
 #import <pthread.h>
+#include "CFOnce.h"
 #import <Foundation/NSDecimalNumber.h>
 #import <Foundation/NSString.h>
 #import "NSObjectInternal.h"
@@ -13,7 +14,9 @@
 #import <Foundation/NSThread.h>
 #import <math.h>
 #import <Foundation/NSCoder.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <Foundation/NSKeyedArchiver.h>
 
 static NSString *const KEY_EXPONENT = @"NS.exponent";
@@ -62,10 +65,10 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (id<NSDecimalNumberBehaviors>)defaultBehavior
 {
     static id<NSDecimalNumberBehaviors> numberHandler = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         numberHandler = [NSDecimalNumberHandler new];
-    });
+    CF_ONCE_END(once);
     
     NSMutableDictionary *tls = [[NSThread currentThread] threadDictionary];
     id<NSDecimalNumberBehaviors> defaultBehavior = [tls objectForKey:NSDecimalNumberBehaviors];
@@ -85,8 +88,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)zero
 {
     static NSDecimalNumber *zero = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         zero = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         zero->_exponent = 0;
         zero->_length = 0;
@@ -96,7 +99,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         zero->_hasExternalRefCount = 0;
         zero->_refs = 0;
         zero->_mantissa[0] = 0;
-    });
+    CF_ONCE_END(once);
 
     return zero;
 }
@@ -104,8 +107,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)one
 {
     static NSDecimalNumber *one = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         one = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         one->_exponent = 0;
         one->_length = 1;
@@ -115,7 +118,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         one->_hasExternalRefCount = 0;
         one->_refs = 0;
         one->_mantissa[0] = 1;
-    });
+    CF_ONCE_END(once);
 
     return one;
 }
@@ -123,14 +126,14 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)maximumDecimalNumber
 {
     static NSDecimalNumber *maximum = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         NSDecimal decimal = {0};
         decimal._exponent = 127;
         decimal._length = NSDecimalMaxSize;
         memset(decimal._mantissa, 0xff, sizeof(decimal._mantissa));
         maximum = [[NSDecimalNumber alloc] initWithDecimal:decimal];
-    });
+    CF_ONCE_END(once);
 
     return maximum;
 }
@@ -138,15 +141,15 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)minimumDecimalNumber
 {
     static NSDecimalNumber *minimum = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         NSDecimal decimal = {0};
         decimal._exponent = 127;
         decimal._length = NSDecimalMaxSize;
         decimal._isNegative = 1;
         memset(decimal._mantissa, 0xff, sizeof(decimal._mantissa));
         minimum = [[NSDecimalNumber alloc] initWithDecimal:decimal];
-    });
+    CF_ONCE_END(once);
 
     return minimum;
 }
@@ -154,8 +157,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)notANumber
 {
     static NSDecimalNumber *notANumber = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         notANumber = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         notANumber->_exponent = 0;
         notANumber->_length = 0;
@@ -165,7 +168,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         notANumber->_hasExternalRefCount = 0;
         notANumber->_refs = 0;
         notANumber->_mantissa[0] = 0;
-    });
+    CF_ONCE_END(once);
 
     return notANumber;
 }
@@ -613,11 +616,11 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 + (id)allocWithZone:(NSZone *)zone
 {
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static NSDecimalNumberPlaceholder *placeholder = nil;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         placeholder = NSAllocateObject(self, 0, NULL);
-    });
+    CF_ONCE_END(once);
     return placeholder;
 }
 
@@ -892,17 +895,17 @@ SINGLETON_RR()
     if (error == NSCalculationUnderflow)
     {
         [[NSException exceptionWithName:NSDecimalNumberUnderflowException
-                                 reason:@"NSDecimalNumber underflow exception" userInfo:@{}] raise];
+                                 reason:@"NSDecimalNumber underflow exception" userInfo:[NSDictionary dictionary]] raise];
     }
     else if (error == NSCalculationOverflow)
     {
         [[NSException exceptionWithName:NSDecimalNumberOverflowException
-                                 reason:@"NSDecimalNumber overflow exception" userInfo:@{}] raise];
+                                 reason:@"NSDecimalNumber overflow exception" userInfo:[NSDictionary dictionary]] raise];
     }
     else if (error == NSCalculationDivideByZero)
     {
         [[NSException exceptionWithName:NSDecimalNumberDivideByZeroException
-                                 reason:@"NSDecimalNumber divide by zero exception" userInfo:@{}] raise];
+                                 reason:@"NSDecimalNumber divide by zero exception" userInfo:[NSDictionary dictionary]] raise];
     }
     
     return nil;

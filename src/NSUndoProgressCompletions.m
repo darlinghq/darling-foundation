@@ -56,7 +56,7 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
         }
         else if ([parentDisc boolValue] && ![childDisc boolValue])
         {
-            objc_setAssociatedObject(parent, &DarlingUndoDiscardableKey, @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(parent, &DarlingUndoDiscardableKey, [NSNumber numberWithBool:NO], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
 
@@ -84,7 +84,7 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
 {
     if (_currentGroup == nil)
         [NSException raise:NSInternalInconsistencyException format:@"setActionIsDiscardable:: NSUndoManager %p is in invalid state, must begin a group before setting undo action discardability", self];
-    objc_setAssociatedObject(_currentGroup, &DarlingUndoDiscardableKey, @(discardable), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(_currentGroup, &DarlingUndoDiscardableKey, [NSNumber numberWithBool:discardable], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (BOOL)undoActionIsDiscardable
@@ -113,7 +113,7 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
         objc_setAssociatedObject(group, &DarlingUndoUserInfoKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (value)
-        info[key] = value;
+        [info setObject:value forKeyedSubscript:key];
     else
         [info removeObjectForKey:key];
 }
@@ -142,6 +142,7 @@ static NSMutableArray *DarlingPublishedProgress;
 static NSMutableArray *DarlingProgressSubscribers;
 static NSString * const DarlingDeliveryStackKey = @"DarlingProgressDeliveryStack";
 
+#if __BLOCKS__ /* publishing and subscribing NSProgress are Mac OS X 10.9 */
 @interface DarlingWeakPublished : NSObject
 {
 @public
@@ -201,7 +202,7 @@ static void DarlingDeliver(DarlingProgressSubscriber *sub, NSProgress *progress,
         tls[DarlingDeliveryStackKey] = stack;
     }
     NSValue *progressKey = [NSValue valueWithNonretainedObject:progress];
-    [stack addObject:@[progressKey, @(old)]];
+    [stack addObject:[NSArray arrayWithObjects:(id[]){ progressKey, [NSNumber numberWithBool:old] } count:2]];
     NSProgressUnpublishingHandler unpublish = nil;
     @try
     {
@@ -376,3 +377,4 @@ static void DarlingDeliver(DarlingProgressSubscriber *sub, NSProgress *progress,
 }
 
 @end
+#endif /* __BLOCKS__ */

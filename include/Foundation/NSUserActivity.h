@@ -78,7 +78,9 @@ FOUNDATION_EXPORT NSString * const NSUserActivityTypeBrowsingWeb;
 - (void)resignCurrent;
 - (void)invalidate;
 
+#if __BLOCKS__
 - (void)getContinuationStreamsWithCompletionHandler:(void (^)(NSInputStream * _Nullable inputStream, NSOutputStream * _Nullable outputStream, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 

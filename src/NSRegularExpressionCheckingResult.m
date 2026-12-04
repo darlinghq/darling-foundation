@@ -314,7 +314,7 @@
 - (NSRange)rangeAtIndex:(NSUInteger)index
 {
     NSRange r;
-    [(NSValue *)_rangeArray[index] getValue:&r];
+    [(NSValue *)[_rangeArray objectAtIndex:index] getValue:&r];
     return r;
 }
 

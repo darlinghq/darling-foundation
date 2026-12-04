@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSObjCRuntime.h>
+#include "CFOnce.h"
 #import "CFInternal.h"
 #import <Foundation/NSException.h>
 #include <stdio.h>
@@ -47,9 +48,9 @@ static void __NSLogCString(int32_t lev, const char *message, size_t length, char
 
 void NSLogv(NSString *fmt, va_list args)
 {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         _CFLogvEx(&__NSLogCString, &_NSCFCopyDescription2, nil, 4, (CFStringRef)fmt, args);
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 void NSLog(NSString *fmt, ...)

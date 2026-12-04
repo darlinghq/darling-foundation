@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSByteCountFormatter.h>
+#include "CFOnce.h"
 #import <Foundation/NSNumberFormatter.h>
 #import "NSObjectInternal.h"
 #import <Foundation/NSLocale.h>
@@ -196,8 +197,8 @@ static NSArray *_NSByteCountFormatterUnits;
     if (_includesActualByteCount)
     {
         static NSNumberFormatter *fileSizeFormatter = nil;
-        static dispatch_once_t once = 0L;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once = 0L;
+        CF_ONCE_BEGIN(once)
             fileSizeFormatter = [[NSNumberFormatter alloc] init];
             [fileSizeFormatter setLocale:[NSLocale currentLocale]];
             [fileSizeFormatter setFormatterBehavior:NSNumberFormatterBehavior10_4];
@@ -206,8 +207,8 @@ static NSArray *_NSByteCountFormatterUnits;
             [fileSizeFormatter setRoundingMode:NSNumberFormatterRoundUp];
             [fileSizeFormatter setMaximumFractionDigits:0];
             [fileSizeFormatter setGroupingSize:3];
-        });
-        actualCountString = [NSString stringWithFormat:@" (%@ %@)", [fileSizeFormatter stringFromNumber:@(unsignedByteCount)],
+        CF_ONCE_END(once);
+        actualCountString = [NSString stringWithFormat:@" (%@ %@)", [fileSizeFormatter stringFromNumber:[NSNumber numberWithUnsignedLongLong:unsignedByteCount]],
                              [_NSByteCountFormatterUnits objectAtIndex:0]];
     }
 

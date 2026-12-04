@@ -48,8 +48,12 @@ typedef NSString *NSErrorUserInfoKey;
 // A block that gives the value of a user info key that an error of the domain
 // lacks; the accessors above, and the descriptions, ask it
 // (https://developer.apple.com/documentation/foundation/nserror/setuserinfovalueproviderfordomain(_:provider:)).
+#if __BLOCKS__
 + (void)setUserInfoValueProviderForDomain:(NSString *)errorDomain provider:(id (^)(NSError *err, NSString *userInfoKey))provider;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 + (id (^)(NSError *err, NSString *userInfoKey))userInfoValueProviderForDomain:(NSString *)errorDomain;
+#endif /* __BLOCKS__ */
 
 // The error under NSUnderlyingErrorKey, then those under
 // NSMultipleUnderlyingErrorsKey (macOS 11.3); an empty array if there are none.

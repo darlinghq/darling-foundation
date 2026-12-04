@@ -6,6 +6,7 @@
 //
 
 #import "NSValueInternal.h"
+#include "CFOnce.h"
 #import <Foundation/NSObjCRuntime.h>
 #import "NSObjectInternal.h"
 #import "NSExternals.h"
@@ -29,19 +30,19 @@ static NSValue *_NSNewValue(void *value, const char *type);
     if (self == [NSNumber class])
     {
         static NSPlaceholderNumber *placeholder = nil;
-        static dispatch_once_t once = 0L;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once = 0L;
+        CF_ONCE_BEGIN(once)
             placeholder = [NSPlaceholderNumber allocWithZone:zone];
-        });
+        CF_ONCE_END(once);
         return (NSNumber *)placeholder;
     }
     else if (self == [NSValue class])
     {
         static NSPlaceholderValue *placeholder = nil;
-        static dispatch_once_t once = 0L;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once = 0L;
+        CF_ONCE_BEGIN(once)
             placeholder = [NSPlaceholderValue allocWithZone:zone];
-        });
+        CF_ONCE_END(once);
         return (NSValue *)placeholder;
     }
     else
@@ -198,10 +199,10 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
 {
     NSConcreteValue *obj = NSAllocateObject([NSConcreteValue class], size, NULL);
     obj->_specialFlags = flags;
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static CFMutableSetRef typeInfoCache = NULL;
     static OSSpinLock lock = OS_SPINLOCK_INIT;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
             CFSetCallBacks callbacks = {
                 0,
                 NULL,
@@ -211,7 +212,7 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
                 (CFSetHashCallBack)&NSTypeInfoHash
             };
             typeInfoCache = CFSetCreateMutable(kCFAllocatorDefault, 0, &callbacks);
-        });
+        CF_ONCE_END(once);
     NSValueTypeInfo tempInfo = {
         .name = type
     };

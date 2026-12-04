@@ -6,6 +6,7 @@
 //
 
 #import <CoreFoundation/CFPropertyList.h>
+#include "CFOnce.h"
 
 #import <Foundation/NSKeyedArchiver.h>
 #import "NSArchiver.h"
@@ -22,7 +23,9 @@
 #import "NSTemporaryDirectory.h"
 #import "NSObjectInternal.h"
 #import "ForFoundationOnly.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 #import <stdlib.h>
 
@@ -57,7 +60,7 @@ NSString *const NSKeyedArchiveRootObjectKey = @"root";
 
 @end
 
-static dispatch_once_t archiverClassesOnce = 0L;
+static __CFOnceToken archiverClassesOnce = 0L;
 static NSMutableDictionary *archiverClasses = nil;
 
 static void setOrRemoveClassName(NSMutableDictionary *map, NSString *codedName, Class cls)
@@ -179,10 +182,10 @@ static CFKeyedArchiverUIDRef _NSKeyedArchiverUIDCreateCached(NSKeyedArchiver *ar
 static NSString *objectPlaceholder(void)
 {
     static NSString *placeholder;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         placeholder = [[NSString alloc] initWithCharacters:(const unichar[]){'$', 'n', 'u', 'l', 'l'} length:5];
-    });
+    CF_ONCE_END(once);
     return placeholder;
 }
 
@@ -542,17 +545,17 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
 
 + (NSString *)classNameForClass:(Class)cls
 {
-    dispatch_once(&archiverClassesOnce, ^{
+    CF_ONCE_BEGIN(archiverClassesOnce)
             archiverClasses = [[NSMutableDictionary alloc] init];
-        });
+        CF_ONCE_END(archiverClassesOnce);
     return [archiverClasses objectForKey:cls];
 }
 
 + (void)setClassName:(NSString *)codedName forClass:(Class)cls
 {
-    dispatch_once(&archiverClassesOnce, ^{
+    CF_ONCE_BEGIN(archiverClassesOnce)
         archiverClasses = [[NSMutableDictionary alloc] init];
-    });
+    CF_ONCE_END(archiverClassesOnce);
     setOrRemoveClassName(archiverClasses, codedName, cls);
 }
 
@@ -573,7 +576,7 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
 + (BOOL)archiveRootObject:(id)rootObject toFile:(NSString *)path
 {
     BOOL success = NO;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSString *tempPath = nil;
         NSString *tempDir = nil;
         if (_NSTempFileCreate(path, &tempPath, &tempDir, NULL))
@@ -592,7 +595,7 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
             _NSTempCleanup(tempDir);
             CFRelease(writeStream);
         }
-    }
+    NS_AUTORELEASEPOOL_END
     return success;
 }
 
@@ -672,11 +675,11 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
 + (NSData *)archivedDataWithRootObject:(id)rootObject
 {
     NSMutableData *data = [[NSMutableData alloc] initWithLength:0];
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:data] autorelease];
         [archiver encodeObject:rootObject forKey:NSKeyedArchiveRootObjectKey];
         [archiver finishEncoding];
-    }
+    NS_AUTORELEASEPOOL_END
     return [data autorelease];
 }
 

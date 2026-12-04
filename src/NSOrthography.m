@@ -109,7 +109,7 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
     NSArray *languages = [self languagesForScript:script];
     if ([languages count] > 0)
     {
-        dominant = languages[0];
+        dominant = [languages objectAtIndex:0];
     }
     return dominant;
 }

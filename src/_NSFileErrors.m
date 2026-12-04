@@ -73,7 +73,7 @@ NSError *_NSFileTransferErrorWithErrno(int err, NSString *source, NSString *dest
 
 NSError *_NSFileRemoveErrorWithErrno(int err, NSString *path)
 {
-    return _NSFileErrorWithErrno(err, path, NO, @{ @"NSUserStringVariant": @[ @"Remove" ] });
+    return _NSFileErrorWithErrno(err, path, NO, [NSDictionary dictionaryWithObjects:(id[]){ [NSArray arrayWithObjects:(id[]){ @"Remove" } count:1] } forKeys:(id[]){ @"NSUserStringVariant" } count:1]);
 }
 
 NSError *_NSFileItemReadError(int err, NSString *path)
@@ -95,7 +95,7 @@ static NSString *_NSFileResolvedPath(NSString *path)
 NSError *_NSFileDirectoryListingError(int err, NSString *path, NSURL *url)
 {
     BOOL permission = err == EACCES || err == EPERM;
-    NSDictionary *folder = @{ @"NSUserStringVariant": @[ @"Folder" ] };
+    NSDictionary *folder = [NSDictionary dictionaryWithObjects:(id[]){ [NSArray arrayWithObjects:(id[]){ @"Folder" } count:1] } forKeys:(id[]){ @"NSUserStringVariant" } count:1];
     if (permission)
     {
         // The path and the URL name the directory with its symbolic links resolved.
@@ -110,7 +110,7 @@ NSError *_NSFileDirectoryListingError(int err, NSString *path, NSURL *url)
     }
     if (url != nil)
     {
-        return _NSFileErrorWithErrno(err, path, YES, @{ NSURLErrorKey: url });
+        return _NSFileErrorWithErrno(err, path, YES, [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1]);
     }
     struct stat st;
     if (err == ENOTDIR && lstat([path fileSystemRepresentation], &st) == 0 && !S_ISLNK(st.st_mode))

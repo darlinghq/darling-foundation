@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSXPCConnection.h>
+#include "CFOnce.h"
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSException.h>
@@ -45,10 +46,10 @@
 CF_PRIVATE
 os_log_t nsxpc_get_log(void) {
     static os_log_t logger = NULL;
-    static dispatch_once_t token;
-    dispatch_once(&token, ^{
+    static __CFOnceToken token;
+    CF_ONCE_BEGIN(token)
         logger = os_log_create("org.darlinghq.Foundation", "NSXPC");
-    });
+    CF_ONCE_END(token);
     return logger;
 };
 
@@ -333,15 +334,15 @@ os_log_t nsxpc_get_log(void) {
 
 - (id) exportedObject {
     @synchronized (_exported) {
-        return [_exported[@1] exportedObject];
+        return [_exported[[NSNumber numberWithInt:1]] exportedObject];
     }
 }
 
 - (void) setExportedObject: (id) object {
     @synchronized (_exported) {
-        _NSXPCConnectionExportInfo* info = _exported[@1];
+        _NSXPCConnectionExportInfo* info = _exported[[NSNumber numberWithInt:1]];
         if (!info) {
-            _exported[@1] = info = [[_NSXPCConnectionExportInfo new] autorelease];
+            _exported[[NSNumber numberWithInt:1]] = info = [[_NSXPCConnectionExportInfo new] autorelease];
         }
         info.exportedObject = object;
     }
@@ -349,15 +350,15 @@ os_log_t nsxpc_get_log(void) {
 
 - (NSXPCInterface*)exportedInterface {
     @synchronized (_exported) {
-        return [_exported[@1] exportedObject];
+        return [_exported[[NSNumber numberWithInt:1]] exportedObject];
     }
 }
 
 - (void)setExportedInterface: (NSXPCInterface*)interface {
     @synchronized (_exported) {
-        _NSXPCConnectionExportInfo* info = _exported[@1];
+        _NSXPCConnectionExportInfo* info = _exported[[NSNumber numberWithInt:1]];
         if (!info) {
-            _exported[@1] = info = [[_NSXPCConnectionExportInfo new] autorelease];
+            _exported[[NSNumber numberWithInt:1]] = info = [[_NSXPCConnectionExportInfo new] autorelease];
         }
         info.exportedInterface = interface;
     }
@@ -491,6 +492,7 @@ os_log_t nsxpc_get_log(void) {
     }
 }
 
+#if __BLOCKS__
 - (id) remoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler {
     id proxy = [[self _remoteObjectInterfaceClass] alloc];
     proxy = [proxy _initWithConnection: self
@@ -501,7 +503,9 @@ os_log_t nsxpc_get_log(void) {
                                  error: handler];
     return [proxy autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (id) synchronousRemoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler {
     id proxy = [[self _remoteObjectInterfaceClass] alloc];
     proxy = [proxy _initWithConnection: self
@@ -512,6 +516,7 @@ os_log_t nsxpc_get_log(void) {
                                  error: handler];
     return [proxy autorelease];
 }
+#endif /* __BLOCKS__ */
 
 - (void)  _sendInvocation: (NSInvocation *) invocation
                 withProxy: (_NSXPCDistantObject *) proxy
@@ -582,7 +587,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
     // look for a reply block
     if (parameterCount > 2) {
         for (NSUInteger i = 0; i < parameterCount - 2; ++i) {
-            @autoreleasepool {
+            NS_AUTORELEASEPOOL_BEGIN
                 const char* paramType = stripQualifiersAndComments([signature getArgumentTypeAtIndex: i + 2]);
                 size_t paramTypeLen = strlen(paramType);
 
@@ -669,7 +674,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
                         }
                     }
                 }
-            }
+            NS_AUTORELEASEPOOL_END
         }
     }
 
@@ -698,9 +703,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
         if (replyInfo) {
             void (^cleanupReplyInfo)(void) = ^{
                 if (replyInfo.errorBlock) {
-                    NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: NSXPCConnectionInvalid userInfo: @{
-                        (__bridge NSString*)kCFErrorDescriptionKey: @"The connection was interrupted, but the message was sent over a proxy that was not the root connection proxy; that proxy is now invalid.",
-                    }];
+                    NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: NSXPCConnectionInvalid userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The connection was interrupted, but the message was sent over a proxy that was not the root connection proxy; that proxy is now invalid." } forKeys:(id[]){ (__bridge NSString*)kCFErrorDescriptionKey } count:1]];
                     __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
                 }
 
@@ -721,7 +724,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
     }
 
     // encode the message
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         unsigned char buffer[1024];
         NSXPCEncoder *encoder = [[NSXPCEncoder alloc]
                                     initWithStackSpace: buffer
@@ -733,7 +736,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
                               into: request];
         os_log_debug(nsxpc_get_log(), "encoded invocation: %@", request);
         [encoder release];
-    }
+    NS_AUTORELEASEPOOL_END
 
     os_log_debug(nsxpc_get_log(), "sending invocation with flags %lu", (unsigned long)options);
 
@@ -819,9 +822,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
                 }
 
                 if (replyInfo.errorBlock) {
-                    NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: code userInfo: @{
-                        (__bridge NSString*)kCFErrorDescriptionKey: desc,
-                    }];
+                    NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: code userInfo: [NSDictionary dictionaryWithObjects:(id[]){ desc } forKeys:(id[]){ (__bridge NSString*)kCFErrorDescriptionKey } count:1]];
                     __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
                 }
 
@@ -872,11 +873,13 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
     xpc_transaction_begin();
 }
 
+#if __BLOCKS__
 - (void)_endTransactionForSequence: (NSUInteger)sequence completionHandler: (void(^)(void))handler
 {
     handler();
     xpc_transaction_end();
 }
+#endif /* __BLOCKS__ */
 
 - (void)incrementOutstandingReplyCount
 {
@@ -961,7 +964,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
         // look for the reply block
         if (parameterCount > 2) {
             for (NSUInteger i = 0; i < parameterCount - 2; ++i) {
-                @autoreleasepool {
+                NS_AUTORELEASEPOOL_BEGIN
                     const char* paramType = stripQualifiersAndComments([signature getArgumentTypeAtIndex: i + 2]);
                     size_t paramTypeLen = strlen(paramType);
 
@@ -1009,7 +1012,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                                 // look for arguments that need to become proxies
                                 if (parameterCount > 1) {
                                     for (NSUInteger i = 0; i < parameterCount - 1; ++i) {
-                                        @autoreleasepool {
+                                        NS_AUTORELEASEPOOL_BEGIN
                                             const char* paramType = stripQualifiersAndComments([invocation.methodSignature getArgumentTypeAtIndex: i + 1]);
                                             size_t paramTypeLen = strlen(paramType);
 
@@ -1026,12 +1029,12 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                                                     [invocation _addAttachedObject: object];
                                                 }
                                             }
-                                        }
+                                        NS_AUTORELEASEPOOL_END
                                     }
                                 }
 
                                 // encode it
-                                @autoreleasepool {
+                                NS_AUTORELEASEPOOL_BEGIN
                                     unsigned char buffer[1024];
                                     NSXPCEncoder *encoder = [[NSXPCEncoder alloc] initWithStackSpace: buffer size: sizeof(buffer)];
                                     [encoder setConnection: self];
@@ -1039,7 +1042,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                                     [encoder _encodeInvocation: invocation isReply: YES into: reply];
                                     os_log_debug(nsxpc_get_log(), "encoded reply invocation: %@", reply);
                                     [encoder release];
-                                }
+                                NS_AUTORELEASEPOOL_END
 
                                 xpc_connection_send_message(_xpcConnection, reply);
                             }];
@@ -1050,7 +1053,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 
                         break;
                     }
-                }
+                NS_AUTORELEASEPOOL_END
             }
         }
 
@@ -1116,6 +1119,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
     _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, nil, NULL);
 }
 
+#if __BLOCKS__
 - (void)receivedReleaseForProxyNumber: (NSUInteger)proxyNumber userQueue: (dispatch_queue_t)queue
 {
     os_log_debug(nsxpc_get_log(), "received release for proxy #%lu; waiting for outstanding replies", (long unsigned)proxyNumber);
@@ -1124,6 +1128,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
         [self releaseExportedObject: proxyNumber];
     });
 }
+#endif /* __BLOCKS__ */
 
 - (void)_decodeProgressMessageWithData: (xpc_object_t)data flags: (NSXPCConnectionMessageOptions)flags
 {
@@ -1145,7 +1150,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 {
     @synchronized(_exported) {
         os_log_debug(nsxpc_get_log(), "releasing proxy #%lu", (long unsigned)proxyNumber);
-        @autoreleasepool {
+        NS_AUTORELEASEPOOL_BEGIN
             NSNumber* key = [NSNumber numberWithUnsignedInteger: proxyNumber];
             _NSXPCConnectionExportInfo* info = _exported[key];
             if (info) {
@@ -1156,7 +1161,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                     --info.exportCount;
                 }
             }
-        }
+        NS_AUTORELEASEPOOL_END
     }
 }
 
@@ -1225,7 +1230,7 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 - (id) valueForEntitlement:(NSString *)entitlement {
     // TODO: this is just a workaround for trustdFileHelper
     if ([entitlement isEqualToString:@"com.apple.private.trustd.FileHelp"]) {
-        return @YES;
+        return [NSNumber numberWithBool:YES];
     }
 
     return nil;
@@ -1243,11 +1248,11 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 + (instancetype)serviceListener
 {
     static NSXPCListener* listener = nil;
-    static dispatch_once_t token;
+    static __CFOnceToken token;
 
-    dispatch_once(&token, ^{
+    CF_ONCE_BEGIN(token)
         listener = [[NSXPCListener alloc] _initShared];
-    });
+    CF_ONCE_END(token);
 
     return listener;
 }

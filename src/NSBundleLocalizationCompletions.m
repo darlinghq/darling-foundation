@@ -94,7 +94,7 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
         }
         if (match)
         {
-            id found = [self localizedStringsForTable:tableName localization:match][key];
+            id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
             if ([found isKindOfClass:[NSString class]])
                 return found;
             return [value length] ? value : key;

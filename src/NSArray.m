@@ -6,6 +6,12 @@
 //
 
 #import <Foundation/NSArray.h>
+#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
+#define NSXPCCoderClass() Nil
+#else
+#define NSXPCCoderClass() [NSXPCCoder class]
+#endif
+#import <Foundation/NSNull.h>
 #import <Foundation/NSString.h>
 #import "NSCoderInternal.h"
 #import <Foundation/NSException.h>
@@ -56,7 +62,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     id *objects = NULL;
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass:[NSXPCCoder class]] || [coder isKindOfClass: [NSKeyedUnarchiver class]])
+        if ([coder isKindOfClass:NSXPCCoderClass()] || [coder isKindOfClass: [NSKeyedUnarchiver class]])
         {
             // note: self could be mutable
             return [self initWithArray:[coder _decodeArrayOfObjectsForKey:NS_objects]];
@@ -136,7 +142,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSUInteger count = [self count];
     if ([coder allowsKeyedCoding])
     {
-        if ([coder class] == [NSKeyedArchiver class] || [coder isKindOfClass: [NSXPCCoder class]])
+        if ([coder class] == [NSKeyedArchiver class] || [coder isKindOfClass: NSXPCCoderClass()])
         {
             [coder _encodeArrayOfObjects:self forKey:NS_objects];
         }

@@ -57,6 +57,7 @@
     return self;
 }
 
+#if __BLOCKS__
 - (instancetype) _initWithConnection: (NSXPCConnection *) connection
                          proxyNumber: (NSUInteger) proxyNumber
                      generationCount: (NSUInteger) generationCount
@@ -74,6 +75,7 @@
     [connection _addImportedProxy: self];
     return self;
 }
+#endif /* __BLOCKS__ */
 
 + (BOOL) supportsSecureCoding {
     return YES;
@@ -125,6 +127,7 @@
     return [self remoteObjectProxyWithErrorHandler: nil];
 }
 
+#if __BLOCKS__
 - (id) remoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler {
     Class class = [_remoteInterface _distantObjectClass];
     return [[[class alloc] _initWithConnection: _connection
@@ -134,7 +137,9 @@
                                        options: 0
                                          error: handler] autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (id) synchronousRemoteObjectProxyWithErrorHandler: (void (^)(NSError *error)) handler {
     Class class = [_remoteInterface _distantObjectClass];
     return [[[class alloc] _initWithConnection: _connection
@@ -144,6 +149,7 @@
                                        options: NSXPCDistantObjectFlagSync
                                          error: handler] autorelease];
 }
+#endif /* __BLOCKS__ */
 
 - (BOOL) respondsToSelector: (SEL) selector {
     char response = _remoteInterface ? [_remoteInterface _respondsToRemoteSelector: selector] : 1;

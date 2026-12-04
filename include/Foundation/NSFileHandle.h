@@ -55,8 +55,12 @@ FOUNDATION_EXPORT NSString * const NSFileHandleNotificationMonitorModes;
 
 @interface NSFileHandle (NSFileHandleAsynchronousAccess)
 
+#if __BLOCKS__
 @property (copy) void (^readabilityHandler)(NSFileHandle *);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 @property (copy) void (^writeabilityHandler)(NSFileHandle *);
+#endif /* __BLOCKS__ */
 
 - (void)readInBackgroundAndNotifyForModes:(NSArray *)modes;
 - (void)readInBackgroundAndNotify;

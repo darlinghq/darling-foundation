@@ -105,8 +105,8 @@
 // Evidence tier: inference. Test: nsmorphologypronoun.m (test_custom_pronoun_required_keys).
 + (NSArray *)requiredKeysForLanguage:(NSString *)language
 {
-    if (![self isSupportedForLanguage:language]) return @[];
-    return @[@"subjectForm", @"objectForm", @"possessiveForm", @"possessiveAdjectiveForm", @"reflexiveForm"];
+    if (![self isSupportedForLanguage:language]) return [NSArray array];
+    return [NSArray arrayWithObjects:(id[]){ @"subjectForm", @"objectForm", @"possessiveForm", @"possessiveAdjectiveForm", @"reflexiveForm" } count:5];
 }
 
 #define ACCESSORS(name, setter) \
