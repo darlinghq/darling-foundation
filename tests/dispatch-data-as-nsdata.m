@@ -16,6 +16,11 @@ static void report(const char *name, BOOL ok)
 
 int main(void)
 {
+#ifdef __i386__
+    // 32-bit macOS (10.14.4) does not give dispatch data the NSData methods either; the class is 64-bit only.
+    puts("SKIP: 64-bit only");
+    return 0;
+#endif
     @autoreleasepool {
         dispatch_data_t first = dispatch_data_create("abc", 3, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
         dispatch_data_t second = dispatch_data_create("def", 3, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
