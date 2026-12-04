@@ -8,7 +8,8 @@
  *   plutil -type keypath [-expect type] file
  * Key paths separate components with "." ("\." is a literal dot); array
  * components are indexes. "-o -" writes to standard output; without -o,
- * -convert and -extract replace the input file. -p, -insert, -replace,
+ * -convert and -extract replace the input file, except "-extract ... raw",
+ * which prints to standard output. -p, -insert, -replace,
  * -remove and the swift/objc formats are not implemented. Errors are reported
  * with the fixed messages below and exit status 1; a usage error exits with
  * 64. The message text is not the text macOS prints.
@@ -46,11 +47,13 @@ static NSString* string_argument(const char* value)
 	return [NSString stringWithUTF8String:value];
 }
 
-static id read_plist(const char* path)
+static NSData* read_file(const char* path)
 {
-	NSData* data = [NSData dataWithContentsOfFile:string_argument(path) options:0 error:NULL];
-	if (!data)
-		return nil;
+	return [NSData dataWithContentsOfFile:string_argument(path) options:0 error:NULL];
+}
+
+static id parse_plist(NSData* data)
+{
 	return [NSPropertyListSerialization propertyListWithData:data
 		options:NSPropertyListImmutable format:NULL error:NULL];
 }
@@ -147,8 +150,15 @@ static NSData* raw_data(id value, bool newline)
 	} else if ([value isKindOfClass:[NSNumber class]]) {
 		if (CFGetTypeID((CFTypeRef) value) == CFBooleanGetTypeID())
 			text = [value boolValue] ? @"true" : @"false";
+		else if (CFNumberIsFloatType((CFNumberRef) value))
+			text = [NSString stringWithFormat:@"%f", [value doubleValue]];
 		else
 			text = [value stringValue];
+	} else if ([value isKindOfClass:[NSArray class]]) {
+		/* raw output of an array is its number of elements, of a dictionary its keys one per line (as on macOS) */
+		text = [NSString stringWithFormat:@"%lu", (unsigned long) [value count]];
+	} else if ([value isKindOfClass:[NSDictionary class]]) {
+		text = [[value allKeys] componentsJoinedByString:@"\n"];
 	}
 	if (!text)
 		return nil;
@@ -184,9 +194,14 @@ static int lint(int argc, const char* argv[])
 {
 	int status = 0;
 	for (int i = 2; i < argc; i++) {
-		if (!read_plist(argv[i])) {
-			fail(argv[i], 0);
-			fail(": invalid property list\n", 0);
+		NSData* data = read_file(argv[i]);
+		if (!data) {
+			fail("plutil: could not read input file\n", 0);
+			status = 1;
+			continue;
+		}
+		if (!parse_plist(data)) {
+			fail("plutil: invalid property list\n", 0);
 			status = 1;
 			continue;
 		}
@@ -236,9 +251,12 @@ int main(int argc, const char* argv[])
 		if (!input || ((extract || type) && !keypath) || ((convert || extract) && !format))
 			return fail(USAGE, 64);
 
-		id plist = read_plist(input);
+		NSData* contents = read_file(input);
+		if (!contents)
+			return fail("plutil: could not read input file\n", 1);
+		id plist = parse_plist(contents);
 		if (!plist)
-			return fail("plutil: input is not a readable property list\n", 1);
+			return fail("plutil: input is not a property list\n", 1);
 		id value = convert ? plist : lookup(plist, keypath);
 		if (!value)
 			return fail("plutil: no value at that key path\n", 1);
@@ -254,13 +272,18 @@ int main(int argc, const char* argv[])
 			return 0;
 		}
 
+		/* "-extract ... raw" without -o prints to standard output; the other formats replace the input.
+		 * The newline after raw output is for the terminal, so it is left off in a file. */
+		bool raw = format && strcmp(format, "raw") == 0;
+		bool to_stdout = (output && strcmp(output, "-") == 0) || (!output && raw);
+		const char* destination = output ?: (raw ? "-" : input);
 		bool known;
-		NSData* data = encode(value, format, newline, &known);
+		NSData* data = encode(value, format, newline && to_stdout, &known);
 		if (!known)
 			return fail("plutil: unsupported format\n", 64);
 		if (!data)
 			return fail("plutil: the value cannot be written in that format\n", 1);
-		if (!write_data(data, output ?: input))
+		if (!write_data(data, destination))
 			return fail("plutil: could not write the output\n", 1);
 		return 0;
 	}
