@@ -796,45 +796,54 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
             // also mark the NSProgress as complete
             progress.completedUnitCount = progress.totalUnitCount;
 
-            if (type == XPC_TYPE_DICTIONARY) {
-                [self _decodeAndInvokeReplyBlockWithEvent: reply sequence: sequence replyInfo: replyInfo];
-            } else if (type == XPC_TYPE_ERROR) {
-                NSInteger code = 0;
-                NSString* desc = nil;
-
-                if (reply == XPC_ERROR_CONNECTION_INTERRUPTED) {
-                    if (proxy._proxyNumber == 1) {
-                        // the default proxy is the only one that can be re-established
-                        code = NSXPCConnectionInterrupted;
-                        desc = @"The connection was interrupted";
-                    } else {
-                        code = NSXPCConnectionInvalid;
-                        desc = @"The connection was interrupted, but the message was sent over a proxy that was not the root connection proxy; that proxy is now invalid.";
-                    }
-                } else if (reply == XPC_ERROR_CONNECTION_INVALID) {
-                    code = NSXPCConnectionInvalid;
-                    desc = @"The connection was invalidated";
+            @try {
+                if (type == XPC_TYPE_DICTIONARY) {
+                    [self _decodeAndInvokeReplyBlockWithEvent: reply sequence: sequence replyInfo: replyInfo];
                 } else {
-                    [NSException raise: NSInvalidArgumentException format: @"Invalid error (not XPC_ERROR_CONNECTION_INTERRUPTED and not XPC_ERROR_CONNECTION_INVALID)"];
-                }
+                    @try {
+                        if (type == XPC_TYPE_ERROR) {
+                            NSInteger code = 0;
+                            NSString* desc = nil;
 
-                if (replyInfo.errorBlock) {
-                    NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: code userInfo: @{
-                        (__bridge NSString*)kCFErrorDescriptionKey: desc,
-                    }];
-                    __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
-                }
+                            if (reply == XPC_ERROR_CONNECTION_INTERRUPTED) {
+                                if (proxy._proxyNumber == 1) {
+                                    // the default proxy is the only one that can be re-established
+                                    code = NSXPCConnectionInterrupted;
+                                    desc = @"The connection was interrupted";
+                                } else {
+                                    code = NSXPCConnectionInvalid;
+                                    desc = @"The connection was interrupted, but the message was sent over a proxy that was not the root connection proxy; that proxy is now invalid.";
+                                }
+                            } else if (reply == XPC_ERROR_CONNECTION_INVALID) {
+                                code = NSXPCConnectionInvalid;
+                                desc = @"The connection was invalidated";
+                            } else {
+                                [NSException raise: NSInvalidArgumentException format: @"Invalid error (not XPC_ERROR_CONNECTION_INTERRUPTED and not XPC_ERROR_CONNECTION_INVALID)"];
+                            }
 
-                if (replyInfo.cleanupBlock) {
-                    replyInfo.cleanupBlock();
+                            if (replyInfo.errorBlock) {
+                                NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: code userInfo: @{
+                                    (__bridge NSString*)kCFErrorDescriptionKey: desc,
+                                }];
+                                __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
+                            }
+                        } else {
+                            [NSException raise: NSInvalidArgumentException format: @"Invalid reply (not error and not dictionary)"];
+                        }
+                    } @finally {
+                        if (replyInfo.cleanupBlock) {
+                            replyInfo.cleanupBlock();
+                        }
+                    }
                 }
-            } else {
-                [NSException raise: NSInvalidArgumentException format: @"Invalid reply (not error and not dictionary)"];
-            }
-
-            // this is the counterpart to the earlier `incrementOutstandingReplyCount`
-            if (hasProxiesInReply) {
-                [self decrementOutstandingReplyCount];
+            } @catch (NSException* exception) {
+                os_log_error(nsxpc_get_log(), "invalidating connection %@: exception in reply handler: %{public}@: %{public}@", self, exception.name, exception.reason);
+                [self invalidate];
+            } @finally {
+                // this is the counterpart to the earlier `incrementOutstandingReplyCount`
+                if (hasProxiesInReply) {
+                    [self decrementOutstandingReplyCount];
+                }
             }
         };
 
@@ -1282,8 +1291,13 @@ static void process_connection(NSXPCListener* self, xpc_connection_t connection)
     id<NSXPCListenerDelegate> delegate = self.delegate;
     BOOL acceptIt = NO;
     os_log_debug(nsxpc_get_log(), "received new peer connection from PID %u, EUID %u, EGID %u", peer.processIdentifier, peer.effectiveUserIdentifier, peer.effectiveGroupIdentifier);
-    if (delegate && [delegate respondsToSelector: @selector(listener:shouldAcceptNewConnection:)]) {
-        acceptIt = [delegate listener: self shouldAcceptNewConnection: peer];
+    @try {
+        if (delegate && [delegate respondsToSelector: @selector(listener:shouldAcceptNewConnection:)]) {
+            acceptIt = [delegate listener: self shouldAcceptNewConnection: peer];
+        }
+    } @catch (NSException* exception) {
+        os_log_error(nsxpc_get_log(), "rejecting peer connection %@: listener delegate raised %{public}@: %{public}@", peer, exception.name, exception.reason);
+        acceptIt = NO;
     }
     if (!acceptIt) {
         os_log_debug(nsxpc_get_log(), "delegate refused connection (or lacked the necessary method to make that decision); invalidating peer connection");
@@ -1298,7 +1312,12 @@ static void process_connection(NSXPCListener* self, xpc_connection_t connection)
         xpc_type_t type = xpc_get_type(object);
 
         if (type == XPC_TYPE_CONNECTION) {
-            process_connection(self, object);
+            @try {
+                process_connection(self, object);
+            } @catch (NSException* exception) {
+                os_log_error(nsxpc_get_log(), "failed to accept incoming connection on listener %@: %{public}@: %{public}@", self, exception.name, exception.reason);
+                xpc_connection_cancel(object);
+            }
         } else if (type == XPC_TYPE_ERROR) {
             if (object != XPC_ERROR_CONNECTION_INVALID && object != XPC_ERROR_TERMINATION_IMMINENT) {
                 os_log_fault(nsxpc_get_log(), "Received unexpected/unknown error in listener event handler");
