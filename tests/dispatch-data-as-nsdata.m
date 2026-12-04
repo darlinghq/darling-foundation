@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Guest test: a dispatch_data_t can be used as an NSData, as Apple documents and as Microsoft
-// Word's WebSocket code does by copying one. No ARC.
+// Guest test: a dispatch_data_t can be used as an NSData (a copy, an equality test and a subdata range
+// work on it), as on macOS 26.7.3 and 10.14.4 (x86_64). No ARC.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,7 +1,7 @@
-// Guest test: an empty path gives no file URL and no file, without an exception. Observed on macOS 27.2.1
-// (arm64): +[NSURL fileURLWithPath:@""] and +fileURLWithPath:@"" isDirectory:NO return nil,
-// -[NSFileManager fileExistsAtPath:@"" isDirectory:] returns NO, and -fileSystemRepresentationWithPath:@""
-// raises NSInvalidArgumentException. Teams' video effects (SlimCV) call +fileURLWithPath: with an empty path.
+// Guest test: an empty path gives no file URL and no file, without an exception. Observed on macOS 26.7.3
+// and 10.14.4 (x86_64 and i386): +[NSURL fileURLWithPath:@""] and +fileURLWithPath:@"" isDirectory:NO return
+// nil, -[NSFileManager fileExistsAtPath:@"" isDirectory:] returns NO, and
+// -fileSystemRepresentationWithPath:@"" raises NSInvalidArgumentException.
 #import <Foundation/Foundation.h>
 
 static int failures;

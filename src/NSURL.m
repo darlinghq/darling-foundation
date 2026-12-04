@@ -81,8 +81,8 @@ OBJC_PROTOCOL_IMPL_PUSH
         [NSException raise:NSInvalidArgumentException format:@"path cannot be nil"];
         return nil;
     }
-    // macOS returns nil for an empty path, as -initFileURLWithPath:isDirectory: does (Teams' video effects
-    // pass one and crashed on the exception the file system check raised; tests/file-url-empty-path.m).
+    // macOS returns nil for an empty path, as -initFileURLWithPath:isDirectory: does, rather than raising from
+    // the file system check below (tests/file-url-empty-path.m).
     if ([path length] == 0)
     {
         [self release];
