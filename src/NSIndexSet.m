@@ -110,36 +110,28 @@ static inline void NSIndexSetBuildCache(NSIndexSetCache **cache, RangeList *rang
     RangeList **values = &stack_values[0];
     RangeList *entry = NULL;
     NSUInteger rangeCount = 0;
-    NSUInteger count = 0;
-    NSUInteger capacity = 0;
+    NSUInteger total = 0;
     
     DL_FOREACH(ranges, entry)
     {
-        if (rangeCount > STACK_SIZE && values == &stack_values[0])
+        total++;
+    }
+    
+    // More ranges than the stack array holds go to a heap array sized for all of them.
+    if (total > STACK_SIZE)
+    {
+        values = malloc(total * sizeof(RangeList *));
+        if (values == NULL)
         {
-            values = malloc(capacity * sizeof(RangeList *));
-            if (values == NULL)
-            {
-                free(*cache);
-                *cache = NULL;
-                return;
-            }
+            free(*cache);
+            *cache = NULL;
+            return;
         }
-        else if (rangeCount > STACK_SIZE && rangeCount + 1 > capacity)
-        {
-            capacity *= 2;
-            values = reallocf(values, capacity * sizeof(RangeList *));
-            if (values == NULL) // prev values cleaned up by reallocf
-            {
-                free(*cache);
-                *cache = NULL;
-                return;
-            }
-        }
-        
+    }
+    
+    DL_FOREACH(ranges, entry)
+    {
         values[rangeCount] = entry;
-        count += entry->range.length;
-        
         rangeCount++;
     }
     
