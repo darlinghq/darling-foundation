@@ -14,7 +14,7 @@ static void report_check(const char *name, BOOL ok)
         failures++;
 }
 
-static BOOL verify(NSIndexSet *set, NSUInteger n)
+static BOOL verify_set(NSIndexSet *set, NSUInteger n)
 {
     if ([set count] != n)
         return NO;
@@ -41,12 +41,12 @@ int main(void)
         NSMutableIndexSet *ascending = [NSMutableIndexSet indexSet];
         for (NSUInteger i = 0; i < n; i++)
             [ascending addIndex:i * 3];
-        report_check("ascending adds of 1000 ranges", verify(ascending, n));
+        report_check("ascending adds of 1000 ranges", verify_set(ascending, n));
 
         NSMutableIndexSet *descending = [NSMutableIndexSet indexSet];
         for (NSUInteger i = n; i-- > 0;)
             [descending addIndex:i * 3];
-        report_check("descending adds of 1000 ranges", verify(descending, n));
+        report_check("descending adds of 1000 ranges", verify_set(descending, n));
 
         NSMutableIndexSet *shuffled = [NSMutableIndexSet indexSet];
         NSUInteger *order = malloc(n * sizeof(NSUInteger));
@@ -61,15 +61,15 @@ int main(void)
         for (NSUInteger i = 0; i < n; i++)
             [shuffled addIndex:order[i] * 3];
         free(order);
-        report_check("shuffled adds of 1000 ranges", verify(shuffled, n));
+        report_check("shuffled adds of 1000 ranges", verify_set(shuffled, n));
         report_check("equal sets", [ascending isEqualToIndexSet:descending] && [descending isEqualToIndexSet:shuffled]);
-        report_check("a copy has the same ranges", verify([[ascending copy] autorelease], n));
+        report_check("a copy has the same ranges", verify_set([[ascending copy] autorelease], n));
 
         NSUInteger exactly33 = 33;
         NSMutableIndexSet *edge = [NSMutableIndexSet indexSet];
         for (NSUInteger i = 0; i < exactly33; i++)
             [edge addIndex:i * 3];
-        report_check("33 ranges", verify(edge, exactly33));
+        report_check("33 ranges", verify_set(edge, exactly33));
         [edge removeIndex:3 * 16];
         report_check("removing one of 33 ranges", [edge count] == exactly33 - 1 && ![edge containsIndex:3 * 16]);
 
