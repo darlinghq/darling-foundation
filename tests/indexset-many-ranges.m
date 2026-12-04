@@ -7,7 +7,7 @@
 #include <stdlib.h>
 
 static int failures;
-static void check(const char *name, BOOL ok)
+static void report_check(const char *name, BOOL ok)
 {
     printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
     if (!ok)
@@ -41,12 +41,12 @@ int main(void)
         NSMutableIndexSet *ascending = [NSMutableIndexSet indexSet];
         for (NSUInteger i = 0; i < n; i++)
             [ascending addIndex:i * 3];
-        check("ascending adds of 1000 ranges", verify(ascending, n));
+        report_check("ascending adds of 1000 ranges", verify(ascending, n));
 
         NSMutableIndexSet *descending = [NSMutableIndexSet indexSet];
         for (NSUInteger i = n; i-- > 0;)
             [descending addIndex:i * 3];
-        check("descending adds of 1000 ranges", verify(descending, n));
+        report_check("descending adds of 1000 ranges", verify(descending, n));
 
         NSMutableIndexSet *shuffled = [NSMutableIndexSet indexSet];
         NSUInteger *order = malloc(n * sizeof(NSUInteger));
@@ -61,21 +61,21 @@ int main(void)
         for (NSUInteger i = 0; i < n; i++)
             [shuffled addIndex:order[i] * 3];
         free(order);
-        check("shuffled adds of 1000 ranges", verify(shuffled, n));
-        check("equal sets", [ascending isEqualToIndexSet:descending] && [descending isEqualToIndexSet:shuffled]);
-        check("a copy has the same ranges", verify([[ascending copy] autorelease], n));
+        report_check("shuffled adds of 1000 ranges", verify(shuffled, n));
+        report_check("equal sets", [ascending isEqualToIndexSet:descending] && [descending isEqualToIndexSet:shuffled]);
+        report_check("a copy has the same ranges", verify([[ascending copy] autorelease], n));
 
         NSUInteger exactly33 = 33;
         NSMutableIndexSet *edge = [NSMutableIndexSet indexSet];
         for (NSUInteger i = 0; i < exactly33; i++)
             [edge addIndex:i * 3];
-        check("33 ranges", verify(edge, exactly33));
+        report_check("33 ranges", verify(edge, exactly33));
         [edge removeIndex:3 * 16];
-        check("removing one of 33 ranges", [edge count] == exactly33 - 1 && ![edge containsIndex:3 * 16]);
+        report_check("removing one of 33 ranges", [edge count] == exactly33 - 1 && ![edge containsIndex:3 * 16]);
 
         NSMutableIndexSet *removed = [[ascending mutableCopy] autorelease];
         [removed removeIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 1500)]];
-        check("removing the first half", [removed count] == 500 && [removed firstIndex] == 1500);
+        report_check("removing the first half", [removed count] == 500 && [removed firstIndex] == 1500);
     }
     puts(failures ? "FAILED" : "ALL PASSED");
     return failures ? 1 : 0;
