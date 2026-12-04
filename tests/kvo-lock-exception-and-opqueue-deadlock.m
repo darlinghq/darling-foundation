@@ -3,6 +3,7 @@
 // Built without ARC: clang -framework Foundation kvo-lock-exception-and-opqueue-deadlock.m
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int g_failures;
 #define EXPECT(cond) do { \
@@ -32,6 +33,9 @@ static int g_failures;
     volatile int count;
     BOOL throwOnObserve;
     NSOperationQueue *inspectedQueue;
+    // when set, the callback asks another thread to read the queue and waits for it
+    BOOL queryFromOtherThread;
+    volatile int queryTimeouts;
 }
 @end
 
@@ -44,6 +48,22 @@ static int g_failures;
     if (inspectedQueue != nil) {
         (void)[inspectedQueue operationCount];
         (void)[[inspectedQueue operations] count];
+    }
+    if (queryFromOtherThread && inspectedQueue != nil) {
+        // A queue that notifies its observers while holding its lock cannot answer
+        // another thread here: that thread would wait for the lock this thread holds.
+        // The semaphore is kept by the block and intentionally not released here, since
+        // after a timeout the block still signals it later.
+        NSOperationQueue *q = inspectedQueue;
+        dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            (void)[q operationCount];
+            (void)[q operations];
+            dispatch_semaphore_signal(answered);
+        });
+        if (dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) != 0) {
+            __sync_fetch_and_add(&queryTimeouts, 1);
+        }
     }
     if (throwOnObserve) {
         [NSException raise:NSGenericException format:@"observer boom"];
@@ -61,6 +81,8 @@ static int g_failures;
 @end
 
 int main(void) {
+    // a regression of the lock ordering shows up as a hang
+    alarm(120);
     @autoreleasepool {
         KVOBox *box = [[KVOBox alloc] init];
         KVOListener *listener = [[KVOListener alloc] init];
@@ -157,6 +179,30 @@ int main(void) {
         EXPECT(qObserver->count > 0);
         [qObserver release];
         [q release];
+
+        // 4. An observer of the queue that needs another thread to read the queue must not
+        // deadlock: the notifications for adding and for finishing an operation are posted
+        // without the queue lock held.
+        NSOperationQueue *q2 = [[NSOperationQueue alloc] init];
+        [q2 setMaxConcurrentOperationCount:2];
+        KVOListener *crossObserver = [[KVOListener alloc] init];
+        crossObserver->inspectedQueue = q2;
+        crossObserver->queryFromOtherThread = YES;
+        [q2 addObserver:crossObserver forKeyPath:@"operationCount" options:NSKeyValueObservingOptionNew context:NULL];
+        [q2 addObserver:crossObserver forKeyPath:@"operations" options:NSKeyValueObservingOptionNew context:NULL];
+        for (int i = 0; i < 4; i++) {
+            WorkOp *op = [[WorkOp alloc] init];
+            [q2 addOperation:op];
+            [op release];
+        }
+        [q2 addBarrierBlock:^{}];
+        [q2 waitUntilAllOperationsAreFinished];
+        EXPECT(crossObserver->count > 0);
+        EXPECT(crossObserver->queryTimeouts == 0);
+        [q2 removeObserver:crossObserver forKeyPath:@"operationCount"];
+        [q2 removeObserver:crossObserver forKeyPath:@"operations"];
+        [crossObserver release];
+        [q2 release];
 
         [listener release];
         [box release];
