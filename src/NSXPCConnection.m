@@ -883,8 +883,11 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
 
 - (void)_endTransactionForSequence: (NSUInteger)sequence completionHandler: (void(^)(void))handler
 {
-    handler();
-    xpc_transaction_end();
+    @try {
+        handler();
+    } @finally {
+        xpc_transaction_end();
+    }
 }
 
 - (void)incrementOutstandingReplyCount
@@ -930,8 +933,8 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
     }
 
     // A message the exported interface does not know (an unknown selector, a class that is not allowed or not loaded,
-    // malformed data) invalidates this connection only, as on macOS; it must not take down a service shared by
-    // other clients. Exceptions raised by the invoked method itself are not caught.
+    // malformed data) or an exception during reply setup or method dispatch invalidates this connection only, so a
+    // failing peer cannot take down a service shared by other clients.
     @try {
         [decoder _decodeMessageFromXPCObject: event
                    allowingSimpleMessageSend: NO // TODO: support simple message send as an optimization
@@ -951,178 +954,222 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 
     os_log_debug(nsxpc_get_log(), "decoded invocation %@ with signature %@ and selector %s", invocation, signature, sel_getName(selector));
 
-    // if they expect a reply, there's more work
-    if (flags & NSXPCConnectionMessageOptionsExpectsReply) {
-        NSUInteger sequence = xpc_dictionary_get_uint64(event, "sequence");
-        NSUInteger parameterCount = signature.numberOfArguments;
-        BOOL foundReplyBlock = NO;
+    BOOL progressBecameCurrent = NO;
+    BOOL tsdSet = NO;
+    void* savedConnectionTSD = NULL;
+    void* savedMessageTSD = NULL;
+    __block BOOL transactionPending = NO;
 
-        os_log_debug(nsxpc_get_log(), "received invocation expecting reply for sequence %lu", (unsigned long)sequence);
+    @try {
+        // if they expect a reply, there's more work
+        if (flags & NSXPCConnectionMessageOptionsExpectsReply) {
+            NSUInteger sequence = xpc_dictionary_get_uint64(event, "sequence");
+            NSUInteger parameterCount = signature.numberOfArguments;
+            BOOL foundReplyBlock = NO;
 
-        // if we've got progress tracking, setup a special NSProgress instance
-        if (flags & NSXPCConnectionMessageOptionsTracksProgress) {
-            progress = [[[_NSProgressWithRemoteParent alloc] initWithParent: nil userInfo: nil] autorelease];
-            progress.totalUnitCount = 1;
-            progress.sequence = sequence;
-            progress.parentConnection = self;
-        }
+            os_log_debug(nsxpc_get_log(), "received invocation expecting reply for sequence %lu", (unsigned long)sequence);
 
-        // look for the reply block
-        if (parameterCount > 2) {
-            for (NSUInteger i = 0; i < parameterCount - 2; ++i) {
-                @autoreleasepool {
-                    const char* paramType = stripQualifiersAndComments([signature getArgumentTypeAtIndex: i + 2]);
-                    size_t paramTypeLen = strlen(paramType);
+            // if we've got progress tracking, setup a special NSProgress instance
+            if (flags & NSXPCConnectionMessageOptionsTracksProgress) {
+                progress = [[[_NSProgressWithRemoteParent alloc] initWithParent: nil userInfo: nil] autorelease];
+                progress.totalUnitCount = 1;
+                progress.sequence = sequence;
+                progress.parentConnection = self;
+            }
 
-                    if (paramTypeLen > 1 && paramType[0] == '@' && paramType[1] == '?') {
-                        // TODO: check if incoming and local reply block signatures are compatible
-                        const char* replySig = xpc_dictionary_get_string(event, "replysig");
-                        NSMethodSignature* remoteBlockSignature = nil;
-                        NSMethodSignature* localBlockSignature = nil;
-                        xpc_object_t reply = NULL;
-                        id forwardingBlock = nil;
+            // look for the reply block
+            if (parameterCount > 2) {
+                for (NSUInteger i = 0; i < parameterCount - 2; ++i) {
+                    @autoreleasepool {
+                        const char* paramType = stripQualifiersAndComments([signature getArgumentTypeAtIndex: i + 2]);
+                        size_t paramTypeLen = strlen(paramType);
 
-                        foundReplyBlock = YES;
+                        if (paramTypeLen > 1 && paramType[0] == '@' && paramType[1] == '?') {
+                            // TODO: check if incoming and local reply block signatures are compatible
+                            const char* replySig = xpc_dictionary_get_string(event, "replysig");
+                            NSMethodSignature* remoteBlockSignature = nil;
+                            NSMethodSignature* localBlockSignature = nil;
+                            xpc_object_t reply = NULL;
+                            id forwardingBlock = nil;
 
-                        if (!replySig) {
-                            os_log_fault(nsxpc_get_log(), "No remote reply signature provided");
-                            [self invalidate];
-                            return;
-                        }
+                            foundReplyBlock = YES;
 
-                        remoteBlockSignature = [NSMethodSignature signatureWithObjCTypes: replySig];
+                            if (!replySig) {
+                                os_log_fault(nsxpc_get_log(), "No remote reply signature provided");
+                                [self invalidate];
+                                return;
+                            }
 
-                        localBlockSignature = [interface replyBlockSignatureForSelector: selector];
+                            remoteBlockSignature = [NSMethodSignature signatureWithObjCTypes: replySig];
 
-                        if (!localBlockSignature) {
-                            os_log_fault(nsxpc_get_log(), "Found reply block parameter, but no local reply signature");
-                            [self invalidate];
-                            return;
-                        }
+                            localBlockSignature = [interface replyBlockSignatureForSelector: selector];
 
-                        reply = __NSXPCCONNECTION_IS_CREATING_REPLY__(event);
+                            if (!localBlockSignature) {
+                                os_log_fault(nsxpc_get_log(), "Found reply block parameter, but no local reply signature");
+                                [self invalidate];
+                                return;
+                            }
 
-                        os_log_debug(nsxpc_get_log(), "creating forwarding block with signature %@", localBlockSignature._typeString);
+                            reply = __NSXPCCONNECTION_IS_CREATING_REPLY__(event);
 
-                        // tell the XPC runtime that we're handling a message that needs a reply
-                        [self _beginTransactionForSequence: sequence reply: reply withProgress: progress];
+                            os_log_debug(nsxpc_get_log(), "creating forwarding block with signature %@", localBlockSignature._typeString);
 
-                        // setup a forwarding block to pass to the exported object
-                        forwardingBlock = [__NSMakeSpecialForwardingCaptureBlock(localBlockSignature._typeString.UTF8String, ^(NSBlockInvocation* invocation) {
-                            os_log_debug(nsxpc_get_log(), "forwarding reply block called with invocation %@; sending invocation to remote peer...", invocation);
+                            // tell the XPC runtime that we're handling a message that needs a reply
+                            [self _beginTransactionForSequence: sequence reply: reply withProgress: progress];
+                            transactionPending = YES;
 
-                            // tell the XPC runtime that we're done handling the mesage;
-                            [self _endTransactionForSequence: sequence completionHandler: ^{
-                                NSUInteger parameterCount = invocation.methodSignature.numberOfArguments;
+                            // setup a forwarding block to pass to the exported object
+                            forwardingBlock = [__NSMakeSpecialForwardingCaptureBlock(localBlockSignature._typeString.UTF8String, ^(NSBlockInvocation* invocation) {
+                                os_log_debug(nsxpc_get_log(), "forwarding reply block called with invocation %@; sending invocation to remote peer...", invocation);
 
-                                // look for arguments that need to become proxies
-                                if (parameterCount > 1) {
-                                    for (NSUInteger i = 0; i < parameterCount - 1; ++i) {
-                                        @autoreleasepool {
-                                            const char* paramType = stripQualifiersAndComments([invocation.methodSignature getArgumentTypeAtIndex: i + 1]);
-                                            size_t paramTypeLen = strlen(paramType);
+                                if (!__sync_bool_compare_and_swap(&transactionPending, YES, NO)) {
+                                    return;
+                                }
 
-                                            if (paramTypeLen > 0 && paramType[0] == '@') {
-                                                // this parameter is an object
-                                                id object = nil;
+                                // tell the XPC runtime that we're done handling the mesage;
+                                @try {
+                                    [self _endTransactionForSequence: sequence completionHandler: ^{
+                                        NSUInteger parameterCount = invocation.methodSignature.numberOfArguments;
 
-                                                [invocation getArgument: &object atIndex: i + 1];
+                                        // look for arguments that need to become proxies
+                                        if (parameterCount > 1) {
+                                            for (NSUInteger i = 0; i < parameterCount - 1; ++i) {
+                                                @autoreleasepool {
+                                                    const char* paramType = stripQualifiersAndComments([invocation.methodSignature getArgumentTypeAtIndex: i + 1]);
+                                                    size_t paramTypeLen = strlen(paramType);
 
-                                                // see if it needs to be replaced with a proxy
-                                                object = [self tryReplacingWithProxy: object interface: [interface _interfaceForArgument: i ofSelector: selector reply: YES]];
-                                                if (object) {
-                                                    [invocation setArgument: &object atIndex: i + 1];
-                                                    [invocation _addAttachedObject: object];
+                                                    if (paramTypeLen > 0 && paramType[0] == '@') {
+                                                        // this parameter is an object
+                                                        id object = nil;
+
+                                                        [invocation getArgument: &object atIndex: i + 1];
+
+                                                        // see if it needs to be replaced with a proxy
+                                                        object = [self tryReplacingWithProxy: object interface: [interface _interfaceForArgument: i ofSelector: selector reply: YES]];
+                                                        if (object) {
+                                                            [invocation setArgument: &object atIndex: i + 1];
+                                                            [invocation _addAttachedObject: object];
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
+
+                                        // encode it
+                                        @autoreleasepool {
+                                            unsigned char buffer[1024];
+                                            NSXPCEncoder *encoder = [[NSXPCEncoder alloc] initWithStackSpace: buffer size: sizeof(buffer)];
+                                            [encoder setConnection: self];
+                                            [encoder _setBplistVersion: [self _peerBplistVersion]];
+                                            [encoder _encodeInvocation: invocation isReply: YES into: reply];
+                                            os_log_debug(nsxpc_get_log(), "encoded reply invocation: %@", reply);
+                                            [encoder release];
+                                        }
+
+                                        xpc_connection_send_message(_xpcConnection, reply);
+                                    }];
+                                } @catch (NSException* exception) {
+                                    os_log_error(nsxpc_get_log(), "invalidating connection %@: exception while sending reply for %s: %{public}@: %{public}@", self, sel_getName(selector), exception.name, exception.reason);
+                                    [self invalidate];
                                 }
+                            }) autorelease];
 
-                                // encode it
-                                @autoreleasepool {
-                                    unsigned char buffer[1024];
-                                    NSXPCEncoder *encoder = [[NSXPCEncoder alloc] initWithStackSpace: buffer size: sizeof(buffer)];
-                                    [encoder setConnection: self];
-                                    [encoder _setBplistVersion: [self _peerBplistVersion]];
-                                    [encoder _encodeInvocation: invocation isReply: YES into: reply];
-                                    os_log_debug(nsxpc_get_log(), "encoded reply invocation: %@", reply);
-                                    [encoder release];
-                                }
+                            [invocation setArgument: &forwardingBlock atIndex: i + 2];
+                            [invocation _addAttachedObject: forwardingBlock];
 
-                                xpc_connection_send_message(_xpcConnection, reply);
-                            }];
-                        }) autorelease];
-
-                        [invocation setArgument: &forwardingBlock atIndex: i + 2];
-                        [invocation _addAttachedObject: forwardingBlock];
-
-                        break;
+                            break;
+                        }
                     }
                 }
             }
+
+            if (!foundReplyBlock) {
+                os_log_fault(nsxpc_get_log(), "Remote asked for reply but we didn't find any reply block parameter locally");
+                [self invalidate];
+                return;
+            }
         }
 
-        if (!foundReplyBlock) {
-            os_log_fault(nsxpc_get_log(), "Remote asked for reply but we didn't find any reply block parameter locally");
-            [self invalidate];
-            return;
+        invocation.target = exportedObject;
+
+        savedConnectionTSD = _CFGetTSD(__CFTSDKeyNSXPCCurrentConnection);
+        savedMessageTSD = _CFGetTSD(__CFTSDKeyNSXPCCurrentMessage);
+        _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, self, NULL);
+        _CFSetTSD(__CFTSDKeyNSXPCCurrentMessage, event, NULL);
+        tsdSet = YES;
+
+        if (progressShouldBecomeCurrent) {
+            [progress becomeCurrentWithPendingUnitCount: 1];
+            progressBecameCurrent = YES;
+        }
+
+        __NSXPCCONNECTION_IS_CALLING_OUT_TO_EXPORTED_OBJECT__(invocation);
+
+        if (progressBecameCurrent) {
+            [progress resignCurrent];
+            progressBecameCurrent = NO;
+        } else if (stripQualifiersAndComments(signature.methodReturnType)[0] == '@') {
+            NSProgress* ret = nil;
+            [invocation getReturnValue: &ret];
+            if ([ret isKindOfClass: [NSProgress class]]) {
+                [progress addChild: ret withPendingUnitCount: 1];
+            }
+        }
+    } @catch (NSException* exception) {
+        os_log_error(nsxpc_get_log(), "invalidating connection %@: exception while dispatching %s: %{public}@: %{public}@", self, sel_getName(selector), exception.name, exception.reason);
+        if (__sync_bool_compare_and_swap(&transactionPending, YES, NO)) {
+            xpc_transaction_end();
+        }
+        [self invalidate];
+    } @finally {
+        if (progressBecameCurrent) {
+            [progress resignCurrent];
+        }
+        if (tsdSet) {
+            _CFSetTSD(__CFTSDKeyNSXPCCurrentMessage, savedMessageTSD, NULL);
+            _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, savedConnectionTSD, NULL);
         }
     }
-
-    invocation.target = exportedObject;
-
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, self, NULL);
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentMessage, event, NULL);
-
-    if (progressShouldBecomeCurrent) {
-        [progress becomeCurrentWithPendingUnitCount: 1];
-    }
-
-    __NSXPCCONNECTION_IS_CALLING_OUT_TO_EXPORTED_OBJECT__(invocation);
-
-    if (progressShouldBecomeCurrent) {
-        [progress resignCurrent];
-    } else if (stripQualifiersAndComments(signature.methodReturnType)[0] == '@') {
-        NSProgress* ret = nil;
-        [invocation getReturnValue: &ret];
-        if ([ret isKindOfClass: [NSProgress class]]) {
-            [progress addChild: ret withPendingUnitCount: 1];
-        }
-    }
-
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentMessage, NULL, NULL);
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, NULL, NULL);
 }
 
 - (void)_decodeAndInvokeReplyBlockWithEvent: (xpc_object_t)event sequence: (NSUInteger)sequence replyInfo: (_NSXPCConnectionExpectedReplyInfo*)replyInfo
 {
     NSXPCDecoder* decoder = [[NSXPCDecoder new] autorelease];
     NSInvocation* invocation = nil;
+    BOOL tsdSet = NO;
+    void* savedConnectionTSD = NULL;
 
     [decoder setConnection: self];
 
-    invocation = [decoder _decodeReplyFromXPCObject: event forSelector: replyInfo.selector interface: replyInfo.interface];
+    @try {
+        invocation = [decoder _decodeReplyFromXPCObject: event forSelector: replyInfo.selector interface: replyInfo.interface];
 
-    [self _setPeerBplistVersion: [decoder _bplistVersion]];
+        [self _setPeerBplistVersion: [decoder _bplistVersion]];
 
-    os_log_debug(nsxpc_get_log(), "decoded reply invocation %@ for selector %s", invocation, sel_getName(replyInfo.selector));
+        os_log_debug(nsxpc_get_log(), "decoded reply invocation %@ for selector %s", invocation, sel_getName(replyInfo.selector));
 
-    if (!invocation) {
-        [NSException raise: NSInvalidArgumentException format: @"Failed to decode incoming reply invocation"];
+        if (!invocation) {
+            [NSException raise: NSInvalidArgumentException format: @"Failed to decode incoming reply invocation"];
+        }
+
+        invocation.target = replyInfo.replyBlock;
+
+        savedConnectionTSD = _CFGetTSD(__CFTSDKeyNSXPCCurrentConnection);
+        _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, self, NULL);
+        tsdSet = YES;
+
+        __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(invocation);
+    } @catch (NSException* exception) {
+        os_log_error(nsxpc_get_log(), "invalidating connection %@: exception while handling reply for %s: %{public}@: %{public}@", self, sel_getName(replyInfo.selector), exception.name, exception.reason);
+        [self invalidate];
+    } @finally {
+        if (replyInfo.cleanupBlock) {
+            replyInfo.cleanupBlock();
+        }
+        if (tsdSet) {
+            _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, savedConnectionTSD, NULL);
+        }
     }
-
-    invocation.target = replyInfo.replyBlock;
-
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, self, NULL);
-
-    __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(invocation);
-
-    if (replyInfo.cleanupBlock) {
-        replyInfo.cleanupBlock();
-    }
-
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, nil, NULL);
 }
 
 - (void)receivedReleaseForProxyNumber: (NSUInteger)proxyNumber userQueue: (dispatch_queue_t)queue
