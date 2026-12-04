@@ -534,21 +534,27 @@ id __NSKeyValueRetainedObservationInfoForObject(NSObject *object, NSKeyValueCont
     NSString *keyPath = property.keyPath;
     if (options & NSKeyValueObservingOptionInitial)
     {
-        id newValue = nil;
-        if (options & NSKeyValueObservingOptionNew)
-        {
-            newValue = [self valueForKeyPath:keyPath];
-        }
-        if (newValue == nil)
-        {
-            newValue = [NSNull null];
-        }
         [__NSKeyValueObserverRegisterationLock unlock];
-        NSKeyValueChangeDetails changeDetails = {0};
-        changeDetails.kind = NSKeyValueChangeSetting;
-        changeDetails.newValue = newValue;
-        _NSKeyValueNotifyObserver(observer, self, nil, keyPath, changeDetails, context, NO);
-        [__NSKeyValueObserverRegisterationLock lock];
+        @try
+        {
+            id newValue = nil;
+            if (options & NSKeyValueObservingOptionNew)
+            {
+                newValue = [self valueForKeyPath:keyPath];
+            }
+            if (newValue == nil)
+            {
+                newValue = [NSNull null];
+            }
+            NSKeyValueChangeDetails changeDetails = {0};
+            changeDetails.kind = NSKeyValueChangeSetting;
+            changeDetails.newValue = newValue;
+            _NSKeyValueNotifyObserver(observer, self, nil, keyPath, changeDetails, context, NO);
+        }
+        @finally
+        {
+            [__NSKeyValueObserverRegisterationLock lock];
+        }
     }
     OSSpinLockLock(&_NSKeyValueObservationInfoCreationSpinLock);
     NSKeyValueObservationInfo *observationInfo = __NSKeyValueRetainedObservationInfoForObject(self, property.containerClass); 
@@ -599,10 +605,16 @@ static void _NSKeyValueNotifyObserver(NSObject *observer, NSObject *observable, 
         __NSKeyValueObserverRegisterationLock = [[NSRecursiveLock alloc] init];
     });
     [__NSKeyValueObserverRegisterationLock lock];
-    Class receiverRealClass = object_getClass(self);
-    NSKeyValueProperty *kvProperty = _NSKeyValuePropertyForIsaAndKeyPath(receiverRealClass, keyPath);
-    [self addObserver:observer forProperty:kvProperty options:options context:context];
-    [__NSKeyValueObserverRegisterationLock unlock];
+    @try
+    {
+        Class receiverRealClass = object_getClass(self);
+        NSKeyValueProperty *kvProperty = _NSKeyValuePropertyForIsaAndKeyPath(receiverRealClass, keyPath);
+        [self addObserver:observer forProperty:kvProperty options:options context:context];
+    }
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
 
 
 }
@@ -675,32 +687,44 @@ static void NSKeyValueRaiseUnregistered(NSObject *receiver, NSObject *observer, 
 - (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context
 {
     [__NSKeyValueObserverRegisterationLock lock];
-    NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self), keyPath);
-    NSKeyValueObservationInfo *observationInfo = [self observationInfo];
-    NSArray *observances = [observationInfo observances];
-    NSKeyValueObservance *observance = nil;
-    for (NSKeyValueObservance *ob in observances)
+    @try
     {
-        if ([ob.property isEqual:property] && [ob.observer isEqual:observer] && ob.context == context)
+        NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self), keyPath);
+        NSKeyValueObservationInfo *observationInfo = [self observationInfo];
+        NSArray *observances = [observationInfo observances];
+        NSKeyValueObservance *observance = nil;
+        for (NSKeyValueObservance *ob in observances)
         {
-            observance = ob;  
-            break;
+            if ([ob.property isEqual:property] && [ob.observer isEqual:observer] && ob.context == context)
+            {
+                observance = ob;
+                break;
+            }
         }
+        if (observance == nil)
+        {
+            NSKeyValueRaiseUnregistered(self, observer, keyPath, context);
+        }
+        [self _removeObserver:observer forProperty:property optionalObservance:observance];
     }
-    if (observance == nil)
+    @finally
     {
-        NSKeyValueRaiseUnregistered(self, observer, keyPath, context);
+        [__NSKeyValueObserverRegisterationLock unlock];
     }
-    [self _removeObserver:observer forProperty:property optionalObservance:observance];
-    [__NSKeyValueObserverRegisterationLock unlock];
 }
 
 - (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath
 {
     [__NSKeyValueObserverRegisterationLock lock];
-    NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self), keyPath);
-    [self _removeObserver:observer forProperty:property optionalObservance:nil];
-    [__NSKeyValueObserverRegisterationLock unlock];
+    @try
+    {
+        NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self), keyPath);
+        [self _removeObserver:observer forProperty:property optionalObservance:nil];
+    }
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
 
 }
 static NSString *__NSKVOKeyForSelectorSlow(id self, SEL _cmd)
@@ -806,13 +830,19 @@ static void NSKVODeallocate(id self, SEL _cmd)
         return; //early bail. no need to lock if we're just going to unlock immediately
     }
     [__NSKeyValueObserverRegisterationLock lock];
-    while (index != NSNotFound)
+    @try
     {
-        NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
-        [self[index] addObserver:observer forProperty:property options:options context:context];
-        index = [indexes indexGreaterThanIndex:index];
+        while (index != NSNotFound)
+        {
+            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
+            [self[index] addObserver:observer forProperty:property options:options context:context];
+            index = [indexes indexGreaterThanIndex:index];
+        }
     }
-    [__NSKeyValueObserverRegisterationLock unlock];
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
 }
 
 - (void)removeObserver:(NSObject *)observer fromObjectsAtIndexes:(NSIndexSet *)indexes forKeyPath:(NSString *)keyPath
@@ -823,13 +853,19 @@ static void NSKVODeallocate(id self, SEL _cmd)
         return;
     }
     [__NSKeyValueObserverRegisterationLock lock];
-    while (index != NSNotFound)
+    @try
     {
-        NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
-        [self[index] _removeObserver:observer forProperty:property optionalObservance:nil]; 
-        index = [indexes indexGreaterThanIndex:index];  // for some reason, this deregisters in the same order as it registers, instead of reverse order. 
+        while (index != NSNotFound)
+        {
+            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
+            [self[index] _removeObserver:observer forProperty:property optionalObservance:nil];
+            index = [indexes indexGreaterThanIndex:index];  // for some reason, this deregisters in the same order as it registers, instead of reverse order.
+        }
     }
-    [__NSKeyValueObserverRegisterationLock unlock];
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
 }
 
 - (void)removeObserver:(NSObject *)observer fromObjectsAtIndexes:(NSIndexSet *)indexes forKeyPath:(NSString *)keyPath context:(void *)context
@@ -840,12 +876,18 @@ static void NSKVODeallocate(id self, SEL _cmd)
         return;
     }
     [__NSKeyValueObserverRegisterationLock lock];
-    while (index != NSNotFound)
+    @try
     {
-        [self[index] removeObserver:observer forKeyPath:keyPath context:context];
-        index = [indexes indexGreaterThanIndex:index];
+        while (index != NSNotFound)
+        {
+            [self[index] removeObserver:observer forKeyPath:keyPath context:context];
+            index = [indexes indexGreaterThanIndex:index];
+        }
     }
-    [__NSKeyValueObserverRegisterationLock unlock];
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
 }
 
 @end
