@@ -24,17 +24,29 @@
 // declared; it compiled only because every importer happened to include NSData.h first.
 #import <Foundation/NSData.h>
 
+#if __BLOCKS__
 typedef void (^NSDataDeallocator)(void *bytes, NSUInteger length);
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorVM;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorUnmap;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorFree;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorNone;
+#endif /* __BLOCKS__ */
 
 // not sure what to name this category
 @interface NSData (NSDataPrivateStuff)
 
+#if __BLOCKS__
 + (id)_newZeroingDataWithBytesNoCopy:(void *)bytes length:(NSUInteger)length deallocator:(NSDataDeallocator)deallocator;
+#endif /* __BLOCKS__ */
 
 @end
 

@@ -40,7 +40,9 @@ NS_ASSUME_NONNULL_BEGIN
 @optional
 
 - (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(nullable NSError *)error;
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition, NSURLCredential * _Nullable credential))completionHandler;
+#endif /* __BLOCKS__ */
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session;
 
 @end
@@ -48,9 +50,15 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol NSURLSessionTaskDelegate <NSURLSessionDelegate>
 @optional
 
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge  completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition disposition, NSURLCredential * _Nullable credential))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task needNewBodyStream:(void (^)(NSInputStream * _Nullable bodyStream))completionHandler;
+#endif /* __BLOCKS__ */
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didSendBodyData:(int64_t)bytesSent totalBytesSent:(int64_t)totalBytesSent totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend;
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(nullable NSError *)error;
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didFinishCollectingMetrics:(NSURLSessionTaskMetrics *)metrics;
@@ -60,10 +68,14 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol NSURLSessionDataDelegate <NSURLSessionTaskDelegate>
 @optional
 
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler;
+#endif /* __BLOCKS__ */
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didBecomeDownloadTask:(NSURLSessionDownloadTask *)downloadTask;
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data;
+#if __BLOCKS__
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask willCacheResponse:(NSCachedURLResponse *)proposedResponse  completionHandler:(void (^)(NSCachedURLResponse * _Nullable cachedResponse))completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -95,10 +107,18 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 + (NSURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)configuration delegate:(nullable id <NSURLSessionDelegate>)delegate delegateQueue:(nullable NSOperationQueue *)queue;
 - (void)finishTasksAndInvalidate;
 - (void)invalidateAndCancel;
+#if __BLOCKS__
 - (void)resetWithCompletionHandler:(void (^)(void))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)flushWithCompletionHandler:(void (^)(void))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)getTasksWithCompletionHandler:(void (^)(NSArray *dataTasks, NSArray *uploadTasks, NSArray *downloadTasks))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)getAllTasksWithCompletionHandler:(void (^)(NSArray *tasks))completionHandler;
+#endif /* __BLOCKS__ */
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request;
 - (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)url;
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request fromFile:(NSURL *)fileURL;
@@ -112,13 +132,27 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 
 @interface NSURLSession (NSURLSessionAsynchronousConvenience)
 
+#if __BLOCKS__
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionDataTask *)dataTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request fromFile:(NSURL *)fileURL completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request fromData:(NSData *)bodyData completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURL * _Nullable location, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionDownloadTask *)downloadTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSURL * _Nullable location, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSURLSessionDownloadTask *)downloadTaskWithResumeData:(NSData *)resumeData completionHandler:(void (^)(NSURL * _Nullable location, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -155,7 +189,9 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 
 @interface NSURLSessionDownloadTask : NSURLSessionTask
 
+#if __BLOCKS__
 - (void)cancelByProducingResumeData:(void (^)(NSData * _Nullable resumeData))completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -212,7 +248,9 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
 - (NSURLSessionDataTask *)dataTaskWithHTTPGetRequest:(NSURL *)url;
 
 /* Use -dataTaskWithURL:completionHandler: instead */
+#if __BLOCKS__
 - (NSURLSessionDataTask *)dataTaskWithHTTPGetRequest:(NSURL *)url completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -331,9 +369,15 @@ typedef NS_ENUM(NSInteger, NSURLSessionWebSocketCloseCode) {
    called on the session's delegate queue. */
 @interface NSURLSessionWebSocketTask : NSURLSessionTask
 
+#if __BLOCKS__
 - (void)sendMessage:(NSURLSessionWebSocketMessage *)message completionHandler:(void (^)(NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)receiveMessageWithCompletionHandler:(void (^)(NSURLSessionWebSocketMessage * _Nullable message, NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)sendPingWithPongReceiveHandler:(void (^)(NSError * _Nullable error))pongReceiveHandler;
+#endif /* __BLOCKS__ */
 - (void)cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)closeCode reason:(nullable NSData *)reason;
 
 /* The largest message the task receives, in bytes; a larger one ends the task. */

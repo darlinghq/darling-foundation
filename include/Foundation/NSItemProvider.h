@@ -4,8 +4,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if __BLOCKS__
 typedef void (^NSItemProviderCompletionHandler)(__nullable id <NSSecureCoding> item, NSError * __null_unspecified error);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 typedef void (^NSItemProviderLoadHandler)(__null_unspecified NSItemProviderCompletionHandler completionHandler, __null_unspecified Class expectedValueClass, NSDictionary * __null_unspecified options);
+#endif /* __BLOCKS__ */
 
 NS_CLASS_AVAILABLE(10_10, 8_0)
 @interface NSItemProvider : NSObject <NSCopying>
@@ -14,13 +18,17 @@ NS_CLASS_AVAILABLE(10_10, 8_0)
 
 - (nullable instancetype)initWithContentsOfURL:(null_unspecified NSURL *)fileURL;
 
+#if __BLOCKS__
 - (void)registerItemForTypeIdentifier:(NSString *)typeIdentifier loadHandler:(NSItemProviderLoadHandler)loadHandler;
+#endif /* __BLOCKS__ */
 
 @property(copy, readonly, NS_NONATOMIC_IOSONLY) NSArray *registeredTypeIdentifiers;
 
 - (BOOL)hasItemConformingToTypeIdentifier:(NSString *)typeIdentifier;
 
+#if __BLOCKS__
 - (void)loadItemForTypeIdentifier:(NSString *)typeIdentifier options:(nullable NSDictionary *)options completionHandler:(nullable NSItemProviderCompletionHandler)completionHandler;
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -28,9 +36,13 @@ FOUNDATION_EXTERN NSString * __null_unspecified const NSItemProviderPreferredIma
 
 @interface NSItemProvider(NSPreviewSupport)
 
+#if __BLOCKS__
 @property(nullable, copy, NS_NONATOMIC_IOSONLY) NSItemProviderLoadHandler previewImageHandler NS_AVAILABLE(10_10, 8_0);
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)loadPreviewImageWithOptions:(null_unspecified NSDictionary *)options completionHandler:(null_unspecified NSItemProviderCompletionHandler)completionHandler NS_AVAILABLE(10_10, 8_0);
+#endif /* __BLOCKS__ */
 
 @end
 

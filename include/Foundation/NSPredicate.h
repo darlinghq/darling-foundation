@@ -18,7 +18,9 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
 + (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat arguments:(va_list)args;
 + (NSPredicate *)predicateWithValue:(BOOL)value;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 + (NSPredicate*)predicateWithBlock:(BOOL (^)(id evaluatedObject, NSDictionary *bindings))block;
+#endif /* __BLOCKS__ */
 #endif
 
 - (NSString *)predicateFormat;

@@ -31,12 +31,24 @@
 - (void)getObjects:(ObjectType __unsafe_unretained [])objects andKeys:(KeyType __unsafe_unretained [])keys;
 - (ObjectType)objectForKeyedSubscript:(id)key;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)enumerateKeysAndObjectsUsingBlock:(void (^)(KeyType key, ObjectType obj, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateKeysAndObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void (^)(KeyType key, ObjectType obj, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSArray<KeyType> *)keysSortedByValueUsingComparator:(NSComparator)cmptr;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSArray<KeyType> *)keysSortedByValueWithOptions:(NSSortOptions)opts usingComparator:(NSComparator)cmptr;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSSet<KeyType> *)keysOfEntriesPassingTest:(BOOL (^)(id key, id obj, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSSet<KeyType> *)keysOfEntriesWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(id key, id obj, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
 #endif
 
 @end

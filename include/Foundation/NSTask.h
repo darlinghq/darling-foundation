@@ -27,7 +27,9 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 @property (readonly) int terminationStatus;
 @property (readonly) NSTaskTerminationReason terminationReason;
 
+#if __BLOCKS__
 @property (nullable, copy) void (^terminationHandler)(NSTask *);
+#endif /* __BLOCKS__ */
 
 @property NSQualityOfService qualityOfService;
 
@@ -44,10 +46,12 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 - (BOOL)suspend;
 - (BOOL)resume;
 
+#if __BLOCKS__
 + (nullable NSTask *)launchedTaskWithExecutableURL:(NSURL *)url
 	arguments:(NSArray<NSString *> *)arguments
 	error:(out NSError ** _Nullable)error
 	terminationHandler:(void (^_Nullable)(NSTask *))terminationHandler;
+#endif /* __BLOCKS__ */
 
 - (void)waitUntilExit;
 

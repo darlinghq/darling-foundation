@@ -47,18 +47,42 @@ typedef struct NSIndexSetCache NSIndexSetCache;
 - (BOOL)containsIndexes:(NSIndexSet *)indexSet;
 - (BOOL)intersectsIndexesInRange:(NSRange)range;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)enumerateIndexesUsingBlock:(void (^)(NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateIndexesWithOptions:(NSEnumerationOptions)opts usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateIndexesInRange:(NSRange)range options:(NSEnumerationOptions)opts usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexInRange:(NSRange)range options:(NSEnumerationOptions)opts passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesInRange:(NSRange)range options:(NSEnumerationOptions)opts passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateRangesUsingBlock:(void (^)(NSRange range, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateRangesWithOptions:(NSEnumerationOptions)opts usingBlock:(void (^)(NSRange range, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateRangesInRange:(NSRange)range options:(NSEnumerationOptions)opts usingBlock:(void (^)(NSRange range, BOOL *stop))block;
+#endif /* __BLOCKS__ */
 #endif
 
 @end

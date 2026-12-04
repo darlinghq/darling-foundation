@@ -52,12 +52,24 @@ typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorWritingOptions) {
 - (id)initWithFilePresenter:(id<NSFilePresenter>)filePresenterOrNil;
 
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)coordinateAccessWithIntents:(NSArray<NSFileAccessIntent *> *)intents queue:(NSOperationQueue *)queue byAccessor:(void (^)(NSError *error))accessor;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)coordinateReadingItemAtURL:(NSURL *)url options:(NSFileCoordinatorReadingOptions)options error:(NSError **)outError byAccessor:(void (^)(NSURL *newURL))reader;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)coordinateWritingItemAtURL:(NSURL *)url options:(NSFileCoordinatorWritingOptions)options error:(NSError **)outError byAccessor:(void (^)(NSURL *newURL))writer;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)coordinateReadingItemAtURL:(NSURL *)readingURL options:(NSFileCoordinatorReadingOptions)readingOptions writingItemAtURL:(NSURL *)writingURL options:(NSFileCoordinatorWritingOptions)writingOptions error:(NSError **)outError byAccessor:(void (^)(NSURL *newReadingURL, NSURL *newWritingURL))readerWriter;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)coordinateWritingItemAtURL:(NSURL *)url1 options:(NSFileCoordinatorWritingOptions)options1 writingItemAtURL:(NSURL *)url2 options:(NSFileCoordinatorWritingOptions)options2 error:(NSError **)outError byAccessor:(void (^)(NSURL *newURL1, NSURL *newURL2))writer;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)prepareForReadingItemsAtURLs:(NSArray *)readingURLs options:(NSFileCoordinatorReadingOptions)readingOptions writingItemsAtURLs:(NSArray *)writingURLs options:(NSFileCoordinatorWritingOptions)writingOptions error:(NSError **)outError byAccessor:(void (^)(void (^completionHandler)(void)))batchAccessor;
+#endif /* __BLOCKS__ */
 #endif
 - (void)itemAtURL:(NSURL *)oldURL willMoveToURL:(NSURL *)newURL;
 - (void)itemAtURL:(NSURL *)oldURL didMoveToURL:(NSURL *)newURL;

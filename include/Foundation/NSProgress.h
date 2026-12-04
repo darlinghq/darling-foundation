@@ -31,9 +31,15 @@ typedef struct {
     NSProgressKind _kind;
     NSString *_localizedDescription;
     NSString *_localizedAdditionalDescription;
+#if __BLOCKS__
     void (^_cancellationHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
     void (^_pausingHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
     void (^_resumingHandler)(void);
+#endif /* __BLOCKS__ */
     BOOL _cancelled;
     BOOL _paused;
     BOOL _cancellable;
@@ -49,7 +55,9 @@ typedef struct {
 
 - (void)becomeCurrentWithPendingUnitCount:(int64_t)unitCount;
 - (void)resignCurrent;
+#if __BLOCKS__
 - (void)performAsCurrentWithPendingUnitCount:(int64_t)unitCount usingBlock:(void (NS_NOESCAPE ^)(void))work NS_REFINED_FOR_SWIFT;
+#endif /* __BLOCKS__ */
 - (void)addChild:(NSProgress *)child withPendingUnitCount:(int64_t)inUnitCount;
 
 @property int64_t totalUnitCount;
@@ -63,9 +71,15 @@ typedef struct {
 @property (readonly, getter=isCancelled) BOOL cancelled;
 @property (readonly, getter=isPaused) BOOL paused;
 
+#if __BLOCKS__
 @property (nullable, copy) void (^cancellationHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 @property (nullable, copy) void (^pausingHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 @property (nullable, copy) void (^resumingHandler)(void);
+#endif /* __BLOCKS__ */
 
 - (void)setUserInfoObject:(nullable id)objectOrNil forKey:(NSProgressUserInfoKey)key;
 
@@ -108,14 +122,20 @@ FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressFileAnimationImageKey;
 FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressFileAnimationImageOriginalRectKey;
 FOUNDATION_EXPORT NSProgressUserInfoKey const NSProgressFileIconKey;
 
+#if __BLOCKS__
 typedef void (^NSProgressUnpublishingHandler)(void);
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 typedef _Nullable NSProgressUnpublishingHandler (^NSProgressPublishingHandler)(NSProgress *progress);
+#endif /* __BLOCKS__ */
 
 @interface NSProgress (NSProgressPublishing)
 @property (readonly, getter=isOld) BOOL old;
 - (void)publish;
 - (void)unpublish;
+#if __BLOCKS__
 + (id)addSubscriberForFileURL:(NSURL *)url withPublishingHandler:(NSProgressPublishingHandler)publishingHandler;
+#endif /* __BLOCKS__ */
 + (void)removeSubscriber:(id)subscriber;
 @end
 

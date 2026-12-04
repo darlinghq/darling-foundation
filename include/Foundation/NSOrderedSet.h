@@ -51,18 +51,42 @@
 - (NSArray *)array;
 - (NSSet *)set;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)enumerateObjectsUsingBlock:(void (^)(id obj, NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateObjectsWithOptions:(NSEnumerationOptions)opts usingBlock:(void (^)(id obj, NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)enumerateObjectsAtIndexes:(NSIndexSet *)s options:(NSEnumerationOptions)opts usingBlock:(void (^)(id obj, NSUInteger idx, BOOL *stop))block;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexOfObjectPassingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexOfObjectWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSUInteger)indexOfObjectAtIndexes:(NSIndexSet *)s options:(NSEnumerationOptions)opts passingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesOfObjectsPassingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesOfObjectsWithOptions:(NSEnumerationOptions)opts passingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSIndexSet *)indexesOfObjectsAtIndexes:(NSIndexSet *)s options:(NSEnumerationOptions)opts passingTest:(BOOL (^)(id obj, NSUInteger idx, BOOL *stop))predicate;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
+#if __BLOCKS__
+#endif /* __BLOCKS__ */
 - (NSUInteger)indexOfObject:(id)object inSortedRange:(NSRange)range options:(NSBinarySearchingOptions)opts usingComparator:(NSComparator)comparator; // binary search
 - (NSArray *)sortedArrayUsingComparator:(NSComparator)comparator;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (NSArray *)sortedArrayWithOptions:(NSSortOptions)opts usingComparator:(NSComparator)comparator;
+#endif /* __BLOCKS__ */
 #endif
 - (NSString *)description;
 - (NSString *)descriptionWithLocale:(NSLocale *)locale;
@@ -97,9 +121,15 @@
 - (void)minusSet:(NSSet *)other;
 - (void)unionSet:(NSSet *)other;
 #if NS_BLOCKS_AVAILABLE
+#if __BLOCKS__
 - (void)sortUsingComparator:(NSComparator)comparitor;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)sortWithOptions:(NSSortOptions)opts usingComparator:(NSComparator)comparitor;
+#endif /* __BLOCKS__ */
+#if __BLOCKS__
 - (void)sortRange:(NSRange)range options:(NSSortOptions)opts usingComparator:(NSComparator)comparator;
+#endif /* __BLOCKS__ */
 #endif
 + (instancetype)orderedSetWithCapacity:(NSUInteger)capacity;
 - (instancetype)initWithCapacity:(NSUInteger)capacity;
@@ -110,7 +140,9 @@
 NS_SWIFT_UNAVAILABLE("NSOrderedSet diffing methods are not available in Swift, use Collection.difference(from:) instead")
 @interface NSOrderedSet<ObjectType> (NSOrderedSetDiffing)
 
+#if __BLOCKS__
 - (NSOrderedCollectionDifference<ObjectType> *)differenceFromOrderedSet:(NSOrderedSet<ObjectType> *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options usingEquivalenceTest:(BOOL (NS_NOESCAPE ^)(ObjectType obj1, ObjectType obj2))block;
+#endif /* __BLOCKS__ */
 - (NSOrderedCollectionDifference<ObjectType> *)differenceFromOrderedSet:(NSOrderedSet<ObjectType> *)other withOptions:(NSOrderedCollectionDifferenceCalculationOptions)options;
 - (NSOrderedCollectionDifference<ObjectType> *)differenceFromOrderedSet:(NSOrderedSet<ObjectType> *)other;
 - (NSOrderedSet<ObjectType> *)orderedSetByApplyingDifference:(NSOrderedCollectionDifference<ObjectType> *)difference;

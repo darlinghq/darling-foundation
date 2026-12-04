@@ -1,5 +1,7 @@
 #import <Foundation/NSObject.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 enum {
     NSUbiquitousKeyValueStoreServerChange,
@@ -19,7 +21,9 @@ FOUNDATION_EXPORT NSString * const NSUbiquitousKeyValueStoreChangedKeysKey;
 @interface NSUbiquitousKeyValueStore : NSObject
 {
     id<_NSUbiquitousKeyValueStoreProvider> _provider;
+#if !DARLING_NO_LIBDISPATCH
     dispatch_queue_t _providerQueue;
+#endif /* !DARLING_NO_LIBDISPATCH */
 }
 
 + (NSUbiquitousKeyValueStore *)defaultStore;

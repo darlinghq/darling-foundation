@@ -36,7 +36,9 @@ typedef NS_OPTIONS(NSUInteger, NSOrderedCollectionDifferenceCalculationOptions) 
 @property (strong, readonly) NSArray<NSOrderedCollectionChange<ObjectType> *> *removals;
 @property (assign, readonly) BOOL hasChanges;
 
+#if __BLOCKS__
 - (NSOrderedCollectionDifference<id> *)differenceByTransformingChangesWithBlock:(NSOrderedCollectionChange<id> *(NS_NOESCAPE ^)(NSOrderedCollectionChange<ObjectType> *))block;
+#endif /* __BLOCKS__ */
 - (instancetype)inverseDifference;
 
 @end
