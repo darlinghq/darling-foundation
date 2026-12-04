@@ -2780,10 +2780,9 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
             out[outPos++] = '\\';
             out[outPos++] = 'U';
 
-            unichar c = c;
-            out[outPos++] = hex[(c >> 24) & 0xf];
-            out[outPos++] = hex[(c >> 16) & 0xf];
+            out[outPos++] = hex[(c >> 12) & 0xf];
             out[outPos++] = hex[(c >> 8) & 0xf];
+            out[outPos++] = hex[(c >> 4) & 0xf];
             out[outPos++] = hex[c & 0xf];
         }
     }
