@@ -32,12 +32,14 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateVisitorFlags) {
 - (void)acceptVisitor:(id)visitor flags:(NSPredicateVisitorFlags)flags;
 @end
 
+#if __BLOCKS__ /* the Block classes are post-10.5 */
 @interface NSBlockPredicate : NSPredicate
 {
     BOOL (^_block)(id evaluatedObject, NSDictionary *bindings);
 }
 - (id)initWithBlock:(BOOL (^)(id evaluatedObject, NSDictionary *bindings))block;
 @end
+#endif
 
 @interface NSFalsePredicate : NSPredicate
 + (NSFalsePredicate *)defaultInstance;

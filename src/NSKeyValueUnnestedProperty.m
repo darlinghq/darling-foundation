@@ -205,7 +205,7 @@
 
     for (NSString *key in forwardingValues.recursedMutableDictionary)
     {
-        NSKeyValueProperty *value = forwardingValues.recursedMutableDictionary[key];
+        NSKeyValueProperty *value = [forwardingValues.recursedMutableDictionary objectForKey:key];
         NSKeyValueForwardingValues newValues = { ._field1 = value, .recursedMutableDictionary = nil}; // this makes no sense except in the context of the leaf of a nested key path depended on by an unnested key. Yeesh. 
                                                                                                       // there has GOT to be a more elegant way to do this. 
         [value object:object withObservance:observance didChangeValueForKeyOrKeys:keyOrKeys recurse:NO forwardingValues:newValues];

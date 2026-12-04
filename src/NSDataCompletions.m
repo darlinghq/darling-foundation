@@ -23,17 +23,22 @@
 #import <Foundation/Foundation.h>
 #import <string.h>
 
+#if __BLOCKS__ /* NSData deallocators are Blocks (Mac OS X 10.9) */
 @interface NSData (NSDataNoCopyInitialiser)
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(void (^)(void *, NSUInteger))deallocator;
 @end
 
+#endif /* __BLOCKS__ */
+
 @implementation NSData (NSDataDeallocatorAndBase64Encoding)
 
 // The data uses the bytes in place and calls the deallocator block, when it is non-nil, to release them.
+#if __BLOCKS__
 - (instancetype)initWithBytesNoCopy:(void *)bytes length:(NSUInteger)length deallocator:(void (^)(void *bytes, NSUInteger length))deallocator
 {
     return [self initWithBytes:bytes length:length copy:NO deallocator:deallocator];
 }
+#endif /* __BLOCKS__ */
 
 // Deprecated names for -base64EncodedStringWithOptions:0 and -initWithBase64EncodedString:options:. QUIRK: the
 // deprecated initialiser is documented to read the string a base64 reader accepts; ignoring characters outside the
@@ -82,7 +87,7 @@
     if (![plist isKindOfClass:[NSArray class]])
     {
         if (data && error)
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{NSURLErrorKey: url, NSLocalizedDescriptionKey: @"The file isn't a property list array."}];
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ url, @"The file isn't a property list array." } forKeys:(id[]){ NSURLErrorKey, NSLocalizedDescriptionKey } count:2]];
         [self release];
         return nil;
     }

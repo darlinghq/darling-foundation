@@ -63,7 +63,7 @@
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
-    NSObject *originalObservable = change[NSKeyValueChangeOriginalObservableKey];
+    NSObject *originalObservable = [change objectForKey:NSKeyValueChangeOriginalObservableKey];
     if (originalObservable != nil)
     {
         BOOL isASet;
@@ -72,7 +72,7 @@
         {
             NSKeyValueProperty *ctxProperty = (NSKeyValueProperty *)context;
             id dependentValueKeyOrKeys = [ctxProperty dependentValueKeyOrKeysIsASet:&isASet];
-            if ([change[NSKeyValueChangeNotificationIsPriorKey] boolValue])
+            if ([[change objectForKey:NSKeyValueChangeNotificationIsPriorKey] boolValue])
             {
                 _NSKeyValueWillChangeForObservance(originalObservable, dependentValueKeyOrKeys, isASet, self);
             }
@@ -92,7 +92,7 @@
                 NSMutableDictionary *mutableChange = [change mutableCopy];
                 if (self.originalObservable != nil)
                 {
-                    mutableChange[NSKeyValueChangeOriginalObservableKey] = self.originalObservable;
+                    [mutableChange setObject:self.originalObservable forKeyedSubscript:NSKeyValueChangeOriginalObservableKey];
                 }
                 else
                 {

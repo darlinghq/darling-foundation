@@ -59,7 +59,7 @@ static BOOL DarlingScanName(NSString *s, NSUInteger *pos, NSArray *names, NSInte
 {
     for (NSUInteger k = 0; k < [names count]; k++)
     {
-        NSString *name = names[k];
+        NSString *name = [names objectAtIndex:k];
         if ([s length] - *pos >= [name length] && [[s substringWithRange:NSMakeRange(*pos, [name length])] caseInsensitiveCompare:name] == NSOrderedSame)
         {
             *pos += [name length];
@@ -77,10 +77,10 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
 {
     if (!string || !format)
         return nil;
-    NSArray *monthsLong = @[@"January", @"February", @"March", @"April", @"May", @"June", @"July", @"August", @"September", @"October", @"November", @"December"];
-    NSArray *monthsShort = @[@"Jan", @"Feb", @"Mar", @"Apr", @"May", @"Jun", @"Jul", @"Aug", @"Sep", @"Oct", @"Nov", @"Dec"];
-    NSArray *daysLong = @[@"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday"];
-    NSArray *daysShort = @[@"Sun", @"Mon", @"Tue", @"Wed", @"Thu", @"Fri", @"Sat"];
+    NSArray *monthsLong = [NSArray arrayWithObjects:(id[]){ @"January", @"February", @"March", @"April", @"May", @"June", @"July", @"August", @"September", @"October", @"November", @"December" } count:12];
+    NSArray *monthsShort = [NSArray arrayWithObjects:(id[]){ @"Jan", @"Feb", @"Mar", @"Apr", @"May", @"Jun", @"Jul", @"Aug", @"Sep", @"Oct", @"Nov", @"Dec" } count:12];
+    NSArray *daysLong = [NSArray arrayWithObjects:(id[]){ @"Sunday", @"Monday", @"Tuesday", @"Wednesday", @"Thursday", @"Friday", @"Saturday" } count:7];
+    NSArray *daysShort = [NSArray arrayWithObjects:(id[]){ @"Sun", @"Mon", @"Tue", @"Wed", @"Thu", @"Fri", @"Sat" } count:7];
     NSInteger year = [[NSCalendarDate calendarDate] yearOfCommonEra];
     NSInteger month = 1, day = 1, hour = 0, minute = 0, second = 0, millis = 0, dayOfYear = 0, pm = -1;
     NSTimeZone *zone = nil;
@@ -116,7 +116,7 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
             case 'F': if (!DarlingScanInt(string, &pos, 3, &millis)) return nil; break;
             case 'j': if (!DarlingScanInt(string, &pos, 3, &dayOfYear)) return nil; break;
             case 'p':
-                if (!DarlingScanName(string, &pos, @[@"AM", @"PM"], &v)) return nil;
+                if (!DarlingScanName(string, &pos, [NSArray arrayWithObjects:(id[]){ @"AM", @"PM" } count:2], &v)) return nil;
                 pm = v;
                 break;
             case 'B': if (!DarlingScanName(string, &pos, monthsLong, &v)) return nil; month = v + 1; break;
@@ -243,7 +243,7 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
     if (rel)
         return [self dateWithTimeIntervalSinceReferenceDate:[rel timeIntervalSinceReferenceDate]];
 
-    for (NSString *format in @[DarlingDefaultCalendarFormat, @"%Y-%m-%d %H:%M:%S", @"%Y-%m-%d %H:%M", @"%Y-%m-%d", @"%m/%d/%Y %H:%M:%S", @"%m/%d/%Y", @"%B %d, %Y", @"%b %d, %Y", @"%d %B %Y", @"%d %b %Y"])
+    for (NSString *format in [NSArray arrayWithObjects:(id[]){ DarlingDefaultCalendarFormat, @"%Y-%m-%d %H:%M:%S", @"%Y-%m-%d %H:%M", @"%Y-%m-%d", @"%m/%d/%Y %H:%M:%S", @"%m/%d/%Y", @"%B %d, %Y", @"%b %d, %Y", @"%d %B %Y", @"%d %b %Y" } count:10])
     {
         NSCalendarDate *parsed = DarlingParseCalendarDate(trimmed, format);
         if (parsed)
@@ -367,7 +367,7 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
     {
         [self setFormatterBehavior:NSDateFormatterBehavior10_0];
         [self setDateFormat:format];
-        _attributes[@"allowsNaturalLanguage"] = @(flag);
+        [_attributes setObject:[NSNumber numberWithBool:flag] forKeyedSubscript:@"allowsNaturalLanguage"];
         [self setGeneratesCalendarDates:YES];
     }
     return self;
@@ -375,7 +375,7 @@ static NSCalendarDate *DarlingParseCalendarDate(NSString *string, NSString *form
 
 - (BOOL)allowsNaturalLanguage
 {
-    return [_attributes[@"allowsNaturalLanguage"] boolValue];
+    return [[_attributes objectForKey:@"allowsNaturalLanguage"] boolValue];
 }
 
 @end

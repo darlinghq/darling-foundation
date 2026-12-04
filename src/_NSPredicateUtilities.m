@@ -6,6 +6,7 @@
 //
 
 #import "_NSPredicateUtilities.h"
+#include "CFOnce.h"
 
 #import "NSBetweenPredicateOperator.h"
 #import "NSComparisonPredicateOperator.h"
@@ -36,7 +37,9 @@
 
 #import <CoreFoundation/CFStringTokenizer.h>
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <limits.h>
 #import <math.h>
 #import <stdlib.h>
@@ -72,8 +75,8 @@ static inline BOOL NSPredicateTestString(NSString *str)
 + (NSSet *)_constantValueClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSArray self],
                       NSClassFromString(@"NSCalendarDate"),
@@ -87,15 +90,15 @@ static inline BOOL NSPredicateTestString(NSString *str)
                       [NSSet self],
                       [NSString self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
 + (NSSet *)_operatorClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSBetweenPredicateOperator self],
                       [NSComparisonPredicateOperator self],
@@ -108,15 +111,15 @@ static inline BOOL NSPredicateTestString(NSString *str)
                       [NSStringPredicateOperator self],
                       [NSSubstringPredicateOperator self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
 + (NSSet *)_extendedExpressionClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSArray self],
 
@@ -134,15 +137,15 @@ static inline BOOL NSPredicateTestString(NSString *str)
                       [NSVariableAssignmentExpression self],
                       [NSVariableExpression self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
 + (NSSet *)_expressionClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSAggregateExpression self],
                       [NSAnyKeyExpression self],
@@ -158,15 +161,15 @@ static inline BOOL NSPredicateTestString(NSString *str)
                       [NSVariableAssignmentExpression self],
                       [NSVariableExpression self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
 + (NSSet *)_compoundPredicateClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSArray self],
 
@@ -175,22 +178,22 @@ static inline BOOL NSPredicateTestString(NSString *str)
                       [NSFalsePredicate self],
                       [NSTruePredicate self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
 + (NSSet *)_predicateClassesForSecureCoding
 {
     static NSSet *classes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         classes = [[NSSet alloc] initWithObjects:
                       [NSComparisonPredicate self],
                       [NSCompoundPredicate self],
                       [NSFalsePredicate self],
                       [NSTruePredicate self],
                       nil];
-    });
+    CF_ONCE_END(once);
     return classes;
 }
 
@@ -267,15 +270,15 @@ static inline BOOL NSPredicateTestString(NSString *str)
 + (BOOL)_isReservedWordInParser:(NSString *)word
 {
     static NSSet *reservedWords;
-    static dispatch_once_t once;
+    static __CFOnceToken once;
 
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         reservedWords = [[NSSet alloc] initWithObjects: @"all", @"and", @"any", @"anykey", @"apply", @"beginswith", @"between",
                                @"cast", @"contains", @"endswith", @"false", @"falsepredicate", @"first", @"function",
                                @"in", @"intersection", @"last", @"like", @"matches", @"minus", @"nil", @"no", @"none",
                                @"not", @"null", @"or", @"self", @"size", @"some", @"subquery", @"tokenmatches", @"true",
                                @"truepredicate", @"union", @"yes", nil];
-    });
+    CF_ONCE_END(once);
 
     return [reservedWords containsObject:[word lowercaseString]];
 }
@@ -479,19 +482,19 @@ static inline BOOL NSPredicateTestString(NSString *str)
         return nil;
     }
 
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         srandom(time(NULL));
-    });
+    CF_ONCE_END(once);
     return [NSNumber numberWithLong:[n longValue] * random()];
 }
 
 + (NSNumber *)random
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         srandom(time(NULL));
-    });
+    CF_ONCE_END(once);
     return [NSNumber numberWithDouble:random()];
 }
 
@@ -869,6 +872,7 @@ static inline BOOL NSPredicateTestString(NSString *str)
     return [NSNumber numberWithDouble:sqrt(sum / [values count])];
 }
 
+#if __BLOCKS__
 + (id)mode:(id)values
 {
     __block NSNumber *mode = nil;
@@ -897,7 +901,9 @@ static inline BOOL NSPredicateTestString(NSString *str)
 
     return [NSArray arrayWithObject:mode];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 + (id)median:(id)values
 {
     NSPredicateMathType type = [self _getCommonTypeFor:values];
@@ -971,6 +977,7 @@ static inline BOOL NSPredicateTestString(NSString *str)
         return [sorted objectAtIndex:count / 2];
     }
 }
+#endif /* __BLOCKS__ */
 
 + (id)average:(NSArray *)values
 {

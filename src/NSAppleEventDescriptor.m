@@ -16,12 +16,15 @@
 */
 
 #import <Foundation/NSAppleEventDescriptor.h>
+#include "CFOnce.h"
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSScanner.h>
 #import <Foundation/NSCharacterSet.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,9 +57,9 @@ static struct {
 
 static void loadAE(void)
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static BOOL loaded;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         void *h = dlopen(AE_PATH, RTLD_LAZY | RTLD_GLOBAL);
         if (h == NULL)
             return;
@@ -80,7 +83,7 @@ static void loadAE(void)
         loaded = ae.createDesc && ae.disposeDesc && ae.duplicateDesc && ae.getDescDataSize && ae.getDescData &&
             ae.createList && ae.countItems && ae.putDesc && ae.getNthDesc && ae.deleteItem && ae.putParamDesc &&
             ae.getParamDesc && ae.deleteParam && ae.createAppleEvent && ae.putAttributeDesc && ae.getAttributeDesc;
-    });
+    CF_ONCE_END(once);
     if (!loaded) {
         [NSException raise: NSInternalInconsistencyException
                     format: @"NSAppleEventDescriptor: the AE Descriptor Manager (%s) is unavailable: %s", AE_PATH, dlerror()];

@@ -618,7 +618,7 @@ static NSString *fill(const char *text, NSDictionary<NSString *, NSString *> *va
     NSMutableString *result = [NSMutableString stringWithUTF8String: text];
     for (NSString *key in values)
         [result replaceOccurrencesOfString: key
-                                withString: values[key]
+                                withString: [values objectForKey:key]
                                    options: 0
                                      range: NSMakeRange(0, [result length])];
     return result;
@@ -644,7 +644,7 @@ static const CocoaErrorVariant cocoaErrorVariants[] = {
 };
 
 static BOOL hasVariant(NSDictionary *userInfo, const char *variant) {
-    id value = userInfo[@"NSUserStringVariant"];
+    id value = [userInfo objectForKey:@"NSUserStringVariant"];
     NSString *wanted = [NSString stringWithUTF8String: variant];
     if ([value isKindOfClass: [NSString class]])
         return [value isEqualToString: wanted];
@@ -661,9 +661,9 @@ static NSString *textFor(NSInteger which, const CocoaErrorEntry *e, NSDictionary
     if (which == 2)
         return plain ? [NSString stringWithUTF8String: plain] : nil;
 #define FORM(field) (which == 0 ? e->desc##field : e->reason##field)
-    id pathValue = userInfo[NSFilePathErrorKey];
-    id urlValue = userInfo[NSURLErrorKey];
-    id encodingValue = userInfo[NSStringEncodingErrorKey];
+    id pathValue = [userInfo objectForKey:NSFilePathErrorKey];
+    id urlValue = [userInfo objectForKey:NSURLErrorKey];
+    id encodingValue = [userInfo objectForKey:NSStringEncodingErrorKey];
     NSString *path = [pathValue isKindOfClass: [NSString class]] ? pathValue : nil;
     NSURL *url = [urlValue isKindOfClass: [NSURL class]] ? urlValue : nil;
     if (path == nil && url != nil)
@@ -672,7 +672,7 @@ static NSString *textFor(NSInteger which, const CocoaErrorEntry *e, NSDictionary
     const char *chosen = plain;
 
     if ([encodingValue isKindOfClass: [NSNumber class]] && FORM(Encoding) != NULL) {
-        values[@"{ENC}"] = [NSString localizedNameOfStringEncoding: [encodingValue unsignedIntegerValue]];
+        [values setObject:[NSString localizedNameOfStringEncoding: [encodingValue unsignedIntegerValue]] forKey:@"{ENC}"];
         chosen = FORM(Encoding);
     } else if (path != nil) {
         NSString *name = [path lastPathComponent];
@@ -683,18 +683,18 @@ static NSString *textFor(NSInteger which, const CocoaErrorEntry *e, NSDictionary
         else if ([directory length] > 0)
             folder = [directory lastPathComponent];
         volume = volumeNameOfDirectory(directory);
-        values[@"{NAME}"] = quoted(name);
+        [values setObject:quoted(name) forKeyedSubscript:@"{NAME}"];
         if (FORM(Scheme) != NULL) {
             // Only a URL has a scheme; without one the text does not change.
             if (url != nil && [url scheme] != nil) {
-                values[@"{SCHEME}"] = [url scheme];
+                [values setObject:[url scheme] forKeyedSubscript:@"{SCHEME}"];
                 chosen = FORM(Scheme);
             }
         } else if (volume != nil && FORM(Volume) != NULL) {
-            values[@"{VOLUME}"] = quoted(volume);
+            [values setObject:quoted(volume) forKeyedSubscript:@"{VOLUME}"];
             chosen = FORM(Volume);
         } else if (folder != nil && FORM(Folder) != NULL) {
-            values[@"{FOLDER}"] = quoted(folder);
+            [values setObject:quoted(folder) forKeyedSubscript:@"{FOLDER}"];
             chosen = FORM(Folder);
         } else if (FORM(Name) != NULL) {
             chosen = FORM(Name);
@@ -708,9 +708,9 @@ static NSString *textFor(NSInteger which, const CocoaErrorEntry *e, NSDictionary
                 continue;
             if (which == 1 && v->reason != NULL)
                 chosen = v->reason;
-            else if (which == 0 && values[@"{NAME}"] != nil && v->descName != NULL)
+            else if (which == 0 && [values objectForKey:@"{NAME}"] != nil && v->descName != NULL)
                 chosen = v->descName;
-            else if (which == 0 && values[@"{NAME}"] == nil && v->desc != NULL)
+            else if (which == 0 && [values objectForKey:@"{NAME}"] == nil && v->desc != NULL)
                 chosen = v->desc;
         }
     }

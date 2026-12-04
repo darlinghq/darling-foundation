@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSConnection.h>
+#include "CFOnce.h"
 #import "NSConnectionInternal.h"
 
 #import <Foundation/NSDistantObject.h>
@@ -42,7 +43,9 @@
 #import "NSKeyedPortCoder.h"
 #import "NSUnkeyedPortCoder.h"
 
+#if defined(__clang__) /* the ppc slice has the atomic operations from its compat header */
 #include <stdatomic.h>
+#endif
 
 @interface NSRunLoop (Wakeup)
 - (void) _wakeup;
@@ -368,7 +371,7 @@ static NSData *keyedMagic;
 - (void) sendInvocation: (NSInvocation *) invocation
                internal: (BOOL) internal
 {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         if (!_atomic_isValid) {
             // Sorry, we no longer accept new invocations.
             [NSException raise: NSInvalidReceivePortException
@@ -415,7 +418,7 @@ static NSData *keyedMagic;
         NSDate *replyDeadline = [NSDate dateWithTimeIntervalSinceNow: _replyTimeout];
         NSRunLoop *runLoop = [NSRunLoop currentRunLoop];
         @synchronized (_sequenceNumberToRunLoop) {
-            _sequenceNumberToRunLoop[@(sequenceNumber)] = runLoop;
+            [_sequenceNumberToRunLoop setObject:runLoop forKeyedSubscript:[NSNumber numberWithUnsignedInt:sequenceNumber]];
         }
 
         // Prepare to use this run loop.
@@ -432,20 +435,20 @@ static NSData *keyedMagic;
         // messages, such as nested requests and messages meant for other
         // threads, in between.
         do {
-            @autoreleasepool {
+            NS_AUTORELEASEPOOL_BEGIN
                 BOOL success = [runLoop runMode: NSConnectionReplyMode beforeDate: replyDeadline];
                 NSAssert(success, @"failed to run run loop");
-            }
+            NS_AUTORELEASEPOOL_END
             // If we have received the reply message, we should find the coder in
             // this dictionary:
             @synchronized (_sequenceNumberToCoder) {
-                coder = _sequenceNumberToCoder[@(sequenceNumber)];
+                coder = [_sequenceNumberToCoder objectForKey:[NSNumber numberWithUnsignedInt:sequenceNumber]];
             }
         } while (coder == nil && [replyDeadline compare: [NSDate date]] == NSOrderedDescending);
 
         // Let go of the run loop.
         @synchronized (_sequenceNumberToRunLoop) {
-            [_sequenceNumberToRunLoop removeObjectForKey: @(sequenceNumber)];
+            [_sequenceNumberToRunLoop removeObjectForKey: [NSNumber numberWithUnsignedInt:sequenceNumber]];
         }
         if (!runLoopRegistered) {
             [_recvPort removeConnection: self
@@ -462,7 +465,7 @@ static NSData *keyedMagic;
         NSDOLog(@"got a reply");
         [coder retain];
         @synchronized (_sequenceNumberToCoder) {
-            [_sequenceNumberToCoder removeObjectForKey: @(sequenceNumber)];
+            [_sequenceNumberToCoder removeObjectForKey: [NSNumber numberWithUnsignedInt:sequenceNumber]];
         }
 
         // Let's check if it's an exception or a successful return. Note that
@@ -491,7 +494,7 @@ static NSData *keyedMagic;
         if (exception) {
             @throw exception;
         }
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void) _replyToInvocation: (NSInvocation *) invocation
@@ -590,7 +593,7 @@ static NSData *keyedMagic;
 }
 
 - (void) sendExposeProxyID: (int) id toConnection: (NSConnection *) connection {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSConnectionMessageMagic magic = NSConnectionMessageMagicExpose;
         NSConcretePortCoder *coder = [self portCoderWithComponents: nil];
 
@@ -606,11 +609,11 @@ static NSData *keyedMagic;
         [coder encodePortObject: [connection sendPort]];
         [self _sendUsingCoder: coder];
         [coder invalidate];
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void) releaseProxyID: (int) id count: (unsigned int) count {
-    NSConnectionReleasedProxyRecord record = @[@(id), @(count)];
+    NSConnectionReleasedProxyRecord record = [NSArray arrayWithObjects:(NSObject *[]){ [NSNumber numberWithInt:id], [NSNumber numberWithInt:count] } count:2];
     @synchronized (self) {
         [_releasedProxies addObject: record];
     }
@@ -636,10 +639,10 @@ static NSData *keyedMagic;
         NSUnkeyedPortCoder *tempCoder = [NSUnkeyedPortCoder alloc];
         [tempCoder initWithReceivePort: nil
                               sendPort: nil
-                            components: @[data]];
+                            components: [NSArray arrayWithObjects:(id[]){ data } count:1]];
         for (NSArray<NSNumber *> *record in proxies) {
-            int id = [record[0] intValue];
-            int count = [record[1] intValue];
+            int id = [[record objectAtIndex:0] intValue];
+            int count = [[record objectAtIndex:1] intValue];
             [tempCoder encodeValueOfObjCType: @encode(int) at: &id];
             [tempCoder encodeValueOfObjCType: @encode(int) at: &count];
         }
@@ -671,7 +674,7 @@ static NSData *keyedMagic;
     NSUnkeyedPortCoder *tempCoder = [NSUnkeyedPortCoder alloc];
     [tempCoder initWithReceivePort: nil
                           sendPort: nil
-                        components: @[data]];
+                        components: [NSArray arrayWithObjects:(id[]){ data } count:1]];
 
     while ([tempCoder _hasMoreData]) {
         int id, count;
@@ -691,8 +694,8 @@ static NSData *keyedMagic;
 
 - (void) handleKeyedReleasedProxies: (NSArray<NSConnectionReleasedProxyRecord> *) records {
     for (NSArray<NSNumber *> *record in records) {
-        int id = [record[0] intValue];
-        int count = [record[1] intValue];
+        int id = [[record objectAtIndex:0] intValue];
+        int count = [[record objectAtIndex:1] intValue];
 
         NSDistantObject *proxy;
         proxy = [NSDistantObject proxyWithConnection: self
@@ -703,7 +706,7 @@ static NSData *keyedMagic;
 }
 
 - (void) sendReleasedProxies {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSConcretePortCoder *coder = [self portCoderWithComponents: nil];
         NSConnectionMessageMagic magic = NSConnectionMessageMagicRelease;
 
@@ -716,11 +719,11 @@ static NSData *keyedMagic;
         [self encodeReleasedProxies: coder];
         [self _sendUsingCoder: coder];
         [coder invalidate];
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void) handlePortCoder: (NSConcretePortCoder *) coder {
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSDOLog(@"got a message");
         NSConnectionMessageMagic magic;
         uint32_t sequenceNumber;
@@ -746,13 +749,13 @@ static NSData *keyedMagic;
             break;
         case NSConnectionMessageMagicReply:
             @synchronized (_sequenceNumberToCoder) {
-                _sequenceNumberToCoder[@(sequenceNumber)] = coder;
+                [_sequenceNumberToCoder setObject:coder forKeyedSubscript:[NSNumber numberWithUnsignedInt:sequenceNumber]];
             }
             // Wake up whoever's waiting for this reply.
             // It might be us, or it might be another thread.
             NSRunLoop *runLoop;
             @synchronized (_sequenceNumberToRunLoop) {
-                runLoop = _sequenceNumberToRunLoop[@(sequenceNumber)];
+                runLoop = [_sequenceNumberToRunLoop objectForKey:[NSNumber numberWithUnsignedInt:sequenceNumber]];
             }
             NSDOLog(@"waking up %@", runLoop);
             [runLoop _wakeup];
@@ -785,20 +788,20 @@ static NSData *keyedMagic;
             [coder invalidate];
             break;
         }
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void) addClassNamed: (const char *) className
                version: (NSInteger) version
 {
     @synchronized (_classVersions) {
-        _classVersions[@(className)] = @(version);
+        [_classVersions setObject:[NSNumber numberWithInt:version] forKeyedSubscript:[NSNumber numberWithInt:className]];
     }
 }
 
 - (NSInteger) versionForClassNamed: (NSString *) className {
     @synchronized (_classVersions) {
-        return [_classVersions[className] integerValue];
+        return [[_classVersions objectForKey:className] integerValue];
     }
 }
 
@@ -925,10 +928,10 @@ static NSData *keyedMagic;
 
     NSDate *distantFuture = [NSDate distantFuture];
     while (_atomic_isValid) {
-        @autoreleasepool {
+        NS_AUTORELEASEPOOL_BEGIN
             [runLoop runMode: NSDefaultRunLoopMode
                   beforeDate: distantFuture];
-        }
+        NS_AUTORELEASEPOOL_END
     }
 }
 
@@ -1017,7 +1020,7 @@ static NSData *keyedMagic;
     if (reserved) {
         NSMutableData *data = [NSMutableData dataWithLength: reserved];
         [data appendData: [components firstObject]];
-        components[0] = data;
+        [components setObject:data atIndexedSubscript:0];
     }
 
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: _requestTimeout];

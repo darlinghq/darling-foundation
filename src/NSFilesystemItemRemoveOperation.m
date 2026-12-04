@@ -6,6 +6,7 @@
 //
 
 #import "_NSFileErrors.h"
+#include "CFOnce.h"
 #import "NSFilesystemItemRemoveOperation.h"
 #import <ftw.h>
 #import <sys/stat.h>
@@ -100,8 +101,7 @@ static int NSFilesystemItemRemoveOperationFunction(const char *path, const struc
 
 - (void)main
 {
-    @autoreleasepool
-    {
+    NS_AUTORELEASEPOOL_BEGIN
         ctx = self;
 
         const char *path = [_removePath fileSystemRepresentation];
@@ -130,7 +130,7 @@ static int NSFilesystemItemRemoveOperationFunction(const char *path, const struc
             NSError *error = [NSFilesystemItemRemoveOperation _errorWithErrno:errno atPath:_removePath];
             [self _setError:error];
         }
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (BOOL)_filtersUnderbars

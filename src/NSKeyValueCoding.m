@@ -212,10 +212,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (id)valueForUndefinedKey:(id)key
 {
-    @throw [NSException exceptionWithName:NSUnknownKeyException reason:[NSString stringWithFormat:@"This class is not key value coding-compliant for the key %@.", key] userInfo:@{
-        NSTargetObjectUserInfoKey: [self description],
-        NSUnknownUserInfoKey: key ?: @"(null)"
-    }];
+    @throw [NSException exceptionWithName:NSUnknownKeyException reason:[NSString stringWithFormat:@"This class is not key value coding-compliant for the key %@.", key] userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [self description], key ?: @"(null)" } forKeys:(id[]){ NSTargetObjectUserInfoKey, NSUnknownUserInfoKey } count:2]];
     return nil;
 }
 
@@ -225,7 +222,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
     for (NSString *key in keys)
     {
         id value = [self valueForKey:key];
-        values[key] = value ?: [NSNull null];
+        [values setObject:value ?: [NSNull null] forKeyedSubscript:key];
     }
     return [values autorelease];
 }
@@ -234,7 +231,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 {
     for (NSString *key in keyedValues)
     {
-        [self setValue:keyedValues[key] forKey:key];
+        [self setValue:[keyedValues objectForKey:key] forKey:key];
     }
 }
 

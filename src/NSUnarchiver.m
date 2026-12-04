@@ -5,6 +5,7 @@ Copyright (C) 2020 Lubos Dolezel
 */
 
 #import <Foundation/NSArchiver.h>
+#include "CFOnce.h"
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSMutableArray.h>
@@ -13,7 +14,9 @@ Copyright (C) 2020 Lubos Dolezel
 #include <CoreFoundation/CFSet.h>
 #include <string.h>
 #include <ctype.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <objc/runtime.h>
 
 static NSMutableDictionary<NSString*,NSString*>* globalClassNameMap;
@@ -28,6 +31,11 @@ static NSMutableDictionary<NSString*,NSString*>* globalClassNameMap;
 #endif
 
 static const char* uniqueString(const char* str);
+
+@interface NSUnarchiver (DarlingSwapPrototypes)
+- (float)swappedFloat:(NSSwappedFloat)value;
+- (double)swappedDouble:(NSSwappedDouble)value;
+@end
 
 @implementation NSUnarchiver
 
@@ -180,7 +188,7 @@ static const char* uniqueString(const char* str);
 
 - (NSNumber*)nextSharedObjectLabel
 {
-    return @(_sharedObjectCounter++);
+    return [NSNumber numberWithUnsignedInteger:_sharedObjectCounter++];
 }
 
 - (BOOL)_readObject:(id*)outObject
@@ -218,7 +226,7 @@ static const char* uniqueString(const char* str);
             id object = [objectClass alloc];
             if(!object)
                 return NO;
-            _sharedObjects[label] = object;
+            [_sharedObjects setObject:object forKeyedSubscript:label];
 
             id object2 = [object initWithCoder:self];
             if (object2 != object)
@@ -228,7 +236,7 @@ static const char* uniqueString(const char* str);
             if(objectAfterAwake && objectAfterAwake != object2)
                 object2 = objectAfterAwake;
             
-            _sharedObjects[label] = object2;
+            [_sharedObjects setObject:object2 forKeyedSubscript:label];
 
             // We want to have _sharedObjects be the owner of this object. Whether we allocated it ourselves via [objectClass alloc],
             // or if a different object was allocated in initWithCoder/awakeAfterUsingCoder, we need to release it, as inserting it
@@ -267,7 +275,7 @@ static const char* uniqueString(const char* str);
                 return NO;
             }
             label = BIAS(label);
-            *outObject = _sharedObjects[@(label)];
+            *outObject = [_sharedObjects objectForKey:[NSNumber numberWithInt:label]];
             if (!*outObject)
             {
                NSUDEBUG(@"readObject -> sharedObject: non-existent shared obj for label %d\n", label);
@@ -312,7 +320,7 @@ static const char* uniqueString(const char* str);
                 return NO;
             }
             
-            _versionByClassName[className] = @(version);
+            [_versionByClassName setObject:[NSNumber numberWithInt:version] forKeyedSubscript:className];
             
             *outClass = [self classForName:className];
             if(!*outClass)
@@ -323,7 +331,7 @@ static const char* uniqueString(const char* str);
             
             NSNumber* nextLabel = [self nextSharedObjectLabel];
             NSUDEBUG(@"NSUnarchiver readClass: next label %@ is for class %@\n", nextLabel, className);
-            _sharedObjects[nextLabel] = *outClass;
+            [_sharedObjects setObject:*outClass forKeyedSubscript:nextLabel];
             
             // We do not check the super-class
             Class superClass;
@@ -344,7 +352,7 @@ static const char* uniqueString(const char* str);
                 return NO;
             }
             label = BIAS(label);
-            *outClass = _sharedObjects[@(label)];
+            *outClass = [_sharedObjects objectForKey:[NSNumber numberWithInt:label]];
             if (!*outClass)
                return NO;
             return YES;
@@ -483,7 +491,7 @@ static const char* uniqueString(const char* str);
 
             NSNumber* nextLabel = [self nextSharedObjectLabel];
             NSUDEBUG(@"NSunarchiver decodeString: new label %@ for string %@\n", nextLabel, *outString);
-            _sharedObjects[nextLabel] = *outString;
+            [_sharedObjects setObject:*outString forKeyedSubscript:nextLabel];
             return YES;
         
         default:
@@ -492,7 +500,7 @@ static const char* uniqueString(const char* str);
             if(![self finishDecodeInt:&label withChar:charValue])
                 return NO;
             label = BIAS(label);
-            *outString = _sharedObjects[@(label)];
+            *outString = [_sharedObjects objectForKey:[NSNumber numberWithInt:label]];
             if (!*outString)
                return NO;
             return YES;
@@ -528,7 +536,7 @@ static const char* uniqueString(const char* str);
         stringIndex = BIAS(stringIndex);
         if(stringIndex >= _sharedStrings.count)
             return NO;
-        *outString = _sharedStrings[stringIndex];
+        *outString = [_sharedStrings objectAtIndex:stringIndex];
     }
     return YES;
 }
@@ -1067,31 +1075,31 @@ static BOOL typesAreCompatible(const char *archived, const char *requested)
     NSParameterAssert(className);
     // A class the archive does not mention has no recorded version, which
     // differs from a recorded version 0.
-    NSNumber *version = _versionByClassName[className];
+    NSNumber *version = [_versionByClassName objectForKey:className];
     return version != nil ? version.integerValue : NSNotFound;
 }
 
 -(void)decodeClassName:(NSString *)archiveName asClassName:(NSString *)runtimeName {
 	if (_classNameMap == nil)
 		_classNameMap = [[NSMutableDictionary alloc] init];
-	_classNameMap[archiveName] = runtimeName;
+	[_classNameMap setObject:runtimeName forKeyedSubscript:archiveName];
 }
 
 -(NSString *)classNameDecodedForArchiveClassName:(NSString *)className {
 	if (_classNameMap == nil)
 		return className;
-	NSString* mapped = _classNameMap[className];
+	NSString* mapped = [_classNameMap objectForKey:className];
 	if (mapped != nil)
 		return mapped;
 	return className;
 }
 
 +(void)decodeClassName:(NSString *)archiveName asClassName:(NSString *)runtimeName {
-	globalClassNameMap[archiveName] = runtimeName;
+	[globalClassNameMap setObject:runtimeName forKeyedSubscript:archiveName];
 }
 
 +(NSString *)classNameDecodedForArchiveClassName:(NSString *)className {
-	NSString* mapped = globalClassNameMap[className];
+	NSString* mapped = [globalClassNameMap objectForKey:className];
 	if (mapped != nil)
 		return mapped;
 	return className;
@@ -1126,7 +1134,7 @@ static BOOL typesAreCompatible(const char *archived, const char *requested)
 
    NSArray *labels = [_sharedObjects allKeysForObject:original];
    for (NSNumber *label in labels)
-      _sharedObjects[label] = replacement;
+      [_sharedObjects setObject:replacement forKeyedSubscript:label];
 }
 
 @end
@@ -1158,16 +1166,16 @@ static const void* stringRetain(CFAllocatorRef allocator, const void* s)
 static const char* uniqueString(const char* str)
 {
    static CFMutableSetRef atoms;
-   static dispatch_once_t once;
+   static __CFOnceToken once;
 
-   dispatch_once(&once, ^{
+   CF_ONCE_BEGIN(once)
       CFSetCallBacks cb = {
          .equal = stringsEqual,
          .hash = stringHash,
          .retain = stringRetain,
       };
       atoms = CFSetCreateMutable(NULL, 0, &cb);
-   });
+   CF_ONCE_END(once);
 
    if (!CFSetContainsValue(atoms, str))
       CFSetAddValue(atoms, str);

@@ -1,3 +1,4 @@
+#if !defined(__ppc__) /* WHOLE-FILE: NSDateComponentsFormatter is Mac OS X 10.10 and later */
 /*
  This file is part of Darling.
 
@@ -18,11 +19,14 @@
 */
 
 #import <Foundation/NSDateComponentsFormatter.h>
+#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSString.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -71,6 +75,7 @@ static NSInteger NSDCFComponentValue(NSDateComponents *components, int index)
     }
 }
 
+#if __BLOCKS__
 static void NSDCFSetComponentValue(NSDateComponents *components, int index, NSInteger value)
 {
     switch (index)
@@ -107,7 +112,9 @@ static NSString *NSDCFStringFromICU(NSDCFICUWriter write)
     free(heapBuffer);
     return result;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static NSString *NSDCFJoinUnits(NSArray *parts, const char *locale, UListFormatterWidth width)
 {
     if ([parts count] == 1)
@@ -146,13 +153,16 @@ static NSString *NSDCFJoinUnits(NSArray *parts, const char *locale, UListFormatt
     ulistfmt_close(list);
     return result;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static NSString *NSDCFFormatMeasure(UAMeasureFormat *format, double value, int index)
 {
     return NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
         return uameasfmt_format(format, value, NSDCFMeasureUnits[index], buffer, capacity, error);
     });
 }
+#endif /* __BLOCKS__ */
 
 // The CLDR "durationUnits" pattern (e.g. "h:mm:ss") for hours-minutes, minutes-seconds or all three,
 // looked up in the locale and then its parents, as a table can lack some of the three keys.
@@ -185,6 +195,7 @@ static NSString *NSDCFPositionalPattern(const char *locale, const char *key)
     }
 }
 
+#if __BLOCKS__
 static NSString *NSDCFFormatNumber(UNumberFormat *format, double value, int32_t minimumDigits)
 {
     unum_setAttribute(format, UNUM_MIN_INTEGER_DIGITS, minimumDigits);
@@ -192,6 +203,7 @@ static NSString *NSDCFFormatNumber(UNumberFormat *format, double value, int32_t 
         return unum_formatDouble(format, value, buffer, capacity, NULL, error);
     });
 }
+#endif /* __BLOCKS__ */
 
 // Fills the pattern the way ICU's MeasureFormat does for its numeric width; padAll gives every field
 // two digits instead of the pattern's own (doubled letters).
@@ -429,10 +441,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     if (_includesApproximationPhrase || _includesTimeRemainingPhrase)
     {
         // Darling's ICU (CLDR 36) has no localized "About ..." or "... remaining" phrases.
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once;
+        CF_ONCE_BEGIN(once)
             NSLog(@"NSDateComponentsFormatter: includesApproximationPhrase and includesTimeRemainingPhrase are not implemented");
-        });
+        CF_ONCE_END(once);
         return nil;
     }
     if (start == nil || end == nil)
@@ -669,6 +681,7 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     return NSDCFJoinUnits(parts, locale, ULISTFMT_WIDTH_NARROW);
 }
 
+#if __BLOCKS__
 - (NSString *)_unitsStringWithValues:(const double *)values shown:(const BOOL *)shown locale:(const char *)locale
 {
     UAMeasureFormatWidth width;
@@ -735,5 +748,7 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     uameasfmt_close(format);
     return result;
 }
+#endif /* __BLOCKS__ */
 
 @end
+#endif /* !__ppc__ */

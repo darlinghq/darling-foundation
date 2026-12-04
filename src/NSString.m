@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSString.h>
+#include "CFOnce.h"
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCache.h>
@@ -31,7 +32,9 @@
 #import "NSRangeCheck.h"
 #import "ForFoundationOnly.h"
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <unicode/uchar.h>
 #import <unicode/ucsdet.h>
 
@@ -171,11 +174,11 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSUInteger)_replaceOccurrencesOfRegularExpressionPattern:(NSString *)pattern withTemplate:(NSString *)replacementTemplate options:(NSStringCompareOptions)options range:(NSRange)searchRange
 {
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static NSCache *regexCache = nil;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         regexCache = [[NSCache alloc] init];
-    });
+    CF_ONCE_END(once);
     __NSStringRegexPatternKey *key = [[__NSStringRegexPatternKey alloc] initWithPattern:pattern options:options];
     NSRegularExpression *regex = [[regexCache objectForKey:key] retain];
     if (regex == nil)
@@ -237,10 +240,10 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
     if (self == [NSString class])
     {
         static NSPlaceholderString *placeholder = nil;
-        static dispatch_once_t once = 0L;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once = 0L;
+        CF_ONCE_BEGIN(once)
             placeholder = [NSPlaceholderString allocWithZone:nil];
-        });
+        CF_ONCE_END(once);
         return placeholder;
     }
     else
@@ -348,10 +351,10 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
 {
     // used in CFStringCreateWithSubstring
     static IMP base = NULL;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         base = class_getMethodImplementation([NSString class], @selector(substringWithRange:));
-    });
+    CF_ONCE_END(once);
     
     NSString *substr = nil;
     if (class_getMethodImplementation([self class], @selector(substringWithRange:)) != base)
@@ -410,10 +413,10 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
     if (self == [NSMutableString class])
     {
         static NSPlaceholderMutableString *placeholder = nil;
-        static dispatch_once_t once = 0L;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once = 0L;
+        CF_ONCE_BEGIN(once)
             placeholder = [NSPlaceholderMutableString allocWithZone:nil];
-        });
+        CF_ONCE_END(once);
         return placeholder;
     }
     else
@@ -676,8 +679,8 @@ SINGLETON_RR()
 + (const NSStringEncoding *)availableStringEncodings
 {
     static NSStringEncoding *encodings;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         const CFStringEncoding *list = CFStringGetListOfAvailableEncodings();
         NSUInteger count = 0;
         while (list && list[count] != kCFStringEncodingInvalidId)
@@ -685,7 +688,7 @@ SINGLETON_RR()
         encodings = calloc(count + 1, sizeof(NSStringEncoding));
         for (NSUInteger i = 0; i < count; i++)
             encodings[i] = CFStringConvertEncodingToNSStringEncoding(list[i]);
-    });
+    CF_ONCE_END(once);
     return encodings;
 }
 
@@ -876,7 +879,7 @@ SINGLETON_RR()
     {
         // The contents are not valid in that encoding.
         *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInapplicableStringEncodingError
-                                 userInfo:@{NSFilePathErrorKey: path, NSStringEncodingErrorKey: @(enc)}];
+                                 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ path, [NSNumber numberWithUnsignedInt:enc] } forKeys:(id[]){ NSFilePathErrorKey, NSStringEncodingErrorKey } count:2]];
     }
     return result;
 }
@@ -1994,6 +1997,7 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
 }
 
 
+#if __BLOCKS__
 - (void)enumerateSubstringsInRange:(NSRange)range options:(NSStringEnumerationOptions)opts usingBlock:(void (^)(NSString *substring, NSRange substringRange, NSRange enclosingRange, BOOL *stop))block
 {
     if (block == nil)
@@ -2036,13 +2040,16 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
     CFRelease(tokenizer);
     CFRelease(locale);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateLinesUsingBlock:(void (^)(NSString *line, BOOL *stop))block
 {
     [self enumerateSubstringsInRange:NSMakeRange(0, [self length]) options:NSStringEnumerationByLines usingBlock:^(NSString *substring, NSRange substringRange, NSRange enclosingRange, BOOL *stop) {
         block(substring, stop);
     }];
 }
+#endif /* __BLOCKS__ */
 
 - (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)useAuxiliaryFile encoding:(NSStringEncoding)enc error:(NSError **)error
 {
@@ -2051,7 +2058,7 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
         if (error)
         {
             *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnsupportedSchemeError
-                                     userInfo:@{ NSURLErrorKey: url }];
+                                     userInfo:[NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1]];
         }
         return NO;
     }
@@ -2061,8 +2068,7 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
         if (error)
         {
             *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteInapplicableStringEncodingError
-                                     userInfo:@{ NSFilePathErrorKey: [url path],
-                                                 NSStringEncodingErrorKey: [NSNumber numberWithUnsignedInteger:enc] }];
+                                     userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [url path], [NSNumber numberWithUnsignedInteger:enc] } forKeys:(id[]){ NSFilePathErrorKey, NSStringEncodingErrorKey } count:2]];
         }
         return NO;
     }
@@ -2819,6 +2825,7 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
 
 @implementation NSMutableString (NSMutableStringTransform)
 
+#if __BLOCKS__
 - (BOOL)applyTransform:(NSStringTransform)transform reverse:(BOOL)reverse range:(NSRange)range updatedRange:(NSRangePointer)resultingRange
 {
     CFRange cfRange = CFRangeMake(range.location, range.length);
@@ -2840,6 +2847,7 @@ typedef struct {
     BOOL isCharacters;
 } NSStringBlockDeallocatorInfo;
 
+#if __BLOCKS__
 static void NSStringBlockDeallocate(void *ptr, void *info)
 {
     NSStringBlockDeallocatorInfo *details = info;
@@ -2854,7 +2862,10 @@ static void NSStringBlockDeallocate(void *ptr, void *info)
     Block_release(details->block);
     free(details);
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static CFAllocatorRef NSStringCreateBlockDeallocator(id block, NSUInteger length, BOOL isCharacters)
 {
     NSStringBlockDeallocatorInfo *details = malloc(sizeof(*details));
@@ -2864,9 +2875,11 @@ static CFAllocatorRef NSStringCreateBlockDeallocator(id block, NSUInteger length
     CFAllocatorContext context = {0, details, NULL, NULL, NULL, NULL, NULL, NSStringBlockDeallocate, NULL};
     return CFAllocatorCreate(kCFAllocatorDefault, &context);
 }
+#endif /* __BLOCKS__ */
 
 @implementation NSString (NSStringDeallocatorInit)
 
+#if __BLOCKS__
 - (instancetype)initWithCharactersNoCopy:(unichar *)chars length:(NSUInteger)len deallocator:(void (^)(unichar *, NSUInteger))deallocator
 {
     CFAllocatorRef contents = deallocator ? NSStringCreateBlockDeallocator(deallocator, len, YES) : kCFAllocatorNull;
@@ -2877,7 +2890,9 @@ static CFAllocatorRef NSStringCreateBlockDeallocator(id block, NSUInteger length
     }
     return (id)string;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (instancetype)initWithBytesNoCopy:(void *)bytes length:(NSUInteger)len encoding:(NSStringEncoding)encoding deallocator:(void (^)(void *, NSUInteger))deallocator
 {
     CFAllocatorRef contents = deallocator ? NSStringCreateBlockDeallocator(deallocator, len, NO) : kCFAllocatorNull;
@@ -2888,5 +2903,6 @@ static CFAllocatorRef NSStringCreateBlockDeallocator(id block, NSUInteger length
     }
     return (id)string;
 }
+#endif /* __BLOCKS__ */
 
 @end

@@ -193,7 +193,16 @@
     #import "NSPredicateParser.tab.h"
     #import "NSPredicateLexer.h"
 
+#if __BLOCKS__
     typedef id (^argBlock)(NSString *formatType);
+#else
+    // Without Blocks the arguments of the format come from a function and its context
+    typedef struct _PredicateArguments {
+        id (*function)(void *context, NSString *formatType);
+        void *context;
+    } *argBlock;
+#define args(formatType) ((args)->function((args)->context, (formatType)))
+#endif
 
     CF_PRIVATE int predicate_parse(yyscan_t lexer, argBlock args, NSPredicate **predicate);
 
@@ -2209,12 +2218,12 @@ static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *r
 static SEL selectorFromIdentifier(NSString *name)
 {
     static NSSet *legalNames;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         legalNames = [[NSSet alloc] initWithObjects: @"abs:", @"average:", @"ceiling:", @"count:",
                       @"exp:", @"floor:", @"ln:", @"log:", @"max:", @"median:", @"min:", @"mode:",
                       @"now:", @"random:", @"randomn:", @"sqrt:", @"stddev:", @"sum:", @"trunc:", nil];
-    });
+    CF_ONCE_END(once);
 
     if (![name hasSuffix:@":"])
     {
@@ -2241,15 +2250,15 @@ void _parsePredicateError(const char *error)
 
 static NSPredicate *parsePredicate(NSString *format, argBlock args)
 {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         truePredicate = [NSTruePredicate defaultInstance];
         falsePredicate = [NSFalsePredicate defaultInstance];
 
-        zeroExpression = [[NSConstantValueExpression alloc] initWithObject:@0];
+        zeroExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithInt:0]];
         nullExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNull null]];
-        yesExpression = [[NSConstantValueExpression alloc] initWithObject:@YES];
-        noExpression = [[NSConstantValueExpression alloc] initWithObject:@NO];
+        yesExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithBool:YES]];
+        noExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithBool:NO]];
 
         firstExpression = [[NSSymbolicExpression alloc] initWithString:@"FIRST"];
         lastExpression = [[NSSymbolicExpression alloc] initWithString:@"LAST"];
@@ -2263,7 +2272,7 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
         divide_by_ = sel_registerName("divide:by:");
         raise_toPower_ = sel_registerName("raise:toPower:");
         objectFrom_withIndex_ = sel_registerName("objectFrom:withIndex:");
-    });
+    CF_ONCE_END(once);
 
     const char *formatBytes = [format UTF8String];
 
@@ -2330,6 +2339,7 @@ static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatTyp
     return nil;
 }
 
+#if __BLOCKS__
 NSPredicate *_parsePredicateArray(NSString *format, NSArray *args)
 {
     NSEnumerator *argEnumerator = [args objectEnumerator];
@@ -2378,4 +2388,65 @@ NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
     va_end(args.va_list);
     return res;
 }
+#else
+static id nextArrayArgument(void *context, NSString *formatType)
+{
+    return [(NSEnumerator *)context nextObject];
+}
+
+NSPredicate *_parsePredicateArray(NSString *format, NSArray *argumentArray)
+{
+    NSEnumerator *argEnumerator = [argumentArray objectEnumerator];
+    struct _PredicateArguments arguments = { nextArrayArgument, argEnumerator };
+    return parsePredicate(format, &arguments);
+}
+
+struct VarArgsContext {
+    va_list va_list;
+    BOOL done;
+};
+
+static id nextVarArgument(void *context, NSString *formatType)
+{
+    struct VarArgsContext *args = (struct VarArgsContext *)context;
+    if (args->done)
+    {
+        return nil;
+    }
+    id object = nil;
+    if ([formatType isEqualToString:@"@"] ||
+        [formatType isEqualToString:@"K"])
+    {
+        object = va_arg(args->va_list, id);
+    }
+    else if ([formatType isEqualToString:@"d"])
+    {
+        object = [NSNumber numberWithInt:va_arg(args->va_list, int)];
+    }
+    else if ([formatType isEqualToString:@"f"])
+    {
+        object = [NSNumber numberWithDouble:va_arg(args->va_list, double)];
+    }
+    else if ([formatType isEqualToString:@"lu"])
+    {
+        object = [NSNumber numberWithUnsignedLong:va_arg(args->va_list, unsigned long)];
+    }
+    if (object == nil)
+    {
+        args->done = YES;
+    }
+    return object;
+}
+
+NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
+{
+    struct VarArgsContext context;
+    va_copy(context.va_list, originalArgs);
+    context.done = NO;
+    struct _PredicateArguments arguments = { nextVarArgument, &context };
+    NSPredicate *res = parsePredicate(format, &arguments);
+    va_end(context.va_list);
+    return res;
+}
+#endif /* __BLOCKS__ */
 

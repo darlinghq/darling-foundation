@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSRunLoop.h>
+#include "CFOnce.h"
 #import <Foundation/NSException.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSArray.h>
@@ -83,20 +84,20 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
 + (NSRunLoop *)currentRunLoop
 {
     NSRunLoop *runLoop = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         CFRunLoopRef rl = CFRunLoopGetCurrent();
         runLoop = (NSRunLoop *)_CFRunLoopSet2(rl, &NSRunLoopProvider);
-    }
+    NS_AUTORELEASEPOOL_END
     return runLoop;
 }
 
 + (NSRunLoop *)mainRunLoop
 {
     NSRunLoop *runLoop = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         CFRunLoopRef rl = CFRunLoopGetMain();
         runLoop = (NSRunLoop *)_CFRunLoopSet2(rl, &NSRunLoopProvider);
-    }
+    NS_AUTORELEASEPOOL_END
     return runLoop;
 }
 
@@ -162,6 +163,7 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
     CFRunLoopAddTimer(_rl, (CFRunLoopTimerRef)timer, (CFStringRef)mode);
 }
 
+#if __BLOCKS__
 - (void)_enumerateInfoPairsWithBlock:(BOOL(^)(_NSRunLoopInfo *info))block
 {
     // this probably could be done via a faster storage tactic; however it is a NSMutableArray backing so we are somewhat limited
@@ -173,7 +175,9 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (BOOL) _containsPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
     __block BOOL contained = NO;
@@ -186,6 +190,22 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
     }
     return contained;
 }
+#else
+- (BOOL) _containsPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
+{
+    BOOL contained = NO;
+    @synchronized(self)
+    {
+        for (_NSRunLoopInfo *info in _info)
+        {
+            contained = (info.port == aPort && [mode isEqualToString:info.mode]);
+            if (contained)
+                break;
+        }
+    }
+    return contained;
+}
+#endif /* __BLOCKS__ */
 
 - (void)_portInvalidated:(NSNotification *)notif
 {
@@ -228,6 +248,7 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
     [self _addPort:aPort forMode:mode];
 }
 
+#if __BLOCKS__
 - (void) _removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
     @synchronized(self)
@@ -245,6 +266,25 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
         [_info removeObject:found];
     }
 }
+#else
+- (void) _removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
+{
+    @synchronized(self)
+    {
+        _NSRunLoopInfo *found = nil;
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
+        for (_NSRunLoopInfo *info in _info)
+        {
+            if (info.port == aPort && [mode isEqualToString:info.mode])
+            {
+                found = info;
+                break;
+            }
+        }
+        [_info removeObject:found];
+    }
+}
+#endif /* __BLOCKS__ */
 
 - (void) removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
@@ -358,9 +398,9 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
     CFTimeInterval t = [limitDate timeIntervalSinceNow];
 
     SInt32 result;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         result = CFRunLoopRunInMode((CFStringRef)mode, t, true);
-    }
+    NS_AUTORELEASEPOOL_END
 
     return result != kCFRunLoopRunFinished;
 }
@@ -379,9 +419,9 @@ static CFTypeRef NSRunLoopProvider(CFRunLoopRef rl)
 static void __NSFireDelayedPerform(CFRunLoopTimerRef timer, void *info)
 {
     NSDelayedPerformer *performer = (NSDelayedPerformer *)info;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         [performer->object performSelector:performer->selector withObject:performer->argument];
-    }
+    NS_AUTORELEASEPOOL_END
     NSRunLoop *rl = [NSRunLoop currentRunLoop];
     @synchronized(rl->_perft) {
         for (NSString *mode in performer->modes)
@@ -430,7 +470,7 @@ static void __NSFireDelayedPerform(CFRunLoopTimerRef timer, void *info)
 
 - (void)performSelector:(SEL)aSelector withObject:(id)anArgument afterDelay:(NSTimeInterval)delay
 {
-    [self performSelector:aSelector withObject:anArgument afterDelay:delay inModes:@[NSDefaultRunLoopMode]];
+    [self performSelector:aSelector withObject:anArgument afterDelay:delay inModes:[NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1]];
 }
 
 + (void)cancelPreviousPerformRequestsWithTarget:(id)aTarget selector:(SEL)aSelector object:(id)anArgument
@@ -551,16 +591,20 @@ static void __NSFireDelayedPerform(CFRunLoopTimerRef timer, void *info)
     }
 }
 
+#if __BLOCKS__
 - (void)performInModes:(NSArray<NSRunLoopMode> *)modes block:(void (^)(void))block
 {
     CFRunLoopPerformBlock(_rl, (CFArrayRef)modes, block);
     // CFRunLoopPerformBlock does not wake a sleeping run loop, so a block queued from another thread would wait for unrelated input.
     CFRunLoopWakeUp(_rl);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)performBlock:(void (^)(void))block
 {
-    [self performInModes:@[NSDefaultRunLoopMode] block:block];
+    [self performInModes:[NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1] block:block];
 }
+#endif /* __BLOCKS__ */
 
 @end

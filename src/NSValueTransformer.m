@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSValueTransformer.h>
+#include "CFOnce.h"
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
@@ -14,7 +15,9 @@
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSValue.h>
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <libkern/OSAtomic.h>
 
 #import "NSArchiver.h"
@@ -55,15 +58,15 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
 + (NSMutableDictionary *)_transformerRegistry
 {
     static NSMutableDictionary *transformerRegistry = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         transformerRegistry = [[NSMutableDictionary alloc] init];
         [transformerRegistry setObject:[_NSNegateBooleanTransformer new] forKey:NSNegateBooleanTransformerName];
         [transformerRegistry setObject:[_NSIsNilTransformer new] forKey:NSIsNilTransformerName];
         [transformerRegistry setObject:[_NSIsNotNilTransformer new] forKey:NSIsNotNilTransformerName];
         [transformerRegistry setObject:[_NSUnarchiveFromDataTransformer new] forKey:NSUnarchiveFromDataTransformerName];
         [transformerRegistry setObject:[_NSKeyedUnarchiveFromDataTransformer new] forKey:NSKeyedUnarchiveFromDataTransformerName];
-    });
+    CF_ONCE_END(once);
     return transformerRegistry;
 }
 

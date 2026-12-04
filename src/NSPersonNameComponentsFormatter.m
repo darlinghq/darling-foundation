@@ -28,6 +28,7 @@
 // together. Tests: nspersonnamecomponentsformatter.m (test_styles, test_cjk, test_parse).
 
 #import <Foundation/NSPersonNameComponentsFormatter.h>
+#include "CFOnce.h"
 #import <Foundation/NSAttributedString.h>
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSCoder.h>
@@ -35,7 +36,9 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSArray.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 NSString * const NSPersonNameComponentKey = @"NSPersonNameComponentKey";
 NSString * const NSPersonNameComponentGivenName = @"givenName";
@@ -112,11 +115,12 @@ static NSString *firstLetter(NSString *s)
 }
 
 // Appends (text, component key) pairs for the style; `cjk` gives family-first order without delimiter.
+#if __BLOCKS__
 - (NSArray *)piecesForComponents:(NSPersonNameComponents *)c
 {
     NSMutableArray *p = [NSMutableArray array];
     NSString *given = c.givenName, *family = c.familyName, *middle = c.middleName, *prefix = c.namePrefix, *suffix = c.nameSuffix, *nick = c.nickname;
-    void (^add)(NSString *, NSString *) = ^(NSString *text, NSString *key) { if ([text length]) [p addObject:@[text, key]]; };
+    void (^add)(NSString *, NSString *) = ^(NSString *text, NSString *key) { if ([text length]) [p addObject:[NSArray arrayWithObjects:(id[]){ text, key } count:2]]; };
     BOOL cjk = isCJK(given) || isCJK(family);
     switch (_style) {
         case NSPersonNameComponentsFormatterStyleShort:
@@ -140,6 +144,7 @@ static NSString *firstLetter(NSString *s)
     }
     return p;
 }
+#endif /* __BLOCKS__ */
 
 - (NSPersonNameComponents *)effectiveComponents:(NSPersonNameComponents *)c
 {
@@ -157,7 +162,7 @@ static NSString *firstLetter(NSString *s)
     NSMutableString *out = [NSMutableString string];
     for (NSArray *piece in pieces) {
         if ([out length]) [out appendString:delimiter];
-        [out appendString:piece[0]];
+        [out appendString:[piece objectAtIndex:0]];
     }
     return out;
 }
@@ -171,8 +176,8 @@ static NSString *firstLetter(NSString *s)
     NSString *delimiter = (cjk || _style == NSPersonNameComponentsFormatterStyleAbbreviated) ? @"" : @" ";
     for (NSArray *piece in [self piecesForComponents:c]) {
         if ([out length] && [delimiter length])
-            [out appendAttributedString:[[[NSAttributedString alloc] initWithString:delimiter attributes:@{NSPersonNameComponentKey: NSPersonNameComponentDelimiter}] autorelease]];
-        [out appendAttributedString:[[[NSAttributedString alloc] initWithString:piece[0] attributes:@{NSPersonNameComponentKey: piece[1]}] autorelease]];
+            [out appendAttributedString:[[[NSAttributedString alloc] initWithString:delimiter attributes:[NSDictionary dictionaryWithObjects:(id[]){ NSPersonNameComponentDelimiter } forKeys:(id[]){ NSPersonNameComponentKey } count:1]] autorelease]];
+        [out appendAttributedString:[[[NSAttributedString alloc] initWithString:[piece objectAtIndex:0] attributes:[NSDictionary dictionaryWithObjects:(id[]){ [piece objectAtIndex:1] } forKeys:(id[]){ NSPersonNameComponentKey } count:1]] autorelease]];
     }
     return out;
 }
@@ -180,16 +185,16 @@ static NSString *firstLetter(NSString *s)
 static NSSet *prefixes(void)
 {
     static NSSet *s;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ s = [[NSSet alloc] initWithObjects:@"mr", @"mrs", @"ms", @"miss", @"mx", @"dr", @"prof", @"sir", @"dame", @"rev", @"hon", @"capt", @"col", @"gen", @"lt", @"sgt", nil]; });
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once) s = [[NSSet alloc] initWithObjects:@"mr", @"mrs", @"ms", @"miss", @"mx", @"dr", @"prof", @"sir", @"dame", @"rev", @"hon", @"capt", @"col", @"gen", @"lt", @"sgt", nil]; CF_ONCE_END(once);
     return s;
 }
 
 static NSSet *suffixes(void)
 {
     static NSSet *s;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ s = [[NSSet alloc] initWithObjects:@"jr", @"sr", @"ii", @"iii", @"iv", @"v", @"phd", @"md", @"esq", @"frs", @"dds", @"cpa", nil]; });
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once) s = [[NSSet alloc] initWithObjects:@"jr", @"sr", @"ii", @"iii", @"iv", @"v", @"phd", @"md", @"esq", @"frs", @"dds", @"cpa", nil]; CF_ONCE_END(once);
     return s;
 }
 
@@ -228,14 +233,14 @@ static NSString *stripDots(NSString *t)
         if ([t length]) [tokens addObject:t];
     NSString *familyFirst = nil; // "Family, Given" form: the token before the first comma
     for (NSUInteger i = 0; i + 1 < [tokens count]; i++) {
-        if ([tokens[i] hasSuffix:@","] && !(i > 0 && [suffixes() containsObject:stripDots(tokens[i])])) {
-            familyFirst = [tokens[i] substringToIndex:[tokens[i] length] - 1];
+        if ([[tokens objectAtIndex:i] hasSuffix:@","] && !(i > 0 && [suffixes() containsObject:stripDots([tokens objectAtIndex:i])])) {
+            familyFirst = [[tokens objectAtIndex:i] substringToIndex:[[tokens objectAtIndex:i] length] - 1];
             [tokens removeObjectAtIndex:i];
             break;
         }
     }
-    while ([tokens count] > 1 && [prefixes() containsObject:stripDots(tokens[0])]) {
-        result.namePrefix = tokens[0];
+    while ([tokens count] > 1 && [prefixes() containsObject:stripDots([tokens objectAtIndex:0])]) {
+        result.namePrefix = [tokens objectAtIndex:0];
         [tokens removeObjectAtIndex:0];
     }
     NSMutableArray *suf = [NSMutableArray array];
@@ -245,16 +250,16 @@ static NSString *stripDots(NSString *t)
     }
     if ([suf count]) result.nameSuffix = [suf componentsJoinedByString:@" "];
     for (NSUInteger i = 0; i < [tokens count]; i++)
-        tokens[i] = [tokens[i] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@","]];
+        [tokens setObject:[[tokens objectAtIndex:i] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@","]] atIndexedSubscript:i];
 
     if (familyFirst) {
         result.familyName = familyFirst;
-        if ([tokens count]) result.givenName = tokens[0];
+        if ([tokens count]) result.givenName = [tokens objectAtIndex:0];
         if ([tokens count] > 1) result.middleName = [[tokens subarrayWithRange:NSMakeRange(1, [tokens count] - 1)] componentsJoinedByString:@" "];
     } else if ([tokens count] == 1) {
-        result.givenName = tokens[0];
+        result.givenName = [tokens objectAtIndex:0];
     } else if ([tokens count] >= 2) {
-        result.givenName = tokens[0];
+        result.givenName = [tokens objectAtIndex:0];
         result.familyName = [tokens lastObject];
         if ([tokens count] > 2) result.middleName = [[tokens subarrayWithRange:NSMakeRange(1, [tokens count] - 2)] componentsJoinedByString:@" "];
     }

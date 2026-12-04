@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/FoundationErrors.h>
+#include "CFOnce.h"
 #import <Foundation/NSData.h>
 #import <Foundation/NSData_Private.h>
 
@@ -32,21 +33,32 @@
 #import <string.h>
 #import <sys/mman.h>
 
+#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorVM = ^(void *bytes, NSUInteger length) {
     // TODO
 };
-
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorUnmap = ^(void *bytes, NSUInteger length) {
     munmap(bytes, length);
 };
-
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorFree = ^(void *bytes, NSUInteger length) {
     free(bytes);
 };
-
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorNone = ^(void *bytes, NSUInteger length) {
     // do nothing
 };
+#else
+// Without Blocks (Mac OS X 10.5) a deallocator is a function: the public NSDataDeallocator constants are post-10.5, but
+// the same ways of releasing the bytes are used inside
+typedef void (*NSDataDeallocator)(void *bytes, NSUInteger length);
+static void NSDataDeallocatorVMFunction(void *bytes, NSUInteger length) { }
+static void NSDataDeallocatorUnmapFunction(void *bytes, NSUInteger length) { munmap(bytes, length); }
+static void NSDataDeallocatorFreeFunction(void *bytes, NSUInteger length) { free(bytes); }
+static void NSDataDeallocatorNoneFunction(void *bytes, NSUInteger length) { }
+static const NSDataDeallocator NSDataDeallocatorVM = NSDataDeallocatorVMFunction;
+static const NSDataDeallocator NSDataDeallocatorUnmap = NSDataDeallocatorUnmapFunction;
+static const NSDataDeallocator NSDataDeallocatorFree = NSDataDeallocatorFreeFunction;
+static const NSDataDeallocator NSDataDeallocatorNone = NSDataDeallocatorNoneFunction;
+#endif /* __BLOCKS__ */
 
 @interface NSData (NSData)
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator;
@@ -208,7 +220,11 @@ SINGLETON_RR()
         _bytes = bytes;
         if (deallocator != nil)
         {
+#if __BLOCKS__
             _u._deallocator = [deallocator retain];
+#else
+            _u._deallocator = deallocator;
+#endif
         }
         else
         {
@@ -229,7 +245,9 @@ SINGLETON_RR()
     if (!_isInline && _u._deallocator != nil && _bytes != NULL)
     {
         _u._deallocator(_bytes, _length);
+#if __BLOCKS__
         [_u._deallocator release];
+#endif
     }
     _bytes = NULL;
     [super dealloc];
@@ -792,13 +810,13 @@ OBJC_PROTOCOL_IMPL_POP
 
 + (id)allocWithZone:(NSZone *)zone
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static __NSPlaceholderData *placeholder;
     if (self == [NSData self])
     {
-        dispatch_once(&once, ^{
+        CF_ONCE_BEGIN(once)
             placeholder = [__NSPlaceholderData allocWithZone:zone];
-        });
+        CF_ONCE_END(once);
         return placeholder;
     }
     else
@@ -895,7 +913,7 @@ OBJC_PROTOCOL_IMPL_POP
         if (errorPtr != NULL)
         {
             *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError
-                                        userInfo:@{NSFilePathErrorKey: path}];
+                                        userInfo:[NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ NSFilePathErrorKey } count:1]];
         }
         [self release];
         return nil;
@@ -950,17 +968,11 @@ OBJC_PROTOCOL_IMPL_POP
         {
             if (isError && errorPtr)
             {
-                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
-                    NSLocalizedDescriptionKey:[NSHTTPURLResponse localizedStringForStatusCode:statusCode],
-                    NSURLErrorKey:url
-                }];
+                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSHTTPURLResponse localizedStringForStatusCode:statusCode], url } forKeys:(id[]){ NSLocalizedDescriptionKey, NSURLErrorKey } count:2]];
             }
             else if (errorPtr)
             {
-                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
-                    NSLocalizedDescriptionKey:@"connection either timed out or disconnected",
-                    NSURLErrorKey:url
-                }];
+                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"connection either timed out or disconnected", url } forKeys:(id[]){ NSLocalizedDescriptionKey, NSURLErrorKey } count:2]];
             }
             [self release];
             return nil;
@@ -1125,18 +1137,22 @@ OBJC_PROTOCOL_IMPL_POP
     return YES;
 }
 
+#if __BLOCKS__
 - (void)enumerateByteRangesUsingBlock:(void (^)(const void *bytes, NSRange byteRange, BOOL *stop))block
 {
     BOOL stop = NO;
 
     block([self bytes], NSMakeRange(0, [self length]), &stop);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (id)initWithBase64EncodedString:(NSString *)base64String options:(NSDataBase64DecodingOptions)options
 {
     return [self initWithBase64EncodedData:[base64String dataUsingEncoding:NSASCIIStringEncoding] options:options];
 }
 
+#if __BLOCKS__
 - (NSString *)base64EncodedStringWithOptions:(NSDataBase64EncodingOptions)options
 {
     return [[NSString alloc] initWithData:[self base64EncodedDataWithOptions:options] encoding:NSASCIIStringEncoding];
@@ -1156,6 +1172,7 @@ static uint8_t base64DecodeLookup[256] =
     xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx,
 };
 
+#if __BLOCKS__
 - (id)initWithBase64EncodedData:(NSData *)base64Data options:(NSDataBase64DecodingOptions)options
 {
     // Length calculation: Number of Base64 units rounding up times binary unit
@@ -1216,10 +1233,13 @@ static uint8_t base64DecodeLookup[256] =
     }
     return self;
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 #undef xx
 #undef EQ
 
 static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+#if __BLOCKS__
 - (NSData *)base64EncodedDataWithOptions:(NSDataBase64EncodingOptions)options
 {
     if (self.length < 1) return [NSData data]; // speed optimization
@@ -1288,11 +1308,14 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %lu bytes got %zu)", (unsigned long)outputData.length, outpos);
     return outputData;
 }
+#endif /* __BLOCKS__ */
+#endif /* __BLOCKS__ */
 
 + (id)_newZeroingDataWithBytes:(void const*)bytes length:(size_t)len {
      NSLog(@"Stub called: _newZeroingDataWithBytes: in NSData(NSData)");
 }
 
+#if __BLOCKS__
 - (dispatch_data_t)_createDispatchData
 {
     __block dispatch_data_t result = dispatch_data_empty;
@@ -1308,6 +1331,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
     return result;
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -1909,11 +1933,11 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
 
 + (id)data
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static __NSZeroData *zeroData;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         zeroData = [[__NSZeroData alloc] init];
-    });
+    CF_ONCE_END(once);
     return zeroData;
 }
 
@@ -1967,6 +1991,7 @@ SINGLETON_RR()
 }
 
 @end
+#if !defined(__ppc__) /* compression of data is Mac OS X 10.15 and later (libcompression) */
 
 // The documentation says only that the error describes why the operation failed. NSCocoaErrorDomain with code 5377
 // (NSCompressionFailedError in the Foundation headers is 5376, NSDecompressionFailedError 5377) is what macOS 26.7.3 gives
@@ -2175,3 +2200,4 @@ static void NSDataReportFailure(NSError **error, NSInteger code)
 }
 
 @end
+#endif /* !__ppc__ */

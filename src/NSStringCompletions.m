@@ -87,7 +87,7 @@ static NSArray *DarlingFormatSlots(NSString *format)
             return nil;
         if (position == 0)
             position = ++running;
-        [slots addObject:@[@(position), kind]];
+        [slots addObject:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithUnsignedInteger:position], kind } count:2]];
     }
     return slots;
 }
@@ -108,15 +108,13 @@ static BOOL DarlingFormatIsValid(NSString *format, NSString *valid, NSError **er
     BOOL ok = used != nil && allowed != nil;
     NSMutableDictionary *kindAt = [NSMutableDictionary dictionary];
     for (NSArray *slot in allowed)
-        if (!kindAt[slot[0]])
-            kindAt[slot[0]] = slot[1];
+        if (![kindAt objectForKey:[slot objectAtIndex:0]])
+            [kindAt setObject:[slot objectAtIndex:1] forKeyedSubscript:[slot objectAtIndex:0]];
     for (NSArray *slot in used)
-        if (ok && ![kindAt[slot[0]] isEqual:slot[1]])
+        if (ok && ![[kindAt objectForKey:[slot objectAtIndex:0]] isEqual:[slot objectAtIndex:1]])
             ok = NO;
     if (!ok && error)
-        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError userInfo:@{
-            NSLocalizedDescriptionKey: @"The format contains a specifier that is not allowed.",
-            NSDebugDescriptionErrorKey: [NSString stringWithFormat:@"format '%@' is not covered by '%@'", format, valid]}];
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The format contains a specifier that is not allowed.", [NSString stringWithFormat:@"format '%@' is not covered by '%@'", format, valid] } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
     return ok;
 }
 
@@ -300,13 +298,13 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data, NSString *substitution)
 // encoding (it answers with that encoding and a truncated string). Test: tests/nsstring-encoding-detection.m
 + (NSStringEncoding)stringEncodingForData:(NSData *)data encodingOptions:(NSDictionary *)opts convertedString:(NSString **)string usedLossyConversion:(BOOL *)lossy
 {
-    NSArray *suggested = opts[NSStringEncodingDetectionSuggestedEncodingsKey];
-    NSArray *disallowed = opts[NSStringEncodingDetectionDisallowedEncodingsKey];
+    NSArray *suggested = [opts objectForKey:NSStringEncodingDetectionSuggestedEncodingsKey];
+    NSArray *disallowed = [opts objectForKey:NSStringEncodingDetectionDisallowedEncodingsKey];
     if ((suggested && ![suggested isKindOfClass:[NSArray class]]) || (disallowed && ![disallowed isKindOfClass:[NSArray class]]))
         [NSException raise:NSInvalidArgumentException format:@"+[NSString stringEncodingForData:encodingOptions:convertedString:usedLossyConversion:]: encoding option arrays must be NSArrays"];
-    BOOL only = [opts[NSStringEncodingDetectionUseOnlySuggestedEncodingsKey] boolValue];
-    BOOL allowLossy = opts[NSStringEncodingDetectionAllowLossyKey] ? [opts[NSStringEncodingDetectionAllowLossyKey] boolValue] : YES;
-    NSString *substitution = opts[NSStringEncodingDetectionLossySubstitutionKey] ?: @"�";
+    BOOL only = [[opts objectForKey:NSStringEncodingDetectionUseOnlySuggestedEncodingsKey] boolValue];
+    BOOL allowLossy = [opts objectForKey:NSStringEncodingDetectionAllowLossyKey] ? [[opts objectForKey:NSStringEncodingDetectionAllowLossyKey] boolValue] : YES;
+    NSString *substitution = [opts objectForKey:NSStringEncodingDetectionLossySubstitutionKey] ?: @"�";
     NSMutableArray *candidates = [NSMutableArray array];
     const uint8_t *b = [data bytes];
     NSUInteger n = [data length];
@@ -319,20 +317,20 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data, NSString *substitution)
             hasNUL = YES;
     }
     BOOL utf8BOM = n >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
-    if (utf8BOM) [candidates addObject:@(NSUTF8StringEncoding)];
-    else if (n >= 4 && b[0] == 0xFF && b[1] == 0xFE && b[2] == 0 && b[3] == 0) [candidates addObject:@(NSUTF32StringEncoding)];
-    else if (n >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 0xFE && b[3] == 0xFF) [candidates addObject:@(NSUTF32BigEndianStringEncoding)];
-    else if (n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) [candidates addObject:@(NSUTF16StringEncoding)];
+    if (utf8BOM) [candidates addObject:[NSNumber numberWithUnsignedInt:NSUTF8StringEncoding]];
+    else if (n >= 4 && b[0] == 0xFF && b[1] == 0xFE && b[2] == 0 && b[3] == 0) [candidates addObject:[NSNumber numberWithUnsignedInt:NSUTF32StringEncoding]];
+    else if (n >= 4 && b[0] == 0 && b[1] == 0 && b[2] == 0xFE && b[3] == 0xFF) [candidates addObject:[NSNumber numberWithUnsignedInt:NSUTF32BigEndianStringEncoding]];
+    else if (n >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) [candidates addObject:[NSNumber numberWithUnsignedInt:NSUTF16StringEncoding]];
     if ([candidates count] == 0 && hasNUL)
         return 0;
     if (string) *string = nil;
     if (lossy) *lossy = NO;
-    [candidates addObjectsFromArray:suggested ?: @[]];
+    [candidates addObjectsFromArray:suggested ?: [NSArray array]];
     if (!only)
     {
         if (sevenBit)
-            [candidates addObject:@(NSASCIIStringEncoding)];
-        [candidates addObjectsFromArray:@[@(NSUTF8StringEncoding), @(NSWindowsCP1252StringEncoding), @(NSISOLatin1StringEncoding)]];
+            [candidates addObject:[NSNumber numberWithUnsignedInt:NSASCIIStringEncoding]];
+        [candidates addObjectsFromArray:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithUnsignedInt:NSUTF8StringEncoding], [NSNumber numberWithUnsignedInt:NSWindowsCP1252StringEncoding], [NSNumber numberWithUnsignedInt:NSISOLatin1StringEncoding] } count:3]];
     }
     for (NSNumber *c in candidates)
     {
@@ -353,7 +351,7 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data, NSString *substitution)
             return [c unsignedIntegerValue];
         }
     }
-    if (allowLossy && ![disallowed containsObject:@(NSUTF8StringEncoding)])
+    if (allowLossy && ![disallowed containsObject:[NSNumber numberWithUnsignedInt:NSUTF8StringEncoding]])
     {
         if (string) *string = DarlingDecodeLossyUTF8(data, substitution);
         if (lossy) *lossy = YES;

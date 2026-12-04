@@ -1,3 +1,4 @@
+#if !defined(__ppc__) /* WHOLE-FILE: ordered collection differences are Mac OS X 10.15 and later */
 /*
  This file is part of Darling.
 
@@ -31,6 +32,7 @@
 #import <Foundation/NSValue.h>
 #import <stdlib.h>
 
+#if __BLOCKS__
 static NSArray *sortedChanges(NSArray *changes, BOOL descending)
 {
     return [changes sortedArrayUsingComparator:^NSComparisonResult(NSOrderedCollectionChange *a, NSOrderedCollectionChange *b) {
@@ -39,22 +41,23 @@ static NSArray *sortedChanges(NSArray *changes, BOOL descending)
         return (x < y) == !descending ? NSOrderedAscending : NSOrderedDescending;
     }];
 }
+#endif /* __BLOCKS__ */
 
 @implementation NSOrderedCollectionDifference
 
 - (instancetype)init
 {
-    return [self initWithChanges:@[]];
+    return [self initWithChanges:[NSArray array]];
 }
 
 - (instancetype)initWithChanges:(NSArray *)changes
 {
-    return [self initWithInsertIndexes:[NSIndexSet indexSet] insertedObjects:@[] removeIndexes:[NSIndexSet indexSet] removedObjects:@[] additionalChanges:changes];
+    return [self initWithInsertIndexes:[NSIndexSet indexSet] insertedObjects:[NSArray array] removeIndexes:[NSIndexSet indexSet] removedObjects:[NSArray array] additionalChanges:changes];
 }
 
 - (instancetype)initWithInsertIndexes:(NSIndexSet *)inserts insertedObjects:(NSArray *)insertedObjects removeIndexes:(NSIndexSet *)removes removedObjects:(NSArray *)removedObjects
 {
-    return [self initWithInsertIndexes:inserts insertedObjects:insertedObjects removeIndexes:removes removedObjects:removedObjects additionalChanges:@[]];
+    return [self initWithInsertIndexes:inserts insertedObjects:insertedObjects removeIndexes:removes removedObjects:removedObjects additionalChanges:[NSArray array]];
 }
 
 - (instancetype)initWithInsertIndexes:(NSIndexSet *)inserts insertedObjects:(NSArray *)insertedObjects removeIndexes:(NSIndexSet *)removes removedObjects:(NSArray *)removedObjects additionalChanges:(NSArray *)changes
@@ -74,12 +77,12 @@ static NSArray *sortedChanges(NSArray *changes, BOOL descending)
     NSMutableArray *all = [NSMutableArray array];
     NSUInteger n = 0;
     for (NSUInteger i = [removes firstIndex]; i != NSNotFound; i = [removes indexGreaterThanIndex:i], n++) {
-        [all addObject:[NSOrderedCollectionChange changeWithObject:removedObjects ? removedObjects[n] : nil type:NSCollectionChangeRemove index:i]];
+        [all addObject:[NSOrderedCollectionChange changeWithObject:removedObjects ? [removedObjects objectAtIndex:n] : nil type:NSCollectionChangeRemove index:i]];
         [covered addObject:[NSString stringWithFormat:@"%ld:%lu", (long)NSCollectionChangeRemove, (unsigned long)i]];
     }
     n = 0;
     for (NSUInteger i = [inserts firstIndex]; i != NSNotFound; i = [inserts indexGreaterThanIndex:i], n++) {
-        [all addObject:[NSOrderedCollectionChange changeWithObject:insertedObjects ? insertedObjects[n] : nil type:NSCollectionChangeInsert index:i]];
+        [all addObject:[NSOrderedCollectionChange changeWithObject:insertedObjects ? [insertedObjects objectAtIndex:n] : nil type:NSCollectionChangeInsert index:i]];
         [covered addObject:[NSString stringWithFormat:@"%ld:%lu", (long)NSCollectionChangeInsert, (unsigned long)i]];
     }
     // Additional changes must be distinct from each other and from the index-set changes.
@@ -156,6 +159,7 @@ static NSArray *sortedChanges(NSArray *changes, BOOL descending)
     return [(NSArray *)state->extra[0] countByEnumeratingWithState:state objects:stackbuf count:len];
 }
 
+#if __BLOCKS__
 - (NSOrderedCollectionDifference *)differenceByTransformingChangesWithBlock:(NSOrderedCollectionChange *(NS_NOESCAPE ^)(NSOrderedCollectionChange *))block
 {
     if (!block) {
@@ -168,6 +172,7 @@ static NSArray *sortedChanges(NSArray *changes, BOOL descending)
     }
     return [[[NSOrderedCollectionDifference alloc] initWithChanges:out] autorelease];
 }
+#endif /* __BLOCKS__ */
 
 - (instancetype)inverseDifference
 {
@@ -198,3 +203,4 @@ static NSArray *sortedChanges(NSArray *changes, BOOL descending)
 }
 
 @end
+#endif /* !__ppc__ */

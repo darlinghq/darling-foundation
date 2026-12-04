@@ -136,7 +136,7 @@
     UChar **ptrs = calloc(n, sizeof(UChar *));
     int32_t *lens = calloc(n, sizeof(int32_t));
     for (NSUInteger i = 0; i < n; i++) {
-        NSString *s = strings[i];
+        NSString *s = [strings objectAtIndex:i];
         lens[i] = (int32_t)[s length];
         ptrs[i] = malloc(([s length] + 1) * sizeof(UChar));
         [s getCharacters:ptrs[i] range:NSMakeRange(0, [s length])];

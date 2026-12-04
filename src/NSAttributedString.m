@@ -6,13 +6,17 @@
 //
 
 #import <Foundation/NSAttributedString.h>
+#import <Foundation/NSNull.h>
+#include "CFOnce.h"
 #import "NSAttributedStringInternal.h"
 #import "NSStringInternal.h"
 #import "CFInternal.h"
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSPortCoder.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSArchiver.h>
@@ -116,6 +120,7 @@ OBJC_PROTOCOL_IMPL_POP
     return obj;
 }
 
+#if __BLOCKS__
 - (void)enumerateAttributesInRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(NSDictionary<NSAttributedStringKey, id> * _Nonnull attrs, NSRange range, BOOL *stop))block
 {
     if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
@@ -179,7 +184,9 @@ OBJC_PROTOCOL_IMPL_POP
         next = effRange.location + effRange.length;
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateAttribute:(NSString *)attrName inRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(id value, NSRange range, BOOL *stop))block
 {
     if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
@@ -243,6 +250,7 @@ OBJC_PROTOCOL_IMPL_POP
         next = effRange.location + effRange.length;
     }
 }
+#endif /* __BLOCKS__ */
 
 - (NSAttributedString *)copyWithZone:(NSZone *)zone
 {
@@ -393,6 +401,7 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
 
 #warning implement NSAttributeString coding
 
+#if __BLOCKS__
 - (NSString *)description
 {
     NSMutableString *out = [[[NSMutableString alloc] init] autorelease];
@@ -404,6 +413,25 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     }];
     return out;
 }
+#else
+- (NSString *)description
+{
+    NSMutableString *out = [[[NSMutableString alloc] init] autorelease];
+    NSString *s = [self string];
+    NSUInteger len = [s length];
+    NSRange whole = NSMakeRange(0, len);
+    NSUInteger pos = 0;
+    while (pos < len)
+    {
+        NSRange range;
+        NSDictionary *attrs = [self attributesAtIndex:pos longestEffectiveRange:&range inRange:whole];
+        [out appendString:[s substringWithRange:range]];
+        [out appendString:[attrs description]];
+        pos = NSMaxRange(range);
+    }
+    return out;
+}
+#endif /* __BLOCKS__ */
 
 - (NSUInteger)hash
 {
@@ -434,12 +462,14 @@ static NSUInteger _NSFormatMetadataValue(NSDictionary *entry, CFStringRef key)
     return [[entry objectForKey:(NSString *)key] unsignedIntegerValue];
 }
 
+#if __BLOCKS__
 static void _NSCopyFormatAttributes(NSAttributedString *format, NSRange formatRange, NSMutableAttributedString *result, NSUInteger resultLocation)
 {
     [format enumerateAttributesInRange:formatRange options:0 usingBlock:^(NSDictionary *attrs, NSRange range, BOOL *stop) {
         [result setAttributes:attrs range:NSMakeRange(resultLocation + range.location - formatRange.location, range.length)];
     }];
 }
+#endif /* __BLOCKS__ */
 
 static void _NSRaiseFormatMismatch(NSAttributedString *format)
 {
@@ -701,7 +731,7 @@ static NSSet *attributeValueClasses(void)
     }
     if (valid)
     {
-        for (id key in [attributes isKindOfClass:[NSDictionary class]] ? [attributes allKeys] : @[])
+        for (id key in [attributes isKindOfClass:[NSDictionary class]] ? [attributes allKeys] : [NSArray array])
         {
             if (![key isKindOfClass:[NSString class]])
             {
@@ -735,6 +765,7 @@ static NSSet *attributeValueClasses(void)
     return self;
 }
 
+#if __BLOCKS__
 - (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale arguments:(va_list)arguments
 {
     if (format == nil)
@@ -810,6 +841,7 @@ static NSSet *attributeValueClasses(void)
     [result release];
     return self;
 }
+#endif /* __BLOCKS__ */
 
 + (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format, ...
 {
@@ -865,10 +897,11 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)addAttribute:(NSString *)name value:(id)value range:(NSRange)range
 {
-    NSDictionary *d = @{ name : value };
+    NSDictionary *d = [NSDictionary dictionaryWithObjects:(id[]){ value } forKeys:(id[]){ name } count:1];
     [self addAttributes:d range:range];
 }
 
+#if __BLOCKS__
 - (void)addAttributes:(NSDictionary *)attrs range:(NSRange)range
 {
     [self enumerateAttributesInRange:range options:0 usingBlock:^(NSDictionary *innerAttrs, NSRange innerRange, BOOL *stop) {
@@ -878,7 +911,24 @@ OBJC_PROTOCOL_IMPL_POP
         [d release];
     }];
 }
+#else
+- (void)addAttributes:(NSDictionary *)attrs range:(NSRange)range
+{
+    NSUInteger pos = range.location;
+    while (pos < NSMaxRange(range))
+    {
+        NSRange innerRange;
+        NSDictionary *innerAttrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
+        NSMutableDictionary *d = [innerAttrs mutableCopy];
+        [d addEntriesFromDictionary:attrs];
+        [self setAttributes:d range:innerRange];
+        [d release];
+        pos = NSMaxRange(innerRange);
+    }
+}
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)removeAttribute:(NSString *)name range:(NSRange)range
 {
     [self enumerateAttributesInRange:range options:0 usingBlock:^(NSDictionary *attrs, NSRange innerRange, BOOL *stop) {
@@ -888,7 +938,24 @@ OBJC_PROTOCOL_IMPL_POP
         [d release];
     }];
 }
+#else
+- (void)removeAttribute:(NSString *)name range:(NSRange)range
+{
+    NSUInteger pos = range.location;
+    while (pos < NSMaxRange(range))
+    {
+        NSRange innerRange;
+        NSDictionary *attrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
+        NSMutableDictionary *d = [attrs mutableCopy];
+        [d removeObjectForKey:name];
+        [self setAttributes:d range:innerRange];
+        [d release];
+        pos = NSMaxRange(innerRange);
+    }
+}
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
 {
     [self replaceCharactersInRange:range withString:[attrString string]];
@@ -896,6 +963,21 @@ OBJC_PROTOCOL_IMPL_POP
         [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
     }];
 }
+#else
+- (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
+{
+    [self replaceCharactersInRange:range withString:[attrString string]];
+    NSRange whole = NSMakeRange(0, [attrString length]);
+    NSUInteger pos = 0;
+    while (pos < whole.length)
+    {
+        NSRange replaceRange;
+        NSDictionary *attrs = [attrString attributesAtIndex:pos longestEffectiveRange:&replaceRange inRange:whole];
+        [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
+        pos = NSMaxRange(replaceRange);
+    }
+}
+#endif /* __BLOCKS__ */
 
 - (void)insertAttributedString:(NSAttributedString *)attrString atIndex:(NSUInteger)loc
 {
@@ -946,19 +1028,19 @@ static __NSPlaceholderAttributedString *mutablePlaceholder = nil;
 
 + (id)immutablePlaceholder
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         immutablePlaceholder = [__NSPlaceholderAttributedString alloc];
-    });
+    CF_ONCE_END(once);
     return immutablePlaceholder;
 }
 
 + (id)mutablePlaceholder
 {
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         mutablePlaceholder = [__NSPlaceholderAttributedString alloc];
-    });
+    CF_ONCE_END(once);
     return mutablePlaceholder;
 }
 

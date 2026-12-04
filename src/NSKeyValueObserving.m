@@ -29,7 +29,9 @@
 #import "NSExternals.h"
 #import "CFInternal.h"
 #import <pthread.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <libkern/OSAtomic.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSLock.h>
@@ -47,7 +49,7 @@ static OSSpinLock _NSKVONotifyingInfoPropertyKeysSpinLock = OS_SPINLOCK_INIT;
 static OSSpinLock _NSKeyValueObservationInfoSpinLock = OS_SPINLOCK_INIT;
 static OSSpinLock _NSKeyValueObservationInfoCreationSpinLock = OS_SPINLOCK_INIT;
 static NSRecursiveLock *__NSKeyValueObserverRegisterationLock = nil;
-static dispatch_once_t __NSKeyValueObserverRegistrationLockCreationToken;
+static __CFOnceToken __NSKeyValueObserverRegistrationLockCreationToken;
 
 static const char *kOriginalImplementationMethodNamePrefix = "_original_";
 
@@ -529,6 +531,8 @@ id __NSKeyValueRetainedObservationInfoForObject(NSObject *object, NSKeyValueCont
     OSSpinLockUnlock(&_NSKeyValueObservationInfoSpinLock);
     return observationInfo;
 }
+
+static void _NSKeyValueNotifyObserver(NSObject *observer, NSObject *observable, NSObject *originalObservable, NSString *keyPath, NSKeyValueChangeDetails detailsForDictionary, void *context, BOOL isPriorNotification);
 - (void)addObserver:(NSObject *)observer forProperty:(NSKeyValueProperty *)property options:(NSKeyValueObservingOptions)options context:(void *)context
 {
     NSString *keyPath = property.keyPath;
@@ -600,10 +604,9 @@ static void _NSKeyValueNotifyObserver(NSObject *observer, NSObject *observable, 
 
 - (void)addObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options context:(void *)context
 {
-    dispatch_once(&__NSKeyValueObserverRegistrationLockCreationToken, 
-    ^{
+    CF_ONCE_BEGIN(__NSKeyValueObserverRegistrationLockCreationToken)
         __NSKeyValueObserverRegisterationLock = [[NSRecursiveLock alloc] init];
-    });
+    CF_ONCE_END(__NSKeyValueObserverRegistrationLockCreationToken);
     [__NSKeyValueObserverRegisterationLock lock];
     @try
     {
@@ -820,10 +823,9 @@ static void NSKVODeallocate(id self, SEL _cmd)
 
 - (void)addObserver:(NSObject *)observer toObjectsAtIndexes:(NSIndexSet *)indexes forKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options context:(void *)context
 {
-    dispatch_once(&__NSKeyValueObserverRegistrationLockCreationToken, 
-    ^{
+    CF_ONCE_BEGIN(__NSKeyValueObserverRegistrationLockCreationToken)
         __NSKeyValueObserverRegisterationLock = [[NSRecursiveLock alloc] init];
-    });
+    CF_ONCE_END(__NSKeyValueObserverRegistrationLockCreationToken);
     NSUInteger index = [indexes firstIndex];
     if (index == NSNotFound)
     {
@@ -834,8 +836,8 @@ static void NSKVODeallocate(id self, SEL _cmd)
     {
         while (index != NSNotFound)
         {
-            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
-            [self[index] addObserver:observer forProperty:property options:options context:context];
+            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass([self objectAtIndex:index]), keyPath);
+            [[self objectAtIndex:index] addObserver:observer forProperty:property options:options context:context];
             index = [indexes indexGreaterThanIndex:index];
         }
     }
@@ -857,8 +859,8 @@ static void NSKVODeallocate(id self, SEL _cmd)
     {
         while (index != NSNotFound)
         {
-            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass(self[index]), keyPath);
-            [self[index] _removeObserver:observer forProperty:property optionalObservance:nil];
+            NSKeyValueProperty *property = _NSKeyValuePropertyForIsaAndKeyPath(object_getClass([self objectAtIndex:index]), keyPath);
+            [[self objectAtIndex:index] _removeObserver:observer forProperty:property optionalObservance:nil];
             index = [indexes indexGreaterThanIndex:index];  // for some reason, this deregisters in the same order as it registers, instead of reverse order.
         }
     }
@@ -880,7 +882,7 @@ static void NSKVODeallocate(id self, SEL _cmd)
     {
         while (index != NSNotFound)
         {
-            [self[index] removeObserver:observer forKeyPath:keyPath context:context];
+            [[self objectAtIndex:index] removeObserver:observer forKeyPath:keyPath context:context];
             index = [indexes indexGreaterThanIndex:index];
         }
     }
@@ -1029,13 +1031,12 @@ static CFMutableDictionaryRef _NSKeyValueGlobalObservationInfo = NULL;
 
 - (void)setObservationInfo:(void *)observationInfo
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     if (_NSKeyValueGlobalObservationInfo == NULL)
     {
-        dispatch_once(&once, 
-        ^{
+        CF_ONCE_BEGIN(once)
             _NSKeyValueGlobalObservationInfo = CFDictionaryCreateMutable(NULL, 0, NULL, &sNSCFDictionaryValueCallBacks);
-        });        
+        CF_ONCE_END(once);        
     }
     NSKeyValueObservationInfo *realInfoPtr = (NSKeyValueObservationInfo *)observationInfo;
     if (observationInfo == nil)

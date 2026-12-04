@@ -6,6 +6,7 @@
 //
 
 #import "NSCalendarInternal.h"
+#include "CFOnce.h"
 #import "NSObjectInternal.h"
 #import <Foundation/NSNotification.h>
 #import <unicode/uloc.h>
@@ -442,19 +443,19 @@ DARLING_CAL_SYMBOLS(shortStandaloneQuarterSymbols)
         }
     }
     static NSDictionary *table;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSArray *friSat = @[@"AE", @"BD", @"BH", @"EG", @"IL", @"IQ", @"JO", @"KW", @"LY", @"OM", @"QA", @"SA", @"SD", @"SY", @"YE"];
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
+        NSArray *friSat = [NSArray arrayWithObjects:(id[]){ @"AE", @"BD", @"BH", @"EG", @"IL", @"IQ", @"JO", @"KW", @"LY", @"OM", @"QA", @"SA", @"SD", @"SY", @"YE" } count:15];
         NSMutableDictionary *d = [NSMutableDictionary dictionary];
-        for (NSString *r in friSat) d[r] = @[@6, @7];
-        d[@"AF"] = @[@5, @6];
-        d[@"IR"] = @[@6, @6];
-        d[@"IN"] = @[@1, @1];
+        for (NSString *r in friSat) [d setObject:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithInt:6], [NSNumber numberWithInt:7] } count:2] forKey:r];
+        [d setObject:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithInt:5], [NSNumber numberWithInt:6] } count:2] forKey:@"AF"];
+        [d setObject:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithInt:6], [NSNumber numberWithInt:6] } count:2] forKey:@"IR"];
+        [d setObject:[NSArray arrayWithObjects:(id[]){ [NSNumber numberWithInt:1], [NSNumber numberWithInt:1] } count:2] forKey:@"IN"];
         table = [d retain];
-    });
-    NSArray *days = region ? table[region] : nil;
-    *first = days ? [days[0] integerValue] : 7;
-    *last = days ? [days[1] integerValue] : 1;
+    CF_ONCE_END(once);
+    NSArray *days = region ? [table objectForKey:region] : nil;
+    *first = days ? [[days objectAtIndex:0] integerValue] : 7;
+    *last = days ? [[days objectAtIndex:1] integerValue] : 1;
     return YES;
 }
 
@@ -673,6 +674,7 @@ static const NSCalendarUnit DarlingDateFieldUnits = NSCalendarUnitEra | NSCalend
     return [self _darlingMatchDateAfter:date components:comps backwards:backwards options:options];
 }
 
+#if __BLOCKS__
 - (void)enumerateDatesStartingAfterDate:(NSDate *)start matchingComponents:(NSDateComponents *)comps options:(NSCalendarOptions)opts usingBlock:(void (^)(NSDate *, BOOL, BOOL *))block
 {
     NSDate *cursor = start;
@@ -691,6 +693,7 @@ static const NSCalendarUnit DarlingDateFieldUnits = NSCalendarUnitEra | NSCalend
         cursor = match;
     }
 }
+#endif /* __BLOCKS__ */
 
 - (NSDate *)_darlingMatchDateAfter:(NSDate *)date components:(NSDateComponents *)comps backwards:(BOOL)backwards options:(NSCalendarOptions)options
 {

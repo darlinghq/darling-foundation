@@ -6,10 +6,13 @@
 //
 
 #import <Foundation/NSTimer.h>
+#include "CFOnce.h"
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSRunLoop.h>
 #import "NSObjectInternal.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 
 @implementation NSTimer (NSTimer)
@@ -18,11 +21,11 @@
 {
     if (self == [NSTimer class])
     {
-        static dispatch_once_t once = 0L;
+        static __CFOnceToken once = 0L;
         static NSTimer *placeholder = nil;
-        dispatch_once(&once, ^{
+        CF_ONCE_BEGIN(once)
             placeholder = [objc_getClass("__NSCFTimer") allocWithZone:zone];
-        });
+        CF_ONCE_END(once);
         return placeholder;
     }
     else
@@ -58,6 +61,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     return [timer autorelease];
 }
 
+#if __BLOCKS__
 + (NSTimer *)scheduledTimerWithTimeInterval:(NSTimeInterval)ti 
                                     repeats:(BOOL)yesOrNo 
                                       block:(void (^)(NSTimer *))block
@@ -66,7 +70,9 @@ OBJC_PROTOCOL_IMPL_PUSH
     CFRunLoopAddTimer(CFRunLoopGetCurrent(), (CFRunLoopTimerRef)timer, kCFRunLoopDefaultMode);
     return [timer autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 + (NSTimer *)timerWithTimeInterval:(NSTimeInterval)ti 
                                     repeats:(BOOL)yesOrNo 
                                       block:(void (^)(NSTimer *))block
@@ -74,6 +80,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSTimer *timer = [[self alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:ti] interval:ti repeats:yesOrNo block:block];
     return [timer autorelease];
 }
+#endif /* __BLOCKS__ */
 
 - (id)initWithFireDate:(NSDate *)date interval:(NSTimeInterval)ti target:(id)t selector:(SEL)s userInfo:(id)ui repeats:(BOOL)rep
 {

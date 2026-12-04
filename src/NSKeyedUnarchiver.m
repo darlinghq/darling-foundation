@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSKeyedArchiver.h>
+#include "CFOnce.h"
 #import "NSArchiver.h"
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
@@ -20,7 +21,9 @@
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFStream.h>
 #import "ForFoundationOnly.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 #import <stdlib.h>
 
@@ -502,7 +505,7 @@ static NSException *_secureDecodingException(NSString *reason)
 {
     return [NSException exceptionWithName:NSInvalidUnarchiveOperationException
                                    reason:reason
-                                 userInfo:@{@"__NSCoderInternalErrorCode" : @4864}];
+                                 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:4864] } forKeys:(id[]){ @"__NSCoderInternalErrorCode" } count:1]];
 }
 
 // The class in the superclass chain of `class` whose own implementation of `sel` is the one
@@ -605,7 +608,7 @@ static id _strictScalarAllowed(NSKeyedUnarchiver *unarchiver, id value, NSString
 static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NSString *key) NS_RETURNS_RETAINED
 {
     uint64_t voffset = unarchiver->_offsetData->valueOffset;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         id mapObject = nil;
         if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid1, (const void **)&mapObject) ||
             CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid1, (const void **)&mapObject))
@@ -787,7 +790,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             CFDictionaryRemoveValue(unarchiver->_objRefMap, (const void*)allocated);
         }
         return instance;
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 static inline void deleteLastContainer(CFMutableArrayRef containers)
@@ -957,10 +960,9 @@ static id _decodeObject(NSKeyedUnarchiver *unarchiver, NSString *key)
     if (unarchiver->_containers)
     {
         id xmlReturn;
-        @autoreleasepool
-        {
+        NS_AUTORELEASEPOOL_BEGIN
             xmlReturn = _decodeObjectXML(unarchiver, key);
-        }
+        NS_AUTORELEASEPOOL_END
         return [xmlReturn autorelease];
     }
     uint64_t voffset;
@@ -976,20 +978,19 @@ static id _decodeObject(NSKeyedUnarchiver *unarchiver, NSString *key)
     }
     id binaryReturn = nil;
 
-    @autoreleasepool
-    {
+    NS_AUTORELEASEPOOL_BEGIN
         binaryReturn = _decodeObjectBinary(unarchiver, uid1, key);
-    }
+    NS_AUTORELEASEPOOL_END
 
     return [binaryReturn autorelease];
 }
 
 static void createArchiverClasses(void)
 {
-    static dispatch_once_t archiverClassesOnce = 0L;
-    dispatch_once(&archiverClassesOnce, ^{
+    static __CFOnceToken archiverClassesOnce = 0L;
+    CF_ONCE_BEGIN(archiverClassesOnce)
         archiverClasses = [[NSMutableDictionary alloc] init];
-    });
+    CF_ONCE_END(archiverClassesOnce);
 }
 
 static Class classForClassName(NSString *codedName)
@@ -1025,25 +1026,25 @@ static void setClassForClassName(Class cls, NSString *codedName)
 + (id)unarchiveObjectWithData:(NSData *)data
 {
     id obj = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
         obj = [[unarchiver decodeObjectForKey:@"root"] retain];
         [unarchiver finishDecoding];
         [unarchiver release];
-    }
+    NS_AUTORELEASEPOOL_END
     return [obj autorelease];
 }
 
 + (id)unarchiveObjectWithFile:(NSString *)path
 {
     id obj = nil;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSData *data = [NSData dataWithContentsOfMappedFile:path];
         NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
         obj = [[unarchiver decodeObjectForKey:@"root"] retain];
         [unarchiver finishDecoding];
         [unarchiver release];
-    }
+    NS_AUTORELEASEPOOL_END
     return [obj autorelease];
 }
 
@@ -1276,7 +1277,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     {
         if (error != NULL)
         {
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The data isn't in the correct format."}];
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data isn't in the correct format." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
         }
         return nil;
     }
@@ -1310,7 +1311,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     // archives alike. Not documented in detail. Evidence: black-box observation on
     // macOS 26.7.3 (tier 2), MC26.13.
     // Test: test_quirk_set_error_policy_returns_nil in tests/secure-coding-conformance.m
-    NSError *failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:@{NSLocalizedDescriptionKey: @"The data couldn't be read because it isn't in the correct format.", NSDebugDescriptionErrorKey: [exception reason] ?: @""}];
+    NSError *failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
     _helper->_error = [failure retain];
     return YES;
 }
@@ -2264,7 +2265,7 @@ static NSError *unarchivingError(NSInteger code, NSString *description)
 {
     return [NSError errorWithDomain: NSCocoaErrorDomain
                                code: code
-                           userInfo: @{ NSLocalizedDescriptionKey : description }];
+                           userInfo: [NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }
 
 static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError **error)
@@ -2299,8 +2300,7 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
         if (error)
             *error = [NSError errorWithDomain: NSCocoaErrorDomain
                                          code: NSCoderReadCorruptError
-                                     userInfo: @{ NSLocalizedDescriptionKey : @"The data couldn't be read because it isn't in the correct format.",
-                                                  NSDebugDescriptionErrorKey : [exception reason] ?: @"" }];
+                                     userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
     }
     [unarchiver release];
 

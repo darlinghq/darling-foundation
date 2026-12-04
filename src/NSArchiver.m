@@ -1,4 +1,5 @@
 #import <Foundation/NSArchiver.h>
+#include "CFOnce.h"
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSMutableData.h>
 #import <Foundation/NSMutableDictionary.h>
@@ -8,7 +9,9 @@
 #import <Foundation/NSKeyedArchiver.h>
 #include <string.h>
 #include <limits.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <objc/runtime.h>
 #import "NSTypedStream.h"
 
@@ -73,29 +76,29 @@ static const CFSetCallBacks identitySetCallBacks = {0, retainObject, releaseObje
 + (id)archivedDataWithRootObject:(id)object
 {
     NSMutableData *data = [NSMutableData data];
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSArchiver *archiver = [[[self alloc] initForWritingWithMutableData:data] autorelease];
         [archiver encodeRootObject:object];
-    }
+    NS_AUTORELEASEPOOL_END
     return data;
 }
 
-static dispatch_once_t encodedClassNamesOnce = 0L;
+static __CFOnceToken encodedClassNamesOnce = 0L;
 static NSMutableDictionary *encodedClassNames = nil;
 
 + (NSString *)classNameEncodedForTrueClassName:(NSString *)name
 {
-    dispatch_once(&encodedClassNamesOnce, ^{
+    CF_ONCE_BEGIN(encodedClassNamesOnce)
         encodedClassNames = [[NSMutableDictionary alloc] init];
-    });
+    CF_ONCE_END(encodedClassNamesOnce);
     return [encodedClassNames objectForKey:name];
 }
 
 + (void)encodeClassName:(NSString *)name intoClassName:(NSString *)encoded
 {
-    dispatch_once(&encodedClassNamesOnce, ^{
+    CF_ONCE_BEGIN(encodedClassNamesOnce)
         encodedClassNames = [[NSMutableDictionary alloc] init];
-    });
+    CF_ONCE_END(encodedClassNamesOnce);
     [encodedClassNames setObject:encoded forKey:name];
 }
 
@@ -213,13 +216,13 @@ static NSMutableDictionary *encodedClassNames = nil;
         return;
     }
     NSData *key = [NSData dataWithBytes:string length:strlen(string)];
-    NSNumber *index = _sharedStrings[key];
+    NSNumber *index = [_sharedStrings objectForKey:key];
     if (index != nil)
     {
         [self _writeLabelReference:index.unsignedIntegerValue];
         return;
     }
-    _sharedStrings[key] = @(_sharedStrings.count);
+    [_sharedStrings setObject:[NSNumber numberWithUnsignedInteger:_sharedStrings.count] forKeyedSubscript:key];
     [self _writeByte:NewLabel];
     [self _writeInt:(int)key.length];
     [mdata appendData:key];

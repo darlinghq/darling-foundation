@@ -40,10 +40,12 @@ enum {
     return [[[self alloc] initWithKey:key ascending:ascending selector:selector] autorelease];
 }
 
+#if __BLOCKS__
 + (id)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator
 {
     return [[[self alloc] initWithKey:key ascending:ascending comparator:comparator] autorelease];
 }
+#endif /* __BLOCKS__ */
 
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending
 {
@@ -80,6 +82,7 @@ enum {
  @note  When key is nil, it will specify that it should compare the objects and not the keys
  @bug   If comparator is nil, it will cause crashes
  */
+#if __BLOCKS__
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator
 {
     self = [super init];
@@ -92,6 +95,7 @@ enum {
     }
     return self;
 }
+#endif /* __BLOCKS__ */
 
 + (BOOL)supportsSecureCoding
 {
@@ -132,10 +136,12 @@ enum {
 
 - (void)dealloc
 {
+#if __BLOCKS__
     if ((_sortDescriptorFlags & NSSortDescriptorComparator)!= 0)
     {
         Block_release(_selectorOrBlock);
     }
+#endif /* __BLOCKS__ */
     [_key release];
     [super dealloc];
 }
@@ -176,10 +182,12 @@ enum {
     return _selector;
 }
 
+#if __BLOCKS__
 - (NSComparator)comparator
 {
     return _selectorOrBlock;
 }
+#endif /* __BLOCKS__ */
 
 /*!
  Replicated behavior:
@@ -216,12 +224,14 @@ enum {
         return ascending ? NSOrderedAscending : NSOrderedDescending;
     }
 
+#if __BLOCKS__
     if (selector == NULL)
     {
         NSComparator comp = [self comparator];
         result = comp(val1, val2);
     }
     else
+#endif
     {
         Class cls = object_getClass(val1);
         NSComparisonResult (*imp)(id, SEL, id) = (NSComparisonResult (*)(id, SEL, id))class_getMethodImplementation(cls, selector);
@@ -282,7 +292,7 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     NSUInteger count = [self count];
     if (count == 0)
     {
-        return @[];
+        return [NSArray array];
     }
 
     id *objects = malloc(count * sizeof(id));
@@ -309,7 +319,7 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     NSUInteger count = [self count];
     if (count == 0)
     {
-        return @[];
+        return [NSArray array];
     }
 
     id *objects = malloc(count * sizeof(id));

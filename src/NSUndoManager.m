@@ -530,12 +530,15 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
 @end
 
+#if __BLOCKS__ /* registerUndoWithTarget:handler: is Mac OS X 10.11 */
 // A block-based undo action. Undo groups only send -invoke and -target to what
 // they hold, so the handler is called directly instead of through an
 // NSInvocation, and -removeAllActionsWithTarget: still matches the target.
 @interface _NSUndoHandlerAction : NSObject {
     id _target;
-    void (^_handler)(id target);
+    
+void (^_handler)(id target);
+
 }
 - (instancetype) initWithTarget: (id) target handler: (void (^)(id target)) handler;
 - (id) target;
@@ -590,3 +593,4 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 @end
+#endif /* __BLOCKS__ */

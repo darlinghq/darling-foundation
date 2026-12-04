@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSUserActivity.h>
+#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
@@ -26,7 +27,9 @@
 #import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
 #import <Foundation/FoundationErrors.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 
 NSString * const NSUserActivityTypeBrowsingWeb = @"NSUserActivityTypeBrowsingWeb";
@@ -146,6 +149,7 @@ static NSUserActivity *currentActivity = nil;
 }
 
 // Repeated needsSave requests coalesce into one save on the main queue.
+#if __BLOCKS__
 - (void)_scheduleSaveIfCurrent
 {
     @synchronized(self)
@@ -158,6 +162,7 @@ static NSUserActivity *currentActivity = nil;
         [self _save];
     });
 }
+#endif /* __BLOCKS__ */
 
 - (void)_save
 {
@@ -167,12 +172,11 @@ static NSUserActivity *currentActivity = nil;
         if (!_needsSave || _invalidated || ![self _isCurrent])
             return;
     }
-    @autoreleasepool
-    {
+    NS_AUTORELEASEPOOL_BEGIN
         id<NSUserActivityDelegate> delegate = self.delegate;
         if ([delegate respondsToSelector:@selector(userActivityWillSave:)])
             [delegate userActivityWillSave:self];
-    }
+    NS_AUTORELEASEPOOL_END
     self.needsSave = NO;
 }
 
@@ -218,11 +222,13 @@ static NSUserActivity *currentActivity = nil;
 }
 
 // Darling has no Handoff service, so no activity is ever continued from another device.
+#if __BLOCKS__
 - (void)getContinuationStreamsWithCompletionHandler:(void (^)(NSInputStream *, NSOutputStream *, NSError *))completionHandler
 {
-    NSDictionary *info = @{ NSLocalizedDescriptionKey: @"Continuation streams are unavailable: Handoff is not supported on this system." };
+    NSDictionary *info = [NSDictionary dictionaryWithObjects:(id[]){ @"Continuation streams are unavailable: Handoff is not supported on this system." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1];
     NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:info];
     completionHandler(nil, nil, error);
 }
+#endif /* __BLOCKS__ */
 
 @end

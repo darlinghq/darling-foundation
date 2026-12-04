@@ -319,10 +319,7 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
         {
             if ([_delegate respondsToSelector:@selector(netService:didNotResolve:)])
             {
-                [_delegate netService:self didNotResolve:@{
-                   NSNetServicesErrorCode: @(err.error),
-                   NSNetServicesErrorDomain: @(err.domain),
-                }];
+                [_delegate netService:self didNotResolve:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
             }
         }
     }
@@ -494,10 +491,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:@{
-                    NSNetServicesErrorCode: @(err.error),
-                    NSNetServicesErrorDomain: @(err.domain),
-                }];
+                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
             }
         }
     }
@@ -519,10 +513,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:@{
-                    NSNetServicesErrorCode: @(err.error),
-                    NSNetServicesErrorDomain: @(err.domain),
-                }];
+                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
             }
         }
     }
@@ -545,10 +536,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:@{
-                    NSNetServicesErrorCode: @(err.error),
-                    NSNetServicesErrorDomain: @(err.domain),
-                }];
+                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
             }
         }
     }

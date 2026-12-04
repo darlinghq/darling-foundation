@@ -6,10 +6,13 @@
 //
 
 #import "NSExternals.h"
+#include "CFOnce.h"
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <CoreGraphics/CGBase.h>
 
 NSString *const NS_objects =  @"NS.objects";
@@ -55,11 +58,11 @@ static NSArray *CGFloatArrayFromString(NSString *string)
 {
     // This should be re-worked to avoid charactersets and arrays and just use libc calls
     static NSCharacterSet *ignoredCharacters = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         ignoredCharacters = [NSCharacterSet characterSetWithCharactersInString:@"{} ,"];
         [ignoredCharacters retain];
-    });
+    CF_ONCE_END(once);
     NSArray *components = [string componentsSeparatedByCharactersInSet:ignoredCharacters];
     NSMutableArray *result = [[NSMutableArray alloc] init];
     for (int i = 0; i < [components count]; i++)

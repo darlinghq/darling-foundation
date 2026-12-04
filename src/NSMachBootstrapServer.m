@@ -18,20 +18,29 @@
 */
 
 #import <Foundation/NSMachBootstrapServer.h>
+#include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSPort.h>
 #import <bootstrap_priv.h>
+#if DARLING_NO_LIBDISPATCH
+// launchd's bootstrap client is not part of the ppc slice (a known gap): no service can be registered or looked up there
+#define bootstrap_look_up2(bp, name, port, pid, flags) (BOOTSTRAP_UNKNOWN_SERVICE)
+#define bootstrap_register(bp, name, port) (BOOTSTRAP_UNKNOWN_SERVICE)
+#define bootstrap_check_in(bp, name, port) (BOOTSTRAP_UNKNOWN_SERVICE)
+#endif
 #import <mach/mach.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 
 @implementation NSMachBootstrapServer
 
 + (instancetype) sharedInstance {
     static NSMachBootstrapServer *server = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         server = [NSMachBootstrapServer new];
-    });
+    CF_ONCE_END(once);
     return server;
 }
 

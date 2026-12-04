@@ -8,7 +8,9 @@
 #import <Foundation/NSUUID.h>
 
 #import <Foundation/NSCoder.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import "NSObjectInternal.h"
 #import "NSUUIDInternal.h"
 

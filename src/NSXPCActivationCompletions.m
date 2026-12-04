@@ -23,6 +23,7 @@
 // them silently would give a false assurance.
 
 #import <Foundation/Foundation.h>
+#include "CFOnce.h"
 #import <Foundation/NSXPCConnection.h>
 
 extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_block_t barrier);
@@ -41,12 +42,14 @@ extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_bl
 // xpc_connection_send_barrier does; the documentation does not say on which queue the block runs (it runs on the
 // connection's queue here). Evidence tier: documentation for the ordering, inference for the queue.
 // Test: tests/nsxpc-activation.m
+#if __BLOCKS__
 - (void)scheduleSendBarrierBlock:(void (^)(void))block
 {
     if (!block)
         return;
     xpc_connection_send_barrier(_xpcConnection, block);
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -58,10 +61,10 @@ extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_bl
 {
     if (self == [NSXPCListener serviceListener])
     {
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
+        static __CFOnceToken once;
+        CF_ONCE_BEGIN(once)
             [self resume];
-        });
+        CF_ONCE_END(once);
         return;
     }
     xpc_connection_activate(_xpcConnection);

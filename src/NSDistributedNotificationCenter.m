@@ -19,6 +19,7 @@
 
 
 #import <NSDistributedNotificationCenter.h>
+#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -67,10 +68,10 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 + (NSDistributedNotificationCenter *)defaultCenter
 {
 	static NSDistributedNotificationCenter *center;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
+	static __CFOnceToken once;
+	CF_ONCE_BEGIN(once)
 		center = [[NSDistributedNotificationCenter alloc] init];
-	});
+	CF_ONCE_END(once);
 	return center;
 }
 
@@ -122,6 +123,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	[self addObserver:observer selector:aSelector name:aName object:anObject suspensionBehavior:NSNotificationSuspensionBehaviorCoalesce];
 }
 
+#if __BLOCKS__
 - (void)removeObserver:(id)observer name:(NSNotificationName)aName object:(NSString *)anObject
 {
 	NSArray *matching;
@@ -136,6 +138,24 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 		CFNotificationCenterRemoveObserver([self _center], r, NULL, NULL);
 	[matching release];
 }
+#else
+- (void)removeObserver:(id)observer name:(NSNotificationName)aName object:(NSString *)anObject
+{
+	NSMutableArray *matching = [[NSMutableArray alloc] init];
+	@synchronized (self) {
+		for (NSUInteger i = [_registrations count]; i > 0; i--) {
+			_NSDistributedNotificationRegistration *r = [_registrations objectAtIndex:i - 1];
+			if (r->observer == observer && (aName == nil || [r->name isEqual:aName]) && (anObject == nil || [r->object isEqual:anObject])) {
+				[matching insertObject:r atIndex:0];
+				[_registrations removeObjectAtIndex:i - 1];
+			}
+		}
+	}
+	for (_NSDistributedNotificationRegistration *r in matching)
+		CFNotificationCenterRemoveObserver([self _center], r, NULL, NULL);
+	[matching release];
+}
+#endif /* __BLOCKS__ */
 
 - (void)removeObserver:(id)observer
 {

@@ -7,6 +7,7 @@
 //
 
 #import <Foundation/NSProcessInfo.h>
+#include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
@@ -15,7 +16,9 @@
 #import <CoreFoundation/CFPriv.h>
 #import "NSConnectionInternal.h"
 #import "NSObjectInternal.h"
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <crt_externs.h>
 #import <sys/param.h>
 #import <unistd.h>
@@ -39,10 +42,10 @@ extern char ***_NSGetEnviron();
 + (NSProcessInfo *)processInfo
 {
     static NSProcessInfo *processInfo = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         processInfo = [[NSProcessInfo alloc] init];
-    });
+    CF_ONCE_END(once);
     return processInfo;
 }
 
@@ -484,6 +487,7 @@ NSString *const NSProcessInfoPowerStateDidChangeNotification = @"NSProcessInfoPo
 - (void)endActivity:(id<NSObject>)activity {
 }
 
+#if __BLOCKS__
 - (void)performActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason usingBlock:(void (^)(void))block {
     id<NSObject> activity = [self beginActivityWithOptions:options reason:reason];
     if (block) {
@@ -491,11 +495,14 @@ NSString *const NSProcessInfoPowerStateDidChangeNotification = @"NSProcessInfoPo
     }
     [self endActivity:activity];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)performExpiringActivityWithReason:(NSString *)reason usingBlock:(void (^)(BOOL expired))block {
     if (block) {
         block(NO);
     }
 }
+#endif /* __BLOCKS__ */
 
 @end

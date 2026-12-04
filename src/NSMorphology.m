@@ -62,15 +62,14 @@
 
 static NSArray *morphologyKeys(void)
 {
-    return @[@"NSGrammaticalGender", @"NSGrammaticalPartOfSpeech", @"NSGrammaticalNumber", @"NSGrammaticalCase",
-             @"NSGrammaticalDetermination", @"NSGrammaticalPerson", @"NSGrammaticalPronounType", @"NSGrammaticalDefiniteness"];
+    return [NSArray arrayWithObjects:(id[]){ @"NSGrammaticalGender", @"NSGrammaticalPartOfSpeech", @"NSGrammaticalNumber", @"NSGrammaticalCase", @"NSGrammaticalDetermination", @"NSGrammaticalPerson", @"NSGrammaticalPronounType", @"NSGrammaticalDefiniteness" } count:8];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     NSArray *k = morphologyKeys();
     NSInteger v[] = {_grammaticalGender, _partOfSpeech, _number, _grammaticalCase, _determination, _grammaticalPerson, _pronounType, _definiteness};
-    for (NSUInteger i = 0; i < 8; i++) [coder encodeInteger:v[i] forKey:k[i]];
+    for (NSUInteger i = 0; i < 8; i++) [coder encodeInteger:v[i] forKey:[k objectAtIndex:i]];
     if ([_customPronouns count]) [coder encodeObject:_customPronouns forKey:@"NSCustomPronouns"];
 }
 
@@ -79,14 +78,14 @@ static NSArray *morphologyKeys(void)
     if (![coder allowsKeyedCoding]) { [self release]; return nil; }
     if ((self = [super init])) {
         NSArray *k = morphologyKeys();
-        _grammaticalGender = (NSGrammaticalGender)[coder decodeIntegerForKey:k[0]];
-        _partOfSpeech = (NSGrammaticalPartOfSpeech)[coder decodeIntegerForKey:k[1]];
-        _number = (NSGrammaticalNumber)[coder decodeIntegerForKey:k[2]];
-        _grammaticalCase = (NSGrammaticalCase)[coder decodeIntegerForKey:k[3]];
-        _determination = (NSGrammaticalDetermination)[coder decodeIntegerForKey:k[4]];
-        _grammaticalPerson = (NSGrammaticalPerson)[coder decodeIntegerForKey:k[5]];
-        _pronounType = (NSGrammaticalPronounType)[coder decodeIntegerForKey:k[6]];
-        _definiteness = (NSGrammaticalDefiniteness)[coder decodeIntegerForKey:k[7]];
+        _grammaticalGender = (NSGrammaticalGender)[coder decodeIntegerForKey:[k objectAtIndex:0]];
+        _partOfSpeech = (NSGrammaticalPartOfSpeech)[coder decodeIntegerForKey:[k objectAtIndex:1]];
+        _number = (NSGrammaticalNumber)[coder decodeIntegerForKey:[k objectAtIndex:2]];
+        _grammaticalCase = (NSGrammaticalCase)[coder decodeIntegerForKey:[k objectAtIndex:3]];
+        _determination = (NSGrammaticalDetermination)[coder decodeIntegerForKey:[k objectAtIndex:4]];
+        _grammaticalPerson = (NSGrammaticalPerson)[coder decodeIntegerForKey:[k objectAtIndex:5]];
+        _pronounType = (NSGrammaticalPronounType)[coder decodeIntegerForKey:[k objectAtIndex:6]];
+        _definiteness = (NSGrammaticalDefiniteness)[coder decodeIntegerForKey:[k objectAtIndex:7]];
         Class customPronounClass = NSClassFromString(@"NSMorphologyCustomPronoun");
         NSSet *allowed = customPronounClass
             ? [NSSet setWithObjects:[NSDictionary class], [NSString class], customPronounClass, nil]
@@ -95,9 +94,9 @@ static NSArray *morphologyKeys(void)
         if ([c isKindOfClass:[NSDictionary class]]) {
             NSMutableDictionary *valid = [NSMutableDictionary dictionaryWithCapacity:[c count]];
             for (id key in c) {
-                id val = c[key];
+                id val = [c objectForKey:key];
                 if ([key isKindOfClass:[NSString class]] && customPronounClass && [val isKindOfClass:customPronounClass]) {
-                    valid[key] = val;
+                    [valid setObject:val forKeyedSubscript:key];
                 } else {
                     [self release];
                     return nil;
@@ -138,14 +137,14 @@ static NSArray *morphologyKeys(void)
 
 - (NSMorphologyCustomPronoun *)customPronounForLanguage:(NSString *)language
 {
-    return _customPronouns[baseLanguage(language)];
+    return [_customPronouns objectForKey:baseLanguage(language)];
 }
 
 - (BOOL)setCustomPronoun:(NSMorphologyCustomPronoun *)features forLanguage:(NSString *)language error:(NSError **)error
 {
     Class customPronounClass = NSClassFromString(@"NSMorphologyCustomPronoun");
     if (!customPronounClass || ![customPronounClass isSupportedForLanguage:language]) {
-        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Custom pronouns are not supported for language %@.", language]}];
+        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSString stringWithFormat:@"Custom pronouns are not supported for language %@.", language] } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
         return NO;
     }
     if (features) {
@@ -153,7 +152,7 @@ static NSArray *morphologyKeys(void)
         // Test: nsmorphologypronoun.m (test_custom_pronoun_required_keys).
         for (NSString *key in [customPronounClass requiredKeysForLanguage:language]) {
             if (![[features valueForKey:key] length]) {
-                if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"The custom pronoun is missing the required form %@.", key]}];
+                if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSString stringWithFormat:@"The custom pronoun is missing the required form %@.", key] } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
                 return NO;
             }
         }
@@ -161,7 +160,7 @@ static NSArray *morphologyKeys(void)
     NSString *l = baseLanguage(language);
     if (features) {
         if (!_customPronouns) _customPronouns = [[NSMutableDictionary alloc] init];
-        _customPronouns[l] = [[features copy] autorelease];
+        [_customPronouns setObject:[[features copy] autorelease] forKeyedSubscript:l];
     } else {
         [_customPronouns removeObjectForKey:l];
     }

@@ -1,11 +1,14 @@
 #import <Foundation/NSScriptCoercionHandler.h>
+#include "CFOnce.h"
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSString.h>
+#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <objc/message.h>
 
 @implementation NSScriptCoercionHandler
@@ -18,10 +21,10 @@ struct NSScriptCoercer {
 + (NSScriptCoercionHandler *)sharedCoercionHandler
 {
     static NSScriptCoercionHandler *shared;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once;
+    CF_ONCE_BEGIN(once)
         shared = [[NSScriptCoercionHandler alloc] init];
-    });
+    CF_ONCE_END(once);
     return shared;
 }
 

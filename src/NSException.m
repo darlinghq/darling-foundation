@@ -6,12 +6,15 @@
 //
 
 #import <Foundation/NSException.h>
+#include "CFOnce.h"
 #import "NSObjectInternal.h"
 
 #import <Foundation/NSString.h>
 #import <Foundation/NSPortCoder.h>
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <objc/runtime.h>
 #import <unistd.h>
 
@@ -106,10 +109,10 @@ NSString *_NSMethodExceptionProem(id object, SEL selector)
 + (NSAssertionHandler *)currentHandler
 {
     static NSAssertionHandler *current = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         current = [[NSAssertionHandler alloc] init];
-    });
+    CF_ONCE_END(once);
     return current;
 }
 

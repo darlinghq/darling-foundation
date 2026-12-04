@@ -231,9 +231,7 @@ static inline BOOL skipWhitespace(_NSJSONReader *reader, unichar **buffer) {
     while (is_utf8_whitespace(data)) {
         if (!incrementBuffer(&data)) {
             success = NO;
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unexpected end of document"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         }
     }
@@ -241,6 +239,8 @@ static inline BOOL skipWhitespace(_NSJSONReader *reader, unichar **buffer) {
     *buffer = data;
     return success;
 }
+
+
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
 static inline NSArray *parseArray(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
@@ -262,6 +262,9 @@ typedef enum {
     JSONErrorData, // NOTE: pass-through, handled by non-collection element's parser, e.g. parseNumber
     JSONErrorCatastrophic,
 } JSONError;
+
+@class _NSJSONReader;
+static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure);
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
 {
@@ -516,36 +519,24 @@ static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure) 
         case JSONErrorEOF:
             // "{\"foo\" : \"bar\""
             // "[1,2" (improper terminator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unexpected end of document"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorMalformedDictionary:
             // "{\"foo\" \"bar\"" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unable to parse dictionary"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse dictionary" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorMalformedArray:
             // "[1 2" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unable to parse array"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse array" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorMalformedStringEscaping:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unable to parse string; invalid escaping"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse string; invalid escaping" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorUnterminatedString:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unterminated string literal"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unterminated string literal" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorCatastrophic:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                NSLocalizedDescriptionKey: @"unable to parse document; out of memory"
-            }]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse document; out of memory" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             break;
         case JSONErrorNone:
         case JSONErrorData:
@@ -649,9 +640,7 @@ static inline NSUInteger parseEscape(_NSJSONReader *reader, unichar **buffer, un
                 }
                 else if (is_surrogate_trail(c))
                 {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                        NSLocalizedDescriptionKey: @"illegal surrogate code point"
-                    }]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"illegal surrogate code point" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
                     return 0;
                 }
                 else {
@@ -799,9 +788,7 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
                     mantissa += **buffer - '0';
                     break;
                 } else {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                        NSLocalizedDescriptionKey: @"unable to parse number"
-                    }]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
                     return nil;
                 }
 
@@ -818,9 +805,7 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
                 // FALL THROUGH!
             case JSONNumberPhaseExponentPlusMinus:
                 if (!('0' <= **buffer && **buffer <= '9')) {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                        NSLocalizedDescriptionKey: @"unable to parse number"
-                    }]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
                     return nil;
                 } else {
                     if (phase == JSONNumberPhaseFractionalNumberStart) {
@@ -875,9 +860,7 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
 
 
             default:
-                [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                    NSLocalizedDescriptionKey: @"unhandle number transition; likely invalid number"
-                }]];
+                [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unhandle number transition; likely invalid number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
                 return nil;
         }
         last = *buffer;
@@ -920,15 +903,13 @@ static inline NSNumber *parseBoolean(_NSJSONReader *reader, unichar **buffer, NS
 
     if (unichar_strncasecmp("true", *buffer, 4) == 0) {
         *buffer = *buffer + 4;
-        return @YES;
+        return [NSNumber numberWithBool:YES];
     } else if (unichar_strncasecmp("false", *buffer, 5) == 0) {
         *buffer = *buffer + 5;
-        return @NO;
+        return [NSNumber numberWithBool:NO];
     }
 
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-        NSLocalizedDescriptionKey: @"unable to parse boolean"
-    }]];
+    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse boolean" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
     return nil;
 }
 
@@ -942,9 +923,7 @@ static inline NSNull *parseNull(_NSJSONReader *reader, unichar **buffer, NSJSONR
         return [NSNull null];
     }
 
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-        NSLocalizedDescriptionKey: @"unable to parse null element"
-    }]];
+    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse null element" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
     return nil;
 }
 
@@ -1007,18 +986,14 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
                 *jsonData != '[' &&
                 *jsonData != '{')
             {
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                    NSLocalizedDescriptionKey: @"expected object or array when NSJSONReadingAllowFragments is not set"
-                }]];
+                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"expected object or array when NSJSONReadingAllowFragments is not set" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             }
             jsonObject = parseObject(self, &jsonData, opts, 0);
             if (jsonObject == nil)
             {
                 if ([self error] == nil)
                 {
-                    [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                        NSLocalizedDescriptionKey: @"unexpected end of document"
-                    }]];
+                    [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
                 }
                 break;
             }
@@ -1031,9 +1006,7 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
             {
                 [jsonObject release];
                 jsonObject = nil;
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:@{
-                    NSLocalizedDescriptionKey: @"garbage at end of document"
-                }]];
+                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"garbage at end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
             }
 
         } while (0);
@@ -1128,7 +1101,7 @@ static inline BOOL writeDictionary(_NSJSONWriter *writer, NSDictionary *object, 
     NSUInteger idx = 0;
 
     for (id key in object) {
-        id value = object[key];
+        id value = [object objectForKey:key];
         if (pretty) {
             for (NSUInteger i = 0; i < depth; i++) {
                 [writer appendString:@"\t" range:NSMakeRange(0, 0)];

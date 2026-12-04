@@ -6,6 +6,7 @@
 //
 
 #import "NSUbiquitousKeyValueStoreInternal.h"
+#include "CFOnce.h"
 #import "NSObjectInternal.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSThread.h>
@@ -24,10 +25,10 @@ NSString * const NSUbiquitousKeyValueStoreChangedKeysKey = @"NSUbiquitousKeyValu
 + (NSUbiquitousKeyValueStore *)defaultStore
 {
     static NSUbiquitousKeyValueStore *defaultStore = nil;
-    static dispatch_once_t once = 0L;
-    dispatch_once(&once, ^{
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         defaultStore = [[NSUbiquitousKeyValueStore alloc] init];
-    });
+    CF_ONCE_END(once);
     return defaultStore;
 }
 
@@ -39,6 +40,7 @@ NSString * const NSUbiquitousKeyValueStoreChangedKeysKey = @"NSUbiquitousKeyValu
     return obj;
 }
 
+#if __BLOCKS__
 - (id)_initWithProvider:(id<_NSUbiquitousKeyValueStoreProvider>)provider
 {
     self = [super init];
@@ -49,14 +51,18 @@ NSString * const NSUbiquitousKeyValueStoreChangedKeysKey = @"NSUbiquitousKeyValu
     }
     return self;
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)dealloc
 {
     dispatch_release(_providerQueue);
     [_provider release];
     [super dealloc];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)_setKeyValueStoreProvider:(id<_NSUbiquitousKeyValueStoreProvider>)provider
 {
     if (_provider != provider)
@@ -67,7 +73,9 @@ NSString * const NSUbiquitousKeyValueStoreChangedKeysKey = @"NSUbiquitousKeyValu
         });
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (id)objectForKey:(NSString *)aKey
 {
     __block id obj = nil;
@@ -76,6 +84,7 @@ NSString * const NSUbiquitousKeyValueStoreChangedKeysKey = @"NSUbiquitousKeyValu
     });
     return [obj autorelease];
 }
+#endif /* __BLOCKS__ */
 
 static BOOL validateObject(id obj)
 {
@@ -132,6 +141,7 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
     }
 }
 
+#if __BLOCKS__
 - (void)setObject:(id)anObject forKey:(NSString *)aKey
 {
     if (!validateObject(anObject))
@@ -143,7 +153,9 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
     });
     readjustTimer(self);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)removeObjectForKey:(NSString *)aKey
 {
     dispatch_async(_providerQueue, ^{
@@ -151,6 +163,7 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
     });
     readjustTimer(self);
 }
+#endif /* __BLOCKS__ */
 
 - (NSString *)stringForKey:(NSString *)aKey
 {
@@ -282,19 +295,20 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
 
 - (void)setLongLong:(long long)value forKey:(NSString *)aKey
 {
-    [self setObject:@(value) forKey:aKey];
+    [self setObject:[NSNumber numberWithLongLong:value] forKey:aKey];
 }
 
 - (void)setDouble:(double)value forKey:(NSString *)aKey
 {
-    [self setObject:@(value) forKey:aKey];
+    [self setObject:[NSNumber numberWithDouble:value] forKey:aKey];
 }
 
 - (void)setBool:(BOOL)value forKey:(NSString *)aKey
 {
-    [self setObject:@(value) forKey:aKey];
+    [self setObject:[NSNumber numberWithBool:value] forKey:aKey];
 }
 
+#if __BLOCKS__
 - (NSDictionary *)dictionaryRepresentation
 {
     NSMutableDictionary *rep = [[NSMutableDictionary alloc] init];
@@ -306,7 +320,9 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
     });
     return [rep autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (BOOL)synchronize
 {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(synchronize) object:nil];
@@ -319,5 +335,6 @@ static inline void readjustTimer(NSUbiquitousKeyValueStore *self)
     }
     return synced;
 }
+#endif /* __BLOCKS__ */
 
 @end

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSThread.h>
+#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -90,9 +91,9 @@ CF_PRIVATE
 static void NSThreadEnd(void *context)
 {
     NSThread *thread = (NSThread *)context;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
        [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:nil userInfo:nil];
-    }
+    NS_AUTORELEASEPOOL_END
     thread->_state = NSThreadFinished;
     [thread release];
 }
@@ -116,12 +117,14 @@ static void NSThreadEnd(void *context)
     [thread release];
 }
 
+#if __BLOCKS__
 + (void)detachNewThreadWithBlock:(void (^)(void))block
 {
     NSThread *thread = [[NSThread alloc] initWithBlock:block];
     [thread start];
     [thread release];
 }
+#endif /* __BLOCKS__ */
 
 + (BOOL)isMultiThreaded
 {
@@ -232,6 +235,7 @@ static void NSThreadEnd(void *context)
     return self;
 }
 
+#if __BLOCKS__
 - (instancetype)initWithBlock:(void (^)(void))block
 {
     self = [self init];
@@ -241,10 +245,15 @@ static void NSThreadEnd(void *context)
     }
     return self;
 }
+#endif /* __BLOCKS__ */
 
 - (void)dealloc
 {
-    [_block release];
+    
+#if __BLOCKS__
+[_block release];
+#endif /* __BLOCKS__ */
+
     [_target release];
     [_argument release];
     [_threadDictionary release];
@@ -380,12 +389,12 @@ static void NSThreadEnd(void *context)
 static void *__NSThread__main__(void *context)
 {
     NSThread *thread = (NSThread *)context;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         thread->_state = NSThreadRunning;
         pthread_setspecific(NSThreadKey, thread);
         [thread main];
         thread->_state = NSThreadFinished;
-    }
+    NS_AUTORELEASEPOOL_END
     return NULL;
 }
 
@@ -412,7 +421,9 @@ static void *__NSThread__main__(void *context)
 
 - (void)main
 {
-    if (_block)
+    
+#if __BLOCKS__
+if (_block)
     {
         _block();
     }
@@ -420,12 +431,14 @@ static void *__NSThread__main__(void *context)
     {
         ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, _argument);
     }
+#endif /* __BLOCKS__ */
+
 }
 
 static void __NSThreadInfoPerformer(void *info)
 {
     _NSThreadPerformInfo *performInfo = (_NSThreadPerformInfo *)info;
-    @autoreleasepool {
+    NS_AUTORELEASEPOOL_BEGIN
         NSThread *t = [NSThread currentThread];
         // the bookkeeping below must also happen when the selector raises: a caller waiting for it
         // would otherwise never be woken, and the source would stay in the run loop's modes
@@ -453,7 +466,7 @@ static void __NSThreadInfoPerformer(void *info)
                 [t->_performers removeObject:performInfo];
             }
         }
-    }
+    NS_AUTORELEASEPOOL_END
 }
 
 - (void)_nq:(_NSThreadPerformInfo *)info
@@ -494,12 +507,12 @@ static void __NSThreadInfoPerformer(void *info)
 
 - (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
 }
 
 + (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];   
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];   
 }
 
 static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL waitUntilDone, NSArray *modes)
@@ -551,7 +564,7 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
 
 - (void)performSelector:(SEL)aSelector onThread:(NSThread *)thr withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];
+    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
 }
 
 - (void)performSelectorInBackground:(SEL)aSelector withObject:(id)arg

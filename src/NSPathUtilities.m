@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSPathUtilities.h>
+#include "CFOnce.h"
 #import "NSPathStore.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -412,9 +413,9 @@ NSString *NSFullUserName(void)
 
 NSString *NSHomeDirectory(void)
 {
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static NSString *path = nil;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         // HOME when it is set; without it (an application LaunchServices launches can run without one), the user's
         // home directory from the user database, as on macOS
         const char* home = getenv("HOME");
@@ -423,7 +424,7 @@ NSString *NSHomeDirectory(void)
             home = (pw != NULL && pw->pw_dir != NULL) ? pw->pw_dir : "/";
         }
         path = [[NSString alloc] initWithUTF8String:home];
-    });
+    CF_ONCE_END(once);
     return path;
 }
 
@@ -434,9 +435,9 @@ NSString *NSHomeDirectoryForUser(NSString *userName)
 
 NSString *NSTemporaryDirectory(void)
 {
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static NSString *path = nil;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         const char *cpath = getenv("TEMPDIR");
         if (cpath == NULL) cpath = getenv("TMPDIR");
         if (cpath == NULL) cpath = getenv("TEMP");
@@ -447,7 +448,7 @@ NSString *NSTemporaryDirectory(void)
         if ([path characterAtIndex: [path length] - 1] != PATH_SEP) {
             path = [[NSString alloc] initWithFormat: @"%@%c", [path autorelease], PATH_SEP];
         }
-    });
+    CF_ONCE_END(once);
     return path;
 }
 
@@ -464,16 +465,16 @@ extern NSSearchPathEnumerationState NSGetNextSearchPathEnumeration(NSSearchPathE
 
 NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NSSearchPathDomainMask domainMask, BOOL expandTilde)
 {
-    static dispatch_once_t once = 0L;
+    static __CFOnceToken once = 0L;
     static NSMutableDictionary *searchPaths = nil;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         searchPaths = [[NSMutableDictionary alloc] init];
-    });
+    CF_ONCE_END(once);
     NSUInteger key = directory | (domainMask << 8) | (expandTilde ? (1 << 7) : 0);
     NSArray *paths = nil;
     @synchronized(searchPaths)
     {
-        paths = [searchPaths[@(key)] retain];
+        paths = [[searchPaths objectForKey:[NSNumber numberWithUnsignedInteger:key]] retain];
         if (paths == nil)
         {
             NSMutableArray *items = [[NSMutableArray alloc] init];
@@ -492,7 +493,7 @@ NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NS
             }
             paths = [items copy];
             [items release];
-            searchPaths[@(key)] = paths;
+            [searchPaths setObject:paths forKeyedSubscript:[NSNumber numberWithUnsignedInteger:key]];
         }
     }
     return [paths autorelease]; // cached

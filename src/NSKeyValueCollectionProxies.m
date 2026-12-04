@@ -6,6 +6,7 @@
 //
 
 #import "NSKeyValueCollectionProxies.h"
+#include "CFOnce.h"
 
 #import "NSKeyValueCodingInternal.h"
 #import "NSObjectInternal.h"
@@ -14,7 +15,9 @@
 #import <Foundation/NSHashTable.h>
 #import <Foundation/NSIndexSet.h>
 
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import <libkern/OSAtomic.h>
 #import <objc/runtime.h>
 
@@ -439,11 +442,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -541,11 +544,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -649,11 +652,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -722,11 +725,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -786,11 +789,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -841,11 +844,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -2664,11 +2667,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -2787,11 +2790,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 
@@ -2892,11 +2895,11 @@ static BOOL _NSKeyValueProxyDeallocate(id <NSKeyValueProxyCaching>proxy)
 
 + (NSHashTable *)_proxyShare
 {
-    static dispatch_once_t once;
+    static __CFOnceToken once;
     static NSHashTable *proxyShare;
-    dispatch_once(&once, ^{
+    CF_ONCE_BEGIN(once)
         proxyShare = [_NSKeyValueProxyShareCreate() retain];
-    });
+    CF_ONCE_END(once);
     return proxyShare;
 }
 

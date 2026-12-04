@@ -31,6 +31,7 @@ CF_PRIVATE
 
 @end
 
+#if __BLOCKS__ /* enumeratorAtURL: with an error handler Block is Mac OS X 10.6 */
 CF_PRIVATE
 @interface NSURLDirectoryEnumerator : NSDirectoryEnumerator {
     CFURLEnumeratorRef _enumerator;
@@ -52,3 +53,5 @@ CF_PRIVATE
 - (id)nextObject;
 
 @end
+
+#endif /* __BLOCKS__ */

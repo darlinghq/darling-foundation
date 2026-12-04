@@ -12,7 +12,9 @@
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSMutableData.h>
 #import <CoreFoundation/CFArray.h>
+#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
+#endif
 #import "utlist.h"
 
 typedef struct RangeList {
@@ -1227,6 +1229,7 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     [super dealloc];
 }
 
+#if __BLOCKS__
 typedef void (^IndexCallback)(NSUInteger, BOOL *);
 
 static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexCallback block)
@@ -1266,7 +1269,9 @@ static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions op
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, IndexCallback block)
 {
     NSUInteger count = [self count];
@@ -1299,12 +1304,16 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
     }
     free(indexes);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateIndexesUsingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     [self enumerateIndexesWithOptions:0 usingBlock:block];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateIndexesInRange:(NSRange)range options:(NSEnumerationOptions)options usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     if (block == nil)
@@ -1361,7 +1370,9 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateIndexesWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     if (block == nil)
@@ -1401,7 +1412,9 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 typedef void (^RangeCallback)(NSRange, BOOL *);
 
 static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, RangeCallback block)
@@ -1458,12 +1471,16 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
     }
     free(ranges);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateRangesUsingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     [self enumerateRangesWithOptions:0 usingBlock:block];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateRangesInRange:(NSRange)range options:(NSEnumerationOptions)options usingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     if (block == nil)
@@ -1515,7 +1532,9 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateRangesWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     if (block == nil)
@@ -1553,7 +1572,9 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
         }
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 typedef BOOL (^IndexTest)(NSUInteger, BOOL *);
 
 static NSUInteger __NSEnumerateIndexSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexTest block)
@@ -1647,14 +1668,18 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
     free(indexes);
     return found;
 }
+#endif /* __BLOCKS__ */
 
 
+#if __BLOCKS__
 - (NSUInteger)indexPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     return [self indexWithOptions:0 passingTest:predicate];
 }
+#endif /* __BLOCKS__ */
 
 
+#if __BLOCKS__
 - (NSUInteger)indexInRange:(NSRange)range options:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1709,7 +1734,9 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         return NSNotFound;
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (NSUInteger)indexWithOptions:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1750,7 +1777,9 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         return NSNotFound;
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 static NSIndexSet *__NSEnumerateIndexesSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexTest block)
 {
     __block NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
@@ -1841,12 +1870,16 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     free(indexes);
     return [indexSet autorelease];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (NSIndexSet *)indexesPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     return [self indexesWithOptions:0 passingTest:predicate];
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (NSIndexSet *)indexesInRange:(NSRange)range options:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1904,7 +1937,9 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         return [indexSet autorelease];
     }
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (NSIndexSet *)indexesWithOptions:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1947,6 +1982,7 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         return [indexSet autorelease];
     }
 }
+#endif /* __BLOCKS__ */
 
 - (RangeList *)_pointerToRangeBeforeOrContainingIndex:(NSUInteger)index
 {

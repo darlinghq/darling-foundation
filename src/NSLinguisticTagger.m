@@ -210,6 +210,7 @@ static NSString *tagForToken(NSString *scheme, NSString *string, NSRange token, 
     return nil;  // Lemma, NameType and Script: no model to answer them
 }
 
+#if __BLOCKS__
 static BOOL omitted(NSString *string, NSRange token, NSLinguisticTaggerUnit unit, NSLinguisticTaggerOptions options) {
     if (unit != NSLinguisticTaggerUnitWord)
         return NO;
@@ -237,6 +238,7 @@ static void enumerate(NSString *string, NSRange range, NSLinguisticTaggerUnit un
             break;
     }
 }
+#endif /* __BLOCKS__ */
 
 static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUnit unit, NSString *scheme, NSRangePointer tokenRange) {
     if (index >= [string length])
@@ -334,11 +336,14 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
     return [self tokenRangeAtIndex:index unit:NSLinguisticTaggerUnitSentence];
 }
 
+#if __BLOCKS__
 - (void)enumerateTagsInRange:(NSRange)range unit:(NSLinguisticTaggerUnit)unit scheme:(NSString *)scheme
                      options:(NSLinguisticTaggerOptions)options usingBlock:(void (^)(NSString *, NSRange, BOOL *))block {
     enumerate(_string, range, unit, scheme, options, block);
 }
+#endif /* __BLOCKS__ */
 
+#if __BLOCKS__
 - (void)enumerateTagsInRange:(NSRange)range scheme:(NSString *)tagScheme options:(NSLinguisticTaggerOptions)opts
                   usingBlock:(void (^)(NSString *, NSRange, NSRange, BOOL *))block {
     [self enumerateTagsInRange:range unit:NSLinguisticTaggerUnitWord scheme:tagScheme options:opts
@@ -346,6 +351,7 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
         block(tag, token, [self sentenceRangeForRange:token], stop);
     }];
 }
+#endif /* __BLOCKS__ */
 
 - (NSString *)tagAtIndex:(NSUInteger)charIndex unit:(NSLinguisticTaggerUnit)unit scheme:(NSString *)scheme tokenRange:(NSRangePointer)tokenRange {
     return tagAt(_string, charIndex, unit, scheme, tokenRange);
@@ -358,6 +364,7 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
     return tag;
 }
 
+#if __BLOCKS__
 - (NSArray *)tagsInRange:(NSRange)range unit:(NSLinguisticTaggerUnit)unit scheme:(NSString *)scheme options:(NSLinguisticTaggerOptions)options
              tokenRanges:(NSArray **)tokenRangesOut {
     NSMutableArray *tags = [NSMutableArray array], *ranges = [NSMutableArray array];
@@ -369,6 +376,7 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
         *tokenRangesOut = ranges;
     return tags;
 }
+#endif /* __BLOCKS__ */
 
 - (NSArray *)tagsInRange:(NSRange)range scheme:(NSString *)tagScheme options:(NSLinguisticTaggerOptions)opts tokenRanges:(NSArray **)tokenRangesOut {
     return [self tagsInRange:range unit:NSLinguisticTaggerUnitWord scheme:tagScheme options:opts tokenRanges:tokenRangesOut];
@@ -395,11 +403,13 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
     return [tagger tagsInRange:range unit:unit scheme:scheme options:options tokenRanges:tokenRangesOut];
 }
 
+#if __BLOCKS__
 + (void)enumerateTagsForString:(NSString *)string range:(NSRange)range unit:(NSLinguisticTaggerUnit)unit scheme:(NSString *)scheme
                        options:(NSLinguisticTaggerOptions)options orthography:(NSOrthography *)orthography
                     usingBlock:(void (^)(NSString *, NSRange, BOOL *))block {
     enumerate(string, range, unit, scheme, options, block);
 }
+#endif /* __BLOCKS__ */
 
 @end
 
@@ -411,6 +421,7 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
                                  orthography:orthography tokenRanges:tokenRanges];
 }
 
+#if __BLOCKS__
 - (void)enumerateLinguisticTagsInRange:(NSRange)range scheme:(NSString *)tagScheme options:(NSLinguisticTaggerOptions)opts
                            orthography:(NSOrthography *)orthography
                             usingBlock:(void (^)(NSString *, NSRange, NSRange, BOOL *))block {
@@ -418,5 +429,6 @@ static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUni
     [tagger setString:self];
     [tagger enumerateTagsInRange:range scheme:tagScheme options:opts usingBlock:block];
 }
+#endif /* __BLOCKS__ */
 
 @end

@@ -6,6 +6,11 @@
 //
 
 #import <Foundation/NSDictionary.h>
+#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
+#define NSXPCCoderClass() Nil
+#else
+#define NSXPCCoderClass() [NSXPCCoder class]
+#endif
 
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
@@ -85,7 +90,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     id *keys = NULL;
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: [NSXPCCoder class]])
+        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: NSXPCCoderClass()])
         {
             NSArray *objectArray = [coder _decodeArrayOfObjectsForKey:NS_objects];
             NSArray *keyArray = [coder _decodeArrayOfObjectsForKey:NS_keys];
@@ -208,7 +213,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSUInteger count = [self count];
     if ([aCoder allowsKeyedCoding])
     {
-        if ([aCoder isKindOfClass: [NSKeyedArchiver class]] || [aCoder isKindOfClass: [NSXPCCoder class]])
+        if ([aCoder isKindOfClass: [NSKeyedArchiver class]] || [aCoder isKindOfClass: NSXPCCoderClass()])
         {
             id *objects = malloc(count * sizeof(id));
             id *keys = malloc(count * sizeof(id));
