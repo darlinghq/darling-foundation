@@ -94,13 +94,15 @@ id NSAllocateObject(Class aClass, NSUInteger extraBytes, NSZone *zone)
 
 void NSDeallocateObject(id object)
 {
-    if (object->isa)
+    if (object == nil)
     {
         return;
     }
 
+    // Destroys the instance NSAllocateObject or NSCopyObject made and frees its
+    // memory. This returned at once for every object, so nothing deallocated
+    // through it was ever freed.
     object_dispose(object);
-    free(object);
 }
 
 id NSCopyObject(id object, NSUInteger extraBytes, NSZone *zone)
