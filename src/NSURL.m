@@ -409,6 +409,11 @@ OBJC_PROTOCOL_IMPL_POP
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
 - (id)initWithCoder:(NSCoder *)coder
 {
     NSURL *base = nil;
@@ -427,6 +432,11 @@ OBJC_PROTOCOL_IMPL_PUSH
             base = [coder decodeObject];
         }
         relative = [coder decodeObject];
+    }
+    if (![relative isKindOfClass:[NSString class]] || (base != nil && ![base isKindOfClass:[NSURL class]]))
+    {
+        [self release];
+        return nil;
     }
     return [self initWithString:relative relativeToURL:base];
 }
