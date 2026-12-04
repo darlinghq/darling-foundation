@@ -358,7 +358,7 @@ static BOOL findObject(
                 self,
                 &_deserializer,
                 item,
-                [interface _allowedClassesForSelector: (isReply ? replySelector : selector) reply: (isReply ? replySelector != nil : selector != nil)],
+                [interface _allowedClassesForSelector: (isReply ? replySelector : selector) reply: isReply],
                 isReply
             );
             _collection = savedCollection;
@@ -396,6 +396,11 @@ static BOOL findObject(
         _collection,
         block
     );
+
+    if (index != 3 || !invocation) {
+        [NSException raise: NSInvalidArgumentException
+                    format: @"Malformed invocation payload"];
+    }
 
     if (outInvocation) {
         *outInvocation = invocation;
