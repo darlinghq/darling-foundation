@@ -425,6 +425,11 @@ void _NSXPCSerializationDecodeTypedObjCValuesFromArray(
     }
 }
 
+static BOOL isBlockArgumentType(const char *type) {
+    type = stripQualifiersAndComments(type);
+    return type[0] == '@' && type[1] == '?';
+}
+
 void _NSXPCSerializationAddInvocationArgumentsArray(
     NSInvocation *invocation,
     NSMethodSignature *signature,
@@ -436,6 +441,10 @@ void _NSXPCSerializationAddInvocationArgumentsArray(
 
     for (CFIndex index = isReply ? 1 : 2; index < [signature numberOfArguments]; index++) {
         NSMethodType *arg = [signature _argInfo: index + 1];
+        if (!isReply && isBlockArgumentType(arg->type)) {
+            // Reply block slots are signaled via ExpectsReply/replysig, not serialized on the wire.
+            continue;
+        }
         // The public accessor, since an argument need not be contiguous in the invocation's frame.
         NSUInteger size;
         NSGetSizeAndAlignment(arg->type, &size, NULL);
@@ -461,13 +470,43 @@ void _NSXPCSerializationDecodeInvocationArgumentArray(
     NSArray<NSSet *> *classesForArguments,
     bool isReply
 ) {
+    unsigned char marker = 0;
+    if (!_NSXPCSerializationTypeOfObject(deserializer, (struct NSXPCObject *)object, &marker) || marker != NSXPC_ARRAY) {
+        [NSException raise: NSInvalidArgumentException
+                    format: @"Expected argument array"];
+    }
+
     NSUInteger numberOfArguments = [signature numberOfArguments];
-    __block CFIndex index = isReply ? 1 : 2;
+    NSUInteger startIndex = isReply ? 1 : 2;
+    NSUInteger nonBlockCount = 0;
+    for (NSUInteger i = startIndex; i < numberOfArguments; i++) {
+        NSMethodType *arg = [signature _argInfo: i + 1];
+        if (isReply || !isBlockArgumentType(arg->type)) {
+            nonBlockCount++;
+        }
+    }
+
+    __block NSUInteger wireCount = 0;
+    _NSXPCSerializationIterateArrayObject(
+        deserializer,
+        object,
+        ^Boolean(struct NSXPCObject *item) {
+            wireCount++;
+            return YES;
+        }
+    );
+
+    // Apple's wire payload omits @? reply block arguments; legacy peers may still send an explicit NSXPC_NULL slot.
+    BOOL skipBlockSlots = (!isReply && wireCount == nonBlockCount && nonBlockCount < numberOfArguments - startIndex);
+    __block CFIndex index = startIndex;
 
     _NSXPCSerializationIterateArrayObject(
         deserializer,
         object,
         ^Boolean(struct NSXPCObject *item) {
+            while (skipBlockSlots && index < numberOfArguments && isBlockArgumentType([signature _argInfo: index + 1]->type)) {
+                index++;
+            }
             if (index >= numberOfArguments) {
                 [NSException raise: NSInvalidArgumentException
                             format: @"Too many arguments: "
@@ -475,9 +514,17 @@ void _NSXPCSerializationDecodeInvocationArgumentArray(
                                      (unsigned long) numberOfArguments];
             }
             NSMethodType *arg = [signature _argInfo: index + 1];
+            if (!isReply && isBlockArgumentType(arg->type)) {
+                if (!_NSXPCSerializationNullForObject(deserializer, item)) {
+                    [NSException raise: NSInvalidArgumentException
+                                format: @"Expected null placeholder for reply block argument"];
+                }
+                index++;
+                return YES;
+            }
             NSSet *classes = nil;
-            if (index - (isReply ? 1 : 2) < [classesForArguments count]) {
-                classes = classesForArguments[index - (isReply ? 1 : 2)];
+            if (index - startIndex < [classesForArguments count]) {
+                classes = classesForArguments[index - startIndex];
             }
             NSUInteger size;
             NSGetSizeAndAlignment(arg->type, &size, NULL);
@@ -498,6 +545,9 @@ void _NSXPCSerializationDecodeInvocationArgumentArray(
             return YES;
         }
     );
+    while (skipBlockSlots && index < numberOfArguments && isBlockArgumentType([signature _argInfo: index + 1]->type)) {
+        index++;
+    }
     if (index < numberOfArguments) {
         [NSException raise: NSInvalidArgumentException
                     format: @"Not enough arguments"];
