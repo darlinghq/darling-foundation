@@ -1690,8 +1690,11 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
             }
             else
             {
+                // Removing the entry releases the array's reference; when that is the last one the entry is freed, so
+                // read the count first.
+                BOOL freedByRemoval = pendingNotification->retainCount <= 1;
                 CFArrayRemoveValueAtIndex(result->pendingNotifications, cursor);
-                if (pendingNotification->retainCount == 0)
+                if (freedByRemoval)
                 {
                     continue;
                 }
