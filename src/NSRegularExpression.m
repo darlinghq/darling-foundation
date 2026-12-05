@@ -10,16 +10,11 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSError.h>
-#import <Foundation/NSCoder.h>
-#import <Foundation/NSException.h>
-#import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import "NSErrorInternal.h"
 #import "NSRegularExpressionCheckingResult.h"
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <unicode/uregex.h>
 #import <unicode/uclean.h>
 #import <unicode/udata.h>
@@ -35,10 +30,10 @@
 + (NSString *)escapedPatternForString:(NSString *)string
 {
     static NSCharacterSet *regexCharacters = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         regexCharacters = [[NSCharacterSet characterSetWithCharactersInString:@"$^*()+[]{}\\|./"] retain];
-    CF_ONCE_END(once);
+    });
     NSRange search = NSMakeRange(0, [string length]);
     NSMutableString *escaped = [string mutableCopy];
     while (search.length > 0)
@@ -67,19 +62,18 @@
             [self release];
             return nil;
         }
-        _pattern = [pattern copy];
-        _options = options;
-        // The pattern and options are reported as given; only the expression
-        // handed to ICU has its metacharacters escaped.
-        NSString *compiledPattern = _pattern;
         if ((options & NSRegularExpressionIgnoreMetacharacters) != 0)
         {
-            compiledPattern = [NSRegularExpression escapedPatternForString:_pattern];
+            _pattern = [[NSRegularExpression escapedPatternForString:pattern] copy];
+        }
+        else
+        {
+            _pattern = [pattern copy];
         }
 
         BOOL needsFree = NO;
-        int32_t len = (int32_t)[compiledPattern length];
-        const UChar *pat = CFStringGetCharactersPtr((CFStringRef)compiledPattern);
+        int32_t len = (int32_t)[_pattern length];
+        const UChar *pat = CFStringGetCharactersPtr((CFStringRef)_pattern);
         if (pat == NULL)
         {
             pat = malloc(sizeof(UChar) * len);
@@ -92,7 +86,7 @@
                 [self release];
                 return nil;
             }
-            [compiledPattern getCharacters:(unichar *)pat range:NSMakeRange(0, len)];
+            [pattern getCharacters:(unichar *)pat range:NSMakeRange(0, len)];
             needsFree = YES;
         }
         UParseError parse_err = { 0 };
@@ -132,45 +126,16 @@
         {
             if (error)
             {
-                *error = [NSError errorWithDomain:@"NSRegularExpressionError" code:status userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:parse_err.line], [NSNumber numberWithInt:parse_err.offset] } forKeys:(id[]){ @"line", @"offset" } count:2]];
+                *error = [NSError errorWithDomain:@"NSRegularExpressionError" code:status userInfo:@{
+                      @"line" : @(parse_err.line),
+                    @"offset" : @(parse_err.offset),
+                }];
             }
             [self release];
             return nil;
         }
     }
     return self;
-}
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-- (id)initWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        [self release];
-        return nil;
-    }
-    NSString *pattern = [coder decodeObjectOfClass:[NSString class] forKey:@"NSPattern"];
-    int64_t options = [coder decodeInt64ForKey:@"NSOptions"];
-    if (pattern == nil || options < 0)
-    {
-        [self release];
-        return nil;
-    }
-    return [self initWithPattern:pattern options:(NSRegularExpressionOptions)options error:NULL];
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        [NSException raise:NSInvalidArchiveOperationException format:@"NSRegularExpression can only be encoded by a keyed archiver."];
-    }
-    [coder encodeObject:_pattern forKey:@"NSPattern"];
-    [coder encodeInt64:(int64_t)_options forKey:@"NSOptions"];
 }
 
 - (void)dealloc
@@ -180,17 +145,6 @@
         uregex_close(_internal);
     }
     [super dealloc];
-}
-
-// Explicit accessors: the 32-bit runtime does not synthesize properties.
-- (NSString *)pattern
-{
-    return _pattern;
-}
-
-- (NSRegularExpressionOptions)options
-{
-    return _options;
 }
 
 - (NSUInteger)numberOfCaptureGroups
@@ -210,30 +164,19 @@
 
 @implementation NSRegularExpression (NSMatching)
 
-#if __BLOCKS__
 typedef UBool (^matchBlock)(int32_t steps);
 typedef UBool (^findProgressBlock)(int64_t matchIndex);
 
 static UBool enumerateMatchCallback(const void *context, int32_t steps)
 {
-    
-#if __BLOCKS__
-return ((matchBlock)context)(steps);
-#endif /* __BLOCKS__ */
-
+    return ((matchBlock)context)(steps);
 }
 
 static UBool enumerateFindProgressCallback(const void *context, int64_t matchIndex)
 {
-    
-#if __BLOCKS__
-return ((findProgressBlock)context)(matchIndex);
-#endif /* __BLOCKS__ */
-
+    return ((findProgressBlock)context)(matchIndex);
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range usingBlock:(void (^)(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop))block
 {
     if (string == nil)
@@ -257,14 +200,14 @@ return ((findProgressBlock)context)(matchIndex);
     UErrorCode error = U_ZERO_ERROR;
     uregex_setText(regexp, text, len, &error);
     matchBlock match = ^UBool(int32_t matchIndex) {
-        BOOL shouldStop = FALSE;
+        UBool shouldStop = FALSE;
         NSTextCheckingResult *result = nil;
         NSMatchingFlags flags = 0;
         block(result, flags, &shouldStop);
         return (UBool)!shouldStop;
     };
     findProgressBlock findProgress = ^UBool(int64_t matchIndex) {
-        BOOL shouldStop = TRUE;
+        UBool shouldStop = TRUE;
         NSMatchingFlags flags = NSMatchingProgress;
         NSTextCheckingResult *result = nil;
         block(result, flags, &shouldStop);
@@ -383,69 +326,52 @@ return ((findProgressBlock)context)(matchIndex);
         DEBUG_LOG("ICU failure %s (%d)", u_errorName(error), (int)error);
     }
 }
-#endif /* __BLOCKS__ */
 
 - (NSArray *)matchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
 {
     NSMutableArray *matches = [[NSMutableArray alloc] init];
-    
-#if __BLOCKS__
-[self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+    [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
         [matches addObject:result];
     }];
-#endif /* __BLOCKS__ */
-
     return [matches autorelease];
 }
 
 - (NSUInteger)numberOfMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
 {
     __block NSUInteger count = 0;
-    
-#if __BLOCKS__
-[self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+    [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
         count++;
     }];
-#endif /* __BLOCKS__ */
-
     return count;
 }
 
 - (NSTextCheckingResult *)firstMatchInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
 {
     __block NSTextCheckingResult *first = nil;
-    
-#if __BLOCKS__
-[self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+    [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
         first = result;
         *stop = YES;
     }];
-#endif /* __BLOCKS__ */
-
     return first;
 }
 
 - (NSRange)rangeOfFirstMatchInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
 {
     __block NSRange found = NSMakeRange(NSNotFound, 0);
-    
-#if __BLOCKS__
-[self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+    [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
         found = result.range;
         *stop = YES;
     }];
-#endif /* __BLOCKS__ */
-
     return found;
 }
 
 - (NSString *)replacementStringForResult:(NSTextCheckingResult *)result inString:(NSString *)string offset:(NSInteger)offset template:(NSString *)templ
 {
-    static __CFOnceToken once = 0L;
+    static dispatch_once_t once = 0L;
     static NSCharacterSet *replacementCharacterSet = nil;
-    CF_ONCE_BEGIN(once)
+    dispatch_once(&once, ^{
         replacementCharacterSet = [[NSCharacterSet characterSetWithCharactersInString:@"\\$"] retain];
-    CF_ONCE_END(once);
+    });
 
     if (result == nil || string == nil || templ == nil)
     {

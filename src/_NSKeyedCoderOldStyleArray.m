@@ -12,11 +12,6 @@
 
 @implementation _NSKeyedCoderOldStyleArray
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 - (id)initWithCoder:(NSCoder *)decoder
 {
     self = [super init];
@@ -40,7 +35,8 @@
 
         _decoded = YES;
 
-        for (NSUInteger count = 0; count < _count; count++)
+        NSUInteger count = 0;
+        while (count < _count)
         {
             [decoder decodeValueOfObjCType:&_type at:(char *)_addr + count * _size];
         }
@@ -54,7 +50,8 @@
     [coder encodeInt32:_size forKey:@"NS.size"];
     [coder encodeInt32:(int32_t)_type forKey:@"NS.type"];
 
-    for (NSUInteger count = 0; count < _count; count++)
+    NSUInteger count = 0;
+    while (count < _count)
     {
         [coder encodeValueOfObjCType:&_type at:(char *)_addr + count * _size];
     }
@@ -82,7 +79,7 @@
         return;
     }
 
-    memmove(addr, _addr, _size * _count);
+    memmove(addr, _addr, _size);
 }
 
 - (void)dealloc

@@ -17,12 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CoreFoundation/CFDateFormatter.h>
 #import <Foundation/NSFormatter.h>
-#import <CoreFoundation/CFDateFormatter.h>
 
-@class NSDate, NSTimeZone;
-
-NS_ASSUME_NONNULL_BEGIN
+@class NSString, NSDate, NSTimeZone;
 
 typedef NS_OPTIONS(NSUInteger, NSISO8601DateFormatOptions) {
     NSISO8601DateFormatWithYear = kCFISO8601DateFormatWithYear,
@@ -35,7 +33,7 @@ typedef NS_OPTIONS(NSUInteger, NSISO8601DateFormatOptions) {
     NSISO8601DateFormatWithDashSeparatorInDate = kCFISO8601DateFormatWithDashSeparatorInDate,
     NSISO8601DateFormatWithColonSeparatorInTime = kCFISO8601DateFormatWithColonSeparatorInTime,
     NSISO8601DateFormatWithColonSeparatorInTimeZone = kCFISO8601DateFormatWithColonSeparatorInTimeZone,
-    NSISO8601DateFormatWithFractionalSeconds API_AVAILABLE(macos(10.13), ios(11.0), watchos(4.0), tvos(11.0)) = kCFISO8601DateFormatWithFractionalSeconds,
+    NSISO8601DateFormatWithFractionalSeconds = kCFISO8601DateFormatWithFractionalSeconds,
     NSISO8601DateFormatWithFullDate = kCFISO8601DateFormatWithFullDate,
     NSISO8601DateFormatWithFullTime = kCFISO8601DateFormatWithFullTime,
     NSISO8601DateFormatWithInternetDateTime = kCFISO8601DateFormatWithInternetDateTime,
@@ -43,7 +41,7 @@ typedef NS_OPTIONS(NSUInteger, NSISO8601DateFormatOptions) {
 
 @interface NSISO8601DateFormatter : NSFormatter <NSSecureCoding> {
 @private
-    struct __CFDateFormatter *_formatter;
+    CFDateFormatterRef _formatter;
     NSTimeZone *_timeZone;
     NSISO8601DateFormatOptions _formatOptions;
 }
@@ -51,11 +49,9 @@ typedef NS_OPTIONS(NSUInteger, NSISO8601DateFormatOptions) {
 @property (null_resettable, copy) NSTimeZone *timeZone;
 @property NSISO8601DateFormatOptions formatOptions;
 
-- (instancetype)init NS_DESIGNATED_INITIALIZER;
+- (instancetype)init;
 - (NSString *)stringFromDate:(NSDate *)date;
-- (nullable NSDate *)dateFromString:(NSString *)string;
+- (NSDate *)dateFromString:(NSString *)string;
 + (NSString *)stringFromDate:(NSDate *)date timeZone:(NSTimeZone *)timeZone formatOptions:(NSISO8601DateFormatOptions)formatOptions;
 
 @end
-
-NS_ASSUME_NONNULL_END

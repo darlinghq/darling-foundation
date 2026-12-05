@@ -18,107 +18,83 @@
 */
 
 #import <Foundation/NSISO8601DateFormatter.h>
-#import <Foundation/NSCoder.h>
 #import <Foundation/NSDate.h>
-#import <Foundation/NSException.h>
-#import <Foundation/NSString.h>
 #import <Foundation/NSTimeZone.h>
-#import <CoreFoundation/CFDateFormatter.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSCoder.h>
 
-static NSString *const ISO8601FormatOptionsKey = @"NS.formatOptions";
-static NSString *const ISO8601TimeZoneKey = @"NS.timeZone";
+static const NSISO8601DateFormatOptions NSISO8601DefaultOptions =
+    NSISO8601DateFormatWithInternetDateTime |
+    NSISO8601DateFormatWithDashSeparatorInDate |
+    NSISO8601DateFormatWithColonSeparatorInTime |
+    NSISO8601DateFormatWithColonSeparatorInTimeZone;
 
-static CFDateFormatterRef createFormatter(NSTimeZone *timeZone, NSISO8601DateFormatOptions options)
+// Darling's CoreFoundation has no CFDateFormatterCreateISO8601Formatter, so build the
+// equivalent ICU pattern from the options and use a plain POSIX-locale CFDateFormatter.
+static NSString *NSISO8601PatternForOptions(NSISO8601DateFormatOptions o)
 {
-    CFDateFormatterRef formatter = CFDateFormatterCreateISO8601Formatter(kCFAllocatorDefault, (CFISO8601DateFormatOptions)options);
-    if (formatter == NULL)
+    BOOL dash = (o & NSISO8601DateFormatWithDashSeparatorInDate) != 0;
+    BOOL colon = (o & NSISO8601DateFormatWithColonSeparatorInTime) != 0;
+    BOOL tzColon = (o & NSISO8601DateFormatWithColonSeparatorInTimeZone) != 0;
+    NSMutableString *date = [NSMutableString string];
+
+    if (o & NSISO8601DateFormatWithYear)
+        [date appendString:@"yyyy"];
+    if (o & NSISO8601DateFormatWithMonth)
+        [date appendFormat:@"%@MM", [date length] && dash ? @"-" : @""];
+    if (o & NSISO8601DateFormatWithWeekOfYear)
+        [date appendFormat:@"%@'W'ww", [date length] && dash ? @"-" : @""];
+    if (o & NSISO8601DateFormatWithDay)
     {
-        [NSException raise:NSInternalInconsistencyException format:@"could not create an ISO 8601 date formatter"];
+        NSString *day = (o & NSISO8601DateFormatWithWeekOfYear) ? @"e" :
+                        (o & NSISO8601DateFormatWithMonth) ? @"dd" : @"DDD";
+        [date appendFormat:@"%@%@", [date length] && dash ? @"-" : @"", day];
     }
-    CFDateFormatterSetProperty(formatter, kCFDateFormatterTimeZone, (CFTimeZoneRef)timeZone);
+
+    NSMutableString *time = [NSMutableString string];
+    if (o & NSISO8601DateFormatWithTime)
+    {
+        [time appendString:colon ? @"HH:mm:ss" : @"HHmmss"];
+        if (o & NSISO8601DateFormatWithFractionalSeconds)
+            [time appendString:@".SSS"];
+    }
+    if (o & NSISO8601DateFormatWithTimeZone)
+        [time appendString:tzColon ? @"XXX" : @"XX"];
+
+    if ([date length] && [time length])
+    {
+        NSString *sep = (o & NSISO8601DateFormatWithSpaceBetweenDateAndTime) ? @" " : @"'T'";
+        return [NSString stringWithFormat:@"%@%@%@", date, sep, time];
+    }
+    return [date length] ? date : time;
+}
+
+static CFDateFormatterRef NSISO8601CreateFormatter(NSTimeZone *timeZone, NSISO8601DateFormatOptions options)
+{
+    CFLocaleRef locale = CFLocaleCreate(kCFAllocatorDefault, (CFStringRef)@"en_US_POSIX");
+    CFDateFormatterRef formatter = CFDateFormatterCreate(kCFAllocatorDefault, locale, kCFDateFormatterNoStyle, kCFDateFormatterNoStyle);
+    if (locale != NULL)
+        CFRelease(locale);
+    if (formatter == NULL)
+        return NULL;
+    CFDateFormatterSetFormat(formatter, (CFStringRef)NSISO8601PatternForOptions(options));
+    if (timeZone != nil)
+        CFDateFormatterSetProperty(formatter, kCFDateFormatterTimeZone, (CFTimeZoneRef)timeZone);
     return formatter;
 }
 
-static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
-{
-    return [(NSString *)CFDateFormatterCreateStringWithDate(kCFAllocatorDefault, formatter, (CFDateRef)date) autorelease];
-}
-
 @implementation NSISO8601DateFormatter
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-+ (NSString *)stringFromDate:(NSDate *)date timeZone:(NSTimeZone *)timeZone formatOptions:(NSISO8601DateFormatOptions)formatOptions
-{
-    CFDateFormatterRef formatter = createFormatter(timeZone, formatOptions);
-    NSString *string = stringFromDate(formatter, date);
-    CFRelease(formatter);
-    return string;
-}
 
 - (instancetype)init
 {
     self = [super init];
     if (self)
     {
-        _timeZone = [[NSTimeZone timeZoneWithName:@"GMT"] retain];
-        _formatOptions = NSISO8601DateFormatWithInternetDateTime;
+        _timeZone = [[NSTimeZone timeZoneForSecondsFromGMT:0] retain];
+        _formatOptions = NSISO8601DefaultOptions;
+        _formatter = NSISO8601CreateFormatter(_timeZone, _formatOptions);
     }
     return self;
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"NSISO8601DateFormatter requires a keyed coder"];
-        return nil;
-    }
-
-    self = [self init];
-    if (self)
-    {
-        _formatOptions = [coder decodeIntegerForKey:ISO8601FormatOptionsKey];
-        if ([coder containsValueForKey:ISO8601TimeZoneKey])
-        {
-            NSTimeZone *timeZone = [coder decodeObjectOfClass:[NSTimeZone class] forKey:ISO8601TimeZoneKey];
-            if (timeZone == nil)
-            {
-                [self release];
-                return nil;
-            }
-            [self setTimeZone:timeZone];
-        }
-    }
-    return self;
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        [NSException raise:NSInvalidArgumentException format:@"NSISO8601DateFormatter requires a keyed coder"];
-    }
-    @synchronized(self)
-    {
-        [coder encodeInteger:_formatOptions forKey:ISO8601FormatOptionsKey];
-        [coder encodeObject:_timeZone forKey:ISO8601TimeZoneKey];
-    }
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-    NSISO8601DateFormatter *copy = [[[self class] allocWithZone:zone] init];
-    @synchronized(self)
-    {
-        [copy setTimeZone:_timeZone];
-        [copy setFormatOptions:_formatOptions];
-    }
-    return copy;
 }
 
 - (void)dealloc
@@ -133,83 +109,82 @@ static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
 
 - (NSTimeZone *)timeZone
 {
-    @synchronized(self)
-    {
-        return [[_timeZone retain] autorelease];
-    }
+    return _timeZone;
 }
 
 - (void)setTimeZone:(NSTimeZone *)timeZone
 {
-    // NSTimeZone is immutable, and Darling's __NSTimeZone does not implement -copyWithZone: yet.
-    NSTimeZone *newTimeZone = [(timeZone ?: [NSTimeZone timeZoneWithName:@"GMT"]) retain];
-    @synchronized(self)
+    if (timeZone == nil)
     {
-        [_timeZone release];
-        _timeZone = newTimeZone;
-        [self _invalidateFormatter];
+        timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    }
+    NSTimeZone *copy = [timeZone copy];
+    [_timeZone release];
+    _timeZone = copy;
+    if (_formatter != NULL)
+    {
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterTimeZone, (CFTimeZoneRef)_timeZone);
     }
 }
 
 - (NSISO8601DateFormatOptions)formatOptions
 {
-    @synchronized(self)
-    {
-        return _formatOptions;
-    }
+    return _formatOptions;
 }
 
 - (void)setFormatOptions:(NSISO8601DateFormatOptions)formatOptions
 {
-    @synchronized(self)
-    {
-        _formatOptions = formatOptions;
-        [self _invalidateFormatter];
-    }
-}
-
-// Callers hold the @synchronized(self) lock.
-- (void)_invalidateFormatter
-{
+    _formatOptions = formatOptions;
+    // The format string depends on the options, so the CFDateFormatter must be regenerated.
+    CFDateFormatterRef newFormatter = NSISO8601CreateFormatter(_timeZone, formatOptions);
     if (_formatter != NULL)
     {
         CFRelease(_formatter);
-        _formatter = NULL;
     }
-}
-
-- (CFDateFormatterRef)_currentFormatter
-{
-    if (_formatter == NULL)
-    {
-        _formatter = createFormatter(_timeZone, _formatOptions);
-    }
-    return _formatter;
+    _formatter = newFormatter;
 }
 
 - (NSString *)stringFromDate:(NSDate *)date
 {
-    @synchronized(self)
+    if (_formatter == NULL || date == nil)
     {
-        return stringFromDate([self _currentFormatter], date);
+        return nil;
     }
+    return [(NSString *)CFDateFormatterCreateStringWithDate(kCFAllocatorDefault, _formatter, (CFDateRef)date) autorelease];
 }
 
 - (NSDate *)dateFromString:(NSString *)string
 {
-    @synchronized(self)
+    if (_formatter == NULL || string == nil)
     {
-        return [(NSDate *)CFDateFormatterCreateDateFromString(kCFAllocatorDefault, [self _currentFormatter], (CFStringRef)string, NULL) autorelease];
+        return nil;
     }
+    return [(NSDate *)CFDateFormatterCreateDateFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, NULL) autorelease];
+}
+
++ (NSString *)stringFromDate:(NSDate *)date timeZone:(NSTimeZone *)timeZone formatOptions:(NSISO8601DateFormatOptions)formatOptions
+{
+    if (date == nil)
+    {
+        return nil;
+    }
+    CFDateFormatterRef formatter = NSISO8601CreateFormatter(timeZone, formatOptions);
+    if (formatter == NULL)
+    {
+        return nil;
+    }
+    NSString *result = (NSString *)CFDateFormatterCreateStringWithDate(kCFAllocatorDefault, formatter, (CFDateRef)date);
+    CFRelease(formatter);
+    return [result autorelease];
 }
 
 - (NSString *)stringForObjectValue:(id)obj
 {
-    if (![obj isKindOfClass:[NSDate class]])
+    if ([obj isKindOfClass:[NSDate class]])
     {
-        return nil;
+        return [self stringFromDate:obj];
     }
-    return [self stringFromDate:obj];
+    return nil;
 }
 
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string errorDescription:(out NSString **)error
@@ -219,7 +194,7 @@ static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
     {
         if (error != NULL)
         {
-            *error = [NSString stringWithFormat:@"The value “%@” is invalid.", string];
+            *error = @"Unable to parse ISO 8601 date string";
         }
         return NO;
     }
@@ -228,6 +203,46 @@ static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
         *obj = date;
     }
     return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)aDecoder
+{
+    self = [self init];
+    if (self && [aDecoder allowsKeyedCoding])
+    {
+        if ([aDecoder containsValueForKey:@"NS.timeZone"])
+        {
+            NSTimeZone *tz = [aDecoder decodeObjectOfClass:[NSTimeZone class] forKey:@"NS.timeZone"];
+            if (tz != nil)
+            {
+                [self setTimeZone:tz];
+            }
+        }
+        if ([aDecoder containsValueForKey:@"NS.formatOptions"])
+        {
+            [self setFormatOptions:(NSISO8601DateFormatOptions)[aDecoder decodeIntegerForKey:@"NS.formatOptions"]];
+        }
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)aCoder
+{
+    if ([aCoder allowsKeyedCoding])
+    {
+        [aCoder encodeObject:_timeZone forKey:@"NS.timeZone"];
+        [aCoder encodeInteger:(NSInteger)_formatOptions forKey:@"NS.formatOptions"];
+    }
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (BOOL)supportsSecureCoding
+{
+	return YES;
 }
 
 @end

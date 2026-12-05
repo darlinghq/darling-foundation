@@ -11,7 +11,6 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterStyle) {
 
 typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
     NSDateFormatterBehaviorDefault = 0,
-    NSDateFormatterBehavior10_0    = 1000,
     NSDateFormatterBehavior10_4    = 1040,
 };
 
@@ -28,25 +27,36 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 + (NSDateFormatterBehavior)defaultFormatterBehavior;
 + (void)setDefaultFormatterBehavior:(NSDateFormatterBehavior)behavior;
 
-- (id _Nonnull)init;
+- (id)init;
+- (id)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag;
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string range:(inout NSRange *)rangep error:(out NSError **)error;
 - (NSString *)stringFromDate:(NSDate *)date;
 - (NSDate *)dateFromString:(NSString *)string;
-@property NSDateFormatterStyle dateStyle;
-@property NSDateFormatterStyle timeStyle;
-@property (retain) NSLocale *locale;
-@property NSFormattingContext formattingContext;
-@property BOOL generatesCalendarDates;
-@property NSDateFormatterBehavior formatterBehavior;
+- (NSDateFormatterStyle)dateStyle;
+- (void)setDateStyle:(NSDateFormatterStyle)style;
+- (NSDateFormatterStyle)timeStyle;
+- (void)setTimeStyle:(NSDateFormatterStyle)style;
+- (NSLocale *)locale;
+- (void)setLocale:(NSLocale *)locale;
+- (BOOL)generatesCalendarDates;
+- (void)setGeneratesCalendarDates:(BOOL)generate;
+- (NSDateFormatterBehavior)formatterBehavior;
+- (void)setFormatterBehavior:(NSDateFormatterBehavior)behavior;
 
 // Set and get all CFDate formatter property keys except kCFDateFormatterCalendarName
-@property (null_resettable, copy) NSString *dateFormat;
+- (NSString *)dateFormat;
+- (void)setDateFormat:(NSString *)string;
 - (void)setLocalizedDateFormatFromTemplate:(NSString *)dateFormatTemplate;
-@property (retain) NSTimeZone *timeZone;
-@property (retain) NSCalendar *calendar;
-@property (getter=isLenient) BOOL lenient;
-@property (copy) NSDate *twoDigitStartDate;
-@property (copy) NSDate *defaultDate;
+- (NSTimeZone *)timeZone;
+- (void)setTimeZone:(NSTimeZone *)tz;
+- (NSCalendar *)calendar;
+- (void)setCalendar:(NSCalendar *)calendar;
+- (BOOL)isLenient;
+- (void)setLenient:(BOOL)lenient;
+- (NSDate *)twoDigitStartDate;
+- (void)setTwoDigitStartDate:(NSDate *)date;
+- (NSDate *)defaultDate;
+- (void)setDefaultDate:(NSDate *)date;
 - (NSArray *)eraSymbols;
 - (void)setEraSymbols:(NSArray *)symbols;
 - (NSArray *)monthSymbols;
@@ -87,12 +97,9 @@ typedef NS_ENUM(NSUInteger, NSDateFormatterBehavior) {
 - (void)setStandaloneQuarterSymbols:(NSArray *)array;
 - (NSArray *)shortStandaloneQuarterSymbols;
 - (void)setShortStandaloneQuarterSymbols:(NSArray *)array;
-@property (copy) NSDate *gregorianStartDate;
-@property BOOL doesRelativeDateFormatting;
+- (NSDate *)gregorianStartDate;
+- (void)setGregorianStartDate:(NSDate *)date;
+- (BOOL)doesRelativeDateFormatting;
+- (void)setDoesRelativeDateFormatting:(BOOL)b;
 
-@end
-
-@interface NSDateFormatter (NSDateFormatterDeprecated)
-- (instancetype)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag;
-- (BOOL)allowsNaturalLanguage;
 @end

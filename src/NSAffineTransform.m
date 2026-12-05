@@ -29,10 +29,8 @@
    Boston, MA 02111 USA.
 */
 
-#include <string.h>
 #import "common.h"
 #include <math.h>
-#include <libkern/OSByteOrder.h>
 
 #define	EXPOSE_NSAffineTransform_IVARS	1
 
@@ -99,15 +97,6 @@ matrix_multiply (NSAffineTransformStruct MA, NSAffineTransformStruct MB)
 static NSAffineTransformStruct identityTransform = {
    1.0, 0.0, 0.0, 1.0, 0.0, 0.0
 };
-
-+ (void) initialize
-{
-  if (self == [NSAffineTransform class])
-    {
-      // The version macOS records for this class in sequential archives.
-      [self setVersion: 1];
-    }
-}
 
 /**
  * Return an autoreleased instance of this class.
@@ -599,73 +588,12 @@ static NSAffineTransformStruct identityTransform = {
     {
       NSAffineTransformStruct	o = [anObject transformStruct];
 
-      // Field-wise comparison, so that 0 and -0 are equal and NaN is not.
-      return (o.m11 == A && o.m12 == B && o.m21 == C && o.m22 == D
-        && o.tX == TX && o.tY == TY);
+      if (0 == memcmp((void*)&o, (void*)&_matrix, sizeof(o)))
+	{
+	  return YES;
+	}
     }
   return NO;
-}
-
-- (NSUInteger) hash
-{
-  // Equal transforms must hash equally, so hash the values at float
-  // precision and map -0 to 0 (adding 0 does that).
-  float f[6] = { A + 0.0, B + 0.0, C + 0.0, D + 0.0, TX + 0.0, TY + 0.0 };
-  NSUInteger h = 0;
-  int i;
-
-  for (i = 0; i < 6; i++)
-    {
-      uint32_t bits;
-
-      memcpy(&bits, &f[i], sizeof(bits));
-      h = h * 31 + bits;
-    }
-  return h;
-}
-
-+ (BOOL) supportsSecureCoding
-{
-  return YES;
-}
-
-/* The keyed archive stores the matrix in one NSTransformStruct data value
- * made of big-endian IEEE floats, in the shortest of these forms (the same
- * ones macOS writes, and decodes):
- *   - no value at all for the identity matrix,
- *   - 9 bytes: kind byte 1 and tX tY for a pure translation,
- *   - 9 bytes: kind byte 2 and m11 m22 for a pure scale (no translation),
- *   - 16 bytes: m11 m22 tX tY when there is no shear,
- *   - 24 bytes: m11 m12 m21 m22 tX tY.
- * The form is chosen from the matrix values themselves. The _isIdentity
- * and _isFlipY flags only describe the 2x2 part and say nothing about
- * the translation, so they must not be used for this. */
-enum
-{
-  KindTranslation = 1,
-  KindScale = 2
-};
-
-static float
-decodeBigFloat(const uint8_t *bytes)
-{
-  uint32_t bits;
-  float f;
-
-  memcpy(&bits, bytes, sizeof(bits));
-  bits = OSSwapBigToHostInt32(bits);
-  memcpy(&f, &bits, sizeof(f));
-  return f;
-}
-
-static void
-encodeBigFloat(uint8_t *bytes, float f)
-{
-  uint32_t bits;
-
-  memcpy(&bits, &f, sizeof(bits));
-  bits = OSSwapHostToBigInt32(bits);
-  memcpy(bytes, &bits, sizeof(bits));
 }
 
 - (id) initWithCoder: (NSCoder*)aCoder
@@ -678,53 +606,78 @@ encodeBigFloat(uint8_t *bytes, float f)
         {
 	  NSUInteger length;
 	  const uint8_t *data;
+          NSData *d;
+          NSUInteger cursor = 0;
 
           data = [aCoder decodeBytesForKey: @"NSTransformStruct"
-                              returnedLength: &length];
-          if (data == NULL)
-            {
-              return nil;
-            }
+                              returnedLength: &length]; 
+          d = [NSData dataWithBytes: data length: length];
 
           if (length == 9)
             {
-              float f = decodeBigFloat(data + 1);
-              float g = decodeBigFloat(data + 5);
-
-              if (data[0] == KindTranslation)
+              float f, g;
+              replace = identityTransform;
+              
+              cursor = 1;
+              [d deserializeDataAt: &f
+                        ofObjCType: "f"
+                          atCursor: &cursor
+                           context: nil];
+              [d deserializeDataAt: &g
+                        ofObjCType: "f"
+                          atCursor: &cursor
+                           context: nil];
+              if (data[0] == 1)
                 {
                   replace.tX = f;
                   replace.tY = g;
                 }
-              else if (data[0] == KindScale)
+              else if (data[0] == 2)
                 {
                   replace.m11 = f;
                   replace.m22 = g;
                 }
               else
                 {
-                  return nil;
+                  // FIXME
+                  NSLog(@"Got type %d for affine transform", data[0]);
+		  NSLog(@"NOT IMPLEMENTED: NSAffineTransform");
+		  return nil;
                 }
             }
           else if (16 == length)
             {
-              replace.m11 = decodeBigFloat(data);
-              replace.m22 = decodeBigFloat(data + 4);
-              replace.tX = decodeBigFloat(data + 8);
-              replace.tY = decodeBigFloat(data + 12);
+              float s[4];
+              
+              [d deserializeDataAt: s
+                        ofObjCType: "[4f]"
+                          atCursor: &cursor
+                           context: nil];
+              replace.m11 = s[0];
+              replace.m22 = s[1];
+              replace.tX = s[2];
+              replace.tY = s[3];
             }
           else if (24 == length)
             {
-              replace.m11 = decodeBigFloat(data);
-              replace.m12 = decodeBigFloat(data + 4);
-              replace.m21 = decodeBigFloat(data + 8);
-              replace.m22 = decodeBigFloat(data + 12);
-              replace.tX = decodeBigFloat(data + 16);
-              replace.tY = decodeBigFloat(data + 20);
+              float s[6];
+              
+              [d deserializeDataAt: s
+                        ofObjCType: "[6f]"
+                          atCursor: &cursor
+                           context: nil];
+              replace.m11 = s[0];
+              replace.m12 = s[1];
+              replace.m21 = s[2];
+              replace.m22 = s[3];
+              replace.tX = s[4];
+              replace.tY = s[5];
             }
           else
             {
-              return nil;
+              // FIXME
+              NSLog(@"Got data %@ len %d for affine transform", d, (int)length);
+	      return nil;
             }
         }
       else
@@ -734,16 +687,9 @@ encodeBigFloat(uint8_t *bytes, float f)
     }
   else
     {
-      // Sequential archives hold six floats: m11 m12 m21 m22 tX tY.
-      float s[6];
-
-      [aCoder decodeArrayOfObjCType: @encode(float) count: 6 at: s];
-      replace.m11 = s[0];
-      replace.m12 = s[1];
-      replace.m21 = s[2];
-      replace.m22 = s[3];
-      replace.tX = s[4];
-      replace.tY = s[5];
+      [aCoder decodeArrayOfObjCType: @encode(CGFloat)
+                              count: 6
+                                 at: (CGFloat*)&replace];
     }
   [self setTransformStruct: replace];
   return self;
@@ -751,57 +697,35 @@ encodeBigFloat(uint8_t *bytes, float f)
 
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
-  NSAffineTransformStruct m = [self transformStruct];
-
+  NSAffineTransformStruct replace;
+    
+  replace = [self transformStruct];
   if ([aCoder allowsKeyedCoding])
     {
-      uint8_t bytes[24];
-      NSUInteger length;
-      BOOL noShear = (m.m12 == 0 && m.m21 == 0);
+      if (!_isIdentity)
+        {
+          float s[6];
+          NSMutableData *d = [NSMutableData data];
 
-      if (noShear && m.m11 == 1 && m.m22 == 1 && m.tX == 0 && m.tY == 0)
-        {
-          return;
+          s[0] = replace.m11;
+          s[1] = replace.m12;
+          s[2] = replace.m21;
+          s[3] = replace.m22;
+          s[4] = replace.tX;
+          s[5] = replace.tY;
+          [d serializeDataAt: s
+                  ofObjCType: "[6f]"
+                     context: nil];
+          [aCoder encodeBytes: [d bytes]
+                       length: [d length]
+                       forKey: @"NSTransformStruct"];
         }
-      if (noShear && m.m11 == 1 && m.m22 == 1)
-        {
-          bytes[0] = KindTranslation;
-          encodeBigFloat(bytes + 1, m.tX);
-          encodeBigFloat(bytes + 5, m.tY);
-          length = 9;
-        }
-      else if (noShear && m.tX == 0 && m.tY == 0)
-        {
-          bytes[0] = KindScale;
-          encodeBigFloat(bytes + 1, m.m11);
-          encodeBigFloat(bytes + 5, m.m22);
-          length = 9;
-        }
-      else if (noShear)
-        {
-          encodeBigFloat(bytes, m.m11);
-          encodeBigFloat(bytes + 4, m.m22);
-          encodeBigFloat(bytes + 8, m.tX);
-          encodeBigFloat(bytes + 12, m.tY);
-          length = 16;
-        }
-      else
-        {
-          encodeBigFloat(bytes, m.m11);
-          encodeBigFloat(bytes + 4, m.m12);
-          encodeBigFloat(bytes + 8, m.m21);
-          encodeBigFloat(bytes + 12, m.m22);
-          encodeBigFloat(bytes + 16, m.tX);
-          encodeBigFloat(bytes + 20, m.tY);
-          length = 24;
-        }
-      [aCoder encodeBytes: bytes length: length forKey: @"NSTransformStruct"];
     }
   else
     {
-      float s[6] = { m.m11, m.m12, m.m21, m.m22, m.tX, m.tY };
-
-      [aCoder encodeArrayOfObjCType: @encode(float) count: 6 at: s];
+      [aCoder encodeArrayOfObjCType: @encode(CGFloat)
+                              count: 6
+                                 at: (CGFloat*)&replace];
     }
 }
 

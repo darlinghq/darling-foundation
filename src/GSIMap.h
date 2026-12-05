@@ -153,9 +153,9 @@ extern "C" {
 #  define GSI_MAP_WRITE_VAL(M, addr, obj) (*(addr) = obj)
 #endif
 #if	GSI_MAP_HAS_VALUE
-#define GSI_MAP_NODE_IS_EMPTY(M, node) (((GSI_MAP_READ_KEY(M, &node->key).addr) == 0) || ((GSI_MAP_READ_VALUE(M, &node->value).addr == 0)))
+#define GSI_MAP_NODE_IS_EMPTY(M, node) (((GSI_MAP_READ_VALUE(M, &node->key).addr) == 0) || ((GSI_MAP_READ_VALUE(M, &node->value).addr == 0)))
 #else
-#define GSI_MAP_NODE_IS_EMPTY(M, node) (((GSI_MAP_READ_KEY(M, &node->key).addr) == 0))
+#define GSI_MAP_NODE_IS_EMPTY(M, node) (((GSI_MAP_READ_VALUE(M, &node->key).addr) == 0))
 #endif
 
 /*
@@ -1016,7 +1016,12 @@ GSIMapCountByEnumeratingWithStateObjectsCount(GSIMapTable map,
   for (i = 0; i < count; i++)
     {
       GSIMapNode node = GSIMapEnumeratorNextNode(&enumerator);
-      if (0 != node)
+      /* The map counted objects that are gone by now: there are fewer left. */
+      if (0 == node)
+        {
+          count = i;
+          break;
+        }
         {
           /* UGLY HACK: Lets this compile with any key type.  Fast enumeration
            * will only work with things that are id-sized, however, so don't

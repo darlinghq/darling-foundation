@@ -15,7 +15,7 @@ typedef NS_OPTIONS(NSUInteger, NSRegularExpressionOptions) {
 
 };
 
-@interface NSRegularExpression : NSObject <NSCopying, NSSecureCoding> {
+@interface NSRegularExpression : NSObject <NSCopying, NSCoding> {
     NSString *_pattern;
     NSRegularExpressionOptions _options;
     void *_internal;
@@ -52,9 +52,7 @@ typedef NS_OPTIONS(NSUInteger, NSMatchingFlags) {
 @interface NSRegularExpression (NSMatching)
 
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 - (void)enumerateMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range usingBlock:(void (^)(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop))block;
-#endif /* __BLOCKS__ */
 #endif
 - (NSArray *)matchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range;
 - (NSUInteger)numberOfMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range;

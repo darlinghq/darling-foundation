@@ -2,7 +2,6 @@
  This file is part of Darling.
 
  Copyright (C) 2019 Lubos Dolezel
- Copyright (C) 2026 Darling Team
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -19,16 +18,11 @@
 */
 
 #import <Foundation/NSDateInterval.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSException.h>
-#import <Foundation/NSString.h>
 
 @implementation NSDateInterval
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
 
 - (instancetype)init
 {
@@ -37,25 +31,23 @@
 
 - (instancetype)initWithStartDate:(NSDate *)startDate duration:(NSTimeInterval)duration
 {
+    if (duration < 0)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Interval duration cannot be negative"];
+        return nil;
+    }
     if (startDate == nil)
     {
         [self release];
-        [NSException raise:NSInvalidArgumentException format:@"-[NSDateInterval initWithStartDate:duration:]: nil start date"];
+        [NSException raise:NSInvalidArgumentException format:@"Interval start date cannot be nil"];
         return nil;
     }
-    if (!(duration >= 0))
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"-[NSDateInterval initWithStartDate:duration:]: negative duration %f", duration];
-        return nil;
-    }
-
     self = [super init];
     if (self != nil)
     {
         _startDate = [startDate copy];
-        // + 0.0 turns -0.0 into 0.0, so equal intervals hash equally.
-        _duration = duration + 0.0;
+        _duration = duration;
     }
     return self;
 }
@@ -65,28 +57,51 @@
     if (startDate == nil || endDate == nil)
     {
         [self release];
-        [NSException raise:NSInvalidArgumentException format:@"-[NSDateInterval initWithStartDate:endDate:]: nil date"];
+        [NSException raise:NSInvalidArgumentException format:@"Interval dates cannot be nil"];
         return nil;
     }
-    return [self initWithStartDate:startDate duration:[endDate timeIntervalSinceDate:startDate]];
+    NSTimeInterval duration = [endDate timeIntervalSinceDate:startDate];
+    if (duration < 0)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Interval end date cannot precede its start date"];
+        return nil;
+    }
+    return [self initWithStartDate:startDate duration:duration];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    NSDate *startDate = [coder decodeObjectOfClass:[NSDate class] forKey:@"NS.startDate"];
-    NSDate *endDate = [coder decodeObjectOfClass:[NSDate class] forKey:@"NS.endDate"];
-    if (startDate == nil || endDate == nil || [endDate compare:startDate] == NSOrderedAscending)
+    if (![coder allowsKeyedCoding])
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"NSDateInterval requires keyed coding"];
+        return nil;
+    }
+    NSDate *start = [coder decodeObjectOfClass:[NSDate class] forKey:@"NS.startDate"];
+    NSTimeInterval duration = [coder decodeDoubleForKey:@"NS.duration"];
+    if (start == nil || duration < 0)
     {
         [self release];
         return nil;
     }
-    return [self initWithStartDate:startDate endDate:endDate];
+    return [self initWithStartDate:start duration:duration];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [coder encodeObject:_startDate forKey:@"NS.startDate"];
-    [coder encodeObject:[self endDate] forKey:@"NS.endDate"];
+    [coder encodeDouble:_duration forKey:@"NS.duration"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[NSDateInterval allocWithZone:zone] initWithStartDate:_startDate duration:_duration];
 }
 
 - (void)dealloc
@@ -95,14 +110,9 @@
     [super dealloc];
 }
 
-- (id)copyWithZone:(NSZone *)zone
-{
-    return [self retain];
-}
-
 - (NSDate *)startDate
 {
-    return _startDate;
+    return [[_startDate copy] autorelease];
 }
 
 - (NSDate *)endDate
@@ -117,16 +127,16 @@
 
 - (NSComparisonResult)compare:(NSDateInterval *)dateInterval
 {
-    NSComparisonResult result = [_startDate compare:[dateInterval startDate]];
+    NSComparisonResult result = [_startDate compare:dateInterval->_startDate];
     if (result != NSOrderedSame)
     {
         return result;
     }
-    if (_duration < [dateInterval duration])
+    if (_duration < dateInterval->_duration)
     {
         return NSOrderedAscending;
     }
-    if (_duration > [dateInterval duration])
+    if (_duration > dateInterval->_duration)
     {
         return NSOrderedDescending;
     }
@@ -135,49 +145,60 @@
 
 - (BOOL)isEqualToDateInterval:(NSDateInterval *)dateInterval
 {
-    return dateInterval != nil && [_startDate isEqualToDate:[dateInterval startDate]] && _duration == [dateInterval duration];
+    return [self compare:dateInterval] == NSOrderedSame;
 }
 
 - (BOOL)isEqual:(id)object
 {
-    if (object == self)
+    if (self == object)
     {
         return YES;
     }
-    return [object isKindOfClass:[NSDateInterval class]] && [self isEqualToDateInterval:object];
+    if (![object isKindOfClass:[NSDateInterval class]])
+    {
+        return NO;
+    }
+    return [self isEqualToDateInterval:object];
 }
 
 - (NSUInteger)hash
 {
-    // Hash the bits: casting an infinite duration to an integer is undefined.
-    union { double d; uint64_t u; } bits = { _duration };
-    return [_startDate hash] ^ (NSUInteger)(bits.u ^ (bits.u >> 32));
+    return [_startDate hash] ^ (NSUInteger)_duration;
 }
 
 - (BOOL)intersectsDateInterval:(NSDateInterval *)dateInterval
 {
-    return [self intersectionWithDateInterval:dateInterval] != nil;
+    NSTimeInterval start = [_startDate timeIntervalSinceReferenceDate];
+    NSTimeInterval otherStart = [dateInterval->_startDate timeIntervalSinceReferenceDate];
+    return start <= otherStart + dateInterval->_duration && otherStart <= start + _duration;
 }
 
 - (NSDateInterval *)intersectionWithDateInterval:(NSDateInterval *)dateInterval
 {
-    NSDate *start = [_startDate laterDate:[dateInterval startDate]];
-    NSDate *end = [[self endDate] earlierDate:[dateInterval endDate]];
-    if ([start compare:end] == NSOrderedDescending)
+    if (![self intersectsDateInterval:dateInterval])
     {
         return nil;
     }
-    return [[[NSDateInterval alloc] initWithStartDate:start endDate:end] autorelease];
+    NSTimeInterval start = [_startDate timeIntervalSinceReferenceDate];
+    NSTimeInterval otherStart = [dateInterval->_startDate timeIntervalSinceReferenceDate];
+    NSTimeInterval newStart = start > otherStart ? start : otherStart;
+    NSTimeInterval end = start + _duration;
+    NSTimeInterval otherEnd = otherStart + dateInterval->_duration;
+    NSTimeInterval newEnd = end < otherEnd ? end : otherEnd;
+    NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:newStart];
+    return [[[NSDateInterval alloc] initWithStartDate:date duration:newEnd - newStart] autorelease];
 }
 
 - (BOOL)containsDate:(NSDate *)date
 {
-    return [_startDate compare:date] != NSOrderedDescending && [[self endDate] compare:date] != NSOrderedAscending;
+    NSTimeInterval t = [date timeIntervalSinceReferenceDate];
+    NSTimeInterval start = [_startDate timeIntervalSinceReferenceDate];
+    return t >= start && t <= start + _duration;
 }
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"%@ to %@", _startDate, [self endDate]];
+    return [NSString stringWithFormat:@"%@ + %g seconds", _startDate, _duration];
 }
 
 @end

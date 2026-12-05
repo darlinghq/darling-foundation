@@ -18,217 +18,110 @@
 */
 
 #import <Foundation/NSUserActivity.h>
-#include "CFOnce.h"
-#import <Foundation/NSArray.h>
-#import <Foundation/NSBundle.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/NSError.h>
-#import <Foundation/NSException.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
-#import <Foundation/FoundationErrors.h>
-#if !DARLING_NO_LIBDISPATCH
-#import <dispatch/dispatch.h>
-#endif
-#import <objc/runtime.h>
-
-NSString * const NSUserActivityTypeBrowsingWeb = @"NSUserActivityTypeBrowsingWeb";
-
-// The process-wide current activity; guarded by @synchronized([NSUserActivity class]).
-static NSUserActivity *currentActivity = nil;
 
 @implementation NSUserActivity
 
-@synthesize activityType = _activityType;
-@synthesize title = _title;
-@synthesize userInfo = _userInfo;
-@synthesize requiredUserInfoKeys = _requiredUserInfoKeys;
-@synthesize webpageURL = _webpageURL;
-@synthesize referrerURL = _referrerURL;
-@synthesize expirationDate = _expirationDate;
-@synthesize keywords = _keywords;
-@synthesize supportsContinuationStreams = _supportsContinuationStreams;
-@synthesize targetContentIdentifier = _targetContentIdentifier;
-@synthesize persistentIdentifier = _persistentIdentifier;
-@synthesize eligibleForHandoff = _eligibleForHandoff;
-@synthesize eligibleForSearch = _eligibleForSearch;
-@synthesize eligibleForPublicIndexing = _eligibleForPublicIndexing;
-@synthesize eligibleForPrediction = _eligibleForPrediction;
-
 - (instancetype)initWithActivityType:(NSString *)activityType
 {
-    if (activityType == nil)
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"-[NSUserActivity initWithActivityType:] requires a non-nil activity type"];
-    }
     self = [super init];
-    if (self != nil)
-    {
-        _activityType = [activityType copy];
+    if (self) {
+        _activityType = [(activityType ?: @"") copy];
         _keywords = [[NSSet alloc] init];
-        _eligibleForHandoff = YES;
     }
     return self;
 }
 
-// Documented to use the first entry of the main bundle's NSUserActivityTypes.
-- (instancetype)init
+- (NSString *)activityType
 {
-    id types = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSUserActivityTypes"];
-    if (![types isKindOfClass:[NSArray class]] || [types count] == 0 || ![[types objectAtIndex:0] isKindOfClass:[NSString class]])
-    {
-        [self release];
-        [NSException raise:NSInternalInconsistencyException format:@"-[NSUserActivity init] requires an NSUserActivityTypes array in the main bundle's Info.plist; use -initWithActivityType:"];
+    return _activityType ?: @"";
+}
+
+- (NSString *)title
+{
+    return _title;
+}
+
+- (void)setTitle:(NSString *)title
+{
+    if (_title != title) {
+        [_title release];
+        _title = [title copy];
     }
-    return [self initWithActivityType:[types objectAtIndex:0]];
 }
 
-- (void)dealloc
+- (NSDictionary *)userInfo
 {
-    objc_storeWeak(&_delegate, nil);
-    [_activityType release];
-    [_title release];
-    [_userInfo release];
-    [_requiredUserInfoKeys release];
-    [_webpageURL release];
-    [_referrerURL release];
-    [_expirationDate release];
-    [_keywords release];
-    [_targetContentIdentifier release];
-    [_persistentIdentifier release];
-    [super dealloc];
+    return _userInfo;
 }
 
-- (void)addUserInfoEntriesFromDictionary:(NSDictionary *)otherDictionary
+- (void)setUserInfo:(NSDictionary *)userInfo
 {
-    @synchronized(self)
-    {
-        NSMutableDictionary *merged = [_userInfo mutableCopy] ?: [[NSMutableDictionary alloc] init];
-        [merged addEntriesFromDictionary:otherDictionary];
+    if (_userInfo != userInfo) {
         [_userInfo release];
-        _userInfo = [merged copy];
-        [merged release];
+        _userInfo = [userInfo copy];
+    }
+}
+
+- (NSDate *)expirationDate
+{
+    return _expirationDate;
+}
+
+- (void)setExpirationDate:(NSDate *)expirationDate
+{
+    if (_expirationDate != expirationDate) {
+        [_expirationDate release];
+        _expirationDate = [expirationDate copy];
+    }
+}
+
+- (NSSet *)keywords
+{
+    return _keywords ?: [NSSet set];
+}
+
+- (void)setKeywords:(NSSet *)keywords
+{
+    NSSet *newKeywords = keywords ?: [NSSet set];
+    if (_keywords != newKeywords) {
+        [_keywords release];
+        _keywords = [newKeywords copy];
     }
 }
 
 - (id<NSUserActivityDelegate>)delegate
 {
-    return objc_loadWeak(&_delegate);
+    return _delegate;
 }
 
 - (void)setDelegate:(id<NSUserActivityDelegate>)delegate
 {
-    objc_storeWeak(&_delegate, delegate);
-}
-
-- (BOOL)needsSave
-{
-    @synchronized(self)
-    {
-        return _needsSave;
-    }
-}
-
-- (void)setNeedsSave:(BOOL)needsSave
-{
-    @synchronized(self)
-    {
-        _needsSave = needsSave;
-    }
-    if (needsSave)
-        [self _scheduleSaveIfCurrent];
-}
-
-- (BOOL)_isCurrent
-{
-    @synchronized([NSUserActivity class])
-    {
-        return currentActivity == self;
-    }
-}
-
-// Repeated needsSave requests coalesce into one save on the main queue.
-#if __BLOCKS__
-- (void)_scheduleSaveIfCurrent
-{
-    @synchronized(self)
-    {
-        if (!_needsSave || _invalidated || _saveScheduled || ![self _isCurrent])
-            return;
-        _saveScheduled = YES;
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self _save];
-    });
-}
-#endif /* __BLOCKS__ */
-
-- (void)_save
-{
-    @synchronized(self)
-    {
-        _saveScheduled = NO;
-        if (!_needsSave || _invalidated || ![self _isCurrent])
-            return;
-    }
-    NS_AUTORELEASEPOOL_BEGIN
-        id<NSUserActivityDelegate> delegate = self.delegate;
-        if ([delegate respondsToSelector:@selector(userActivityWillSave:)])
-            [delegate userActivityWillSave:self];
-    NS_AUTORELEASEPOOL_END
-    self.needsSave = NO;
-}
-
-- (void)becomeCurrent
-{
-    NSUserActivity *previous;
-    @synchronized(self)
-    {
-        if (_invalidated)
-            return;
-        @synchronized([NSUserActivity class])
-        {
-            previous = currentActivity;
-            currentActivity = [self retain];
-        }
-    }
-    [previous release];
-    [self _scheduleSaveIfCurrent];
+    _delegate = delegate;
 }
 
 - (void)resignCurrent
 {
-    BOOL wasCurrent = NO;
-    @synchronized([NSUserActivity class])
-    {
-        if (currentActivity == self)
-        {
-            currentActivity = nil;
-            wasCurrent = YES;
-        }
-    }
-    if (wasCurrent)
-        [self release];
+    _isCurrent = NO;
 }
 
 - (void)invalidate
 {
-    @synchronized(self)
-    {
-        _invalidated = YES;
-    }
+    _isInvalidated = YES;
     [self resignCurrent];
 }
 
-// Darling has no Handoff service, so no activity is ever continued from another device.
-#if __BLOCKS__
-- (void)getContinuationStreamsWithCompletionHandler:(void (^)(NSInputStream *, NSOutputStream *, NSError *))completionHandler
+- (void)dealloc
 {
-    NSDictionary *info = [NSDictionary dictionaryWithObjects:(id[]){ @"Continuation streams are unavailable: Handoff is not supported on this system." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1];
-    NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:info];
-    completionHandler(nil, nil, error);
+    [_activityType release];
+    [_title release];
+    [_userInfo release];
+    [_expirationDate release];
+    [_keywords release];
+    [super dealloc];
 }
-#endif /* __BLOCKS__ */
 
 @end

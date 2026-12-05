@@ -1,31 +1,22 @@
 #import <Foundation/NSFormatter.h>
+#import <Foundation/NSLocale.h>
 
-@class NSLocale, NSNumberFormatter;
-
-NS_ASSUME_NONNULL_BEGIN
-
-typedef NS_OPTIONS(NSUInteger, NSMeasurementFormatterUnitOptions) {
-    NSMeasurementFormatterUnitOptionsProvidedUnit = (1UL << 0),
-    NSMeasurementFormatterUnitOptionsNaturalScale = (1UL << 1),
-    NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit = (1UL << 2),
+typedef NS_ENUM(NSInteger, NSFormattingUnitStyle) {
+    NSFormattingUnitStyleShort = 1,
+    NSFormattingUnitStyleMedium = 2,
+    NSFormattingUnitStyleLong = 3,
 };
 
-// Formatting (stringFromMeasurement:, stringFromUnit:) is not implemented: it needs the localised
-// unit names and the locale's preferred unit scale, which Foundation does not have yet. NSMeasurement
-// and NSUnit exist.
-@interface NSMeasurementFormatter : NSFormatter <NSSecureCoding>
+@interface NSMeasurementFormatter : NSFormatter
 {
-    NSMeasurementFormatterUnitOptions _unitOptions;
-    NSFormattingUnitStyle _unitStyle;
+@private
     NSLocale *_locale;
-    NSNumberFormatter *_numberFormatter;
+    NSFormattingUnitStyle _unitStyle;
 }
 
-@property NSMeasurementFormatterUnitOptions unitOptions;
-@property NSFormattingUnitStyle unitStyle;
-@property (null_resettable, copy) NSLocale *locale;
-@property (null_resettable, copy) NSNumberFormatter *numberFormatter;
+- (NSLocale *)locale;
+- (void)setLocale:(NSLocale *)locale;
+- (void)setUnitStyle:(NSFormattingUnitStyle)unitStyle;
+- (NSFormattingUnitStyle)unitStyle;
 
 @end
-
-NS_ASSUME_NONNULL_END

@@ -6,7 +6,7 @@
 //
 
 #import <Foundation/NSThread.h>
-#include "CFOnce.h"
+#import <Block.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -33,12 +33,12 @@ static pthread_key_t NSThreadKey;
 static NSThread *NSMainThread = nil;
 static BOOL _NSIsMultiThreaded = NO;
 
-static void NSThreadEnd(void *context);
+static void NSThreadEnd(NSThread *thread);
 
 static void NSThreadInitialize() __attribute__((constructor));
 static void NSThreadInitialize()
 {
-    pthread_key_create(&NSThreadKey, &NSThreadEnd);
+    pthread_key_create(&NSThreadKey, (void (*)(void *))&NSThreadEnd);
     NSMainThread = [NSThread currentThread];
 }
 
@@ -88,12 +88,11 @@ CF_PRIVATE
 // TODO: do something with the value
 @synthesize qualityOfService = _qualityOfService;
 
-static void NSThreadEnd(void *context)
+static void NSThreadEnd(NSThread *thread)
 {
-    NSThread *thread = (NSThread *)context;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
        [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:nil userInfo:nil];
-    NS_AUTORELEASEPOOL_END
+    }
     thread->_state = NSThreadFinished;
     [thread release];
 }
@@ -116,15 +115,6 @@ static void NSThreadEnd(void *context)
     [thread start];
     [thread release];
 }
-
-#if __BLOCKS__
-+ (void)detachNewThreadWithBlock:(void (^)(void))block
-{
-    NSThread *thread = [[NSThread alloc] initWithBlock:block];
-    [thread start];
-    [thread release];
-}
-#endif /* __BLOCKS__ */
 
 + (BOOL)isMultiThreaded
 {
@@ -235,27 +225,26 @@ static void NSThreadEnd(void *context)
     return self;
 }
 
-#if __BLOCKS__
 - (instancetype)initWithBlock:(void (^)(void))block
 {
+    if (block == nil) {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"NSThread block must not be nil"];
+        return nil;
+    }
+
     self = [self init];
     if (self)
-    {
-        _block = [block copy];
-    }
+        _block = Block_copy(block);
     return self;
 }
-#endif /* __BLOCKS__ */
 
 - (void)dealloc
 {
-    
-#if __BLOCKS__
-[_block release];
-#endif /* __BLOCKS__ */
-
     [_target release];
     [_argument release];
+    if (_block != nil)
+        Block_release(_block);
     [_threadDictionary release];
     [_name release];
     pthread_attr_destroy(&_attr);
@@ -386,15 +375,14 @@ static void NSThreadEnd(void *context)
     _state = NSThreadCancelling;
 }
 
-static void *__NSThread__main__(void *context)
+static void *__NSThread__main__(NSThread *thread)
 {
-    NSThread *thread = (NSThread *)context;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         thread->_state = NSThreadRunning;
         pthread_setspecific(NSThreadKey, thread);
         [thread main];
         thread->_state = NSThreadFinished;
-    NS_AUTORELEASEPOOL_END
+    }
     return NULL;
 }
 
@@ -412,7 +400,7 @@ static void *__NSThread__main__(void *context)
         _NSIsMultiThreaded = 1;
        [[NSNotificationCenter defaultCenter] postNotificationName:NSWillBecomeMultiThreadedNotification object:nil userInfo:nil];
     }
-    pthread_create(&_thread, NULL, &__NSThread__main__, self);
+    pthread_create(&_thread, NULL, (void *(*)(void *))&__NSThread__main__, self);
     while (_state <= NSThreadStarted)
     {
         sched_yield();
@@ -421,52 +409,39 @@ static void *__NSThread__main__(void *context)
 
 - (void)main
 {
-    
-#if __BLOCKS__
-if (_block)
-    {
+    if (_block != nil) {
         _block();
+        return;
     }
-    else if (_target && _selector)
-    {
-        ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, _argument);
-    }
-#endif /* __BLOCKS__ */
 
+    if (_target && _selector)
+    {
+        objc_msgSend(_target, _selector, _argument);
+    }
 }
 
 static void __NSThreadInfoPerformer(void *info)
 {
     _NSThreadPerformInfo *performInfo = (_NSThreadPerformInfo *)info;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         NSThread *t = [NSThread currentThread];
-        // the bookkeeping below must also happen when the selector raises: a caller waiting for it
-        // would otherwise never be woken, and the source would stay in the run loop's modes
-        @try
+        [performInfo->target performSelector:performInfo->selector withObject:performInfo->argument];
+        if (performInfo->waiter) // this check is to ensure that the signaled variable will not be stale (without interfering with a potentially dead object for the waiter)
         {
-            [performInfo->target performSelector:performInfo->selector withObject:performInfo->argument];
+            [performInfo->waiter lock];
+            *performInfo->signalled = YES;
+            [performInfo->waiter signal];
+            [performInfo->waiter unlock];
         }
-        @finally
+        for (NSString *mode in performInfo->modes)
         {
-            if (performInfo->waiter) // this check is to ensure that the signaled variable will not be stale (without interfering with a potentially dead object for the waiter)
-            {
-                [performInfo->waiter lock];
-                *performInfo->signalled = YES;
-                [performInfo->waiter signal];
-                [performInfo->waiter unlock];
-            }
-            // One source serves all the modes: it is removed from each of them once it has fired
-            for (NSString *mode in performInfo->modes)
-            {
-                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), performInfo->source, (CFStringRef)mode);
-            }
-            CFRelease(performInfo->source);
-            performInfo->source = NULL;
-            @synchronized(t) {
-                [t->_performers removeObject:performInfo];
-            }
+            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), performInfo->source, (CFStringRef)mode);
         }
-    NS_AUTORELEASEPOOL_END
+        performInfo->source = NULL;
+        @synchronized(t) {
+            [t->_performers removeObject:performInfo];
+        }
+    }
 }
 
 - (void)_nq:(_NSThreadPerformInfo *)info
@@ -475,19 +450,18 @@ static void __NSThreadInfoPerformer(void *info)
         [_performers addObject:info];
     }
     CFRunLoopRef rl = _CFRunLoopGet0(_thread);
-    CFRunLoopSourceContext ctx = {
-        .version = 0,
-        .info = info,
-        .perform = &__NSThreadInfoPerformer,
-    };
-    // A single source, added to every mode: the selector is performed once, and the source the
-    // performer removes is the one that was added
-    info->source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx);
     for (NSString *mode in info->modes)
     {
+        CFRunLoopSourceContext ctx = {
+            .version = 0,
+            .info = info,
+            .perform = &__NSThreadInfoPerformer,
+        };
+        info->source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx);
         CFRunLoopAddSource(rl, info->source, (CFStringRef)mode);
+        CFRelease(info->source);
+        CFRunLoopSourceSignal(info->source);
     }
-    CFRunLoopSourceSignal(info->source);
     CFRunLoopWakeUp(rl);
 }
 
@@ -507,19 +481,19 @@ static void __NSThreadInfoPerformer(void *info)
 
 - (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];
 }
 
 + (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];   
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];   
 }
 
 static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL waitUntilDone, NSArray *modes)
 {
     if ([NSThread currentThread] == thr && waitUntilDone)
     {
-        ((void (*)(id, SEL, id))objc_msgSend)(self, aSelector, arg);
+        objc_msgSend(self, aSelector, arg);
         return;
     }
     BOOL signalled = NO;
@@ -541,9 +515,7 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
     if (waitUntilDone)
     {
         [info->waiter lock];
-        // -wait may return without a signal, and signalled lives in this frame: leaving before
-        // the performer sets it would let the performer write into a dead stack slot
-        while (!signalled)
+        if (!signalled)
         {
             [info->waiter wait];
         }
@@ -564,7 +536,7 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
 
 - (void)performSelector:(SEL)aSelector onThread:(NSThread *)thr withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
+    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:@[(id)kCFRunLoopCommonModes]];
 }
 
 - (void)performSelectorInBackground:(SEL)aSelector withObject:(id)arg

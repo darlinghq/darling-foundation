@@ -33,9 +33,7 @@ typedef enum {
     id _target;
     SEL _selector;
     id _argument;
-#if __BLOCKS__
     void (^_block)(void);
-#endif /* __BLOCKS__ */
 #ifdef DARLING
     // for Cocotron additions (see below)
     NSMutableDictionary *_sharedObjects;
@@ -46,11 +44,8 @@ typedef enum {
 
 @property NSQualityOfService qualityOfService;
 
-@property (class, readonly, retain) NSThread *currentThread;
++ (NSThread *)currentThread;
 + (void)detachNewThreadSelector:(SEL)selector toTarget:(id)target withObject:(id)argument;
-#if __BLOCKS__
-+ (void)detachNewThreadWithBlock:(void (^)(void))block API_AVAILABLE(macos(10.12), ios(10.0));
-#endif /* __BLOCKS__ */
 + (BOOL)isMultiThreaded;
 + (void)sleepUntilDate:(NSDate *)date;
 + (void)sleepForTimeInterval:(NSTimeInterval)ti;
@@ -59,21 +54,19 @@ typedef enum {
 + (BOOL)setThreadPriority:(double)p;
 + (NSArray *)callStackReturnAddresses;
 + (NSArray *)callStackSymbols;
-@property (class, readonly) BOOL isMainThread;
-@property (class, readonly, retain) NSThread *mainThread;
++ (BOOL)isMainThread;
++ (NSThread *)mainThread;
 - (id)init;
 - (id)initWithTarget:(id)target selector:(SEL)selector object:(id)argument;
-#if __BLOCKS__
-- (instancetype)initWithBlock:(void (^)(void))block API_AVAILABLE(macos(10.12), ios(10.0));
-#endif /* __BLOCKS__ */
-@property (readonly, retain) NSMutableDictionary *threadDictionary;
+- (instancetype)initWithBlock:(void (^)(void))block;
+- (NSMutableDictionary *)threadDictionary;
 - (double)threadPriority;
 - (void)setThreadPriority:(double)p;
 - (void)setName:(NSString *)n;
 - (NSString *)name;
 - (NSUInteger)stackSize;
 - (void)setStackSize:(NSUInteger)s;
-@property (readonly) BOOL isMainThread;
+- (BOOL)isMainThread;
 - (BOOL)isExecuting;
 - (BOOL)isFinished;
 - (BOOL)isCancelled;

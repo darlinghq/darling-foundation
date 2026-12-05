@@ -23,7 +23,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 
 @class NSURLRequestInternal;
 
-@interface NSURLRequest : NSObject <NSSecureCoding, NSCopying, NSMutableCopying>
+@interface NSURLRequest : NSObject <NSCoding, NSCopying, NSMutableCopying>
 {
     NSURLRequestInternal *_internal;
 }
@@ -37,9 +37,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 - (NSTimeInterval)timeoutInterval;
 - (NSURL *)mainDocumentURL;
 - (NSURLRequestNetworkServiceType)networkServiceType;
-@property (readonly) BOOL allowsCellularAccess;
-@property (readonly) BOOL allowsExpensiveNetworkAccess;
-@property (readonly) BOOL allowsConstrainedNetworkAccess;
+- (BOOL)allowsCellularAccess;
 
 @end
 
@@ -50,9 +48,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 - (void)setTimeoutInterval:(NSTimeInterval)seconds;
 - (void)setMainDocumentURL:(NSURL *)URL;
 - (void)setNetworkServiceType:(NSURLRequestNetworkServiceType)networkServiceType;
-@property BOOL allowsCellularAccess;
-@property BOOL allowsExpensiveNetworkAccess;
-@property BOOL allowsConstrainedNetworkAccess;
+- (void)setAllowsCellularAccess:(BOOL)allow;
 
 @end
 

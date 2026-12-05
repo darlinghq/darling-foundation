@@ -1,169 +1,103 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSString.h>
 
-@class NSNumber, NSData, NSDictionary, NSCharacterSet;
-
-typedef NSString * NSURLResourceKey;
+@class NSNumber, NSData, NSDictionary;
 
 FOUNDATION_EXPORT NSString * const NSURLFileScheme;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLKeysOfUnsetValuesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLocalizedNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsRegularFileKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsDirectoryKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsSymbolicLinkKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsVolumeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsPackageKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsSystemImmutableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsUserImmutableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsHiddenKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLHasHiddenExtensionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLCreationDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLContentAccessDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLContentModificationDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLAttributeModificationDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLinkCountKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLParentDirectoryURLKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeURLKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLTypeIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLContentTypeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLocalizedTypeDescriptionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLabelNumberKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLabelColorKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLLocalizedLabelKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLEffectiveIconKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLCustomIconKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileResourceIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLPreferredIOBlockSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsReadableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsWritableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsExecutableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileSecurityKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsExcludedFromBackupKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLPathKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsMountTriggerKey;
-typedef NSString * NSURLFileResourceType;
+FOUNDATION_EXPORT NSString * const NSURLKeysOfUnsetValuesKey;
+FOUNDATION_EXPORT NSString * const NSURLNameKey;
+FOUNDATION_EXPORT NSString * const NSURLLocalizedNameKey;
+FOUNDATION_EXPORT NSString * const NSURLIsRegularFileKey;
+FOUNDATION_EXPORT NSString * const NSURLIsDirectoryKey;
+FOUNDATION_EXPORT NSString * const NSURLIsSymbolicLinkKey;
+FOUNDATION_EXPORT NSString * const NSURLIsVolumeKey;
+FOUNDATION_EXPORT NSString * const NSURLIsPackageKey;
+FOUNDATION_EXPORT NSString * const NSURLIsSystemImmutableKey;
+FOUNDATION_EXPORT NSString * const NSURLIsUserImmutableKey;
+FOUNDATION_EXPORT NSString * const NSURLIsHiddenKey;
+FOUNDATION_EXPORT NSString * const NSURLHasHiddenExtensionKey;
+FOUNDATION_EXPORT NSString * const NSURLCreationDateKey;
+FOUNDATION_EXPORT NSString * const NSURLContentAccessDateKey;
+FOUNDATION_EXPORT NSString * const NSURLContentModificationDateKey;
+FOUNDATION_EXPORT NSString * const NSURLAttributeModificationDateKey;
+FOUNDATION_EXPORT NSString * const NSURLLinkCountKey;
+FOUNDATION_EXPORT NSString * const NSURLParentDirectoryURLKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeURLKey;
+FOUNDATION_EXPORT NSString * const NSURLTypeIdentifierKey;
+FOUNDATION_EXPORT NSString * const NSURLLocalizedTypeDescriptionKey;
+FOUNDATION_EXPORT NSString * const NSURLLabelNumberKey;
+FOUNDATION_EXPORT NSString * const NSURLLabelColorKey;
+FOUNDATION_EXPORT NSString * const NSURLLocalizedLabelKey;
+FOUNDATION_EXPORT NSString * const NSURLEffectiveIconKey;
+FOUNDATION_EXPORT NSString * const NSURLCustomIconKey;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceIdentifierKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIdentifierKey;
+FOUNDATION_EXPORT NSString * const NSURLPreferredIOBlockSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLIsReadableKey;
+FOUNDATION_EXPORT NSString * const NSURLIsWritableKey;
+FOUNDATION_EXPORT NSString * const NSURLIsExecutableKey;
+FOUNDATION_EXPORT NSString * const NSURLFileSecurityKey;
+FOUNDATION_EXPORT NSString * const NSURLIsExcludedFromBackupKey;
+FOUNDATION_EXPORT NSString * const NSURLPathKey;
+FOUNDATION_EXPORT NSString * const NSURLIsMountTriggerKey;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeKey;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeNamedPipe;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeCharacterSpecial;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeDirectory;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeBlockSpecial;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeRegular;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeSymbolicLink;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeSocket;
+FOUNDATION_EXPORT NSString * const NSURLFileResourceTypeUnknown;
+FOUNDATION_EXPORT NSString * const NSURLFileSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLFileAllocatedSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLTotalFileSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLTotalFileAllocatedSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLIsAliasFileKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeLocalizedFormatDescriptionKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeTotalCapacityKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeAvailableCapacityKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeResourceCountKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsPersistentIDsKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsSymbolicLinksKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsHardLinksKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsJournalingKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsJournalingKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsSparseFilesKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsZeroRunsKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsCaseSensitiveNamesKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsCasePreservedNamesKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsRootDirectoryDatesKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsVolumeSizesKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsRenamingKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsAdvisoryFileLockingKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeSupportsExtendedSecurityKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsBrowsableKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeMaximumFileSizeKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsEjectableKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsRemovableKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsInternalKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsAutomountedKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsLocalKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeIsReadOnlyKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeCreationDateKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeURLForRemountingKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeUUIDStringKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeNameKey;
+FOUNDATION_EXPORT NSString * const NSURLVolumeLocalizedNameKey;
+FOUNDATION_EXPORT NSString * const NSURLIsUbiquitousItemKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemHasUnresolvedConflictsKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemIsDownloadedKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemIsDownloadingKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemIsUploadedKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemIsUploadingKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemPercentDownloadedKey;
+FOUNDATION_EXPORT NSString * const NSURLUbiquitousItemPercentUploadedKey;
 
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileResourceTypeKey;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeNamedPipe;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeCharacterSpecial;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeDirectory;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeBlockSpecial;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeRegular;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeSymbolicLink;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeSocket;
-FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeUnknown;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileAllocatedSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLTotalFileSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLTotalFileAllocatedSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsAliasFileKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeLocalizedFormatDescriptionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeTotalCapacityKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeAvailableCapacityKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeResourceCountKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsPersistentIDsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsSymbolicLinksKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsHardLinksKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsJournalingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsJournalingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsSparseFilesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsZeroRunsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsCaseSensitiveNamesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsCasePreservedNamesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsRootDirectoryDatesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsVolumeSizesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsRenamingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsAdvisoryFileLockingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsExtendedSecurityKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsCompressionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsFileCloningKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsSwapRenamingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsExclusiveRenamingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsImmutableFilesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsAccessPermissionsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSupportsFileProtectionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsBrowsableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeMaximumFileSizeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsEjectableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsRemovableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsInternalKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsAutomountedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsLocalKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsReadOnlyKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeCreationDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeURLForRemountingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeUUIDStringKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeLocalizedNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsUbiquitousItemKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemHasUnresolvedConflictsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsDownloadedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsDownloadingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsUploadedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsUploadingKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemPercentDownloadedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemPercentUploadedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLAddedToDirectoryDateKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLTagNamesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLCanonicalPathKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLGenerationIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLDocumentIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLQuarantinePropertiesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsApplicationKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLApplicationIsScriptableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsPurgeableKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLIsSparseKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLMayHaveExtendedAttributesKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLMayShareFileContentKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLDirectoryEntryCountKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileContentIdentifierKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLFileProtectionKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLThumbnailDictionaryKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLThumbnailKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsEncryptedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeIsRootFileSystemKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeAvailableCapacityForImportantUsageKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeAvailableCapacityForOpportunisticUsageKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeTypeNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeSubtypeKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLVolumeMountFromLocationKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemDownloadingStatusKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemDownloadingErrorKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemUploadingErrorKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemDownloadRequestedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemContainerDisplayNameKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsSharedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsExcludedFromSyncKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemIsSyncPausedKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousItemSupportedSyncControlsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousSharedItemCurrentUserRoleKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousSharedItemCurrentUserPermissionsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousSharedItemOwnerNameComponentsKey;
-FOUNDATION_EXPORT NSURLResourceKey const NSURLUbiquitousSharedItemMostRecentEditorNameComponentsKey;
-
+typedef NSString * NSURLResourceKey;
 typedef NSString* NSURLUbiquitousItemDownloadingStatus;
 
 FOUNDATION_EXPORT NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusNotDownloaded;
-FOUNDATION_EXPORT NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusDownloaded;
-FOUNDATION_EXPORT NSURLUbiquitousItemDownloadingStatus const NSURLUbiquitousItemDownloadingStatusCurrent;
-
-// The keys of the NSURLThumbnailDictionaryKey resource value, a dictionary of thumbnail images.
-typedef NSString * NSURLThumbnailDictionaryItem;
-
-FOUNDATION_EXPORT NSURLThumbnailDictionaryItem const NSThumbnail1024x1024SizeKey API_AVAILABLE(macos(10.10), ios(8.0), watchos(2.0), tvos(9.0));
-
-typedef NSString * NSURLUbiquitousSharedItemRole;
-
-FOUNDATION_EXPORT NSURLUbiquitousSharedItemRole const NSURLUbiquitousSharedItemRoleOwner;
-FOUNDATION_EXPORT NSURLUbiquitousSharedItemRole const NSURLUbiquitousSharedItemRoleParticipant;
-
-typedef NSString * NSURLUbiquitousSharedItemPermissions;
-
-FOUNDATION_EXPORT NSURLUbiquitousSharedItemPermissions const NSURLUbiquitousSharedItemPermissionsReadOnly;
-FOUNDATION_EXPORT NSURLUbiquitousSharedItemPermissions const NSURLUbiquitousSharedItemPermissionsReadWrite;
 
 typedef NS_OPTIONS(NSUInteger, NSURLBookmarkCreationOptions) {
     NSURLBookmarkCreationPreferFileIDResolution           = ( 1UL << 8 ),
@@ -188,30 +122,20 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
     void *_reserved;
 }
 
-+ (instancetype)fileURLWithPath:(NSString *)path isDirectory:(BOOL) isDir;
-+ (instancetype)fileURLWithPath:(NSString *)path;
-+ (instancetype)fileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL;
-+ (instancetype)fileURLWithPath:(NSString *)path relativeToURL:(NSURL *)baseURL;
-+ (instancetype)fileURLWithFileSystemRepresentation:(const char *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL;
-+ (instancetype)URLWithString:(NSString *)URLString;
-+ (instancetype)URLWithString:(NSString *)URLString relativeToURL:(NSURL *)baseURL;
-+ (instancetype)URLByResolvingBookmarkData:(NSData *)bookmarkData options:(NSURLBookmarkResolutionOptions)options relativeToURL:(NSURL *)relativeURL bookmarkDataIsStale:(BOOL *)isStale error:(NSError **)error;
++ (id)fileURLWithPath:(NSString *)path isDirectory:(BOOL) isDir;
++ (id)fileURLWithPath:(NSString *)path;
++ (id)fileURLWithFileSystemRepresentation:(const char *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL;
++ (id)URLWithString:(NSString *)URLString;
++ (id)URLWithString:(NSString *)URLString relativeToURL:(NSURL *)baseURL;
++ (id)URLByResolvingBookmarkData:(NSData *)bookmarkData options:(NSURLBookmarkResolutionOptions)options relativeToURL:(NSURL *)relativeURL bookmarkDataIsStale:(BOOL *)isStale error:(NSError **)error;
 + (NSDictionary *)resourceValuesForKeys:(NSArray *)keys fromBookmarkData:(NSData *)bookmarkData;
 + (BOOL)writeBookmarkData:(NSData *)bookmarkData toURL:(NSURL *)bookmarkFileURL options:(NSURLBookmarkFileCreationOptions)options error:(NSError **)error;
 + (NSData *)bookmarkDataWithContentsOfURL:(NSURL *)bookmarkFileURL error:(NSError **)error;
-+ (id)URLByResolvingAliasFileAtURL:(NSURL *)url options:(NSURLBookmarkResolutionOptions)options error:(NSError **)error;
-+ (instancetype)URLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
-+ (id)absoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
-- (instancetype)initWithScheme:(NSString *)scheme host:(NSString *)host path:(NSString *)path;
-- (instancetype)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir;
-- (instancetype)initFileURLWithPath:(NSString *)path;
-- (instancetype)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL;
-- (instancetype)initFileURLWithPath:(NSString *)path relativeToURL:(NSURL *)baseURL;
-- (instancetype)initWithString:(NSString *)URLString;
-- (instancetype)initWithString:(NSString *)URLString relativeToURL:(NSURL *)baseURL;
-- (instancetype)initWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
-- (instancetype)initAbsoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
-@property (readonly, copy) NSData *dataRepresentation;
+- (id)initWithScheme:(NSString *)scheme host:(NSString *)host path:(NSString *)path;
+- (id)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir;
+- (id)initFileURLWithPath:(NSString *)path;
+- (id)initWithString:(NSString *)URLString;
+- (id)initWithString:(NSString *)URLString relativeToURL:(NSURL *)baseURL;
 - (NSString *)absoluteString;
 - (NSString *)relativeString;
 - (NSURL *)baseURL;
@@ -229,8 +153,7 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (NSString *)relativePath;
 - (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength;
 - (const char *)fileSystemRepresentation NS_RETURNS_INNER_POINTER;
-@property (readonly, getter=isFileURL) BOOL fileURL;
-@property (readonly) BOOL hasDirectoryPath;
+- (BOOL)isFileURL;
 - (NSURL *)standardizedURL;
 - (BOOL)checkResourceIsReachableAndReturnError:(NSError **)error;
 - (BOOL)isFileReferenceURL;
@@ -240,14 +163,8 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (NSDictionary *)resourceValuesForKeys:(NSArray *)keys error:(NSError **)error;
 - (BOOL)setResourceValue:(id)value forKey:(NSString *)key error:(NSError **)error;
 - (BOOL)setResourceValues:(NSDictionary *)keyedValues error:(NSError **)error;
-- (void)removeCachedResourceValueForKey:(NSURLResourceKey)key;
-- (void)removeAllCachedResourceValues;
-- (void)setTemporaryResourceValue:(id)value forKey:(NSURLResourceKey)key;
-- (BOOL)checkPromisedItemIsReachableAndReturnError:(NSError **)error;
-- (BOOL)getPromisedItemResourceValue:(out id *)value forKey:(NSURLResourceKey)key error:(out NSError **)error;
-- (NSDictionary *)promisedItemResourceValuesForKeys:(NSArray *)keys error:(NSError **)error;
 - (NSData *)bookmarkDataWithOptions:(NSURLBookmarkCreationOptions)options includingResourceValuesForKeys:(NSArray *)keys relativeToURL:(NSURL *)relativeURL error:(NSError **)error;
-- (instancetype)initByResolvingBookmarkData:(NSData *)bookmarkData options:(NSURLBookmarkResolutionOptions)options relativeToURL:(NSURL *)relativeURL bookmarkDataIsStale:(BOOL *)isStale error:(NSError **)error;
+- (id)initByResolvingBookmarkData:(NSData *)bookmarkData options:(NSURLBookmarkResolutionOptions)options relativeToURL:(NSURL *)relativeURL bookmarkDataIsStale:(BOOL *)isStale error:(NSError **)error;
 - (BOOL)startAccessingSecurityScopedResource;
 - (void)stopAccessingSecurityScopedResource;
 
@@ -255,7 +172,6 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 
 @interface NSString (NSURLUtilities)
 
-- (NSString *)stringByAddingPercentEncodingWithAllowedCharacters:(NSCharacterSet *)allowedCharacters;
 - (NSString *)stringByRemovingPercentEncoding;
 - (NSString *)stringByAddingPercentEscapesUsingEncoding:(NSStringEncoding)enc;
 - (NSString *)stringByReplacingPercentEscapesUsingEncoding:(NSStringEncoding)enc;
@@ -278,25 +194,19 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 
 @end
 
-@interface NSFileSecurity : NSObject <NSCopying, NSSecureCoding>
+@interface NSFileSecurity : NSObject <NSCopying, NSCoding>
 
 @end
 
 @interface NSURLQueryItem : NSObject <NSSecureCoding, NSCopying> {
+@private
     NSString *_name;
     NSString *_value;
 }
 
-@property (readonly, copy) NSString * _Nonnull name;
-@property (readonly, copy) NSString * _Nullable value;
-+ (instancetype)queryItemWithName:(NSString * _Nonnull)name value:(NSString * _Nullable)value;
-- (instancetype)initWithName:(NSString * _Nonnull)name value:(NSString * _Nullable)value;
+- (instancetype)initWithName:(NSString *)name value:(NSString *)value;
++ (instancetype)queryItemWithName:(NSString *)name value:(NSString *)value;
+@property (readonly) NSString *name;
+@property (readonly) NSString *value;
 
 @end
-
-NS_ASSUME_NONNULL_BEGIN
-@interface NSURL (NSURLEncodingInvalidCharacters)
-+ (nullable instancetype)URLWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
-- (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
-@end
-NS_ASSUME_NONNULL_END

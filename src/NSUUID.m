@@ -8,9 +8,7 @@
 #import <Foundation/NSUUID.h>
 
 #import <Foundation/NSCoder.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import "NSObjectInternal.h"
 #import "NSUUIDInternal.h"
 
@@ -86,7 +84,7 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
     }
 
     NSUInteger decodedLength;
-    const uint8_t *uuidBytes = [aDecoder decodeBytesForKey:NSUUIDBytesKey returnedLength:&decodedLength];
+    const char *uuidBytes = [aDecoder decodeBytesForKey:NSUUIDBytesKey returnedLength:&decodedLength];
     if (decodedLength == sizeof(uuid_t))
     {
         return [self initWithUUIDBytes:uuidBytes];

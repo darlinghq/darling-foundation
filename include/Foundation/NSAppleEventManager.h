@@ -1,8 +1,5 @@
 #ifndef NSAPPLEEVENTMANAGER_H
 #define NSAPPLEEVENTMANAGER_H
-#include <TargetConditionals.h>
-// Apple Events are macOS-only: iOS has no AE framework and no NSAppleEvent* classes.
-#if TARGET_OS_OSX
 #include "NSAppleEventDescriptor.h"
 
 typedef const struct __NSAppleEventManagerSuspension *NSAppleEventManagerSuspensionID;
@@ -17,7 +14,7 @@ typedef const struct __NSAppleEventManagerSuspension *NSAppleEventManagerSuspens
 
 - (OSErr)dispatchRawAppleEvent:(const AppleEvent *)theAppleEvent
                   withRawReply:(AppleEvent *)theReply
-                 handlerRefCon:(UInt32)handlerRefcon;
+                 handlerRefCon:(SRefCon)handlerRefCon;
 - (void)removeEventHandlerForEventClass:(AEEventClass)eventClass
                              andEventID:(AEEventID)eventID;
 - (NSAppleEventDescriptor *)replyAppleEventForSuspensionID:(NSAppleEventManagerSuspensionID)suspensionID;
@@ -31,5 +28,4 @@ typedef const struct __NSAppleEventManagerSuspension *NSAppleEventManagerSuspens
 
 @end
 
-#endif /* TARGET_OS_OSX */
 #endif

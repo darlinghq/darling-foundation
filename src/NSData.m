@@ -5,8 +5,6 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
-#import <Foundation/FoundationErrors.h>
-#include "CFOnce.h"
 #import <Foundation/NSData.h>
 #import <Foundation/NSData_Private.h>
 
@@ -26,39 +24,24 @@
 #import "NSRangeCheck.h"
 #import "_NSFileIO.h"
 #import <objc/runtime.h>
-#import <compression.h>
-#import <limits.h>
-#import <stdint.h>
 #import <stdlib.h>
-#import <string.h>
 #import <sys/mman.h>
 
-#if __BLOCKS__
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorVM = ^(void *bytes, NSUInteger length) {
     // TODO
 };
+
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorUnmap = ^(void *bytes, NSUInteger length) {
     munmap(bytes, length);
 };
+
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorFree = ^(void *bytes, NSUInteger length) {
     free(bytes);
 };
+
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorNone = ^(void *bytes, NSUInteger length) {
     // do nothing
 };
-#else
-// Without Blocks (Mac OS X 10.5) a deallocator is a function: the public NSDataDeallocator constants are post-10.5, but
-// the same ways of releasing the bytes are used inside
-typedef void (*NSDataDeallocator)(void *bytes, NSUInteger length);
-static void NSDataDeallocatorVMFunction(void *bytes, NSUInteger length) { }
-static void NSDataDeallocatorUnmapFunction(void *bytes, NSUInteger length) { munmap(bytes, length); }
-static void NSDataDeallocatorFreeFunction(void *bytes, NSUInteger length) { free(bytes); }
-static void NSDataDeallocatorNoneFunction(void *bytes, NSUInteger length) { }
-static const NSDataDeallocator NSDataDeallocatorVM = NSDataDeallocatorVMFunction;
-static const NSDataDeallocator NSDataDeallocatorUnmap = NSDataDeallocatorUnmapFunction;
-static const NSDataDeallocator NSDataDeallocatorFree = NSDataDeallocatorFreeFunction;
-static const NSDataDeallocator NSDataDeallocatorNone = NSDataDeallocatorNoneFunction;
-#endif /* __BLOCKS__ */
 
 @interface NSData (NSData)
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator;
@@ -220,11 +203,7 @@ SINGLETON_RR()
         _bytes = bytes;
         if (deallocator != nil)
         {
-#if __BLOCKS__
             _u._deallocator = [deallocator retain];
-#else
-            _u._deallocator = deallocator;
-#endif
         }
         else
         {
@@ -245,9 +224,7 @@ SINGLETON_RR()
     if (!_isInline && _u._deallocator != nil && _bytes != NULL)
     {
         _u._deallocator(_bytes, _length);
-#if __BLOCKS__
         [_u._deallocator release];
-#endif
     }
     _bytes = NULL;
     [super dealloc];
@@ -255,16 +232,6 @@ SINGLETON_RR()
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return;
-    }
-
     if (!NSRangeCheckException(range, _length))
     {
         return;
@@ -363,18 +330,15 @@ SINGLETON_RR()
 {
     NSUInteger oldLength = [self length];
 
-    // The whole range has to lie inside the data, unlike the two-argument
-    // -replaceBytesInRange:withBytes: and -resetBytesInRange:, which extend it.
-    // Without this the tail length and the new length below wrap around.
-    if (!NSRangeCheckException(range, oldLength))
+    if (!NSRangeLengthCheckException(range, oldLength))
     {
         return;
     }
 
     if ((oldLength - range.length) + bufferLength < bufferLength)
     {
-        [NSException raise:NSRangeException format:@"range {%lu,%lu} and buffer length %lu causes overflow",
-                     (unsigned long)range.location, (unsigned long)range.length, (unsigned long)bufferLength];
+        [NSException raise:NSRangeException format:@"range {%d,%d} and buffer length %d causes overflow",
+                     range.location, range.length, bufferLength];
         return;
     }
 
@@ -558,7 +522,7 @@ OBJC_PROTOCOL_IMPL_POP
     NSUInteger newLength = extraLength + [self length];
     if (newLength < extraLength)
     {
-        [NSException raise:NSRangeException format:@"Increasing length of data %p by %lu causes overflow", self, (unsigned long)extraLength];
+        [NSException raise:NSRangeException format:@"Increasing length of data %p by %d causes overflow", self, extraLength];
         return;
     }
 
@@ -626,16 +590,6 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return;
-    }
-
     if (!NSRangeCheckException(range, [self length]))
     {
         return;
@@ -682,16 +636,6 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSData *)subdataWithRange:(NSRange)range
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return [NSData data];
-    }
-
     if (!NSRangeCheckException(range, [self length]))
     {
         return nil;
@@ -760,12 +704,12 @@ OBJC_PROTOCOL_IMPL_POP
 
     if (NSMaxRange(searchRange) > length)
     {
-        [NSException raise:NSRangeException format:@"Search range {%lu, %lu} out of bounds of length %lu", (unsigned long)searchRange.location, (unsigned long)searchRange.length, (unsigned long)length];
+        [NSException raise:NSRangeException format:@"Search range {%d, %d} out of bounds of length %d", searchRange.location, searchRange.length, length];
         return NSMakeRange(NSNotFound, 0);
     }
     else if (length < needleLength)
     {
-        [NSException raise:NSRangeException format:@"Search data length %lu is greater than data length %lu", (unsigned long)needleLength, (unsigned long)length];
+        [NSException raise:NSRangeException format:@"Search data length %d is greater than data length %d", needleLength, length];
         return NSMakeRange(NSNotFound, 0);
     }
 
@@ -810,13 +754,13 @@ OBJC_PROTOCOL_IMPL_POP
 
 + (id)allocWithZone:(NSZone *)zone
 {
-    static __CFOnceToken once;
+    static dispatch_once_t once;
     static __NSPlaceholderData *placeholder;
     if (self == [NSData self])
     {
-        CF_ONCE_BEGIN(once)
+        dispatch_once(&once, ^{
             placeholder = [__NSPlaceholderData allocWithZone:zone];
-        CF_ONCE_END(once);
+        });
         return placeholder;
     }
     else
@@ -837,8 +781,7 @@ OBJC_PROTOCOL_IMPL_POP
 
 + (id)dataWithBytesNoCopy:(void *)bytes length:(NSUInteger)length
 {
-    // The object owns the bytes and frees them, as -initWithBytesNoCopy:length: does.
-    return [[[self alloc] initWithBytes:bytes length:length copy:NO freeWhenDone:YES bytesAreVM:NO] autorelease];
+    return [[[self alloc] initWithBytes:bytes length:length copy:NO freeWhenDone:NO bytesAreVM:NO] autorelease];
 }
 
 + (id)dataWithBytesNoCopy:(void *)bytes length:(NSUInteger)length freeWhenDone:(BOOL)b
@@ -907,17 +850,6 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)initWithContentsOfFile:(NSString *)path options:(NSDataReadingOptions)readOptionsMask error:(NSError **)errorPtr
 {
-    if (path != nil && [path length] == 0)
-    {
-        // An empty path is an invalid file name, not an exception.
-        if (errorPtr != NULL)
-        {
-            *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError
-                                        userInfo:[NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ NSFilePathErrorKey } count:1]];
-        }
-        [self release];
-        return nil;
-    }
     return [self initWithContentsOfURL:[NSURL fileURLWithPath:path] options:readOptionsMask error:errorPtr];
 }
 
@@ -925,8 +857,16 @@ OBJC_PROTOCOL_IMPL_POP
 {
     if (url == nil)
     {
+        // Apple's Foundation returns nil with a "no such file" style error for a nil URL
+        // instead of raising; Xcode relies on that.
         [self release];
-        [NSException raise:NSInvalidArgumentException format:@"cannot create data from nil url"];
+        if (errorPtr != NULL)
+        {
+            *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain
+                                            code:NSFileReadInvalidFileNameError
+                                        userInfo:[NSDictionary dictionaryWithObject:@"The file name is invalid (nil URL)."
+                                                                             forKey:NSLocalizedDescriptionKey]];
+        }
         return nil;
     }
     if ([url isFileURL])
@@ -968,11 +908,17 @@ OBJC_PROTOCOL_IMPL_POP
         {
             if (isError && errorPtr)
             {
-                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSHTTPURLResponse localizedStringForStatusCode:statusCode], url } forKeys:(id[]){ NSLocalizedDescriptionKey, NSURLErrorKey } count:2]];
+                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                    NSLocalizedDescriptionKey:[NSHTTPURLResponse localizedStringForStatusCode:statusCode],
+                    NSURLErrorKey:url
+                }];
             }
             else if (errorPtr)
             {
-                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"connection either timed out or disconnected", url } forKeys:(id[]){ NSLocalizedDescriptionKey, NSURLErrorKey } count:2]];
+                *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                    NSLocalizedDescriptionKey:@"connection either timed out or disconnected",
+                    NSURLErrorKey:url
+                }];
             }
             [self release];
             return nil;
@@ -1076,7 +1022,8 @@ OBJC_PROTOCOL_IMPL_PUSH
     }
     else
     {
-        self = [self initWithData:[coder decodeDataObject]];
+        bytes = [coder decodeBytesWithReturnedLength:&length];
+        self = [self initWithBytes:bytes length:length];
     }
 
     return self;
@@ -1097,7 +1044,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     }
     else
     {
-        [aCoder encodeDataObject:self];
+        [aCoder encodeBytes:[self bytes] length:[self length]];
     }
 
 }
@@ -1137,22 +1084,18 @@ OBJC_PROTOCOL_IMPL_POP
     return YES;
 }
 
-#if __BLOCKS__
 - (void)enumerateByteRangesUsingBlock:(void (^)(const void *bytes, NSRange byteRange, BOOL *stop))block
 {
     BOOL stop = NO;
 
     block([self bytes], NSMakeRange(0, [self length]), &stop);
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (id)initWithBase64EncodedString:(NSString *)base64String options:(NSDataBase64DecodingOptions)options
 {
     return [self initWithBase64EncodedData:[base64String dataUsingEncoding:NSASCIIStringEncoding] options:options];
 }
 
-#if __BLOCKS__
 - (NSString *)base64EncodedStringWithOptions:(NSDataBase64EncodingOptions)options
 {
     return [[NSString alloc] initWithData:[self base64EncodedDataWithOptions:options] encoding:NSASCIIStringEncoding];
@@ -1172,7 +1115,6 @@ static uint8_t base64DecodeLookup[256] =
     xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx,
 };
 
-#if __BLOCKS__
 - (id)initWithBase64EncodedData:(NSData *)base64Data options:(NSDataBase64DecodingOptions)options
 {
     // Length calculation: Number of Base64 units rounding up times binary unit
@@ -1233,13 +1175,10 @@ static uint8_t base64DecodeLookup[256] =
     }
     return self;
 }
-#endif /* __BLOCKS__ */
-#endif /* __BLOCKS__ */
 #undef xx
 #undef EQ
 
 static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-#if __BLOCKS__
 - (NSData *)base64EncodedDataWithOptions:(NSDataBase64EncodingOptions)options
 {
     if (self.length < 1) return [NSData data]; // speed optimization
@@ -1305,17 +1244,14 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         }
     }];
     outpos += convert(j, acc_bytes, outBytes + outpos, lineLen, &outchars);
-    NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %lu bytes got %zu)", (unsigned long)outputData.length, outpos);
+    NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %u bytes got %zu)", outputData.length, outpos);
     return outputData;
 }
-#endif /* __BLOCKS__ */
-#endif /* __BLOCKS__ */
 
 + (id)_newZeroingDataWithBytes:(void const*)bytes length:(size_t)len {
      NSLog(@"Stub called: _newZeroingDataWithBytes: in NSData(NSData)");
 }
 
-#if __BLOCKS__
 - (dispatch_data_t)_createDispatchData
 {
     __block dispatch_data_t result = dispatch_data_empty;
@@ -1331,7 +1267,6 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
     return result;
 }
-#endif /* __BLOCKS__ */
 
 @end
 
@@ -1368,16 +1303,6 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return;
-    }
-
     if (!NSRangeCheckException(range, _range.length))
     {
         return;
@@ -1491,16 +1416,6 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)resetBytesInRange:(NSRange)range
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return;
-    }
-
     if (!NSRangeLengthCheckException(range, _length))
     {
         return;
@@ -1517,16 +1432,6 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)replaceBytesInRange:(NSRange)range withBytes:(const void *)buffer
 {
-    // QUIRK: a zero-length range is accepted wherever it starts, even past the
-    // end of the data; nothing is copied. Not documented. Evidence: black-box
-    // observation on macOS 10.14.4 and 26.7.3 (tier 2), probe
-    // nsmutabledata-range.m. Test: nsdata_range_exceptions (the
-    // "loc==len+1, length 0" cases).
-    if (range.length == 0)
-    {
-        return;
-    }
-
     if (!NSRangeLengthCheckException(range, _length))
     {
         return;
@@ -1546,7 +1451,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSUInteger newLength = _length + length;
     if (newLength < length)
     {
-        [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
+        [NSException raise:NSRangeException format:@"Extending length of data %p by %d overflows", self, length];
         return;
     }
 
@@ -1568,7 +1473,7 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSUInteger newLength = _length + length;
     if (newLength < length)
     {
-        [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
+        [NSException raise:NSRangeException format:@"Extending length of data %p by %d overflows", self, length];
         return;
     }
 
@@ -1579,14 +1484,14 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
     if (_capacity < newLength)
     {
-        void *ptr = realloc(_bytes, newLength);
+        _capacity = newLength;
+        void *ptr = realloc(_bytes, _capacity);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot appends bytes"];
             return;
         }
         _bytes = ptr;
-        _capacity = newLength;
     }
 
     memcpy((char *)_bytes + _length, buffer, length);
@@ -1604,17 +1509,18 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         return;
     }
 
+    _length = length;
+
     if (_capacity < length)
     {
-        void *ptr = realloc(_bytes, length);
+        _capacity = length;
+        void *ptr = realloc(_bytes, _capacity);
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot set length"];
             return;
         }
         _bytes = ptr;
-        _length = length;
-        _capacity = length;
 
         if (_bytesNotYetInitialized)
         {
@@ -1637,8 +1543,6 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         }
         _bytesNotYetInitialized = NO;
     }
-
-    _length = length;
 
     if (length < oldLength)
     {
@@ -1933,11 +1837,11 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
 
 + (id)data
 {
-    static __CFOnceToken once;
+    static dispatch_once_t once;
     static __NSZeroData *zeroData;
-    CF_ONCE_BEGIN(once)
+    dispatch_once(&once, ^{
         zeroData = [[__NSZeroData alloc] init];
-    CF_ONCE_END(once);
+    });
     return zeroData;
 }
 
@@ -1991,213 +1895,3 @@ SINGLETON_RR()
 }
 
 @end
-#if !defined(__ppc__) /* compression of data is Mac OS X 10.15 and later (libcompression) */
-
-// The documentation says only that the error describes why the operation failed. NSCocoaErrorDomain with code 5377
-// (NSCompressionFailedError in the Foundation headers is 5376, NSDecompressionFailedError 5377) is what macOS 26.7.3 gives
-// for every kind of failed decompression (garbage, truncated and empty input; the user info is empty). Compression
-// failures cannot be provoked on macOS: 5376 is the matching code of the header and the only guess left.
-static const NSInteger NSDataCompressionFailedCode = 5376;
-static const NSInteger NSDataDecompressionFailedCode = 5377;
-
-// An algorithm value outside the four cases raises NSInvalidArgumentException in both methods (observed on macOS
-// 26.7.3, probe data1.m of batch11b); the methods exist on macOS 10.15 and later only.
-static compression_algorithm NSDataBackendAlgorithm(NSDataCompressionAlgorithm algorithm)
-{
-    switch (algorithm)
-    {
-        case NSDataCompressionAlgorithmLZFSE: return COMPRESSION_LZFSE;
-        case NSDataCompressionAlgorithmLZ4:   return COMPRESSION_LZ4;
-        case NSDataCompressionAlgorithmLZMA:  return COMPRESSION_LZMA;
-        case NSDataCompressionAlgorithmZlib:  return COMPRESSION_ZLIB;
-    }
-    [NSException raise:NSInvalidArgumentException format:@"Unrecognized compression algorithm value: %ld", (long)algorithm];
-    return COMPRESSION_ZLIB;
-}
-
-// The largest buffer, in bytes, the backend can take: libcompression's Zlib functions pass their lengths to zlib as 32-bit
-// values, which wraps for larger buffers and yields truncated data that still looks successful.
-static size_t NSDataBackendLimit(compression_algorithm backend)
-{
-    return backend == COMPRESSION_ZLIB ? UINT_MAX : SIZE_MAX;
-}
-
-// On success *output is a malloc'ed buffer of *outputLength bytes that the caller owns.
-static BOOL NSDataEncode(const void *source, size_t sourceLength, compression_algorithm backend, uint8_t **output, size_t *outputLength)
-{
-    static const uint8_t none = 0;
-    size_t limit = NSDataBackendLimit(backend);
-    if (sourceLength > limit || sourceLength > SIZE_MAX / 2)
-    {
-        return NO;
-    }
-    // The codecs grow incompressible input by a few bytes per block; an eighth plus a constant is far more.
-    size_t capacity = sourceLength + sourceLength / 8 + 1024;
-    if (capacity > limit)
-    {
-        capacity = limit;
-    }
-    uint8_t *buffer = malloc(capacity);
-    if (buffer == NULL)
-    {
-        return NO;
-    }
-    size_t written = compression_encode_buffer(buffer, capacity, source != NULL ? source : &none, sourceLength, NULL, backend);
-    if (written == 0)
-    {
-        free(buffer);
-        return NO;
-    }
-    *output = buffer;
-    *outputLength = written;
-    return YES;
-}
-
-// QUIRK: compressing no bytes with LZ4 gives an empty stored block and the end tag (12 bytes), not the end tag alone that
-// compression_encode_buffer gives (observed on macOS 26.7.3, tier 2: probe data1.m of batch11b; both decode to nothing).
-// Test: tests/nsdata-compression.m, "empty LZ4".
-static const uint8_t NSDataEmptyLZ4Stream[12] = {'b', 'v', '4', '-', 0, 0, 0, 0, 'b', 'v', '4', '$'};
-
-// The buffer decoder returns 0 both for a corrupt stream and for a valid stream that holds no bytes. The encoder's
-// output for no bytes is a fixed stream per algorithm, so an input equal to it (or to the LZ4 form above) is the empty
-// case.
-static BOOL NSDataIsEncodedEmpty(const void *source, size_t sourceLength, compression_algorithm backend)
-{
-    if (backend == COMPRESSION_LZ4 && sourceLength == sizeof NSDataEmptyLZ4Stream && memcmp(NSDataEmptyLZ4Stream, source, sourceLength) == 0)
-    {
-        return YES;
-    }
-    uint8_t *empty = NULL;
-    size_t emptyLength = 0;
-    if (!NSDataEncode(NULL, 0, backend, &empty, &emptyLength))
-    {
-        return NO;
-    }
-    BOOL same = emptyLength == sourceLength && memcmp(empty, source, sourceLength) == 0;
-    free(empty);
-    return same;
-}
-
-// On success *output is NULL with *outputLength 0, or a malloc'ed buffer that the caller owns.
-static BOOL NSDataDecode(const void *source, size_t sourceLength, compression_algorithm backend, uint8_t **output, size_t *outputLength)
-{
-    *output = NULL;
-    *outputLength = 0;
-    // No input is not a stream: decompression fails, whatever the algorithm (observed on macOS 26.7.3).
-    if (sourceLength == 0)
-    {
-        return NO;
-    }
-    size_t limit = NSDataBackendLimit(backend);
-    if (sourceLength > limit || sourceLength > SIZE_MAX / 8)
-    {
-        return NO;
-    }
-    // A decoder says how much it wrote, not how much the stream holds. A result equal to the buffer size may be a cut-off
-    // output, so retry with twice the room. The growth stops at the backend's limit or when malloc fails.
-    size_t capacity = sourceLength * 4 + 1024;
-    if (capacity > limit)
-    {
-        capacity = limit;
-    }
-    for (;;)
-    {
-        uint8_t *buffer = malloc(capacity);
-        if (buffer == NULL)
-        {
-            return NO;
-        }
-        size_t written = compression_decode_buffer(buffer, capacity, source, sourceLength, NULL, backend);
-        if (written == 0)
-        {
-            free(buffer);
-            if (NSDataIsEncodedEmpty(source, sourceLength, backend))
-            {
-                return YES;
-            }
-            // LZMA gives 0 also when the output does not fit (see libcompression), so the room grows until the stream
-            // decodes, malloc fails or the buffer would take a quarter of the address space.
-            if (backend == COMPRESSION_LZMA && capacity < ((size_t)1 << (sizeof(size_t) * 8 - 2)) && capacity < limit)
-            {
-                capacity = capacity > limit / 2 ? limit : capacity * 2;
-                continue;
-            }
-            return NO;
-        }
-        if (written < capacity)
-        {
-            *output = buffer;
-            *outputLength = written;
-            return YES;
-        }
-        free(buffer);
-        if (capacity >= limit)
-        {
-            return NO;
-        }
-        capacity = capacity > limit / 2 ? limit : capacity * 2;
-    }
-}
-
-// Takes ownership of bytes. The result is an immutable NSData whatever the receiver is (observed on macOS 26.7.3: an
-// NSMutableData receiver gives a plain NSData).
-static id NSDataResult(NSData *receiver, uint8_t *bytes, size_t length)
-{
-    if (length == 0)
-    {
-        free(bytes);
-        return [NSData data];
-    }
-    void *fitted = realloc(bytes, length);
-    return [NSData dataWithBytesNoCopy:fitted != NULL ? fitted : bytes length:length freeWhenDone:YES];
-}
-
-static void NSDataReportFailure(NSError **error, NSInteger code)
-{
-    if (error != NULL)
-    {
-        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:nil];
-    }
-}
-
-@implementation NSData (NSDataCompression)
-
-- (instancetype)compressedDataUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error
-{
-    compression_algorithm backend = NSDataBackendAlgorithm(algorithm);
-    uint8_t *output;
-    size_t outputLength;
-    if (backend == COMPRESSION_LZ4 && [self length] == 0)
-    {
-        output = malloc(sizeof NSDataEmptyLZ4Stream);
-        if (output == NULL)
-        {
-            NSDataReportFailure(error, NSDataCompressionFailedCode);
-            return nil;
-        }
-        memcpy(output, NSDataEmptyLZ4Stream, sizeof NSDataEmptyLZ4Stream);
-        return NSDataResult(self, output, sizeof NSDataEmptyLZ4Stream);
-    }
-    if (!NSDataEncode([self bytes], [self length], backend, &output, &outputLength))
-    {
-        NSDataReportFailure(error, NSDataCompressionFailedCode);
-        return nil;
-    }
-    return NSDataResult(self, output, outputLength);
-}
-
-- (instancetype)decompressedDataUsingAlgorithm:(NSDataCompressionAlgorithm)algorithm error:(NSError **)error
-{
-    compression_algorithm backend = NSDataBackendAlgorithm(algorithm);
-    uint8_t *output;
-    size_t outputLength;
-    if (!NSDataDecode([self bytes], [self length], backend, &output, &outputLength))
-    {
-        NSDataReportFailure(error, NSDataDecompressionFailedCode);
-        return nil;
-    }
-    return NSDataResult(self, output, outputLength);
-}
-
-@end
-#endif /* !__ppc__ */

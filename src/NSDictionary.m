@@ -6,11 +6,6 @@
 //
 
 #import <Foundation/NSDictionary.h>
-#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
-#define NSXPCCoderClass() Nil
-#else
-#define NSXPCCoderClass() [NSXPCCoder class]
-#endif
 
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
@@ -55,16 +50,6 @@
         CFDictionaryRef plist = (CFDictionaryRef)CFPropertyListCreateWithData(kCFAllocatorDefault, data, immutable ? kCFPropertyListImmutable : kCFPropertyListMutableContainers, NULL, NULL);
         CFRelease(data);
         id dict = nil;
-        // A file whose root is not a dictionary is not a representation of one: nil, as for an unreadable file
-        if (plist != NULL && CFGetTypeID(plist) != CFDictionaryGetTypeID())
-        {
-            CFRelease(plist);
-            return nil;
-        }
-        if (plist == NULL)
-        {
-            return nil;
-        }
         if (immutable)
         {
             dict = [[NSDictionary alloc] initWithDictionary:(NSDictionary *)plist];
@@ -90,7 +75,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     id *keys = NULL;
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: NSXPCCoderClass()])
+        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: [NSXPCCoder class]])
         {
             NSArray *objectArray = [coder _decodeArrayOfObjectsForKey:NS_objects];
             NSArray *keyArray = [coder _decodeArrayOfObjectsForKey:NS_keys];
@@ -144,8 +129,8 @@ OBJC_PROTOCOL_IMPL_PUSH
                     }
                 }
 
-                key = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.key.%lu", (unsigned long)index]];
-                object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)index]];
+                key = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.key.%d", index]];
+                object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%d", index]];
                 // NS.key.# and NS.object.# being nil signify the end of the list
                 if (key != nil && object == nil)
                 {
@@ -213,7 +198,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSUInteger count = [self count];
     if ([aCoder allowsKeyedCoding])
     {
-        if ([aCoder isKindOfClass: [NSKeyedArchiver class]] || [aCoder isKindOfClass: NSXPCCoderClass()])
+        if ([aCoder isKindOfClass: [NSKeyedArchiver class]] || [aCoder isKindOfClass: [NSXPCCoder class]])
         {
             id *objects = malloc(count * sizeof(id));
             id *keys = malloc(count * sizeof(id));
@@ -241,8 +226,8 @@ OBJC_PROTOCOL_IMPL_PUSH
             NSUInteger idx = 0;
             for (id key in self)
             {
-                [aCoder encodeObject:key forKey:[NSString stringWithFormat:@"NS.key.%lu", (unsigned long)idx]];
-                [aCoder encodeObject:[self objectForKey:key] forKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)idx]];
+                [aCoder encodeObject:key forKey:[NSString stringWithFormat:@"NS.key.%d", idx]];
+                [aCoder encodeObject:[self objectForKey:key] forKey:[NSString stringWithFormat:@"NS.object.%d", idx]];
             }
         }
     }
@@ -278,22 +263,6 @@ OBJC_PROTOCOL_IMPL_POP
     NSString *desc = [description copy];
     [description release];
     return [desc autorelease];
-}
-
-// Subclasses, such as the class of dictionary literals, are archived as
-// NSDictionary (observed on macOS 26.7.3), as NSArray's are archived as NSArray.
-- (Class)classForCoder
-{
-    return [NSDictionary self];
-}
-
-@end
-
-@implementation NSMutableDictionary (NSDictionary)
-
-- (Class)classForCoder
-{
-    return [NSMutableDictionary self];
 }
 
 @end
@@ -411,48 +380,6 @@ OBJC_PROTOCOL_IMPL_POP
         return [super replacementObjectForPortCoder: portCoder];
     }
     return self;
-}
-
-@end
-
-// The private messages CoreFoundation sends an NSDictionary that is not one of its own (see
-// CF_OBJC_FUNCDISPATCHV in CFDictionary.c), such as Swift's bridged dictionaries: CF functions
-// called on those, CFDictionaryGetValueIfPresent for one, would otherwise raise.
-@implementation NSDictionary (NSCFDictionaryDispatch)
-
-- (BOOL)__getValue:(id *)value forKey:(id)key
-{
-    id object = [self objectForKey:key];
-    if (object != nil && value != NULL) *value = object;
-    return object != nil;
-}
-
-- (BOOL)containsKey:(id)key
-{
-    return [self objectForKey:key] != nil;
-}
-
-- (NSUInteger)countForKey:(id)key
-{
-    return [self objectForKey:key] != nil ? 1 : 0;
-}
-
-- (void)__apply:(void (*)(const void *, const void *, void *))applier context:(void *)context
-{
-    for (id key in [self allKeys]) {
-        applier(key, [self objectForKey:key], context);
-    }
-}
-
-@end
-
-@implementation NSMutableDictionary (NSCFDictionaryDispatch)
-
-- (void)__addObject:(id)object forKey:(id)key
-{
-    if ([self objectForKey:key] == nil) {
-        [self setObject:object forKey:key];
-    }
 }
 
 @end

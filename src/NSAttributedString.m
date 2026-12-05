@@ -6,30 +6,15 @@
 //
 
 #import <Foundation/NSAttributedString.h>
-#import <Foundation/NSNull.h>
-#include "CFOnce.h"
 #import "NSAttributedStringInternal.h"
 #import "NSStringInternal.h"
-#import "CFInternal.h"
-#import <Foundation/NSLocale.h>
-#import <Foundation/NSValue.h>
 #import <Foundation/NSPortCoder.h>
-#if !DARLING_NO_LIBDISPATCH
-#import <dispatch/dispatch.h>
-#endif
-#import <Foundation/NSArray.h>
-#import <Foundation/NSCoder.h>
-#import <Foundation/NSArchiver.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSCoder.h>
+#import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/NSSet.h>
-#import <Foundation/NSURL.h>
-#import <objc/runtime.h>
-
-// The keys are stored in archives and AttributedString encodings, so they must match macOS.
-// Sources: swift-foundation's LanguageIdentifierAttribute.name; OpenSwiftUI's non-Darwin shim.
-NSAttributedStringKey const NSInlinePresentationIntentAttributeName = @"NSInlinePresentationIntent";
-NSAttributedStringKey const NSLanguageIdentifierAttributeName = @"NSLanguage";
+#import <Foundation/NSError.h>
+#import <dispatch/dispatch.h>
 
 @implementation NSAttributedString
 
@@ -87,13 +72,30 @@ OBJC_PROTOCOL_IMPL_POP
     return [self initWithString:str attributes:[NSDictionary dictionary]];
 }
 
+// Instances of NSAttributedString and NSMutableAttributedString are created by
+// the placeholder, which has its own initializers. These are reached only by
+// subclasses, which are given the same CoreFoundation backed storage.
+- (id)initWithString:(NSString *)str attributes:(NSDictionary *)attrs
+{
+    Class storageClass = [self isKindOfClass:[NSMutableAttributedString class]] ? [NSMutableAttributedString class] : [NSAttributedString class];
+    [self release];
+    return [[storageClass alloc] initWithString:str attributes:attrs];
+}
+
+- (id)initWithAttributedString:(NSAttributedString *)attrStr
+{
+    Class storageClass = [self isKindOfClass:[NSMutableAttributedString class]] ? [NSMutableAttributedString class] : [NSAttributedString class];
+    [self release];
+    return [[storageClass alloc] initWithAttributedString:attrStr];
+}
+
 - (NSAttributedString *)attributedSubstringFromRange:(NSRange)range
 {
     NSString *s = [self string];
     NSUInteger length = [s length];
     if ((uint64_t)range.location + range.length > length)
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%d,%d) beyond NSAttributedString bounds (%d)", range.location, range.length, [self length]] userInfo:nil];
     }
     NSString *substring = [s substringWithRange:range];
     NSMutableAttributedString *obj = [[[NSMutableAttributedString alloc] initWithString:substring] autorelease];
@@ -120,12 +122,11 @@ OBJC_PROTOCOL_IMPL_POP
     return obj;
 }
 
-#if __BLOCKS__
-- (void)enumerateAttributesInRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(NSDictionary<NSAttributedStringKey, id> * _Nonnull attrs, NSRange range, BOOL *stop))block
+- (void)enumerateAttributesInRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (^)(NSDictionary *attrs, NSRange range, BOOL *stop))block
 {
     if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%d,%d) beyond NSAttributedString bounds (%d)", enumerationRange.location, enumerationRange.length, [self length]] userInfo:nil];
     }
     if (enumerationRange.length == 0)
     {
@@ -184,14 +185,12 @@ OBJC_PROTOCOL_IMPL_POP
         next = effRange.location + effRange.length;
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
-- (void)enumerateAttribute:(NSString *)attrName inRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(id value, NSRange range, BOOL *stop))block
+- (void)enumerateAttribute:(NSString *)attrName inRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (^)(id value, NSRange range, BOOL *stop))block
 {
     if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%d,%d) beyond NSAttributedString bounds (%d)", enumerationRange.location, enumerationRange.length, [self length]] userInfo:nil];
     }
     if (enumerationRange.length == 0)
     {
@@ -250,7 +249,6 @@ OBJC_PROTOCOL_IMPL_POP
         next = effRange.location + effRange.length;
     }
 }
-#endif /* __BLOCKS__ */
 
 - (NSAttributedString *)copyWithZone:(NSZone *)zone
 {
@@ -265,14 +263,6 @@ OBJC_PROTOCOL_IMPL_POP
     return retVal;
 }
 
-static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
-    if (val1 == val2)
-        return YES;
-    if (val1 == nil || val2 == nil)
-        return NO;
-    return [val1 isEqual:val2];
-}
-
 - (NSDictionary *)attributesAtIndex:(NSUInteger)index longestEffectiveRange:(NSRangePointer)aRange inRange:(NSRange)rangeLimit
 {
     NSDictionary *retVal = [self attributesAtIndex:index effectiveRange:aRange];
@@ -283,18 +273,12 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     NSUInteger min = aRange->location;  // inclusive end
     NSUInteger max = aRange->location + aRange->length;  // exclusive end
     NSRange tempRange;
-    while (min > 0)
+    while (min > 0 && [retVal isEqualToDictionary:[self attributesAtIndex:min - 1 effectiveRange:&tempRange]])
     {
-        NSDictionary *compareVal = [self attributesAtIndex:min - 1 effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
-            break;
         min = tempRange.location;
     }
-    while (max < [self length])
+    while (max < [self length] && [retVal isEqualToDictionary:[self attributesAtIndex:max effectiveRange:&tempRange]])
     {
-        NSDictionary *compareVal = [self attributesAtIndex:max effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
-            break;
         max = tempRange.location + tempRange.length;
     }
     aRange->location = min;
@@ -313,18 +297,12 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     NSUInteger min = aRange->location;  // inclusive end
     NSUInteger max = aRange->location + aRange->length;  // exclusive end
     NSRange tempRange;
-    while (min > 0)
+    while (min > 0 && retVal == [self attribute:attrName atIndex:min - 1 effectiveRange:&tempRange])
     {
-        id compareVal = [self attribute:attrName atIndex:min - 1 effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
-            break;
         min = tempRange.location;
     }
-    while (max < [self length])
+    while (max < [self length] && retVal == [self attribute:attrName atIndex:max effectiveRange:&tempRange])
     {
-        id compareVal = [self attribute:attrName atIndex:max effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
-            break;
         max = tempRange.location + tempRange.length;
     }
     aRange->location = min;
@@ -336,6 +314,27 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
 - (Class)classForCoder
 {
     return [NSAttributedString self];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    NSString *string = [self string];
+    NSRange range = NSMakeRange(0, 0);
+    NSDictionary *attributes = [string length] > 0 ? [self attributesAtIndex:0 effectiveRange:&range] : [NSDictionary dictionary];
+    if ([string length] > 0 && range.length != [string length])
+    {
+        [NSException raise:NSInvalidArgumentException format:@"-[NSAttributedString encodeWithCoder:]: strings with several attribute runs are not supported"];
+    }
+    if ([coder allowsKeyedCoding])
+    {
+        [coder encodeObject:string forKey:@"NSString"];
+        [coder encodeObject:attributes forKey:@"NSAttributes"];
+    }
+    else
+    {
+        [coder encodeObject:string];
+        [coder encodeObject:attributes];
+    }
 }
 
 - (NSUInteger)length
@@ -401,7 +400,6 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
 
 #warning implement NSAttributeString coding
 
-#if __BLOCKS__
 - (NSString *)description
 {
     NSMutableString *out = [[[NSMutableString alloc] init] autorelease];
@@ -413,25 +411,6 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     }];
     return out;
 }
-#else
-- (NSString *)description
-{
-    NSMutableString *out = [[[NSMutableString alloc] init] autorelease];
-    NSString *s = [self string];
-    NSUInteger len = [s length];
-    NSRange whole = NSMakeRange(0, len);
-    NSUInteger pos = 0;
-    while (pos < len)
-    {
-        NSRange range;
-        NSDictionary *attrs = [self attributesAtIndex:pos longestEffectiveRange:&range inRange:whole];
-        [out appendString:[s substringWithRange:range]];
-        [out appendString:[attrs description]];
-        pos = NSMaxRange(range);
-    }
-    return out;
-}
-#endif /* __BLOCKS__ */
 
 - (NSUInteger)hash
 {
@@ -441,424 +420,6 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
 - (NSUInteger)_cfTypeID
 {
     return CFAttributedStringGetTypeID();
-}
-
-@end
-
-// Must match macOS: the key is stored in archives. Source: swift-foundation ReplacementIndexAttribute.name.
-NSAttributedStringKey const NSReplacementIndexAttributeName = @"NSReplacementIndex";
-
-static CFStringRef _NSAttributedFormatCopyDescription(void *value, const void *formatOptions)
-{
-    if ([(id)value isKindOfClass:[NSAttributedString class]])
-    {
-        return (CFStringRef)[[(NSAttributedString *)value string] copy];
-    }
-    return _NSCFCopyDescription2(value, formatOptions);
-}
-
-static NSUInteger _NSFormatMetadataValue(NSDictionary *entry, CFStringRef key)
-{
-    return [[entry objectForKey:(NSString *)key] unsignedIntegerValue];
-}
-
-#if __BLOCKS__
-static void _NSCopyFormatAttributes(NSAttributedString *format, NSRange formatRange, NSMutableAttributedString *result, NSUInteger resultLocation)
-{
-    [format enumerateAttributesInRange:formatRange options:0 usingBlock:^(NSDictionary *attrs, NSRange range, BOOL *stop) {
-        [result setAttributes:attrs range:NSMakeRange(resultLocation + range.location - formatRange.location, range.length)];
-    }];
-}
-#endif /* __BLOCKS__ */
-
-static void _NSRaiseFormatMismatch(NSAttributedString *format)
-{
-    [NSException raise:NSInvalidArgumentException format:@"arguments could not be applied to attributed format string \"%@\"", [format string]];
-}
-
-// The archive holds the string (mutable for a mutable attributed string) and
-// its attribute runs: for one run the attribute dictionary under
-// NSAttributes, for several runs an array of dictionaries under NSAttributes
-// and under NSAttributeInfo the run table as unsigned base-128 varints, low
-// group first: the length of each run followed by its index in the array.
-
-static void appendAttributeInfoVarint(NSMutableData *data, NSUInteger value)
-{
-    uint8_t byte;
-    do
-    {
-        byte = value & 0x7f;
-        value >>= 7;
-        if (value != 0)
-        {
-            byte |= 0x80;
-        }
-        [data appendBytes:&byte length:1];
-    }
-    while (value != 0);
-}
-
-static BOOL readAttributeInfoVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *position, NSUInteger *value)
-{
-    NSUInteger result = 0;
-    unsigned shift = 0;
-    while (*position < length)
-    {
-        uint8_t byte = bytes[(*position)++];
-        if (shift >= sizeof(NSUInteger) * 8 || (shift > 0 && ((NSUInteger)(byte & 0x7f) << shift) >> shift != (byte & 0x7f)))
-        {
-            return NO;
-        }
-        result |= (NSUInteger)(byte & 0x7f) << shift;
-        if ((byte & 0x80) == 0)
-        {
-            *value = result;
-            return YES;
-        }
-        shift += 7;
-    }
-    return NO;
-}
-
-// The classes attribute values may have when an attributed string is decoded
-// securely: property-list values, URLs and attributed strings, plus the text
-// styling classes of the application framework when it is loaded.
-static NSSet *attributeValueClasses(void)
-{
-    NSMutableSet *classes = [NSMutableSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSURL class], [NSData class], [NSAttributedString class], nil];
-    static const char *const styleClassNames[] = { "NSColor", "NSFont", "NSParagraphStyle", "NSShadow", "NSTextAttachment" };
-    for (size_t i = 0; i < sizeof(styleClassNames) / sizeof(styleClassNames[0]); i++)
-    {
-        Class styleClass = objc_getClass(styleClassNames[i]);
-        if (styleClass != Nil)
-        {
-            [classes addObject:styleClass];
-        }
-    }
-    return classes;
-}
-
-@interface NSUnarchiver (NSAttributedStringLegacyDecoding)
-- (BOOL)_atEndOfObject;
-@end
-
-@implementation NSAttributedString (NSAttributedStringKeyedCoding)
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        // NSArchiver (typedstream): the string, then one entry per run holding the 1-based number
-        // of the run's attribute dictionary and the run length; a dictionary is written after the
-        // first entry that uses it (see -initWithCoder:). Nothing follows an empty string.
-        NSString *string = [self string];
-        BOOL mutableAttributed = [[self classForCoder] isSubclassOfClass:[NSMutableAttributedString class]];
-        [coder encodeObject:mutableAttributed ? (NSString *)[NSMutableString stringWithString:string] : string];
-        NSUInteger length = [string length];
-        NSMutableArray *dictionaries = [NSMutableArray array];
-        NSUInteger location = 0;
-        while (location < length)
-        {
-            NSRange run;
-            NSDictionary *attributes = [self attributesAtIndex:location effectiveRange:&run];
-            if (run.length == 0)
-            {
-                break;
-            }
-            if (attributes == nil)
-            {
-                attributes = [NSDictionary dictionary];
-            }
-            NSUInteger index = [dictionaries indexOfObject:attributes];
-            BOOL isNew = index == NSNotFound;
-            if (isNew)
-            {
-                index = [dictionaries count];
-                [dictionaries addObject:attributes];
-            }
-            int number = (int)index + 1;
-            unsigned int runLength = (unsigned int)run.length;
-            [coder encodeValuesOfObjCTypes:"iI", &number, &runLength];
-            if (isNew)
-            {
-                [coder encodeObject:attributes];
-            }
-            location = NSMaxRange(run);
-        }
-        return;
-    }
-    BOOL mutableString = [[self classForCoder] isSubclassOfClass:[NSMutableAttributedString class]];
-    NSString *string = [self string];
-    [coder encodeObject:mutableString ? (NSString *)[NSMutableString stringWithString:string] : string forKey:@"NSString"];
-    NSUInteger length = [string length];
-    if (length == 0)
-    {
-        return;
-    }
-
-    NSMutableArray *runAttributes = [NSMutableArray array];
-    NSMutableData *info = [NSMutableData data];
-    NSUInteger location = 0;
-    while (location < length)
-    {
-        NSRange run;
-        NSDictionary *attributes = [self attributesAtIndex:location effectiveRange:&run];
-        if (run.length == 0)
-        {
-            break;
-        }
-        appendAttributeInfoVarint(info, run.length);
-        appendAttributeInfoVarint(info, [runAttributes count]);
-        [runAttributes addObject:attributes != nil ? attributes : [NSDictionary dictionary]];
-        location = NSMaxRange(run);
-    }
-    if ([runAttributes count] == 1)
-    {
-        [coder encodeObject:[runAttributes objectAtIndex:0] forKey:@"NSAttributes"];
-    }
-    else
-    {
-        [coder encodeObject:runAttributes forKey:@"NSAttributes"];
-        [coder encodeObject:info forKey:@"NSAttributeInfo"];
-    }
-}
-
-- (id)initWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding])
-    {
-        // NSArchiver (typedstream) data: the string, then one entry per attribute run in text
-        // order. An entry is the 1-based number of the run's attribute dictionary and the run's
-        // length. The dictionary object follows the entry that first uses its number; later runs
-        // with the same attributes carry only the number. A string without runs (an empty one)
-        // is archived as the string alone.
-        // Layout established by archiving attributed strings with NSArchiver on macOS 10.14.4
-        // (black-box, tests/src/typedstream_attributedstring.m).
-        NSString *string = [coder decodeObject];
-        if (string == nil)
-        {
-            [self release];
-            return nil;
-        }
-
-        NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:string];
-        NSMutableArray *dictionaries = [[NSMutableArray alloc] init];
-        NSUInteger location = 0;
-        BOOL valid = YES;
-        while (valid && ![(NSUnarchiver *)coder _atEndOfObject])
-        {
-            int number = 0;
-            unsigned int runLength = 0;
-            [coder decodeValuesOfObjCTypes:"iI", &number, &runLength];
-            if (number < 1 || (NSUInteger)number > [dictionaries count] + 1)
-            {
-                valid = NO;
-                break;
-            }
-            if ((NSUInteger)number == [dictionaries count] + 1)
-            {
-                id attributes = [coder decodeObject];
-                [dictionaries addObject:attributes != nil ? attributes : [NSNull null]];
-            }
-            NSDictionary *attributes = [dictionaries objectAtIndex:number - 1];
-            if (runLength > [string length] - location)
-            {
-                runLength = (unsigned int)([string length] - location);
-            }
-            if ([attributes isKindOfClass:[NSDictionary class]] && runLength > 0)
-            {
-                [result setAttributes:attributes range:NSMakeRange(location, runLength)];
-            }
-            location += runLength;
-        }
-        [dictionaries release];
-        if (!valid)
-        {
-            [result release];
-            [self release];
-            return nil;
-        }
-
-        id decoded = [self initWithAttributedString:result];
-        [result release];
-        return decoded;
-    }
-    NSString *string = [coder decodeObjectOfClass:[NSString class] forKey:@"NSString"];
-    id attributes = [coder decodeObjectOfClasses:attributeValueClasses() forKey:@"NSAttributes"];
-    NSData *info = [coder decodeObjectOfClass:[NSData class] forKey:@"NSAttributeInfo"];
-    if (string == nil)
-    {
-        [self release];
-        return nil;
-    }
-
-    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:string];
-    NSUInteger length = [string length];
-    BOOL valid = YES;
-    if (length > 0 && [attributes isKindOfClass:[NSDictionary class]])
-    {
-        [result setAttributes:attributes range:NSMakeRange(0, length)];
-    }
-    else if (length > 0 && [attributes isKindOfClass:[NSArray class]])
-    {
-        const uint8_t *bytes = [info bytes];
-        NSUInteger infoLength = [info length];
-        NSUInteger position = 0;
-        NSUInteger location = 0;
-        while (valid && location < length)
-        {
-            NSUInteger runLength, index;
-            if (!readAttributeInfoVarint(bytes, infoLength, &position, &runLength) ||
-                !readAttributeInfoVarint(bytes, infoLength, &position, &index) ||
-                runLength == 0 || runLength > length - location || index >= [attributes count] ||
-                ![[attributes objectAtIndex:index] isKindOfClass:[NSDictionary class]])
-            {
-                valid = NO;
-                break;
-            }
-            [result setAttributes:[attributes objectAtIndex:index] range:NSMakeRange(location, runLength)];
-            location += runLength;
-        }
-    }
-    else if (attributes != nil && length > 0)
-    {
-        valid = NO;
-    }
-    if (valid)
-    {
-        for (id key in [attributes isKindOfClass:[NSDictionary class]] ? [attributes allKeys] : [NSArray array])
-        {
-            if (![key isKindOfClass:[NSString class]])
-            {
-                valid = NO;
-            }
-        }
-    }
-    if (!valid)
-    {
-        [result release];
-        [self release];
-        return nil;
-    }
-
-    // self is the placeholder for the immutable or the mutable class.
-    id decoded = [self initWithAttributedString:result];
-    [result release];
-    return decoded;
-}
-
-@end
-
-@implementation NSAttributedString (NSAttributedStringFormatting)
-
-- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale, ...
-{
-    va_list args;
-    va_start(args, locale);
-    self = [self initWithFormat:format options:options locale:locale arguments:args];
-    va_end(args);
-    return self;
-}
-
-#if __BLOCKS__
-- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale arguments:(va_list)arguments
-{
-    if (format == nil)
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"nil format"];
-        return nil;
-    }
-
-    CFArrayRef metadata = NULL;
-    NSString *string = (NSString *)_CFStringCreateWithFormatAndArgumentsReturningMetadata(kCFAllocatorDefault, &_NSAttributedFormatCopyDescription, NULL, (CFDictionaryRef)(CFLocaleRef)locale, NULL, (CFStringRef)[format string], &metadata, arguments);
-    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:string];
-    [string release];
-    [(id)metadata autorelease];
-
-    // Text between specifiers is copied verbatim, so it maps 1:1 onto the format.
-    NSUInteger formatLocation = 0;
-    NSUInteger resultLocation = 0;
-    for (NSDictionary *entry in (NSArray *)metadata)
-    {
-        NSRange spec = NSMakeRange(_NSFormatMetadataValue(entry, _kCFStringFormatMetadataSpecifierRangeLocationInFormatStringKey),
-                                   _NSFormatMetadataValue(entry, _kCFStringFormatMetadataSpecifierRangeLengthInFormatStringKey));
-        NSRange replacement = NSMakeRange(_NSFormatMetadataValue(entry, _kCFStringFormatMetadataReplacementRangeLocationKey),
-                                          _NSFormatMetadataValue(entry, _kCFStringFormatMetadataReplacementRangeLengthKey));
-        if (spec.location - formatLocation != replacement.location - resultLocation)
-        {
-            [result release];
-            [self release];
-            _NSRaiseFormatMismatch(format);
-            return nil;
-        }
-        _NSCopyFormatAttributes(format, NSMakeRange(formatLocation, spec.location - formatLocation), result, resultLocation);
-
-        if (replacement.length > 0)
-        {
-            NSDictionary *specAttributes = [format attributesAtIndex:spec.location effectiveRange:NULL];
-            id argument = [entry objectForKey:(NSString *)_kCFStringFormatMetadataArgumentObjectKey];
-            if ([argument isKindOfClass:[NSAttributedString class]])
-            {
-                BOOL argumentWins = (options & NSAttributedStringFormattingInsertArgumentAttributesWithoutMerging) != 0;
-                [argument enumerateAttributesInRange:NSMakeRange(0, MIN(replacement.length, [argument length])) options:0 usingBlock:^(NSDictionary *argumentAttributes, NSRange range, BOOL *stop) {
-                    NSMutableDictionary *merged = [(argumentWins ? specAttributes : argumentAttributes) mutableCopy];
-                    [merged addEntriesFromDictionary:argumentWins ? argumentAttributes : specAttributes];
-                    [result setAttributes:merged range:NSMakeRange(replacement.location + range.location, range.length)];
-                    [merged release];
-                }];
-            }
-            else
-            {
-                [result setAttributes:specAttributes range:replacement];
-            }
-            NSNumber *index = [entry objectForKey:(NSString *)_kCFStringFormatMetadataReplacementIndexKey];
-            if ((options & NSAttributedStringFormattingApplyReplacementIndexAttribute) && index != nil)
-            {
-                [result addAttribute:NSReplacementIndexAttributeName value:index range:replacement];
-            }
-        }
-        formatLocation = NSMaxRange(spec);
-        resultLocation = NSMaxRange(replacement);
-    }
-
-    NSUInteger trailing = [format length] - formatLocation;
-    if (trailing != [result length] - resultLocation)
-    {
-        [result release];
-        [self release];
-        _NSRaiseFormatMismatch(format);
-        return nil;
-    }
-    _NSCopyFormatAttributes(format, NSMakeRange(formatLocation, trailing), result, resultLocation);
-
-    self = [self initWithAttributedString:result];
-    [result release];
-    return self;
-}
-#endif /* __BLOCKS__ */
-
-+ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format, ...
-{
-    va_list args;
-    va_start(args, format);
-    NSAttributedString *result = [[self alloc] initWithFormat:format options:0 locale:[NSLocale currentLocale] arguments:args];
-    va_end(args);
-    return [result autorelease];
-}
-
-+ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options, ...
-{
-    va_list args;
-    va_start(args, options);
-    NSAttributedString *result = [[self alloc] initWithFormat:format options:options locale:[NSLocale currentLocale] arguments:args];
-    va_end(args);
-    return [result autorelease];
 }
 
 @end
@@ -897,11 +458,10 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)addAttribute:(NSString *)name value:(id)value range:(NSRange)range
 {
-    NSDictionary *d = [NSDictionary dictionaryWithObjects:(id[]){ value } forKeys:(id[]){ name } count:1];
+    NSDictionary *d = @{ name : value };
     [self addAttributes:d range:range];
 }
 
-#if __BLOCKS__
 - (void)addAttributes:(NSDictionary *)attrs range:(NSRange)range
 {
     [self enumerateAttributesInRange:range options:0 usingBlock:^(NSDictionary *innerAttrs, NSRange innerRange, BOOL *stop) {
@@ -911,24 +471,7 @@ OBJC_PROTOCOL_IMPL_POP
         [d release];
     }];
 }
-#else
-- (void)addAttributes:(NSDictionary *)attrs range:(NSRange)range
-{
-    NSUInteger pos = range.location;
-    while (pos < NSMaxRange(range))
-    {
-        NSRange innerRange;
-        NSDictionary *innerAttrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
-        NSMutableDictionary *d = [innerAttrs mutableCopy];
-        [d addEntriesFromDictionary:attrs];
-        [self setAttributes:d range:innerRange];
-        [d release];
-        pos = NSMaxRange(innerRange);
-    }
-}
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)removeAttribute:(NSString *)name range:(NSRange)range
 {
     [self enumerateAttributesInRange:range options:0 usingBlock:^(NSDictionary *attrs, NSRange innerRange, BOOL *stop) {
@@ -938,24 +481,7 @@ OBJC_PROTOCOL_IMPL_POP
         [d release];
     }];
 }
-#else
-- (void)removeAttribute:(NSString *)name range:(NSRange)range
-{
-    NSUInteger pos = range.location;
-    while (pos < NSMaxRange(range))
-    {
-        NSRange innerRange;
-        NSDictionary *attrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
-        NSMutableDictionary *d = [attrs mutableCopy];
-        [d removeObjectForKey:name];
-        [self setAttributes:d range:innerRange];
-        [d release];
-        pos = NSMaxRange(innerRange);
-    }
-}
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
 {
     [self replaceCharactersInRange:range withString:[attrString string]];
@@ -963,21 +489,6 @@ OBJC_PROTOCOL_IMPL_POP
         [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
     }];
 }
-#else
-- (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
-{
-    [self replaceCharactersInRange:range withString:[attrString string]];
-    NSRange whole = NSMakeRange(0, [attrString length]);
-    NSUInteger pos = 0;
-    while (pos < whole.length)
-    {
-        NSRange replaceRange;
-        NSDictionary *attrs = [attrString attributesAtIndex:pos longestEffectiveRange:&replaceRange inRange:whole];
-        [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
-        pos = NSMaxRange(replaceRange);
-    }
-}
-#endif /* __BLOCKS__ */
 
 - (void)insertAttributedString:(NSAttributedString *)attrString atIndex:(NSUInteger)loc
 {
@@ -999,16 +510,6 @@ OBJC_PROTOCOL_IMPL_POP
     [self replaceCharactersInRange:NSMakeRange(0, [self length]) withAttributedString:attrString];
 }
 
-- (void)appendLocalizedFormat:(NSAttributedString *)format, ...
-{
-    va_list args;
-    va_start(args, format);
-    NSAttributedString *formatted = [[NSAttributedString alloc] initWithFormat:format options:0 locale:[NSLocale currentLocale] arguments:args];
-    va_end(args);
-    [self appendAttributedString:formatted];
-    [formatted release];
-}
-
 - (void)beginEditing
 {
 // purposeful nop
@@ -1028,19 +529,19 @@ static __NSPlaceholderAttributedString *mutablePlaceholder = nil;
 
 + (id)immutablePlaceholder
 {
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         immutablePlaceholder = [__NSPlaceholderAttributedString alloc];
-    CF_ONCE_END(once);
+    });
     return immutablePlaceholder;
 }
 
 + (id)mutablePlaceholder
 {
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         mutablePlaceholder = [__NSPlaceholderAttributedString alloc];
-    CF_ONCE_END(once);
+    });
     return mutablePlaceholder;
 }
 
@@ -1053,6 +554,35 @@ static __NSPlaceholderAttributedString *mutablePlaceholder = nil;
     CFAttributedStringRef string = CFAttributedStringCreate(kCFAllocatorDefault, (CFStringRef)str, (CFDictionaryRef)attrs);
     _CFAttributedStringSetMutable(string, self == mutablePlaceholder);
     return (id)string;
+}
+
+// Compiled nibs archive an attributed string as its string plus one attributes dictionary
+// ("NSAttributes"). Strings with several runs store an array of dictionaries and a packed
+// "NSAttributeInfo" run table; that table is not decoded, so such a string takes the first
+// dictionary for its whole length.
+- (id)initWithCoder:(NSCoder *)coder
+{
+    NSString *string = nil;
+    id attributes = nil;
+    if ([coder allowsKeyedCoding])
+    {
+        string = [coder decodeObjectForKey:@"NSString"];
+        attributes = [coder decodeObjectForKey:@"NSAttributes"];
+    }
+    else
+    {
+        string = [coder decodeObject];
+        attributes = [coder decodeObject];
+    }
+    if ([attributes isKindOfClass:[NSArray class]])
+    {
+        attributes = [(NSArray *)attributes count] > 0 ? [(NSArray *)attributes objectAtIndex:0] : nil;
+    }
+    if (![attributes isKindOfClass:[NSDictionary class]])
+    {
+        attributes = [NSDictionary dictionary];
+    }
+    return [self initWithString:(string != nil ? string : @"") attributes:attributes];
 }
 
 - (id)initWithAttributedString:(NSAttributedString *)attrStr
@@ -1109,6 +639,141 @@ SINGLETON_RR()
 {
     [_owner release];
     [super dealloc];
+}
+
+@end
+
+// The paragraph style classes live in AppKit, which Foundation cannot link
+// against; they are used through the runtime when AppKit is loaded.
+@protocol NSDarlingMutableParagraphStyle <NSObject>
+- (void)setAlignment:(NSInteger)alignment;
+- (void)setBaseWritingDirection:(NSInteger)writingDirection;
+@end
+
+static NSString * const NSDarlingParagraphStyleAttributeName = @"NSParagraphStyle";
+
+static void NSDarlingApplyParagraphStyle(NSMutableAttributedString *attrString, NSRange range, void (^configure)(id<NSDarlingMutableParagraphStyle> style))
+{
+    if ((uint64_t)range.location + range.length > [attrString length])
+    {
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)[attrString length]] userInfo:nil];
+    }
+    Class styleClass = NSClassFromString(@"NSMutableParagraphStyle");
+    if (styleClass == Nil || [attrString length] == 0)
+    {
+        return;
+    }
+    // Paragraph attributes always cover whole paragraphs.
+    NSRange paragraphs = [[attrString string] paragraphRangeForRange:range];
+    NSUInteger location = paragraphs.location;
+    NSUInteger end = NSMaxRange(paragraphs);
+
+    [attrString beginEditing];
+    while (location < end)
+    {
+        NSRange effective;
+        id existing = [attrString attribute:NSDarlingParagraphStyleAttributeName atIndex:location longestEffectiveRange:&effective inRange:NSMakeRange(location, end - location)];
+        id<NSDarlingMutableParagraphStyle> style;
+        if (existing != nil)
+        {
+            style = [existing mutableCopy];
+        }
+        else
+        {
+            style = [[styleClass alloc] init];
+        }
+        configure(style);
+        [attrString addAttribute:NSDarlingParagraphStyleAttributeName value:style range:effective];
+        [style release];
+        location = NSMaxRange(effective);
+    }
+    [attrString endEditing];
+}
+
+@implementation NSMutableAttributedString (NSDarlingParagraphAttributes)
+
+- (void)setAlignment:(NSInteger)alignment range:(NSRange)range
+{
+    NSDarlingApplyParagraphStyle(self, range, ^(id<NSDarlingMutableParagraphStyle> style) {
+        [style setAlignment:alignment];
+    });
+}
+
+- (void)setBaseWritingDirection:(NSInteger)writingDirection range:(NSRange)range
+{
+    NSDarlingApplyParagraphStyle(self, range, ^(id<NSDarlingMutableParagraphStyle> style) {
+        [style setBaseWritingDirection:writingDirection];
+    });
+}
+
+// Only plain text documents can be read without AppKit's rich text readers.
+- (BOOL)readFromData:(NSData *)data options:(NSDictionary *)opts documentAttributes:(NSDictionary **)dict error:(NSError **)error
+{
+    NSString *documentType = [opts objectForKey:@"DocumentType"];
+    if (documentType == nil)
+    {
+        const char *bytes = [data bytes];
+        NSUInteger length = [data length];
+        if (length >= 5 && strncmp(bytes, "{\\rtf", 5) == 0)
+        {
+            documentType = @"NSRTF";
+        }
+        else if (length >= 5 && (strncasecmp(bytes, "<html", 5) == 0 || strncasecmp(bytes, "<!doc", 5) == 0))
+        {
+            documentType = @"NSHTML";
+        }
+        else
+        {
+            documentType = @"NSPlainText";
+        }
+    }
+
+    if (data == nil || ![documentType isEqual:@"NSPlainText"])
+    {
+        if (error != NULL)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:(data == nil ? 256 : 3328) userInfo:@{
+                NSLocalizedDescriptionKey: data == nil ? @"The file couldn\u2019t be opened." : @"The document type is not supported.",
+            }];
+        }
+        return NO;
+    }
+
+    NSString *string = nil;
+    NSNumber *encodingOption = [opts objectForKey:@"CharacterEncoding"];
+    if (encodingOption != nil)
+    {
+        string = [[[NSString alloc] initWithData:data encoding:[encodingOption unsignedIntegerValue]] autorelease];
+    }
+    else
+    {
+        string = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+        if (string == nil)
+        {
+            string = [[[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding] autorelease];
+        }
+    }
+    if (string == nil)
+    {
+        if (error != NULL)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:264 userInfo:@{
+                NSLocalizedDescriptionKey: @"The file couldn\u2019t be opened because the text encoding of its contents can\u2019t be determined.",
+            }];
+        }
+        return NO;
+    }
+
+    NSDictionary *defaultAttributes = [opts objectForKey:@"DefaultAttributes"];
+    NSAttributedString *loaded = [[NSAttributedString alloc] initWithString:string attributes:defaultAttributes ?: [NSDictionary dictionary]];
+    [self setAttributedString:loaded];
+    [loaded release];
+
+    if (dict != NULL)
+    {
+        *dict = @{ @"DocumentType": @"NSPlainText" };
+    }
+    return YES;
 }
 
 @end

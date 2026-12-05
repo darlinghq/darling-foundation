@@ -1,6 +1,8 @@
 /*
  This file is part of Darling.
 
+ Copyright (C) 2025 Darling Developers
+
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
  the Free Software Foundation, either version 3 of the License, or
@@ -16,445 +18,629 @@
 */
 
 #import <Foundation/NSAppleEventDescriptor.h>
-#include "CFOnce.h"
-#import <Foundation/NSException.h>
-#import <Foundation/NSString.h>
+#import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
-#import <Foundation/NSScanner.h>
-#import <Foundation/NSCharacterSet.h>
-#if !DARLING_NO_LIBDISPATCH
-#include <dispatch/dispatch.h>
-#endif
-#include <dlfcn.h>
-#include <stdlib.h>
+#import <Foundation/NSDate.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSTimeZone.h>
+#import <Foundation/NSValue.h>
 #include <string.h>
 
-// The descriptor wraps an AEDesc from CoreServices' AE Descriptor Manager. AE links against Foundation,
-// (through CarbonCore) so Foundation can't link against AE; its functions are looked up when the first
-// descriptor is made. On macOS Foundation sits above AE: this lookup is a bridge to remove once AE no
-// longer depends on Foundation.
-#define AE_PATH "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE"
+/*
+ * Descriptors are kept as plain Objective-C state: a type code plus either a
+ * block of data (scalars) or an ordered list of (keyword, descriptor) pairs
+ * (lists, records and events).  Apple events additionally carry attributes.
+ */
 
-static struct {
-    __typeof__(AECreateDesc) *createDesc;
-    __typeof__(AEDisposeDesc) *disposeDesc;
-    __typeof__(AEDuplicateDesc) *duplicateDesc;
-    __typeof__(AEGetDescDataSize) *getDescDataSize;
-    __typeof__(AEGetDescData) *getDescData;
-    __typeof__(AECreateList) *createList;
-    __typeof__(AECountItems) *countItems;
-    __typeof__(AEPutDesc) *putDesc;
-    __typeof__(AEGetNthDesc) *getNthDesc;
-    __typeof__(AEDeleteItem) *deleteItem;
-    __typeof__(AEPutParamDesc) *putParamDesc;
-    __typeof__(AEGetParamDesc) *getParamDesc;
-    __typeof__(AEDeleteParam) *deleteParam;
-    __typeof__(AECreateAppleEvent) *createAppleEvent;
-    __typeof__(AEPutAttributeDesc) *putAttributeDesc;
-    __typeof__(AEGetAttributeDesc) *getAttributeDesc;
-    __typeof__(AECoerceDesc) *coerceDesc; // optional: the coercions the Apple Event Manager provides
-} ae;
+#define AED_FOURCC(a, b, c, d) \
+    (((UInt32)(a) << 24) | ((UInt32)(b) << 16) | ((UInt32)(c) << 8) | (UInt32)(d))
 
-static void loadAE(void)
-{
-    static __CFOnceToken once;
-    static BOOL loaded;
-    CF_ONCE_BEGIN(once)
-        void *h = dlopen(AE_PATH, RTLD_LAZY | RTLD_GLOBAL);
-        if (h == NULL)
-            return;
-        ae.createDesc = dlsym(h, "AECreateDesc");
-        ae.disposeDesc = dlsym(h, "AEDisposeDesc");
-        ae.duplicateDesc = dlsym(h, "AEDuplicateDesc");
-        ae.getDescDataSize = dlsym(h, "AEGetDescDataSize");
-        ae.getDescData = dlsym(h, "AEGetDescData");
-        ae.createList = dlsym(h, "AECreateList");
-        ae.countItems = dlsym(h, "AECountItems");
-        ae.putDesc = dlsym(h, "AEPutDesc");
-        ae.getNthDesc = dlsym(h, "AEGetNthDesc");
-        ae.deleteItem = dlsym(h, "AEDeleteItem");
-        ae.putParamDesc = dlsym(h, "AEPutParamDesc");
-        ae.getParamDesc = dlsym(h, "AEGetParamDesc");
-        ae.deleteParam = dlsym(h, "AEDeleteParam");
-        ae.createAppleEvent = dlsym(h, "AECreateAppleEvent");
-        ae.putAttributeDesc = dlsym(h, "AEPutAttributeDesc");
-        ae.getAttributeDesc = dlsym(h, "AEGetAttributeDesc");
-        ae.coerceDesc = dlsym(h, "AECoerceDesc");
-        loaded = ae.createDesc && ae.disposeDesc && ae.duplicateDesc && ae.getDescDataSize && ae.getDescData &&
-            ae.createList && ae.countItems && ae.putDesc && ae.getNthDesc && ae.deleteItem && ae.putParamDesc &&
-            ae.getParamDesc && ae.deleteParam && ae.createAppleEvent && ae.putAttributeDesc && ae.getAttributeDesc;
-    CF_ONCE_END(once);
-    if (!loaded) {
-        [NSException raise: NSInternalInconsistencyException
-                    format: @"NSAppleEventDescriptor: the AE Descriptor Manager (%s) is unavailable: %s", AE_PATH, dlerror()];
-    }
-}
+enum {
+    kAEDTypeNull = AED_FOURCC('n', 'u', 'l', 'l'),
+    kAEDTypeBoolean = AED_FOURCC('b', 'o', 'o', 'l'),
+    kAEDTypeTrue = AED_FOURCC('t', 'r', 'u', 'e'),
+    kAEDTypeFalse = AED_FOURCC('f', 'a', 'l', 's'),
+    kAEDTypeSInt16 = AED_FOURCC('s', 'h', 'o', 'r'),
+    kAEDTypeSInt32 = AED_FOURCC('l', 'o', 'n', 'g'),
+    kAEDTypeIEEE64 = AED_FOURCC('d', 'o', 'u', 'b'),
+    kAEDTypeUnicodeText = AED_FOURCC('u', 't', 'x', 't'),
+    kAEDTypeUTF8Text = AED_FOURCC('u', 't', 'f', '8'),
+    kAEDTypeChar = AED_FOURCC('T', 'E', 'X', 'T'),
+    kAEDTypeEnumerated = AED_FOURCC('e', 'n', 'u', 'm'),
+    kAEDTypeType = AED_FOURCC('t', 'y', 'p', 'e'),
+    kAEDTypeAEList = AED_FOURCC('l', 'i', 's', 't'),
+    kAEDTypeAERecord = AED_FOURCC('r', 'e', 'c', 'o'),
+    kAEDTypeAppleEvent = AED_FOURCC('a', 'e', 'v', 't'),
+    kAEDTypeLongDateTime = AED_FOURCC('l', 'd', 't', ' '),
+    kAEDKeyEventClass = AED_FOURCC('e', 'v', 'c', 'l'),
+    kAEDKeyEventID = AED_FOURCC('e', 'v', 'i', 'd'),
+    kAEDKeyReturnID = AED_FOURCC('r', 't', 'i', 'd'),
+    kAEDKeyTransactionID = AED_FOURCC('t', 'r', 'a', 'n')
+};
+
+/* Seconds between the AppleEvent epoch (1904-01-01) and the Unix epoch. */
+static const double AEDEpochOffset = 2082844800.0;
+
+static int AEDNextReturnID = 1;
 
 @implementation NSAppleEventDescriptor
 
-// Takes ownership of desc; returns nil and disposes it when err isn't noErr.
-+ (NSAppleEventDescriptor *) _descriptorTakingDesc: (AEDesc *) desc error: (OSErr) err {
-    if (err != noErr) {
-        ae.disposeDesc(desc);
-        return nil;
-    }
-    return [[[self alloc] initWithAEDescNoCopy: desc] autorelease];
-}
+#pragma mark - Construction
 
-+ (NSAppleEventDescriptor *) nullDescriptor {
-    return [[[self alloc] initWithDescriptorType: typeNull bytes: NULL length: 0] autorelease];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithDescriptorType: (DescType) type bytes: (const void *) bytes length: (NSUInteger) length {
-    return [[[self alloc] initWithDescriptorType: type bytes: bytes length: length] autorelease];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithDescriptorType: (DescType) type data: (NSData *) data {
-    return [[[self alloc] initWithDescriptorType: type data: data] autorelease];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithBoolean: (Boolean) value {
-    return [self descriptorWithDescriptorType: value ? typeTrue : typeFalse bytes: NULL length: 0];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithEnumCode: (OSType) value {
-    return [self descriptorWithDescriptorType: typeEnumerated bytes: &value length: sizeof(value)];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithTypeCode: (OSType) value {
-    return [self descriptorWithDescriptorType: typeType bytes: &value length: sizeof(value)];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithInt32: (SInt32) value {
-    return [self descriptorWithDescriptorType: typeSInt32 bytes: &value length: sizeof(value)];
-}
-
-+ (NSAppleEventDescriptor *) descriptorWithString: (NSString *) string {
-    if (string == nil)
-        return nil;
-    NSUInteger length = [string length];
-    unichar *chars = malloc(length * sizeof(unichar) + 1);
-    [string getCharacters: chars range: NSMakeRange(0, length)];
-    NSAppleEventDescriptor *result = [self descriptorWithDescriptorType: typeUnicodeText bytes: chars length: length * sizeof(unichar)];
-    free(chars);
-    return result;
-}
-
-+ (NSAppleEventDescriptor *) listDescriptor {
-    return [[[self alloc] initListDescriptor] autorelease];
-}
-
-+ (NSAppleEventDescriptor *) recordDescriptor {
-    return [[[self alloc] initRecordDescriptor] autorelease];
-}
-
-+ (NSAppleEventDescriptor *) appleEventWithEventClass: (AEEventClass) eventClass
-                                              eventID: (AEEventID) eventID
-                                     targetDescriptor: (NSAppleEventDescriptor *) target
-                                             returnID: (AEReturnID) returnID
-                                        transactionID: (AETransactionID) transactionID
+- (id)initWithAEDescNoCopy:(const struct AEDesc *)aeDesc
 {
-    return [[[self alloc] initWithEventClass: eventClass eventID: eventID targetDescriptor: target
-                                    returnID: returnID transactionID: transactionID] autorelease];
-}
-
-- (id) initWithAEDescNoCopy: (const AEDesc *) desc {
-    self = [super init];
-    if (self) {
-        loadAE();
-        _desc = *desc;
+    if ((self = [super init]) != nil) {
+        /* The AE handle storage is not available; only the type is carried over. */
+        _aedType = (aeDesc != NULL) ? aeDesc->descriptorType : kAEDTypeNull;
+        _aedData = [[NSData alloc] init];
     }
     return self;
 }
 
-- (id) initWithDescriptorType: (DescType) type bytes: (const void *) bytes length: (NSUInteger) length {
-    loadAE();
-    AEDesc desc;
-    if (ae.createDesc(type, bytes, (Size) length, &desc) != noErr) {
-        [self release];
-        return nil;
-    }
-    return [self initWithAEDescNoCopy: &desc];
-}
-
-- (id) initWithDescriptorType: (DescType) type data: (NSData *) data {
-    return [self initWithDescriptorType: type bytes: [data bytes] length: [data length]];
-}
-
-- (id) initListDescriptor {
-    loadAE();
-    AEDesc desc;
-    if (ae.createList(NULL, 0, false, &desc) != noErr) {
-        [self release];
-        return nil;
-    }
-    return [self initWithAEDescNoCopy: &desc];
-}
-
-- (id) initRecordDescriptor {
-    loadAE();
-    AEDesc desc;
-    if (ae.createList(NULL, 0, true, &desc) != noErr) {
-        [self release];
-        return nil;
-    }
-    return [self initWithAEDescNoCopy: &desc];
-}
-
-- (id) initWithEventClass: (AEEventClass) eventClass
-                  eventID: (AEEventID) eventID
-         targetDescriptor: (NSAppleEventDescriptor *) target
-                 returnID: (AEReturnID) returnID
-            transactionID: (AETransactionID) transactionID
+- (id)init
 {
-    loadAE();
-    AEDesc desc;
-    if (ae.createAppleEvent(eventClass, eventID, target ? [target aeDesc] : NULL, returnID, transactionID, &desc) != noErr) {
-        [self release];
-        return nil;
-    }
-    return [self initWithAEDescNoCopy: &desc];
+    return [self initWithAEDescNoCopy: NULL];
 }
 
-- (void) dealloc {
-    ae.disposeDesc(&_desc);
+- (id)initWithDescriptorType:(DescType)descriptorType
+                       bytes:(const void *)bytes
+                      length:(NSUInteger)byteCount
+{
+    if ((self = [self initWithAEDescNoCopy: NULL]) != nil) {
+        _aedType = descriptorType;
+        [_aedData release];
+        _aedData = [[NSData alloc] initWithBytes: bytes length: (bytes != NULL) ? byteCount : 0];
+        if (descriptorType == kAEDTypeAEList || descriptorType == kAEDTypeAERecord ||
+            descriptorType == kAEDTypeAppleEvent) {
+            _aedItems = [[NSMutableArray alloc] init];
+            _aedKeys = [[NSMutableArray alloc] init];
+        }
+    }
+    return self;
+}
+
+- (id)initWithDescriptorType:(DescType)descriptorType data:(NSData *)data
+{
+    return [self initWithDescriptorType: descriptorType
+                                  bytes: [data bytes]
+                                 length: [data length]];
+}
+
+- (id)initListDescriptor
+{
+    return [self initWithDescriptorType: kAEDTypeAEList bytes: NULL length: 0];
+}
+
+- (id)initRecordDescriptor
+{
+    return [self initWithDescriptorType: kAEDTypeAERecord bytes: NULL length: 0];
+}
+
+- (id)initWithEventClass:(AEEventClass)eventClass
+                 eventID:(AEEventID)eventID
+        targetDescriptor:(NSAppleEventDescriptor *)addressDescriptor
+                returnID:(AEReturnID)returnID
+           transactionID:(AETransactionID)transactionID
+{
+    if ((self = [self initWithDescriptorType: kAEDTypeAppleEvent bytes: NULL length: 0]) != nil) {
+        _aedEventClass = eventClass;
+        _aedEventID = eventID;
+        if (returnID == -1) {
+            @synchronized([NSAppleEventDescriptor class]) {
+                AEDNextReturnID = (AEDNextReturnID >= 32767) ? 1 : AEDNextReturnID + 1;
+                returnID = (AEReturnID) AEDNextReturnID;
+            }
+        }
+        _aedReturnID = returnID;
+        _aedTransactionID = transactionID;
+        _aedAttributes = [[NSMutableDictionary alloc] init];
+        if (addressDescriptor != nil)
+            [_aedAttributes setObject: addressDescriptor
+                               forKey: [NSNumber numberWithUnsignedInt: AED_FOURCC('a', 'd', 'd', 'r')]];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_aedData release];
+    [_aedItems release];
+    [_aedKeys release];
+    [_aedAttributes release];
     [super dealloc];
 }
 
-- (id) copyWithZone: (NSZone *) zone {
-    AEDesc copy;
-    if (ae.duplicateDesc(&_desc, &copy) != noErr)
-        return nil;
-    return [[[self class] allocWithZone: zone] initWithAEDescNoCopy: &copy];
-}
-
-- (const AEDesc *) aeDesc {
-    return &_desc;
-}
-
-- (DescType) descriptorType {
-    return _desc.descriptorType;
-}
-
-- (NSData *) data {
-    Size size = ae.getDescDataSize(&_desc);
-    NSMutableData *data = [NSMutableData dataWithLength: size];
-    if (size > 0 && ae.getDescData(&_desc, [data mutableBytes], size) != noErr)
-        return nil;
-    return data;
-}
-
-static BOOL isTextType(DescType type)
++ (NSAppleEventDescriptor *)appleEventWithEventClass:(AEEventClass)eventClass
+                                             eventID:(AEEventID)eventID
+                                    targetDescriptor:(NSAppleEventDescriptor *)addressDescriptor
+                                            returnID:(AEReturnID)returnID
+                                       transactionID:(AETransactionID)transactionID
 {
-    return type == typeUnicodeText || type == typeUTF8Text || type == typeChar;
+    return [[[self alloc] initWithEventClass: eventClass
+                                     eventID: eventID
+                            targetDescriptor: addressDescriptor
+                                    returnID: returnID
+                               transactionID: transactionID] autorelease];
 }
 
-- (NSString *) _stringFromTextData {
-    NSData *data = [self data];
-    switch (_desc.descriptorType) {
-        case typeUnicodeText:
-            return [NSString stringWithCharacters: [data bytes] length: [data length] / sizeof(unichar)];
-        case typeUTF8Text:
-            return [[[NSString alloc] initWithData: data encoding: NSUTF8StringEncoding] autorelease];
-        case typeChar:
-            return [[[NSString alloc] initWithData: data encoding: NSMacOSRomanStringEncoding] autorelease];
++ (NSAppleEventDescriptor *)nullDescriptor
+{
+    return [[[self alloc] initWithDescriptorType: kAEDTypeNull bytes: NULL length: 0] autorelease];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithDescriptorType:(DescType)descriptorType
+                                                   bytes:(const void *)bytes
+                                                  length:(NSUInteger)byteCount
+{
+    return [[[self alloc] initWithDescriptorType: descriptorType
+                                           bytes: bytes
+                                          length: byteCount] autorelease];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithDescriptorType:(DescType)descriptorType
+                                                    data:(NSData *)data
+{
+    return [[[self alloc] initWithDescriptorType: descriptorType data: data] autorelease];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithBoolean:(Boolean)boolean
+{
+    UInt8 value = boolean ? 1 : 0;
+    return [self descriptorWithDescriptorType: kAEDTypeBoolean bytes: &value length: sizeof(value)];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithEnumCode:(OSType)enumerator
+{
+    return [self descriptorWithDescriptorType: kAEDTypeEnumerated
+                                        bytes: &enumerator
+                                       length: sizeof(enumerator)];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithInt32:(SInt32)signedInt
+{
+    return [self descriptorWithDescriptorType: kAEDTypeSInt32
+                                        bytes: &signedInt
+                                       length: sizeof(signedInt)];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithDouble:(double)doubleValue
+{
+    return [self descriptorWithDescriptorType: kAEDTypeIEEE64
+                                        bytes: &doubleValue
+                                       length: sizeof(doubleValue)];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithTypeCode:(OSType)typeCode
+{
+    return [self descriptorWithDescriptorType: kAEDTypeType
+                                        bytes: &typeCode
+                                       length: sizeof(typeCode)];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithString:(NSString *)string
+{
+    NSData *data = [string dataUsingEncoding: NSUTF16LittleEndianStringEncoding];
+    return [self descriptorWithDescriptorType: kAEDTypeUnicodeText data: data];
+}
+
++ (NSAppleEventDescriptor *)descriptorWithDate:(NSDate *)date
+{
+    SInt64 seconds = (SInt64)([date timeIntervalSince1970] + AEDEpochOffset +
+                              [[NSTimeZone localTimeZone] secondsFromGMTForDate: date]);
+    return [self descriptorWithDescriptorType: kAEDTypeLongDateTime
+                                        bytes: &seconds
+                                       length: sizeof(seconds)];
+}
+
++ (NSAppleEventDescriptor *)listDescriptor
+{
+    return [[[self alloc] initListDescriptor] autorelease];
+}
+
++ (NSAppleEventDescriptor *)recordDescriptor
+{
+    return [[[self alloc] initRecordDescriptor] autorelease];
+}
+
+#pragma mark - Basic accessors
+
+- (const struct AEDesc *)aeDesc
+{
+    _aedStruct.descriptorType = _aedType;
+    _aedStruct.dataHandle = NULL;
+    return &_aedStruct;
+}
+
+- (DescType)descriptorType
+{
+    return _aedType;
+}
+
+- (NSData *)data
+{
+    return _aedData != nil ? _aedData : [NSData data];
+}
+
+- (BOOL)isContainer
+{
+    return _aedItems != nil;
+}
+
+- (OSType)enumCodeValue
+{
+    return [self _fourCharValue];
+}
+
+- (OSType)typeCodeValue
+{
+    return [self _fourCharValue];
+}
+
+- (OSType)_fourCharValue
+{
+    OSType value = 0;
+
+    if (_aedType == kAEDTypeEnumerated || _aedType == kAEDTypeType) {
+        if ([_aedData length] >= sizeof(value))
+            memcpy(&value, [_aedData bytes], sizeof(value));
+        return value;
     }
-    return nil;
-}
-
-// Coercions between the plain types scripts use most; the AE Descriptor Manager itself only duplicates.
-- (NSAppleEventDescriptor *) coerceToDescriptorType: (DescType) type {
-    DescType from = _desc.descriptorType;
-    if (type == from || type == typeWildCard)
-        return [[self copy] autorelease];
-
-    NSData *data = [self data];
-    SInt64 number = 0;
-    BOOL haveNumber = YES;
-    if (from == typeSInt32 && [data length] == sizeof(SInt32))
-        number = *(SInt32 *) [data bytes];
-    else if (from == typeSInt16 && [data length] == sizeof(SInt16))
-        number = *(SInt16 *) [data bytes];
-    else if (from == typeSInt64 && [data length] == sizeof(SInt64))
-        number = *(SInt64 *) [data bytes];
-    else if (from == typeTrue || from == typeFalse)
-        number = from == typeTrue;
-    else if (from == typeBoolean && [data length] == 1)
-        number = *(UInt8 *) [data bytes] != 0;
-    else if (isTextType(from)) {
-        NSString *s = [[self _stringFromTextData] stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceCharacterSet]];
-        if ([s caseInsensitiveCompare: @"true"] == NSOrderedSame)
-            number = 1;
-        else if ([s caseInsensitiveCompare: @"false"] == NSOrderedSame)
-            number = 0;
-        else {
-            NSScanner *scanner = [NSScanner scannerWithString: s];
-            long long value;
-            haveNumber = [scanner scanLongLong: &value] && [scanner isAtEnd];
-            number = value;
-        }
-    } else
-        haveNumber = NO;
-
-    switch (type) {
-        case typeSInt32:
-            if (!haveNumber || number < INT32_MIN || number > INT32_MAX)
-                return nil;
-            return [NSAppleEventDescriptor descriptorWithInt32: (SInt32) number];
-        case typeSInt16: {
-            if (!haveNumber || number < INT16_MIN || number > INT16_MAX)
-                return nil;
-            SInt16 value = (SInt16) number;
-            return [NSAppleEventDescriptor descriptorWithDescriptorType: typeSInt16 bytes: &value length: sizeof(value)];
-        }
-        case typeBoolean: {
-            if (!haveNumber || (number != 0 && number != 1))
-                return nil;
-            UInt8 value = (UInt8) number;
-            return [NSAppleEventDescriptor descriptorWithDescriptorType: typeBoolean bytes: &value length: 1];
-        }
-        case typeTrue:
-        case typeFalse:
-            if (!haveNumber || number != (type == typeTrue))
-                return nil;
-            return [NSAppleEventDescriptor descriptorWithDescriptorType: type bytes: NULL length: 0];
-        case typeUnicodeText:
-        case typeUTF8Text:
-        case typeChar: {
-            NSString *s = isTextType(from) ? [self _stringFromTextData]
-                        : (from == typeTrue || from == typeFalse || from == typeBoolean) ? (number ? @"true" : @"false")
-                        : haveNumber ? [NSString stringWithFormat: @"%lld", number] : nil;
-            if (s == nil)
-                return nil;
-            if (type == typeUnicodeText)
-                return [NSAppleEventDescriptor descriptorWithString: s];
-            NSData *bytes = [s dataUsingEncoding: type == typeUTF8Text ? NSUTF8StringEncoding : NSMacOSRomanStringEncoding];
-            return bytes ? [NSAppleEventDescriptor descriptorWithDescriptorType: type data: bytes] : nil;
-        }
+    if ((_aedType == kAEDTypeChar || _aedType == kAEDTypeUTF8Text ||
+         _aedType == kAEDTypeUnicodeText) && [[self stringValue] length] == 4) {
+        const char *text = [[self stringValue] UTF8String];
+        return AED_FOURCC(text[0], text[1], text[2], text[3]);
     }
-
-    // Other coercions (such as bookmark data to a file URL) are the Apple Event Manager's.
-    loadAE();
-    AEDesc coerced;
-    if (ae.coerceDesc != NULL && ae.coerceDesc(&_desc, type, &coerced) == noErr)
-        return [[[NSAppleEventDescriptor alloc] initWithAEDescNoCopy: &coerced] autorelease];
-    return nil;
+    return 0;
 }
 
-- (Boolean) booleanValue {
-    NSAppleEventDescriptor *d = [self coerceToDescriptorType: typeBoolean];
-    return d ? *(UInt8 *) [[d data] bytes] != 0 : false;
+- (AEEventClass)eventClass
+{
+    return _aedEventClass;
 }
 
-- (SInt32) int32Value {
-    NSAppleEventDescriptor *d = [self coerceToDescriptorType: typeSInt32];
-    return d ? *(SInt32 *) [[d data] bytes] : 0;
+- (AEEventID)eventID
+{
+    return _aedEventID;
 }
 
-- (NSString *) stringValue {
-    return [[self coerceToDescriptorType: typeUnicodeText] _stringFromTextData];
+- (AEReturnID)returnID
+{
+    return _aedReturnID;
 }
 
-- (OSType) _fourCharCodeValue {
-    NSData *data = [self data];
-    return [data length] == sizeof(OSType) ? *(OSType *) [data bytes] : 0;
+- (AETransactionID)transactionID
+{
+    return _aedTransactionID;
 }
 
-- (OSType) enumCodeValue {
-    return [self _fourCharCodeValue];
+#pragma mark - Value coercion
+
+/* Interprets the descriptor as a number; returns NO when it is not numeric. */
+- (BOOL)_numberValue:(double *)result
+{
+    const void *bytes = [_aedData bytes];
+    NSUInteger length = [_aedData length];
+
+    switch (_aedType) {
+    case kAEDTypeBoolean:
+        *result = (length >= 1 && ((const UInt8 *) bytes)[0] != 0) ? 1 : 0;
+        return YES;
+    case kAEDTypeTrue:
+        *result = 1;
+        return YES;
+    case kAEDTypeFalse:
+        *result = 0;
+        return YES;
+    case kAEDTypeSInt16: {
+        SInt16 v = 0;
+        if (length >= sizeof(v))
+            memcpy(&v, bytes, sizeof(v));
+        *result = v;
+        return YES;
+    }
+    case kAEDTypeSInt32: {
+        SInt32 v = 0;
+        if (length >= sizeof(v))
+            memcpy(&v, bytes, sizeof(v));
+        *result = v;
+        return YES;
+    }
+    case kAEDTypeIEEE64: {
+        double v = 0;
+        if (length >= sizeof(v))
+            memcpy(&v, bytes, sizeof(v));
+        *result = v;
+        return YES;
+    }
+    case kAEDTypeUnicodeText:
+    case kAEDTypeUTF8Text:
+    case kAEDTypeChar: {
+        NSString *text = [self stringValue];
+        if (text == nil)
+            return NO;
+        if ([text caseInsensitiveCompare: @"true"] == NSOrderedSame) {
+            *result = 1;
+            return YES;
+        }
+        if ([text caseInsensitiveCompare: @"false"] == NSOrderedSame) {
+            *result = 0;
+            return YES;
+        }
+        *result = [text doubleValue];
+        return YES;
+    }
+    default:
+        return NO;
+    }
 }
 
-- (OSType) typeCodeValue {
-    return [self _fourCharCodeValue];
+- (Boolean)booleanValue
+{
+    double value = 0;
+    return [self _numberValue: &value] && value != 0;
 }
 
-- (NSAppleEventDescriptor *) attributeDescriptorForKeyword: (AEKeyword) keyword {
-    AEDesc desc;
-    return [NSAppleEventDescriptor _descriptorTakingDesc: &desc error: ae.getAttributeDesc(&_desc, keyword, typeWildCard, &desc)];
-}
-
-- (void) setAttributeDescriptor: (NSAppleEventDescriptor *) descriptor forKeyword: (AEKeyword) keyword {
-    ae.putAttributeDesc(&_desc, keyword, [descriptor aeDesc]);
-}
-
-- (OSType) _attributeCode: (AEKeyword) keyword {
-    return [[self attributeDescriptorForKeyword: keyword] _fourCharCodeValue];
-}
-
-- (AEEventClass) eventClass {
-    return [self _attributeCode: keyEventClassAttr];
-}
-
-- (AEEventID) eventID {
-    return [self _attributeCode: keyEventIDAttr];
-}
-
-- (AEReturnID) returnID {
-    return [[self attributeDescriptorForKeyword: keyReturnIDAttr] int32Value];
-}
-
-- (AETransactionID) transactionID {
-    return [[self attributeDescriptorForKeyword: keyTransactionIDAttr] int32Value];
-}
-
-- (NSAppleEventDescriptor *) paramDescriptorForKeyword: (AEKeyword) keyword {
-    AEDesc desc;
-    return [NSAppleEventDescriptor _descriptorTakingDesc: &desc error: ae.getParamDesc(&_desc, keyword, typeWildCard, &desc)];
-}
-
-- (void) setParamDescriptor: (NSAppleEventDescriptor *) descriptor forKeyword: (AEKeyword) keyword {
-    ae.putParamDesc(&_desc, keyword, [descriptor aeDesc]);
-}
-
-- (void) removeParamDescriptorWithKeyword: (AEKeyword) keyword {
-    ae.deleteParam(&_desc, keyword);
-}
-
-- (NSAppleEventDescriptor *) descriptorForKeyword: (AEKeyword) keyword {
-    return [self paramDescriptorForKeyword: keyword];
-}
-
-- (void) setDescriptor: (NSAppleEventDescriptor *) descriptor forKeyword: (AEKeyword) keyword {
-    [self setParamDescriptor: descriptor forKeyword: keyword];
-}
-
-- (void) removeDescriptorWithKeyword: (AEKeyword) keyword {
-    [self removeParamDescriptorWithKeyword: keyword];
-}
-
-- (NSInteger) numberOfItems {
-    long count = 0;
-    return ae.countItems(&_desc, &count) == noErr ? count : 0;
-}
-
-- (NSAppleEventDescriptor *) descriptorAtIndex: (NSInteger) index {
-    AEDesc desc;
-    return [NSAppleEventDescriptor _descriptorTakingDesc: &desc error: ae.getNthDesc(&_desc, index, typeWildCard, NULL, &desc)];
-}
-
-- (AEKeyword) keywordForDescriptorAtIndex: (NSInteger) index {
-    AEDesc desc;
-    AEKeyword keyword = 0;
-    if (ae.getNthDesc(&_desc, index, typeWildCard, &keyword, &desc) != noErr)
+- (SInt32)int32Value
+{
+    double value = 0;
+    if (![self _numberValue: &value])
         return 0;
-    ae.disposeDesc(&desc);
-    return keyword;
+    if (value > 2147483647.0)
+        return 2147483647;
+    if (value < -2147483648.0)
+        return (SInt32) -2147483648LL;
+    return (SInt32) value;
 }
 
-// One-based; replaces the descriptor at that index, and 0 (or one past the end) appends.
-- (void) insertDescriptor: (NSAppleEventDescriptor *) descriptor atIndex: (NSInteger) index {
-    ae.putDesc(&_desc, index, [descriptor aeDesc]);
+- (double)doubleValue
+{
+    double value = 0;
+    return [self _numberValue: &value] ? value : 0;
 }
 
-- (void) removeDescriptorAtIndex: (NSInteger) index {
-    ae.deleteItem(&_desc, index);
+- (NSString *)stringValue
+{
+    const void *bytes = [_aedData bytes];
+    NSUInteger length = [_aedData length];
+
+    switch (_aedType) {
+    case kAEDTypeUnicodeText:
+        return [[[NSString alloc] initWithBytes: bytes
+                                         length: length
+                                       encoding: NSUTF16LittleEndianStringEncoding] autorelease];
+    case kAEDTypeUTF8Text:
+    case kAEDTypeChar:
+        return [[[NSString alloc] initWithBytes: bytes
+                                         length: length
+                                       encoding: NSUTF8StringEncoding] autorelease];
+    case kAEDTypeBoolean:
+    case kAEDTypeTrue:
+    case kAEDTypeFalse:
+        return [self booleanValue] ? @"true" : @"false";
+    case kAEDTypeSInt16:
+    case kAEDTypeSInt32:
+        return [NSString stringWithFormat: @"%d", (int) [self int32Value]];
+    case kAEDTypeIEEE64:
+        return [NSString stringWithFormat: @"%g", [self doubleValue]];
+    case kAEDTypeEnumerated:
+    case kAEDTypeType: {
+        OSType code = [self _fourCharValue];
+        char text[5] = {(char)(code >> 24), (char)(code >> 16), (char)(code >> 8), (char) code, 0};
+        return [NSString stringWithCString: text encoding: NSMacOSRomanStringEncoding];
+    }
+    default:
+        return nil;
+    }
 }
 
-- (NSString *) description {
-    OSType type = _desc.descriptorType;
-    return [NSString stringWithFormat: @"<%@ %p '%c%c%c%c' items=%ld size=%ld>", [self class], self,
-            (int) (type >> 24) & 0xff, (int) (type >> 16) & 0xff, (int) (type >> 8) & 0xff, (int) type & 0xff,
-            (long) [self numberOfItems], (long) ae.getDescDataSize(&_desc)];
+- (NSDate *)dateValue
+{
+    SInt64 seconds = 0;
+
+    if (_aedType != kAEDTypeLongDateTime || [_aedData length] < sizeof(seconds))
+        return nil;
+    memcpy(&seconds, [_aedData bytes], sizeof(seconds));
+
+    NSDate *guess = [NSDate dateWithTimeIntervalSince1970: (double) seconds - AEDEpochOffset];
+    return [guess dateByAddingTimeInterval: -[[NSTimeZone localTimeZone] secondsFromGMTForDate: guess]];
+}
+
+- (NSAppleEventDescriptor *)coerceToDescriptorType:(DescType)descriptorType
+{
+    if (descriptorType == _aedType)
+        return self;
+
+    switch (descriptorType) {
+    case kAEDTypeUnicodeText:
+    case kAEDTypeUTF8Text:
+    case kAEDTypeChar: {
+        NSString *text = [self stringValue];
+        if (text == nil)
+            return nil;
+        NSStringEncoding encoding = (descriptorType == kAEDTypeUnicodeText)
+                                            ? NSUTF16LittleEndianStringEncoding
+                                            : NSUTF8StringEncoding;
+        return [NSAppleEventDescriptor descriptorWithDescriptorType: descriptorType
+                                                               data: [text dataUsingEncoding: encoding]];
+    }
+    case kAEDTypeBoolean: {
+        double value;
+        if (![self _numberValue: &value])
+            return nil;
+        return [NSAppleEventDescriptor descriptorWithBoolean: value != 0];
+    }
+    case kAEDTypeSInt16: {
+        double value;
+        if (![self _numberValue: &value])
+            return nil;
+        SInt16 small = (SInt16) [self int32Value];
+        return [NSAppleEventDescriptor descriptorWithDescriptorType: descriptorType
+                                                              bytes: &small
+                                                             length: sizeof(small)];
+    }
+    case kAEDTypeSInt32: {
+        double value;
+        if (![self _numberValue: &value])
+            return nil;
+        return [NSAppleEventDescriptor descriptorWithInt32: [self int32Value]];
+    }
+    case kAEDTypeIEEE64: {
+        double value;
+        if (![self _numberValue: &value])
+            return nil;
+        return [NSAppleEventDescriptor descriptorWithDouble: value];
+    }
+    case kAEDTypeEnumerated:
+    case kAEDTypeType: {
+        if (_aedType != kAEDTypeEnumerated && _aedType != kAEDTypeType && [[self stringValue] length] != 4)
+            return nil;
+        OSType code = [self _fourCharValue];
+        return [NSAppleEventDescriptor descriptorWithDescriptorType: descriptorType
+                                                              bytes: &code
+                                                             length: sizeof(code)];
+    }
+    case kAEDTypeLongDateTime:
+        return nil;
+    case kAEDTypeAEList: {
+        NSAppleEventDescriptor *list = [NSAppleEventDescriptor listDescriptor];
+        [list insertDescriptor: self atIndex: 0];
+        return list;
+    }
+    default:
+        /* Unknown target types keep the raw data, as AECoerceDesc does for data-compatible types. */
+        if (_aedItems == nil)
+            return [NSAppleEventDescriptor descriptorWithDescriptorType: descriptorType data: _aedData];
+        return nil;
+    }
+}
+
+#pragma mark - Lists and records
+
+- (NSInteger)numberOfItems
+{
+    return (NSInteger) [_aedItems count];
+}
+
+- (void)insertDescriptor:(NSAppleEventDescriptor *)descriptor atIndex:(NSInteger)anIndex
+{
+    if (_aedItems == nil || descriptor == nil)
+        return;
+    NSInteger count = (NSInteger) [_aedItems count];
+    NSInteger position = (anIndex <= 0 || anIndex > count) ? count : anIndex - 1;
+
+    [_aedItems insertObject: descriptor atIndex: position];
+    [_aedKeys insertObject: [NSNumber numberWithUnsignedInt: 0] atIndex: position];
+}
+
+- (NSAppleEventDescriptor *)descriptorAtIndex:(NSInteger)anIndex
+{
+    if (anIndex < 1 || anIndex > (NSInteger) [_aedItems count])
+        return nil;
+    return [_aedItems objectAtIndex: anIndex - 1];
+}
+
+- (void)removeDescriptorAtIndex:(NSInteger)anIndex
+{
+    if (anIndex < 1 || anIndex > (NSInteger) [_aedItems count])
+        return;
+    [_aedItems removeObjectAtIndex: anIndex - 1];
+    [_aedKeys removeObjectAtIndex: anIndex - 1];
+}
+
+- (NSInteger)_indexForKeyword:(AEKeyword)keyword
+{
+    NSNumber *key = [NSNumber numberWithUnsignedInt: keyword];
+    NSUInteger i, count = [_aedKeys count];
+
+    for (i = 0; i < count; i++)
+        if ([[_aedKeys objectAtIndex: i] isEqual: key])
+            return (NSInteger) i;
+    return -1;
+}
+
+- (void)setDescriptor:(NSAppleEventDescriptor *)descriptor forKeyword:(AEKeyword)keyword
+{
+    if (_aedItems == nil || _aedType == kAEDTypeAEList || descriptor == nil)
+        return;
+    NSInteger index = [self _indexForKeyword: keyword];
+
+    if (index >= 0) {
+        [_aedItems replaceObjectAtIndex: index withObject: descriptor];
+    } else {
+        [_aedItems addObject: descriptor];
+        [_aedKeys addObject: [NSNumber numberWithUnsignedInt: keyword]];
+    }
+}
+
+- (NSAppleEventDescriptor *)descriptorForKeyword:(AEKeyword)keyword
+{
+    NSInteger index = [self _indexForKeyword: keyword];
+    return (index >= 0 && _aedType != kAEDTypeAEList) ? [_aedItems objectAtIndex: index] : nil;
+}
+
+- (void)removeDescriptorWithKeyword:(AEKeyword)keyword
+{
+    NSInteger index = [self _indexForKeyword: keyword];
+
+    if (index >= 0 && _aedType != kAEDTypeAEList) {
+        [_aedItems removeObjectAtIndex: index];
+        [_aedKeys removeObjectAtIndex: index];
+    }
+}
+
+- (AEKeyword)keywordForDescriptorAtIndex:(NSInteger)anIndex
+{
+    if (_aedType == kAEDTypeAEList || anIndex < 1 || anIndex > (NSInteger) [_aedKeys count])
+        return 0;
+    return (AEKeyword)[[_aedKeys objectAtIndex: anIndex - 1] unsignedIntValue];
+}
+
+#pragma mark - Apple event parameters and attributes
+
+- (void)setParamDescriptor:(NSAppleEventDescriptor *)descriptor forKeyword:(AEKeyword)keyword
+{
+    [self setDescriptor: descriptor forKeyword: keyword];
+}
+
+- (NSAppleEventDescriptor *)paramDescriptorForKeyword:(AEKeyword)keyword
+{
+    return [self descriptorForKeyword: keyword];
+}
+
+- (void)removeParamDescriptorWithKeyword:(AEKeyword)keyword
+{
+    [self removeDescriptorWithKeyword: keyword];
+}
+
+- (void)setAttributeDescriptor:(NSAppleEventDescriptor *)descriptor forKeyword:(AEKeyword)keyword
+{
+    if (_aedAttributes == nil || descriptor == nil)
+        return;
+    [_aedAttributes setObject: descriptor forKey: [NSNumber numberWithUnsignedInt: keyword]];
+}
+
+- (NSAppleEventDescriptor *)attributeDescriptorForKeyword:(AEKeyword)keyword
+{
+    if (_aedAttributes == nil)
+        return nil;
+
+    switch (keyword) {
+    case kAEDKeyEventClass:
+        return [NSAppleEventDescriptor descriptorWithTypeCode: _aedEventClass];
+    case kAEDKeyEventID:
+        return [NSAppleEventDescriptor descriptorWithTypeCode: _aedEventID];
+    case kAEDKeyReturnID: {
+        SInt16 value = _aedReturnID;
+        return [NSAppleEventDescriptor descriptorWithDescriptorType: kAEDTypeSInt16
+                                                              bytes: &value
+                                                             length: sizeof(value)];
+    }
+    case kAEDKeyTransactionID:
+        return [NSAppleEventDescriptor descriptorWithInt32: _aedTransactionID];
+    default:
+        return [_aedAttributes objectForKey: [NSNumber numberWithUnsignedInt: keyword]];
+    }
 }
 
 @end

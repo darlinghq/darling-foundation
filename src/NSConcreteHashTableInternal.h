@@ -36,10 +36,12 @@
 #    define ARC_WEAK_WRITE(addr, x) objc_storeWeak((id*)addr, (id)x)
 #    define WEAK_READ(x) (*x)
 #    define WEAK_WRITE(addr, x) (*(addr) =  x)
+#    define STRONG_WRITE(addr, x) objc_storeStrong((id*)addr, (id)x)
 #    define STRONG_ACQUIRE(x) objc_retain(x)
 #else
 #  define WEAK_READ(x) (*x)
 #  define WEAK_WRITE(addr, x) (*(addr) =  x)
+#  define STRONG_WRITE(addr, x) ASSIGN(*((id*)addr), ((id)x))
 #  define STRONG_ACQUIRE(x) RETAIN(((id)x))
 #endif
 #ifndef ARC_WEAK_WRITE
@@ -102,8 +104,6 @@ static inline void *pointerFunctionsRead(PFInfo *PF, void **addr)
 
 /**
  * Assigns a pointer, inserting the correct write barrier if required.
- * This does not take ownership: for strong memory the acquire and
- * relinquish functions own the reference, so storing is a plain write.
  */
 static inline void pointerFunctionsAssign(PFInfo *PF, void **addr, void *value)
 {
@@ -114,6 +114,10 @@ static inline void pointerFunctionsAssign(PFInfo *PF, void **addr, void *value)
   else if (memoryType(PF->options, NSPointerFunctionsZeroingWeakMemory))
     {
       WEAK_WRITE(addr, value);
+    }
+  else if (memoryType(PF->options, NSPointerFunctionsStrongMemory))
+    {
+      STRONG_WRITE(addr, value);
     }
   else
     {
@@ -129,6 +133,13 @@ pointerFunctionsAcquire(PFInfo *PF, void **dst, void *src)
   if (PF->acquireFunction != 0)
     src = (*PF->acquireFunction)(src, PF->sizeFunction,
     PF->options & NSPointerFunctionsCopyIn ? YES : NO);
+  // The slot of a weak item may be registered with the runtime already:
+  // storing to it again replaces that.
+  if (memoryType(PF->options, NSPointerFunctionsWeakMemory))
+    {
+      ARC_WEAK_WRITE(dst, src);
+      return src;
+    }
   // FIXME: This shouldn't be here.  Acquire and assign are separate
   // operations.  Acquire is for copy-in operations (i.e. retain / copy),
   // assign is for move operations of already-owned pointers.  Combining them
@@ -175,6 +186,9 @@ pointerFunctionsHash(PFInfo *PF, void *item)
 static inline BOOL
 pointerFunctionsEqual(PFInfo *PF, void *item1, void *item2)
 {
+  /* An item is always equal to itself, whatever its -isEqual: says. */
+  if (item1 == item2)
+    return YES;
   if (PF->isEqualFunction != 0)
     return (*PF->isEqualFunction)(item1, item2, PF->sizeFunction);
   if (item1 == item2)
@@ -197,4 +211,24 @@ pointerFunctionsRelinquish(PFInfo *PF, void **itemptr)
     WEAK_WRITE(itemptr, (void*)0);
   else
     *itemptr = 0;
+}
+
+
+static inline void
+pointerFunctionsReplace(PFInfo *PF, void **dst, void *src)
+{
+  if (src != *dst)
+    {
+      if (PF->acquireFunction != 0)
+	src = (*PF->acquireFunction)(src, PF->sizeFunction,
+          PF->options & NSPointerFunctionsCopyIn ? YES : NO);
+      if (PF->relinquishFunction != 0)
+	(*PF->relinquishFunction)(*dst, PF->sizeFunction);
+      if (memoryType(PF->options, NSPointerFunctionsWeakMemory))
+        ARC_WEAK_WRITE(dst, 0);
+      else if (memoryType(PF->options, NSPointerFunctionsZeroingWeakMemory))
+        WEAK_WRITE(dst, (void*)0);
+      else
+	*dst = src;
+    }
 }

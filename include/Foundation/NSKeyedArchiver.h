@@ -1,12 +1,16 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSPropertyList.h>
-#import <Foundation/NSSet.h>
 #import <CoreFoundation/CFDictionary.h>
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFSet.h>
 
-@class NSArray, NSMutableArray, NSMutableData, NSData, NSKeyedArchiver, NSKeyedUnarchiver;
+@class NSArray, NSMutableArray, NSMutableData, NSData, NSSet, NSKeyedArchiver, NSKeyedUnarchiver;
+
+typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
+    NSDecodingFailurePolicyRaiseException = 0,
+    NSDecodingFailurePolicySetErrorAndReturn = 1,
+};
 
 @protocol NSKeyedArchiverDelegate <NSObject>
 @optional
@@ -63,7 +67,7 @@ typedef const struct __CFKeyedArchiverUID* CFKeyedArchiverUIDRef;
 
 - (id)init;
 - (id)initForWritingWithMutableData:(NSMutableData *)data;
-- (nonnull instancetype)initRequiringSecureCoding:(BOOL)requiresSecureCoding;
+- (id)initRequiringSecureCoding:(BOOL)requiringSecureCoding;
 - (void)setDelegate:(id <NSKeyedArchiverDelegate>)delegate;
 - (id <NSKeyedArchiverDelegate>)delegate;
 - (void)setOutputFormat:(NSPropertyListFormat)format;
@@ -82,7 +86,6 @@ typedef const struct __CFKeyedArchiverUID* CFKeyedArchiverUIDRef;
 - (void)encodeDouble:(double)realv forKey:(NSString *)key;
 - (void)encodeBytes:(const uint8_t *)bytesp length:(NSUInteger)lenv forKey:(NSString *)key;
 
-@property (readwrite) BOOL requiresSecureCoding;
 @end
 
 typedef struct offsetDataStruct offsetDataStruct;
@@ -106,23 +109,21 @@ typedef struct offsetDataStruct offsetDataStruct;
     unsigned long long _len;
     _NSKeyedUnarchiverHelper *_helper;
     CFMutableDictionaryRef _reservedDictionary;
+    NSDecodingFailurePolicy _decodingFailurePolicy;
 }
 
-+ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
-    NS_SWIFT_NAME(__unarchivedObject(ofClass:fromData:)) NS_REFINED_FOR_SWIFT;
-+ (id)unarchivedObjectOfClasses:(NSSet<Class> *)classes fromData:(NSData *)data error:(NSError **)error
-    NS_SWIFT_NAME(__unarchivedObject(ofClasses:fromData:)) NS_REFINED_FOR_SWIFT;
++ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error;
++ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error;
++ (id)unarchivedObjectOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error;
 + (id)unarchiveObjectWithData:(NSData *)data;
 + (id)unarchiveObjectWithFile:(NSString *)path;
 - (id)initForReadingWithData:(NSData *)data;
 - (id)initForReadingFromData:(NSData *)data error:(NSError **)error;
-@property (readwrite) BOOL requiresSecureCoding;
-@property NSDecodingFailurePolicy decodingFailurePolicy;
-@property (readonly, copy) NSError *error;
-- (void)failWithError:(NSError *)error;
 - (void)setDelegate:(id <NSKeyedUnarchiverDelegate>)delegate;
 - (id <NSKeyedUnarchiverDelegate>)delegate;
 - (void)finishDecoding;
+- (NSDecodingFailurePolicy)decodingFailurePolicy;
+- (void)setDecodingFailurePolicy:(NSDecodingFailurePolicy)decodingFailurePolicy;
 + (void)setClass:(Class)cls forClassName:(NSString *)codedName;
 - (void)setClass:(Class)cls forClassName:(NSString *)codedName;
 + (Class)classForClassName:(NSString *)codedName;
@@ -151,12 +152,4 @@ typedef struct offsetDataStruct offsetDataStruct;
 
 + (Class)classForKeyedUnarchiver;
 
-@end
-
-@interface NSKeyedUnarchiver (NSUnarchivingOfCollections)
-+ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error;
-+ (NSArray *)unarchivedArrayOfObjectsOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error;
-+ (NSArray *)unarchivedArrayOfObjectsOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error;
-+ (NSDictionary *)unarchivedDictionaryWithKeysOfClass:(Class)keyCls objectsOfClass:(Class)valueCls fromData:(NSData *)data error:(NSError **)error;
-+ (NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)valueClasses fromData:(NSData *)data error:(NSError **)error;
 @end

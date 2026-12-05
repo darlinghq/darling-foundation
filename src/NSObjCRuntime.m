@@ -10,8 +10,6 @@
 #import <objc/runtime.h>
 #import <objc/objc-internal.h>
 
-double NSFoundationVersionNumber = 1047.22;
-
 extern Class NSClassFromObject(id object);
 Class NSClassFromObject(id object)
 {
@@ -94,15 +92,13 @@ id NSAllocateObject(Class aClass, NSUInteger extraBytes, NSZone *zone)
 
 void NSDeallocateObject(id object)
 {
-    if (object == nil)
+    if (object->isa)
     {
         return;
     }
 
-    // Destroys the instance NSAllocateObject or NSCopyObject made and frees its
-    // memory. This returned at once for every object, so nothing deallocated
-    // through it was ever freed.
     object_dispose(object);
+    free(object);
 }
 
 id NSCopyObject(id object, NSUInteger extraBytes, NSZone *zone)
@@ -160,5 +156,5 @@ id NSAutoreleaseObject(id obj)
 __attribute__((visibility("default"))) extern NSString *_NSNewStringFromCString(const char *cString);
 NSString *_NSNewStringFromCString(const char *cString)
 {
-    return (NSString *)CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)cString, strlen(cString), kCFStringEncodingUTF8, false);
+    return (NSString *)CFStringCreateWithBytes(kCFAllocatorDefault, cString, strlen(cString), kCFStringEncodingUTF8, false);
 }

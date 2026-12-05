@@ -1,4 +1,3 @@
-#if __BLOCKS__ /* whole file: NSFileCoordinator is Mac OS X 10.7 and later and talks XPC */
 //
 //  NSFileCoordinator.m
 //  Foundation
@@ -7,7 +6,6 @@
 //
 
 #import "NSFileCoordinator+Internal.h"
-#include "CFOnce.h"
 #import <Foundation/NSFilePresenter.h>
 #import <Foundation/NSMapTable.h>
 #import <Foundation/NSSet.h>
@@ -22,9 +20,7 @@
 
 #include <xpc/xpc.h>
 #include <stdatomic.h>
-#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
-#endif
 #include <stdlib.h>
 
 // threading behavior around NSFileCoordinator is a little unclear
@@ -62,23 +58,21 @@ static void _FCLogv(const char* file, size_t line, NSString* format, va_list arg
 	NSLogv([NSString stringWithFormat: @"%s:%zu: %@", file, line, format], args);
 };
 
-#if __BLOCKS__
 static BOOL _FCDebugLogEnabled(void) {
 	static BOOL enabled = NO;
-	static __CFOnceToken onceToken;
+	static dispatch_once_t onceToken;
 
-	CF_ONCE_BEGIN(onceToken)
+	dispatch_once(&onceToken, ^{
 		const char* envVar = getenv("FC_DEBUG");
 		if (envVar != NULL) {
 			enabled = [NSString stringWithUTF8String: envVar].boolValue;
 		}
-	CF_ONCE_END(onceToken);
+	});
 
 	return enabled;
 };
 
 // returns the description of the object as an autoreleased NSString
-#if __BLOCKS__
 static NSString* xpc_nsdescription(xpc_object_t object) {
 	char* desc = xpc_copy_description(object);
 	NSString* nsdesc = [NSString stringWithUTF8String: desc];
@@ -100,10 +94,7 @@ static dispatch_queue_t replyQueue = NULL;
 static void handle_xpc_error(xpc_object_t error) {
 	// do nothing with it for now
 };
-#endif /* __BLOCKS__ */
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 static SEL presenterNotificationTypeToSelector(DaemonPresenterNotificationItemType notificationType, BOOL forParent) {
 	SEL theSelector = 0;
 
@@ -148,7 +139,6 @@ static SEL presenterNotificationTypeToSelector(DaemonPresenterNotificationItemTy
 };
 
 // TODO: we need to notify parents as well
-#if __BLOCKS__
 static void handle_xpc_notification(xpc_object_t message) {
 	FCDebug(@"Recieved notification: %@", xpc_nsdescription(message));
 
@@ -282,8 +272,6 @@ static void handle_xpc_notification(xpc_object_t message) {
 
 	FCDebug(@"notification handler returning (this does NOT mean the notification(s) has/have been fully processed)");
 };
-#endif /* __BLOCKS__ */
-#endif /* __BLOCKS__ */
 
 @implementation NSFileAccessIntent (Internal)
 
@@ -344,7 +332,6 @@ static void handle_xpc_notification(xpc_object_t message) {
 
 @implementation NSFileCoordinator (Internal)
 
-#if __BLOCKS__
 - (NSFileAccessCancellationToken*)submitIntent: (NSFileAccessIntent*)intent onQueue: (NSOperationQueue*)queue withBlock: (NSFileAccessIntentBlock)block
 {
 	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
@@ -441,7 +428,6 @@ static void handle_xpc_notification(xpc_object_t message) {
 
 	return cancellationToken;
 }
-#endif /* __BLOCKS__ */
 
 - (void)submitNotificationForURL: (NSURL*)url ofType: (DaemonNotificationType)type withDetails: (xpc_object_t)notificationDetails
 {
@@ -454,19 +440,11 @@ static void handle_xpc_notification(xpc_object_t message) {
 
 	FCDebug(@"submitting notification with message: %@", xpc_nsdescription(message));
 
-	
-#if __BLOCKS__
-xpc_object_t reply = xpc_connection_send_message_with_reply_sync(daemonConnection, message);
-#endif /* __BLOCKS__ */
-
+	xpc_object_t reply = xpc_connection_send_message_with_reply_sync(daemonConnection, message);
 	xpc_release(message);
 	// TODO: error handling
 	FCDebug(@"daemon replied with notification acknowledgement message: %@", xpc_nsdescription(message));
-	
-#if __BLOCKS__
-xpc_release(reply);
-#endif /* __BLOCKS__ */
-
+	xpc_release(reply);
 }
 
 - (void)submitCancellationWithToken: (NSFileAccessCancellationToken*)cancellationToken
@@ -493,11 +471,7 @@ xpc_release(reply);
 
 	FCDebug(@"submitting cancellation message: %@", xpc_nsdescription(message));
 
-	
-#if __BLOCKS__
-xpc_connection_send_message(daemonConnection, message);
-#endif /* __BLOCKS__ */
-
+	xpc_connection_send_message(daemonConnection, message);
 	xpc_release(message);
 }
 
@@ -505,7 +479,6 @@ xpc_connection_send_message(daemonConnection, message);
 
 @implementation NSFileCoordinator
 
-#if __BLOCKS__
 + (void)initialize
 {
 	filePresentersByPath = [[NSMutableDictionary alloc] init];
@@ -526,16 +499,15 @@ xpc_connection_send_message(daemonConnection, message);
 	});
 	xpc_connection_resume(daemonConnection);
 }
-#endif /* __BLOCKS__ */
 
 + (void)addFilePresenter: (id<NSFilePresenter>)filePresenter
 {
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
 	@synchronized(filePresentersByPath) {
-		presentersForPath = [filePresentersByPath objectForKey:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+		presentersForPath = filePresentersByPath[filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
 		if (presentersForPath == nil) {
 			FCDebug(@"no existing set for path %@; creating...", filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path);
-			[filePresentersByPath setObject:[NSMutableSet set] forKeyedSubscript:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+			filePresentersByPath[filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path] = [NSMutableSet set];
 		}
 	}
 	@synchronized(presentersForPath) {
@@ -548,7 +520,7 @@ xpc_connection_send_message(daemonConnection, message);
 {
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
 	@synchronized(filePresentersByPath) {
-		presentersForPath = [filePresentersByPath objectForKey:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+		presentersForPath = filePresentersByPath[filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
 	}
 	if (presentersForPath != nil) {
 		@synchronized(presentersForPath) {
@@ -616,7 +588,6 @@ xpc_connection_send_message(daemonConnection, message);
 	_flags |= NSFileCoordinatorPurposeIdentifierAlreadyAssigned;
 }
 
-#if __BLOCKS__
 - (void)coordinateAccessWithIntents: (NSArray<NSFileAccessIntent*>*)intents queue: (NSOperationQueue*)queue byAccessor: (void (^)(NSError* error))accessor
 {
 	NSMutableArray<NSFileAccessCancellationToken*>* cancellationTokens = [[NSMutableArray alloc] init];
@@ -653,9 +624,7 @@ xpc_connection_send_message(daemonConnection, message);
 		}
 	}
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateReadingItemAtURL: (NSURL*)url options:(NSFileCoordinatorReadingOptions)options error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL))reader
 {
 	// no need to copy `reader` block because we are synchronous
@@ -671,9 +640,7 @@ xpc_connection_send_message(daemonConnection, message);
 		}
 	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateWritingItemAtURL: (NSURL*)url options:(NSFileCoordinatorWritingOptions)options error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL))writer
 {
 	// ditto
@@ -689,25 +656,19 @@ xpc_connection_send_message(daemonConnection, message);
 		}
 	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateReadingItemAtURL: (NSURL*)readingURL options:(NSFileCoordinatorReadingOptions)readingOptions writingItemAtURL: (NSURL*)writingURL options: (NSFileCoordinatorWritingOptions)writingOptions error: (NSError**)outError byAccessor: (void (^)(NSURL* newReadingURL, NSURL* newWritingURL))readerWriter
 {
 	// the documentation for this method is really confusing
 	NSUnimplementedMethod();
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateWritingItemAtURL: (NSURL*)url1 options:(NSFileCoordinatorWritingOptions)options1 writingItemAtURL: (NSURL*)url2 options: (NSFileCoordinatorWritingOptions)options2 error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL1, NSURL* newURL2))writer
 {
 	// ditto
 	NSUnimplementedMethod();
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)prepareForReadingItemsAtURLs: (NSArray*)readingURLs options:(NSFileCoordinatorReadingOptions)readingOptions writingItemsAtURLs: (NSArray*)writingURLs options:(NSFileCoordinatorWritingOptions)writingOptions error: (NSError**)outError byAccessor: (void (^)(void (^completionHandler)(void)))batchAccessor
 {
 	// i'm pretty sure this isn't implemented correctly
@@ -766,7 +727,6 @@ xpc_connection_send_message(daemonConnection, message);
 	dispatch_release(waiter);
 	[operationQueue release];
 }
-#endif /* __BLOCKS__ */
 
 - (void)itemAtURL: (NSURL*)oldURL willMoveToURL: (NSURL*)newURL
 {
@@ -819,4 +779,3 @@ xpc_connection_send_message(daemonConnection, message);
 }
 
 @end
-#endif /* __BLOCKS__ */

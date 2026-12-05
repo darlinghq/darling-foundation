@@ -33,7 +33,6 @@
 #import "Foundation/NSDictionary.h"
 #import "Foundation/NSEnumerator.h"
 #import "Foundation/NSException.h"
-#import "Foundation/NSCoder.h"
 #import "Foundation/NSHashTable.h"
 #import "NSConcreteHashTableInternal.h"
 #import "NSPointerFunctionsInternal.h"
@@ -43,7 +42,6 @@
 
 #import "NSCallBacks.h"
 #import "GSPrivate.h"
-#import "NSPointerFunctionsArchiving.h"
 #import <objc/runtime.h>
 
 static Class	concreteClass = Nil;
@@ -87,7 +85,7 @@ typedef GSIMapNode_t *GSIMapNode;
  (M->legacy ? M->cb.old.hash(M, X.ptr) \
  : pointerFunctionsHash(&M->cb.pf, X.ptr))
 #define GSI_MAP_EQUAL(M, X, Y)\
- (M->legacy ? M->cb.old.isEqual(M, X.ptr, Y.ptr) \
+ (X.ptr == Y.ptr ? YES : M->legacy ? M->cb.old.isEqual(M, X.ptr, Y.ptr) \
  : pointerFunctionsEqual(&M->cb.pf, X.ptr, Y.ptr))
 #define GSI_MAP_RELEASE_KEY(M, X)\
  (M->legacy ? M->cb.old.release(M, X.ptr) \
@@ -99,14 +97,11 @@ typedef GSIMapNode_t *GSIMapNode;
  (M->legacy ? 0 \
  : ((M->cb.pf.options & NSPointerFunctionsZeroingWeakMemory) ? YES : NO))
 
-/* Plain store: the acquire and relinquish functions register and
- * unregister weak members.  Registering here as well would leave a second,
- * stale registration of the node's slot behind. */
 #define GSI_MAP_WRITE_KEY(M, addr, x) \
 	if (M->legacy) \
 		*(addr) = x;\
 	else\
-	 *(id*)(addr) = (x).obj;
+	 pointerFunctionsAssign(&M->cb.pf, (void**)addr, (x).obj);
 #define GSI_MAP_READ_KEY(M,addr) \
 	(M->legacy ? *(addr) :\
 	 (typeof(*addr))pointerFunctionsRead(&M->cb.pf, (void**)addr))
@@ -832,11 +827,6 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 @implementation	NSConcreteHashTable
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 + (void) initialize
 {
   if (concreteClass == Nil)
@@ -946,29 +936,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
-  NSPointerFunctionsOptions	options = legacy ? 0 : self->cb.pf.options;
-  int				archivedOptions = (int)options;
-  int				archivedCount = (int)nodeCount;
-  BOOL				weak = NSPointerFunctionsOptionsAreWeak(options);
-  NSEnumerator			*enumerator;
-  id				member;
-
-  if (legacy || !NSPointerFunctionsOptionsAreArchivable(options))
-    {
-      [NSException raise: NSInvalidArgumentException
-		  format: @"NSHashTable has invalid options for encoding"];
-    }
-  [aCoder encodeValueOfObjCType: "i" at: &archivedOptions];
-  enumerator = [self objectEnumerator];
-  while ((member = [enumerator nextObject]) != nil)
-    {
-      NSPointerFunctionsEncodeMember(aCoder, member, weak);
-    }
-  [aCoder encodeObject: nil];
-  if ([aCoder allowsKeyedCoding])
-    {
-      [aCoder encodeInt: archivedCount forKey: @"NS.count"];
-    }
+  [self subclassResponsibility: _cmd];
 }
 
 - (void) finalize
@@ -988,55 +956,8 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (id) initWithCoder: (NSCoder*)aCoder
 {
-  int		options = -1;
-  int		count = 0;
-  BOOL		keyed = [aCoder allowsKeyedCoding];
-  id		member;
-
-  [aCoder decodeValueOfObjCType: "i" at: &options];
-  if (keyed)
-    {
-      count = [aCoder decodeIntForKey: @"NS.count"];
-    }
-  if (count < 0 || !NSPointerFunctionsOptionsAreArchivable((NSPointerFunctionsOptions)options))
-    {
-      [self release];
-      return nil;
-    }
-  /* The count is only a hint and a small initial capacity makes lookups fail on i386, so it is not used. */
-  self = [self initWithOptions: (NSPointerFunctionsOptions)options capacity: 0];
-  if (self == nil)
-    {
-      return nil;
-    }
-  if (keyed)
-    {
-      /* A weak member that was not archived as an object is nil, so the
-       * members are counted rather than read up to a nil.
-       */
-      int	index;
-
-      /* The options are $0, the members follow. */
-      for (index = 0; index < count && NSPointerFunctionsArchiveHasValue(aCoder, 1 + index); index++)
-	{
-	  member = [aCoder decodeObject];
-	  if (member != nil)
-	    {
-	      [self addObject: member];
-	    }
-	}
-      return self;
-    }
-  /* Weak members of a table archived without keys could not have been restored. */
-  if (NSPointerFunctionsOptionsAreWeak((NSPointerFunctionsOptions)options))
-    {
-      return self;
-    }
-  while ((member = [aCoder decodeObject]) != nil)
-    {
-      [self addObject: member];
-    }
-  return self;
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (id) initWithPointerFunctions: (NSPointerFunctions*)functions

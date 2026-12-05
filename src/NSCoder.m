@@ -7,7 +7,6 @@
 //
 
 #import "NSCoderInternal.h"
-#include "CFOnce.h"
 #import <Foundation/NSSet.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDate.h>
@@ -15,14 +14,19 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSException.h>
-#import <Foundation/NSError.h>
-#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSGeometry.h>
 #import <Foundation/NSSerializer.h>
 #import "NSExternals.h"
 #import "NSObjectInternal.h"
+#import <Foundation/NSError.h>
 
 @implementation NSCoder
+
+- (void)dealloc
+{
+    [_nsCoderFailureError release];
+    [super dealloc];
+}
 
 - (void)_validateAllowedClass:(Class)cls forKey:(NSString *)key allowingInvocations:(BOOL)allowInv
 {
@@ -62,21 +66,6 @@
 - (void)decodeValueOfObjCType:(const char *)type at:(void *)data
 {
     NSRequestConcreteImplementation();
-}
-
-- (void)decodeValueOfObjCType:(const char *)type at:(void *)data size:(NSUInteger)size
-{
-    NSParameterAssert(type);
-    NSUInteger needed = 0;
-    NSGetSizeAndAlignment(type, &needed, NULL);
-    if (needed > size)
-    {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"*** -[%@ decodeValueOfObjCType:at:size:]: the type '%s' needs %lu bytes, but only %lu were provided",
-                           NSStringFromClass([self class]), type, (unsigned long)needed, (unsigned long)size];
-        return;
-    }
-    [self decodeValueOfObjCType:type at:data];
 }
 
 - (NSData *)decodeDataObject
@@ -226,7 +215,7 @@ static inline const char *nextType(const char *type)
     size_t typelen = strlen(type);
     size_t len = typelen + 14; // enough space for the type and NSUIntegerMax and the braces
     char buffer[len];
-    snprintf(buffer, len, "[%lu%s]", (unsigned long)count, type);
+    snprintf(buffer, len, "[%d%s]", count, type);
     [self encodeValueOfObjCType:buffer at:array];
     
 }
@@ -261,7 +250,7 @@ static inline const char *nextType(const char *type)
     size_t typelen = strlen(type);
     size_t len = typelen + 14; // enough space for the type and NSUIntegerMax and the braces
     char buffer[len];
-    snprintf(buffer, len, "[%lu%s]", (unsigned long)count, type);
+    snprintf(buffer, len, "[%d%s]", count, type);
     [self decodeValueOfObjCType:buffer at:array];
 }
 
@@ -400,12 +389,12 @@ static inline const char *nextType(const char *type)
 
 - (void)encodeInteger:(NSInteger)value forKey:(NSString *)key
 {
-    [self encodeInt64:value forKey:key];
+    [self encodeInt32:value forKey:key];
 }
 
 - (NSInteger)decodeIntegerForKey:(NSString *)key
 {
-    return (NSInteger)[self decodeInt64ForKey:key];
+    return [self decodeInt32ForKey:key];
 }
 
 - (BOOL)requiresSecureCoding
@@ -418,7 +407,7 @@ static inline const char *nextType(const char *type)
     return [self decodeObjectOfClasses:[NSSet setWithObject:aClass] forKey:key];
 }
 
-- (id)decodeObjectOfClasses:(NSSet<Class> *)classes forKey:(NSString *)key
+- (id)decodeObjectOfClasses:(NSSet *)classes forKey:(NSString *)key
 {
     if (![self allowsKeyedCoding])
     {
@@ -437,117 +426,6 @@ static inline const char *nextType(const char *type)
     }
 }
 
-// Runs a decode and reports a failure as an error: an exception raised while decoding becomes
-// NSCoderReadCorruptError, and an error the coder recorded (NSKeyedUnarchiver failWithError:)
-// is returned as it is. A failed decode returns nil.
-#if __BLOCKS__
-- (id)_decodeTopLevelWithError:(NSError **)error using:(id (^)(void))decode
-{
-    id result = nil;
-    NSError *failure = nil;
-    @try
-    {
-        result = decode();
-    }
-    @catch (NSException *exception)
-    {
-        NSString *reason = [exception reason];
-        NSDictionary *info = reason != nil ? [NSDictionary dictionaryWithObject:reason forKey:NSDebugDescriptionErrorKey] : nil;
-        failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:info];
-        result = nil;
-    }
-    if (failure == nil && [self respondsToSelector:@selector(error)])
-    {
-        failure = [self performSelector:@selector(error)];
-    }
-    if (failure != nil)
-    {
-        result = nil;
-        if (error != NULL)
-        {
-            *error = failure;
-        }
-    }
-    return result;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__
-- (id)decodeTopLevelObjectAndReturnError:(NSError **)error
-{
-    return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObject]; }];
-}
-#endif /* __BLOCKS__ */
-
-// A key that the archive does not contain is an error (NSCoderValueNotFoundError), unlike the
-// plain decode, which returns nil.
-- (BOOL)_reportMissingTopLevelKey:(NSString *)key error:(NSError **)error
-{
-    if (![self allowsKeyedCoding] || [self containsValueForKey:key])
-    {
-        return NO;
-    }
-    if (error != NULL)
-    {
-        NSString *reason = [NSString stringWithFormat:@"requested key: '%@'", key];
-        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderValueNotFoundError userInfo:[NSDictionary dictionaryWithObject:reason forKey:NSDebugDescriptionErrorKey]];
-    }
-    return YES;
-}
-
-#if __BLOCKS__
-- (id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error
-{
-    if ([self _reportMissingTopLevelKey:key error:error])
-    {
-        return nil;
-    }
-    return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObjectForKey:key]; }];
-}
-#endif /* __BLOCKS__ */
-
-- (id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error
-{
-    return [self decodeTopLevelObjectOfClasses:[NSSet setWithObject:aClass] forKey:key error:error];
-}
-
-#if __BLOCKS__
-- (id)decodeTopLevelObjectOfClasses:(NSSet *)classes forKey:(NSString *)key error:(NSError **)error
-{
-    if ([self _reportMissingTopLevelKey:key error:error])
-    {
-        return nil;
-    }
-    return [self _decodeTopLevelWithError:error using:^id{ return [self decodeObjectOfClasses:classes forKey:key]; }];
-}
-#endif /* __BLOCKS__ */
-
-// The collection class is added to the allowed classes next to the element classes; what is
-// decoded is then what the coder's class checks (secure coding) let through.
-- (NSArray *)decodeArrayOfObjectsOfClass:(Class)cls forKey:(NSString *)key
-{
-    return [self decodeArrayOfObjectsOfClasses:[NSSet setWithObject:cls] forKey:key];
-}
-
-- (NSArray *)decodeArrayOfObjectsOfClasses:(NSSet *)classes forKey:(NSString *)key
-{
-    NSSet *allowed = [classes setByAddingObject:[NSArray class]];
-    id result = [self decodeObjectOfClasses:allowed forKey:key];
-    return result;
-}
-
-- (NSDictionary *)decodeDictionaryWithKeysOfClass:(Class)keyCls objectsOfClass:(Class)objectCls forKey:(NSString *)key
-{
-    return [self decodeDictionaryWithKeysOfClasses:[NSSet setWithObject:keyCls] objectsOfClasses:[NSSet setWithObject:objectCls] forKey:key];
-}
-
-- (NSDictionary *)decodeDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)objectClasses forKey:(NSString *)key
-{
-    NSSet *allowed = [[keyClasses setByAddingObjectsFromSet:objectClasses] setByAddingObject:[NSDictionary class]];
-    id result = [self decodeObjectOfClasses:allowed forKey:key];
-    return result;
-}
-
 - (id)decodePropertyListForKey:(NSString *)key
 {
     if (![self allowsKeyedCoding])
@@ -556,10 +434,10 @@ static inline const char *nextType(const char *type)
         return nil;
     }
     static NSSet *plistClasses = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         plistClasses = [[NSSet alloc] initWithObjects:[NSData class], [NSString class], [NSArray class], [NSDictionary class], [NSDate class], [NSNumber class], nil];
-    CF_ONCE_END(once);
+    });
     return [self decodeObjectOfClasses:plistClasses forKey:key];
 }
 
@@ -568,7 +446,7 @@ static inline const char *nextType(const char *type)
     return [NSDeserializer deserializePropertyListFromData: [self decodeDataObject] mutableContainers: NO];
 }
 
-- (NSSet<Class> *)allowedClasses
+- (NSSet *)allowedClasses
 {
     return nil;
 }
@@ -586,8 +464,7 @@ static inline const char *nextType(const char *type)
 
 - (void)encodeRect:(CGRect)r
 {
-    float x = r.origin.x, y = r.origin.y, width = r.size.width, height = r.size.height;
-    [self encodeValuesOfObjCTypes:"ffff", &x, &y, &width, &height];
+    [self encodeValuesOfObjCTypes:"ffff", (float)r.origin.x, (float)r.origin.y, (float)r.size.width, (float)r.size.height];
 }
 
 - (CGSize)decodeSize
@@ -599,8 +476,7 @@ static inline const char *nextType(const char *type)
 
 - (void)encodeSize:(CGSize)sz
 {
-    float width = sz.width, height = sz.height;
-    [self encodeValuesOfObjCTypes:"ff", &width, &height];
+    [self encodeValuesOfObjCTypes:"ff", (float)sz.width, (float)sz.height];
 }
 
 - (CGPoint)decodePoint
@@ -621,20 +497,17 @@ static inline const char *nextType(const char *type)
 
 - (CGRect)decodeRectForKey:(NSString *)key
 {
-    NSString *string = [self decodeObjectOfClass:[NSString class] forKey:key];
-    return string ? NSRectToCGRect(NSRectFromString(string)) : NSRectToCGRect(NSZeroRect);
+    return NSRectToCGRect(NSRectFromString([self decodeObjectForKey:key]));
 }
 
 - (CGSize)decodeSizeForKey:(NSString *)key
 {
-    NSString *string = [self decodeObjectOfClass:[NSString class] forKey:key];
-    return string ? NSSizeToCGSize(NSSizeFromString(string)) : NSSizeToCGSize(NSZeroSize);
+    return NSSizeToCGSize(NSSizeFromString([self decodeObjectForKey:key]));
 }
 
 - (CGPoint)decodePointForKey:(NSString *)key
 {
-    NSString *string = [self decodeObjectOfClass:[NSString class] forKey:key];
-    return string ? NSPointToCGPoint(NSPointFromString(string)) : NSPointToCGPoint(NSZeroPoint);
+    return NSPointToCGPoint(NSPointFromString([self decodeObjectForKey:key]));
 }
 
 - (void)encodeRect:(CGRect)r forKey:(NSString *)key
@@ -654,3 +527,123 @@ static inline const char *nextType(const char *type)
 
 @end
 
+// NSCoderReadCorruptError, NSCocoaErrorDomain
+#define NSCoderReadCorruptErrorCode 4864
+
+@implementation NSCoder (NSDecodeFailure)
+
+- (NSError *)error
+{
+    @synchronized (self)
+    {
+        return [[_nsCoderFailureError retain] autorelease];
+    }
+}
+
+- (void)failWithError:(NSError *)error
+{
+    if (error == nil)
+    {
+        return;
+    }
+    @synchronized (self)
+    {
+        // Only the first error is kept until a top-level decode picks it up.
+        if (_nsCoderFailureError == nil)
+        {
+            _nsCoderFailureError = [error retain];
+        }
+    }
+}
+
+- (id)_decodeTopLevelWithBlock:(id (^)(void))block error:(NSError **)outError
+{
+    @synchronized (self)
+    {
+        [_nsCoderFailureError release];
+        _nsCoderFailureError = nil;
+    }
+
+    id result = nil;
+    NSError *failure = nil;
+    @try
+    {
+        result = block();
+    }
+    @catch (NSException *exception)
+    {
+        NSDictionary *info = @{
+            NSLocalizedDescriptionKey: @"The data couldn\u2019t be read because it isn\u2019t in the correct format.",
+            NSLocalizedFailureReasonErrorKey: [exception reason] ?: [exception name],
+        };
+        failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptErrorCode userInfo:info];
+        result = nil;
+    }
+
+    @synchronized (self)
+    {
+        if (failure == nil && _nsCoderFailureError != nil)
+        {
+            failure = [[_nsCoderFailureError retain] autorelease];
+        }
+        // The error has been handed to the top-level caller.
+        [_nsCoderFailureError release];
+        _nsCoderFailureError = nil;
+    }
+
+    if (failure != nil)
+    {
+        if (outError != NULL)
+        {
+            *outError = failure;
+        }
+        return nil;
+    }
+    return result;
+}
+
+- (id)decodeTopLevelObjectAndReturnError:(NSError **)error
+{
+    return [self _decodeTopLevelWithBlock:^id{
+        return [self decodeObject];
+    } error:error];
+}
+
+- (id)decodeTopLevelObjectForKey:(NSString *)key error:(NSError **)error
+{
+    return [self _decodeTopLevelWithBlock:^id{
+        return [self decodeObjectForKey:key];
+    } error:error];
+}
+
+- (id)decodeTopLevelObjectOfClass:(Class)aClass forKey:(NSString *)key error:(NSError **)error
+{
+    return [self _decodeTopLevelWithBlock:^id{
+        return [self decodeObjectOfClass:aClass forKey:key];
+    } error:error];
+}
+
+- (id)decodeTopLevelObjectOfClasses:(NSSet *)classes forKey:(NSString *)key error:(NSError **)error
+{
+    return [self _decodeTopLevelWithBlock:^id{
+        return [self decodeObjectOfClasses:classes forKey:key];
+    } error:error];
+}
+
+@end
+
+@implementation NSCoder (NSTypedstreamCompatibility)
+
+// Typedstream archives are not supported; the object is simply written and read
+// as an ordinary coded object.
+- (void)encodeNXObject:(id)object
+{
+    [self encodeObject:object];
+}
+
+- (id)decodeNXObject
+{
+    return [self decodeObject];
+}
+
+@end

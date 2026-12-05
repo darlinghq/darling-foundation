@@ -33,12 +33,10 @@
 #import "Foundation/NSDictionary.h"
 #import "Foundation/NSEnumerator.h"
 #import "Foundation/NSException.h"
-#import "Foundation/NSCoder.h"
 #import "Foundation/NSMapTable.h"
 #import "Foundation/NSHashTable.h"
 #import "NSConcreteHashTableInternal.h"
 #import "NSPointerFunctionsInternal.h"
-#import "NSPointerFunctionsArchiving.h"
 
 #import "NSPointerFunctions.h"
 #import "NSCallBacks.h"
@@ -95,7 +93,7 @@ typedef GSIMapNode_t *GSIMapNode;
  (M->legacy ? M->cb.old.k.hash(M, X.ptr) \
  : pointerFunctionsHash(&M->cb.pf.k, X.ptr))
 #define GSI_MAP_EQUAL(M, X, Y)\
- (M->legacy ? M->cb.old.k.isEqual(M, X.ptr, Y.ptr) \
+ (X.ptr == Y.ptr ? YES : M->legacy ? M->cb.old.k.isEqual(M, X.ptr, Y.ptr) \
  : pointerFunctionsEqual(&M->cb.pf.k, X.ptr, Y.ptr))
 #define GSI_MAP_RELEASE_KEY(M, X)\
  (M->legacy ? M->cb.old.k.release(M, X.ptr) \
@@ -1180,11 +1178,6 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 @implementation	NSConcreteMapTable
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 + (void) initialize
 {
   if (concreteClass == Nil)
@@ -1222,38 +1215,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
-  NSPointerFunctionsOptions	keyOptions = legacy ? 0 : self->cb.pf.k.options;
-  NSPointerFunctionsOptions	valueOptions = legacy ? 0 : self->cb.pf.v.options;
-  int				archivedKeyOptions = (int)keyOptions;
-  int				archivedValueOptions = (int)valueOptions;
-  int				archivedCount = (int)nodeCount;
-  BOOL				weakKeys = NSPointerFunctionsOptionsAreWeak(keyOptions);
-  BOOL				weakValues = NSPointerFunctionsOptionsAreWeak(valueOptions);
-  NSEnumerator			*enumerator;
-  id				key;
-
-  if (legacy
-    || !NSPointerFunctionsOptionsAreArchivable(keyOptions)
-    || !NSPointerFunctionsOptionsAreArchivable(valueOptions))
-    {
-      [NSException raise: NSInvalidArgumentException
-		  format: @"NSMapTable has invalid options for encoding"];
-    }
-  [aCoder encodeValueOfObjCType: "i" at: &archivedKeyOptions];
-  [aCoder encodeValueOfObjCType: "i" at: &archivedValueOptions];
-  enumerator = [self keyEnumerator];
-  while ((key = [enumerator nextObject]) != nil)
-    {
-      id	value = [self objectForKey: key];
-
-      NSPointerFunctionsEncodeMember(aCoder, key, weakKeys);
-      NSPointerFunctionsEncodeMember(aCoder, value, weakValues);
-    }
-  [aCoder encodeObject: nil];
-  if ([aCoder allowsKeyedCoding])
-    {
-      [aCoder encodeInt: archivedCount forKey: @"NS.count"];
-    }
+  [self subclassResponsibility: _cmd];
 }
 
 - (void) finalize
@@ -1275,69 +1237,8 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (id) initWithCoder: (NSCoder*)aCoder
 {
-  int		keyOptions = -1;
-  int		valueOptions = -1;
-  int		count = 0;
-  BOOL		keyed = [aCoder allowsKeyedCoding];
-  id		key;
-
-  [aCoder decodeValueOfObjCType: "i" at: &keyOptions];
-  [aCoder decodeValueOfObjCType: "i" at: &valueOptions];
-  if (keyed)
-    {
-      count = [aCoder decodeIntForKey: @"NS.count"];
-    }
-  if (count < 0
-    || !NSPointerFunctionsOptionsAreArchivable((NSPointerFunctionsOptions)keyOptions)
-    || !NSPointerFunctionsOptionsAreArchivable((NSPointerFunctionsOptions)valueOptions))
-    {
-      [self release];
-      return nil;
-    }
-  self = [self initWithKeyOptions: (NSPointerFunctionsOptions)keyOptions
-		     valueOptions: (NSPointerFunctionsOptions)valueOptions
-			 capacity: 0];
-  if (self == nil)
-    {
-      return nil;
-    }
-  if (keyed)
-    {
-      /* A weak member that was not archived as an object is nil, so the
-       * entries are counted rather than read up to a nil.
-       */
-      int	index;
-
-      /* The options are $0 and $1, the entries follow as pairs. */
-      for (index = 0; index < count && NSPointerFunctionsArchiveHasValue(aCoder, 2 + 2 * index); index++)
-	{
-	  id	value;
-
-	  key = [aCoder decodeObject];
-	  value = [aCoder decodeObject];
-	  if (key != nil && value != nil)
-	    {
-	      [self setObject: value forKey: key];
-	    }
-	}
-      return self;
-    }
-  /* Entries whose key or value is weak could not have been restored. */
-  if (NSPointerFunctionsOptionsAreWeak((NSPointerFunctionsOptions)keyOptions)
-    || NSPointerFunctionsOptionsAreWeak((NSPointerFunctionsOptions)valueOptions))
-    {
-      return self;
-    }
-  while ((key = [aCoder decodeObject]) != nil)
-    {
-      id	value = [aCoder decodeObject];
-
-      if (value != nil)
-	{
-	  [self setObject: value forKey: key];
-	}
-    }
-  return self;
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (id) initWithKeyPointerFunctions: (NSPointerFunctions*)keyFunctions
@@ -1479,9 +1380,12 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 {
   GSIMapNode	node;
 
-  // A nil key or a nil object is ignored without raising, and does not remove an existing entry.
-  if (aKey == nil || anObject == nil)
+  /* Both arguments may be nil, which stores nothing. */
+  if (aKey == nil)
+    return;
+  if (anObject == nil)
     {
+      [self removeObjectForKey: aKey];
       return;
     }
   node = GSIMapNodeForKey(self, (GSIMapKey)aKey);

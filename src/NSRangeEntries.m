@@ -65,9 +65,6 @@ void NSFreeRangeEntries(NSRangeEntries *self) {
 }
 
 void NSResetRangeEntries(NSRangeEntries *self) {
-    if (self == NULL) {
-        return;
-    }
     NSInteger i;
 
     for (i = 0; i < self->count; i++)
@@ -80,9 +77,6 @@ void NSResetRangeEntries(NSRangeEntries *self) {
 }
 
 NSUInteger NSCountRangeEntries(NSRangeEntries *self) {
-    if (self == NULL) {
-        return 0;
-    }
     return self->count;
 }
 
@@ -206,17 +200,12 @@ void NSRangeEntryInsert(NSRangeEntries *self, NSRange range, void *value) {
 void *NSRangeEntryAtIndex(NSRangeEntries *self, NSUInteger location,
                           NSRange *effectiveRangep)
 {
-    if (self == NULL) {
-        if (effectiveRangep != NULL)
-            *effectiveRangep = NSMakeRange(NSNotFound, 0);
-        return NULL;
-    }
     NSInteger count = self->count;
     NSInteger bottom = 0, top = count;
 
     if (top == 0) {
         if (effectiveRangep != NULL)
-            *effectiveRangep = NSMakeRange(NSNotFound, 0);
+            *effectiveRangep = NSMakeRange(0, NSNotFound);
         return NULL;
     }
 
@@ -274,9 +263,6 @@ void *NSRangeEntryAtIndex(NSRangeEntries *self, NSUInteger location,
 }
 
 void *NSRangeEntryAtRange(NSRangeEntries *self, NSRange range) {
-    if (self == NULL) {
-        return NULL;
-    }
     NSInteger bottom = 0, top = self->count;
 
     if (top > 0) {
@@ -310,7 +296,7 @@ BOOL NSNextRangeEnumeratorEntry(NSRangeEnumerator *state, NSRange *rangep,
 {
     NSRangeEntries *self = state->self;
 
-    if (self == NULL || state->index >= self->count)
+    if (state->index >= self->count)
         return NO;
 
     *rangep = self->entries[state->index].range;
@@ -423,8 +409,8 @@ void NSRangeEntriesDump(NSRangeEntries *self) {
 
     NSLog(@"DUMP BEGIN");
     for (i = 0; i < self->count; i++)
-        NSLog(@"**** %lu %lu %p", (unsigned long)self->entries[i].range.location,
-              (unsigned long)self->entries[i].range.length, self->entries[i].value);
+        NSLog(@"**** %d %d %p", self->entries[i].range.location,
+              self->entries[i].range.length, self->entries[i].value);
     NSLog(@"DUMP END");
 }
 

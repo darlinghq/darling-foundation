@@ -89,7 +89,7 @@ void _NSXPCSerializationAddTypedObjCValuesToArray(
         break;
 
     case _C_DBL:
-        _NSXPCSerializationAddDouble(serializer, *(double *) addr);
+        _NSXPCSerializationAddBool(serializer, *(double *) addr);
         break;
 
 #define HANDLE_INTEGER(_c_type, type) \
@@ -436,16 +436,11 @@ void _NSXPCSerializationAddInvocationArgumentsArray(
 
     for (CFIndex index = isReply ? 1 : 2; index < [signature numberOfArguments]; index++) {
         NSMethodType *arg = [signature _argInfo: index + 1];
-        // The public accessor, since an argument need not be contiguous in the invocation's frame.
-        NSUInteger size;
-        NSGetSizeAndAlignment(arg->type, &size, NULL);
-        NSMutableData *value = [NSMutableData dataWithLength: size];
-        [invocation getArgument: [value mutableBytes] atIndex: index];
         _NSXPCSerializationAddTypedObjCValuesToArray(
             encoder,
             serializer,
             arg->type,
-            [value mutableBytes]
+             [invocation _idxToArg: index + 1]
         );
     }
 
@@ -479,21 +474,17 @@ void _NSXPCSerializationDecodeInvocationArgumentArray(
             if (index - (isReply ? 1 : 2) < [classesForArguments count]) {
                 classes = classesForArguments[index - (isReply ? 1 : 2)];
             }
-            NSUInteger size;
-            NSGetSizeAndAlignment(arg->type, &size, NULL);
-            NSMutableData *value = [NSMutableData dataWithLength: size];
             _NSXPCSerializationDecodeTypedObjCValuesFromArray(
                 decoder,
                 deserializer,
                 arg->type,
-                [value mutableBytes],
+                [invocation _idxToArg: index + 1],
                 NO,
                 object,
                 item,
                 invocation,
                 classes
             );
-            [invocation setArgument: [value mutableBytes] atIndex: index];
             index++;
             return YES;
         }

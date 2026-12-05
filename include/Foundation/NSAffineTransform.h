@@ -40,7 +40,7 @@ typedef	struct {
   CGFloat	tY;
 } NSAffineTransformStruct;
 
-@interface NSAffineTransform : NSObject <NSCopying, NSSecureCoding>
+@interface NSAffineTransform : NSObject <NSCopying, NSCoding>
 {
 @private
   NSAffineTransformStruct	_matrix;

@@ -74,8 +74,6 @@
 #if NS_BLOCKS_AVAILABLE
 @interface NSURLConnection (NSURLConnectionQueuedLoading)
 
-#if __BLOCKS__
 + (void)sendAsynchronousRequest:(NSURLRequest *)request queue:(NSOperationQueue *)queue completionHandler:(void (^)(NSURLResponse *, NSData *, NSError *)) handler;
-#endif /* __BLOCKS__ */
 @end
 #endif

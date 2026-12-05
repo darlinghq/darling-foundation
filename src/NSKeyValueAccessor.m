@@ -547,37 +547,17 @@ static id _NSGetStructValueWithMethod(id obj, SEL cmd, Method method)
     return val;
 }
 
-#if defined(__i386__)
-#define _NSStructReturnedInRegisters(size) ((size) <= 8)
-#else
-#define _NSStructReturnedInRegisters(size) 0
-#endif
-
 #define DEFINE_GET_NUMBER_WITH_METHOD(INFIX, TYPE) \
 static id _NSGet ## INFIX ##ValueWithMethod(id obj, SEL cmd, Method method) \
 { \
     return [NSNumber numberWith##INFIX:((TYPE(*)(id, Method))method_invoke)(obj, method)]; \
 }
 
-#if defined(__arm64__) || defined(__aarch64__)
-// ARM64 has no stret variant; struct returns use the same calling convention
 #define DEFINE_GET_VALUE_WITH_METHOD(INFIX, TYPE) \
 static id _NSGet ## INFIX ##ValueWithMethod(id obj, SEL cmd, Method method) \
 { \
-    return [NSValue valueWith##INFIX:((TYPE(*)(id, Method))method_invoke)(obj, method)]; \
-}
-#else
-// A struct that the ABI returns in registers (on i386, those of 8 bytes or less: CGPoint, CGSize and
-// NSRange made of 32-bit members) is called with no hidden result pointer, so it goes through
-// method_invoke; the larger ones are returned through memory and need method_invoke_stret.
-#define DEFINE_GET_VALUE_WITH_METHOD(INFIX, TYPE) \
-static id _NSGet ## INFIX ##ValueWithMethod(id obj, SEL cmd, Method method) \
-{ \
-    if (_NSStructReturnedInRegisters(sizeof(TYPE))) \
-        return [NSValue valueWith##INFIX:((TYPE(*)(id, Method))method_invoke)(obj, method)]; \
     return [NSValue valueWith##INFIX:((TYPE(*)(id, Method))method_invoke_stret)(obj, method)]; \
 }
-#endif
 
 DEFINE_GET_NUMBER_WITH_METHOD(Char, char)
 DEFINE_GET_NUMBER_WITH_METHOD(UnsignedChar, unsigned char)
@@ -874,8 +854,6 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
     free(keyStr);
     return setter;
 }
-
-static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen);
 
 + (NSKeyValueSetter*)_createValuePrimitiveSetterWithContainerClassID:(Class)cls key:(NSString *)key
 {

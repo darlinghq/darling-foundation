@@ -212,7 +212,7 @@ FOUNDATION_EXPORT const NSExceptionName NSOldStyleException;
 FOUNDATION_EXPORT const NSExceptionName NSAssertionHandlerKey;
 
 __attribute__((__objc_exception__))
-@interface NSException : NSObject <NSCopying, NSSecureCoding> {
+@interface NSException : NSObject <NSCopying, NSCoding> {
     NSExceptionName _name;
     NSString *_reason;
     NSDictionary *_userInfo;

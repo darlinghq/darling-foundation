@@ -5,7 +5,6 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
-#include <limits.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
 #import <Foundation/NSLocale.h>
@@ -281,240 +280,13 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
     return foundInt;
 }
 
-- (NSCharacterSet *)_invertedSkipSet
-{
-    return [[self charactersToBeSkipped] invertedSet];
-}
-
-- (BOOL)scanLongLong:(long long *)value
-{
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
-    {
-        free(buf);
-        return NO;
-    }
-
-    BOOL isNegative;
-    if (*ptr == '-') {
-        isNegative = YES;
-        ptr++;
-    }
-    else
-    {
-        isNegative = NO;
-    }
-    long long counter = 0;
-    BOOL foundInt = NO;
-    BOOL overflow = NO;
-
-    while (*ptr >= '0' && *ptr <= '9')
-    {
-        if (!overflow)
-        {
-            foundInt = YES;
-            int increment = *ptr - '0';
-            if (counter > LONG_LONG_MAX / 10 ||
-                (counter == LONG_LONG_MAX / 10 && increment > LONG_LONG_MAX % 10))
-            {
-                overflow = YES;
-            }
-            counter = counter * 10 + increment;
-        }
-        ptr++;
-    }
-    if (foundInt)
-    {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            if (overflow)
-            {
-                *value = isNegative ? LONG_LONG_MIN : LONG_LONG_MAX;
-            }
-            else
-            {
-                *value = isNegative ? -counter : counter;
-            }
-        }
-    }
-    free(buf);
-    return foundInt;
-}
-
-// QUIRK: a leading "+" is accepted and a leading "-" is not (the scan fails and the location
-// is unchanged); digits beyond the range clamp to ULLONG_MAX and are all consumed. The
-// documentation only says the value is read from a decimal representation. Evidence:
-// black-box observation on Mac OS X 10.14.4 and macOS 26.7.3 (tier 2), vd-upstream
-// MC-NSSCANNER-ULL. Test: nsscanner-unsigned-longlong (sign and overflow cases).
-- (BOOL)scanUnsignedLongLong:(unsigned long long *)value
-{
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
-    {
-        free(buf);
-        return NO;
-    }
-    if (*ptr == '+')
-    {
-        ptr++;
-    }
-
-    unsigned long long counter = 0;
-    BOOL found = NO;
-    BOOL overflow = NO;
-    while (*ptr >= '0' && *ptr <= '9')
-    {
-        found = YES;
-        unsigned int digit = *ptr - '0';
-        if (!overflow)
-        {
-            if (counter > ULLONG_MAX / 10 || (counter == ULLONG_MAX / 10 && digit > ULLONG_MAX % 10))
-            {
-                overflow = YES;
-            }
-            else
-            {
-                counter = counter * 10 + digit;
-            }
-        }
-        ptr++;
-    }
-    if (found)
-    {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? ULLONG_MAX : counter;
-        }
-    }
-    free(buf);
-    return found;
-}
-
-- (BOOL)scanInt:(int *)value
-{
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
-    {
-        free(buf);
-        return NO;
-    }
-
-    BOOL isNegative;
-    if (*ptr == '-') {
-        isNegative = YES;
-        ptr++;
-    }
-    else
-    {
-        isNegative = NO;
-    }
-    long long counter = 0;
-    BOOL foundInt = NO;
-    BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-    while ([digits characterIsMember:*ptr])
-    {
-        foundInt = YES;
-        counter = counter * 10 + *ptr - '0';
-        ptr++;
-        if (counter > (long long)INT_MAX)
-        {
-            overflow = YES;
-        }
-    }
-    if (foundInt)
-    {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            if (overflow)
-            {
-                *value = isNegative ? INT_MIN : INT_MAX;
-            }
-            else
-            {
-                *value = (int)(isNegative ? -counter : counter);
-            }
-        }
-    }
-    free(buf);
-    return foundInt;
-}
-
-- (BOOL)scanDouble:(double *)value
-{
-#warning TODO : implement non-naive IEEE 754 implementation -- Issue #301
-    NSDecimal decimal = { 0 };
-    BOOL scanned = [self scanDecimal:&decimal];
-    if (scanned && value)
-    {
-        NSDecimalNumber *number = [[NSDecimalNumber alloc] initWithDecimal:decimal];
-        *value = [number doubleValue];
-        [number release];
-    }
-    return scanned;
-}
-
-- (BOOL)scanFloat:(float *)value
-{
-    double d = 0.0;
-    BOOL scanned = [self scanDouble:&d];
-    if (scanned && value)
-    {
-        *value = (float)d;
-    }
-    return scanned;
-}
-
 static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 {
     NSUInteger strLength = [s length];
-    if (![self charactersToBeSkipped])
-    {
-        return [self scanLocation];
-    }
     NSCharacterSet* inverted = [self _invertedSkipSet];
     if (!inverted)
     {
-        return [self scanLocation];
+        return strLength;
     }
     NSUInteger location = [self scanLocation];
     NSUInteger length = strLength - location;
@@ -853,6 +625,220 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
     [super dealloc];
 }
 
+- (BOOL)scanLongLong:(long long *)value
+{
+    NSUInteger length = [scanString length] - scanLocation;
+    if (length == 0)
+    {
+        return NO;
+    }
+    unichar *buf = malloc((length+1) * sizeof(unichar));
+    buf[length] = (unichar)0x0;
+    unichar *ptr = buf;
+    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
+
+    length -= skipLeading(&ptr, length, skipSet);
+    if (length == 0)
+    {
+        free(buf);
+        return NO;
+    }
+
+    BOOL isNegative;
+    if (*ptr == '-') {
+        isNegative = YES;
+        ptr++;
+    }
+    else
+    {
+        isNegative = NO;
+    }
+    long long counter = 0;
+    BOOL foundInt = NO;
+    BOOL overflow = NO;
+
+    while (*ptr >= '0' && *ptr <= '9')
+    {
+        if (!overflow)
+        {
+            foundInt = YES;
+            int increment = *ptr - '0';
+            if (counter > LONG_LONG_MAX / 10 ||
+                (counter == LONG_LONG_MAX / 10 && increment > LONG_LONG_MAX % 10))
+            {
+                overflow = YES;
+            }
+            counter = counter * 10 + increment;
+        }
+        ptr++;
+    }
+    if (foundInt)
+    {
+        scanLocation += (ptr - buf);
+        if (value)
+        {
+            if (overflow)
+            {
+                *value = isNegative ? LONG_LONG_MIN : LONG_LONG_MAX;
+            }
+            else
+            {
+                *value = isNegative ? -counter : counter;
+            }
+        }
+    }
+    free(buf);
+    return foundInt;
+}
+
+- (BOOL)scanUnsignedLongLong:(unsigned long long *)value
+{
+    NSUInteger length = [scanString length] - scanLocation;
+    if (length == 0)
+    {
+        return NO;
+    }
+    unichar *buf = malloc((length + 1) * sizeof(unichar));
+    buf[length] = (unichar)0x0;
+    unichar *ptr = buf;
+    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
+
+    length -= skipLeading(&ptr, length, skipSet);
+    if (length == 0)
+    {
+        free(buf);
+        return NO;
+    }
+    if (*ptr == '+')
+    {
+        ptr++;
+    }
+    else if (*ptr == '-')
+    {
+        free(buf);
+        return NO;
+    }
+
+    unsigned long long counter = 0;
+    BOOL foundInt = NO;
+    BOOL overflow = NO;
+    while (*ptr >= '0' && *ptr <= '9')
+    {
+        int increment = *ptr - '0';
+        foundInt = YES;
+        if (!overflow)
+        {
+            if (counter > ULONG_LONG_MAX / 10 ||
+                (counter == ULONG_LONG_MAX / 10 && (unsigned long long)increment > ULONG_LONG_MAX % 10))
+            {
+                overflow = YES;
+            }
+            else
+            {
+                counter = counter * 10 + (unsigned long long)increment;
+            }
+        }
+        ptr++;
+    }
+
+    if (foundInt)
+    {
+        scanLocation += (ptr - buf);
+        if (value)
+        {
+            *value = overflow ? ULONG_LONG_MAX : counter;
+        }
+    }
+    free(buf);
+    return foundInt;
+}
+
+- (BOOL)scanInt:(int *)value
+{
+    NSUInteger length = [scanString length] - scanLocation;
+    if (length == 0)
+    {
+        return NO;
+    }
+    unichar *buf = malloc((length+1) * sizeof(unichar));
+    buf[length] = (unichar)0x0;
+    unichar *ptr = buf;
+    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
+
+    length -= skipLeading(&ptr, length, skipSet);
+    if (length == 0)
+    {
+        free(buf);
+        return NO;
+    }
+
+    BOOL isNegative;
+    if (*ptr == '-') {
+        isNegative = YES;
+        ptr++;
+    }
+    else
+    {
+        isNegative = NO;
+    }
+    long long counter = 0;
+    BOOL foundInt = NO;
+    BOOL overflow = NO;
+    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
+    while ([digits characterIsMember:*ptr])
+    {
+        foundInt = YES;
+        counter = counter * 10 + *ptr - '0';
+        ptr++;
+        if (counter > (long long)INT_MAX)
+        {
+            overflow = YES;
+        }
+    }
+    if (foundInt)
+    {
+        scanLocation += (ptr - buf);
+        if (value)
+        {
+            if (overflow)
+            {
+                *value = isNegative ? INT_MIN : INT_MAX;
+            }
+            else
+            {
+                *value = (int)(isNegative ? -counter : counter);
+            }
+        }
+    }
+    free(buf);
+    return foundInt;
+}
+
+- (BOOL)scanDouble:(double *)value
+{
+#warning TODO : implement non-naive IEEE 754 implementation -- Issue #301
+    NSDecimal decimal = { 0 };
+    BOOL scanned = [self scanDecimal:&decimal];
+    if (scanned && value)
+    {
+        NSDecimalNumber *number = [[NSDecimalNumber alloc] initWithDecimal:decimal];
+        *value = [number doubleValue];
+        [number release];
+    }
+    return scanned;
+}
+
+- (BOOL)scanFloat:(float *)value
+{
+    double d = 0.0;
+    BOOL scanned = [self scanDouble:&d];
+    if (scanned && value)
+    {
+        *value = (float)d;
+    }
+    return scanned;
+}
+
 - (id)locale
 {
     return locale;
@@ -904,7 +890,7 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 {
     if (pos > [[self string] length])
     {
-        [NSException raise:NSRangeException format:@"Cannot set ScanLocation (%lu) beyond NSScanner string length (%lu)", (unsigned long)pos, (unsigned long)[[self string] length]];
+        [NSException raise:NSRangeException format:@"Cannot set ScanLocation (%d) beyond NSScanner string length (%d)", pos, [[self string] length]];
         return;
     }
     scanLocation = pos;
@@ -928,7 +914,7 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 {
     if (string == nil)
     {
-        NSLog(@"NSScanner: nil string argument");
+        // Like Apple's Foundation, a nil string just gives a scanner over an empty string.
         string = @"";
     }
     self = [super init];

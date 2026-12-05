@@ -38,7 +38,7 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingTypes) {
     NSTextCheckingAllTypes       = (NSTextCheckingAllSystemTypes | NSTextCheckingAllCustomTypes)
 };
 
-@interface NSTextCheckingResult : NSObject <NSCopying, NSSecureCoding>
+@interface NSTextCheckingResult : NSObject <NSCopying, NSCoding>
 
 @property (readonly) NSTextCheckingType resultType;
 @property (readonly) NSRange range;

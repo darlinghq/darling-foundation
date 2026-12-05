@@ -2,7 +2,6 @@
  This file is part of Darling.
 
  Copyright (C) 2019 Lubos Dolezel
- Copyright (C) 2026 Darling Team
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -20,8 +19,7 @@
 
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
-
-NS_ASSUME_NONNULL_BEGIN
+#import <Foundation/NSCoder.h>
 
 @interface NSDateInterval : NSObject <NSCopying, NSSecureCoding>
 {
@@ -34,16 +32,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) NSTimeInterval duration;
 
 - (instancetype)init;
+- (instancetype)initWithCoder:(NSCoder *)coder;
 - (instancetype)initWithStartDate:(NSDate *)startDate duration:(NSTimeInterval)duration;
 - (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate;
-- (nullable instancetype)initWithCoder:(NSCoder *)coder;
-
 - (NSComparisonResult)compare:(NSDateInterval *)dateInterval;
 - (BOOL)isEqualToDateInterval:(NSDateInterval *)dateInterval;
 - (BOOL)intersectsDateInterval:(NSDateInterval *)dateInterval;
-- (nullable NSDateInterval *)intersectionWithDateInterval:(NSDateInterval *)dateInterval;
+- (NSDateInterval *)intersectionWithDateInterval:(NSDateInterval *)dateInterval;
 - (BOOL)containsDate:(NSDate *)date;
 
 @end
-
-NS_ASSUME_NONNULL_END

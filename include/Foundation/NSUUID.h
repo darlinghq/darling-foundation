@@ -18,7 +18,3 @@
 - (NSString *)UUIDString;
 
 @end
-
-@interface NSUUID (NSUUIDComparison)
-- (NSComparisonResult)compare:(NSUUID *)otherUUID;
-@end

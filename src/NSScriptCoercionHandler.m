@@ -1,89 +1,17 @@
 #import <Foundation/NSScriptCoercionHandler.h>
-#include "CFOnce.h"
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 
-#import <Foundation/NSDictionary.h>
-#import <Foundation/NSValue.h>
-#import <Foundation/NSString.h>
-#if !DARLING_NO_LIBDISPATCH
-#include <dispatch/dispatch.h>
-#endif
-#include <objc/message.h>
-
 @implementation NSScriptCoercionHandler
 
-struct NSScriptCoercer {
-    id coercer;
-    SEL selector;
-};
-
-+ (NSScriptCoercionHandler *)sharedCoercionHandler
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    static NSScriptCoercionHandler *shared;
-    static __CFOnceToken once;
-    CF_ONCE_BEGIN(once)
-        shared = [[NSScriptCoercionHandler alloc] init];
-    CF_ONCE_END(once);
-    return shared;
+    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
 }
 
-- (instancetype)init
+- (void)forwardInvocation:(NSInvocation *)anInvocation
 {
-    if ((self = [super init])) {
-        _coercers = [[NSMutableDictionary alloc] init];
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    [_coercers release];
-    [super dealloc];
-}
-
-- (void)registerCoercer:(id)coercer selector:(SEL)selector toConvertFromClass:(Class)fromClass toClass:(Class)toClass
-{
-    struct NSScriptCoercer entry = { coercer, selector };
-    NSValue *value = [NSValue valueWithBytes:&entry objCType:@encode(struct NSScriptCoercer)];
-    NSValue *fromKey = [NSValue valueWithPointer:fromClass];
-    @synchronized (self) {
-        NSMutableDictionary *targets = [_coercers objectForKey:fromKey];
-        if (targets == nil) {
-            targets = [NSMutableDictionary dictionary];
-            [_coercers setObject:targets forKey:fromKey];
-        }
-        [targets setObject:value forKey:[NSValue valueWithPointer:toClass]];
-    }
-}
-
-- (id)coerceValue:(id)value toClass:(Class)toClass
-{
-    if (value == nil || toClass == Nil || [value isKindOfClass:toClass]) {
-        return value;
-    }
-
-    NSValue *found = nil;
-    NSValue *toKey = [NSValue valueWithPointer:toClass];
-    @synchronized (self) {
-        for (Class cls = [value class]; cls != Nil && found == nil; cls = [cls superclass]) {
-            found = [[_coercers objectForKey:[NSValue valueWithPointer:cls]] objectForKey:toKey];
-        }
-    }
-    if (found != nil) {
-        struct NSScriptCoercer entry;
-        [found getValue:&entry];
-        return ((id (*)(id, SEL, id, Class))objc_msgSend)(entry.coercer, entry.selector, value, toClass);
-    }
-
-    // Built-in string and number conversions.
-    if ([toClass isSubclassOfClass:[NSString class]] && [value respondsToSelector:@selector(stringValue)]) {
-        return [value stringValue];
-    }
-    if ([toClass isSubclassOfClass:[NSNumber class]] && [value isKindOfClass:[NSString class]]) {
-        return [NSNumber numberWithDouble:[(NSString *)value doubleValue]];
-    }
-    return nil;
+    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
 @end

@@ -251,6 +251,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface NSXMLParser (NSXMLParserStreams)
 - (instancetype)initWithStream:(NSInputStream *)stream;
 @property NSXMLParserExternalEntityResolvingPolicy externalEntityResolvingPolicy;
-@property (nullable, copy) NSSet<NSURL *> *allowedExternalEntityURLs;
+@property (nullable, copy) NSSet *allowedExternalEntityURLs;
 @end
 NS_ASSUME_NONNULL_END

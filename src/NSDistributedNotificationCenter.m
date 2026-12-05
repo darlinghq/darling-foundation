@@ -17,84 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-
 #import <NSDistributedNotificationCenter.h>
-#include "CFOnce.h"
-#import <Foundation/NSArray.h>
-#import <Foundation/NSDictionary.h>
-#import <Foundation/NSException.h>
-#import <Foundation/NSIndexSet.h>
-#import <CoreFoundation/CoreFoundation.h>
-#import <CoreFoundation/CFPriv.h>
-
-NSDistributedNotificationCenterType const NSLocalNotificationCenterType = @"_NSLocalNotificationCenter";
-
-// One registration of an observer: the CF center calls back with the registration, which knows the observer and
-// the selector. The observer is not retained, as with NSNotificationCenter.
-@interface _NSDistributedNotificationRegistration : NSObject {
-@public
-	id observer;
-	SEL selector;
-	NSString *name;
-	NSString *object;
-}
-@end
-
-@implementation _NSDistributedNotificationRegistration
-- (void)dealloc
-{
-	[name release];
-	[object release];
-	[super dealloc];
-}
-@end
-
-static void deliverToObserver(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo)
-{
-	_NSDistributedNotificationRegistration *registration = observer;
-	NSNotification *notification = [NSNotification notificationWithName:(NSString *) name object:(id) object userInfo:(NSDictionary *) userInfo];
-	[registration->observer performSelector:registration->selector withObject:notification];
-}
 
 @implementation NSDistributedNotificationCenter
 
 + (NSDistributedNotificationCenter *)notificationCenterForType:(NSDistributedNotificationCenterType)notificationCenterType
 {
-	if (![notificationCenterType isEqual:NSLocalNotificationCenterType])
-		return nil;
-	return [self defaultCenter];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
+	return nil;
 }
 
 + (NSDistributedNotificationCenter *)defaultCenter
 {
-	static NSDistributedNotificationCenter *center;
-	static __CFOnceToken once;
-	CF_ONCE_BEGIN(once)
-		center = [[NSDistributedNotificationCenter alloc] init];
-	CF_ONCE_END(once);
-	return center;
-}
-
-- (instancetype)init
-{
-	if ((self = [super init]) != nil)
-		_registrations = [[NSMutableArray alloc] init];
-	return self;
-}
-
-- (CFNotificationCenterRef)_center
-{
-	return CFNotificationCenterGetDistributedCenter();
-}
-
-- (BOOL)suspended
-{
-	return CFNotificationCenterIsSuspended([self _center]);
-}
-
-- (void)setSuspended:(BOOL)suspended
-{
-	CFNotificationCenterSetSuspended([self _center], suspended);
+	return nil;
 }
 
 - (void)addObserver:(id)observer
@@ -103,80 +38,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	object:(NSString *)object
 	suspensionBehavior:(NSNotificationSuspensionBehavior)suspensionBehavior
 {
-	if (observer == nil || selector == NULL)
-		return;
-	_NSDistributedNotificationRegistration *registration = [[_NSDistributedNotificationRegistration alloc] init];
-	registration->observer = observer;
-	registration->selector = selector;
-	registration->name = [name copy];
-	registration->object = [object copy];
-	@synchronized (self) {
-		[_registrations addObject:registration];
-	}
-	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
-		(CFNotificationSuspensionBehavior) suspensionBehavior);
-	[registration release];
-}
-
-- (void)addObserver:(id)observer selector:(SEL)aSelector name:(NSNotificationName)aName object:(NSString *)anObject
-{
-	[self addObserver:observer selector:aSelector name:aName object:anObject suspensionBehavior:NSNotificationSuspensionBehaviorCoalesce];
-}
-
-#if __BLOCKS__
-- (void)removeObserver:(id)observer name:(NSNotificationName)aName object:(NSString *)anObject
-{
-	NSArray *matching;
-	@synchronized (self) {
-		NSIndexSet *indexes = [_registrations indexesOfObjectsPassingTest:^BOOL(_NSDistributedNotificationRegistration *r, NSUInteger i, BOOL *stop) {
-			return r->observer == observer && (aName == nil || [r->name isEqual:aName]) && (anObject == nil || [r->object isEqual:anObject]);
-		}];
-		matching = [[_registrations objectsAtIndexes:indexes] retain];
-		[_registrations removeObjectsAtIndexes:indexes];
-	}
-	for (_NSDistributedNotificationRegistration *r in matching)
-		CFNotificationCenterRemoveObserver([self _center], r, NULL, NULL);
-	[matching release];
-}
-#else
-- (void)removeObserver:(id)observer name:(NSNotificationName)aName object:(NSString *)anObject
-{
-	NSMutableArray *matching = [[NSMutableArray alloc] init];
-	@synchronized (self) {
-		for (NSUInteger i = [_registrations count]; i > 0; i--) {
-			_NSDistributedNotificationRegistration *r = [_registrations objectAtIndex:i - 1];
-			if (r->observer == observer && (aName == nil || [r->name isEqual:aName]) && (anObject == nil || [r->object isEqual:anObject])) {
-				[matching insertObject:r atIndex:0];
-				[_registrations removeObjectAtIndex:i - 1];
-			}
-		}
-	}
-	for (_NSDistributedNotificationRegistration *r in matching)
-		CFNotificationCenterRemoveObserver([self _center], r, NULL, NULL);
-	[matching release];
-}
-#endif /* __BLOCKS__ */
-
-- (void)removeObserver:(id)observer
-{
-	[self removeObserver:observer name:nil object:nil];
-}
-
-// The object of a distributed notification is a string; anything else is not accepted.
-static NSString *checkedObject(id object)
-{
-	if (object != nil && ![object isKindOfClass:[NSString class]])
-		[NSException raise:NSInvalidArgumentException format:@"The object of a distributed notification must be a string, not %@", [object class]];
-	return object;
-}
-
-- (void)postNotificationName:(NSNotificationName)name
-	object:(NSString *)object
-	userInfo:(NSDictionary *)userInfo
-	options:(NSDistributedNotificationOptions)options
-{
-	NSString *string = checkedObject(object);
-	CFNotificationCenterPostNotificationWithOptions([self _center], (CFStringRef) name, (const void *) string, (CFDictionaryRef) userInfo, options);
+	NSLog(@"-[NSDistributedNotificationCenter addObserver:selector:name:object:suspensionBehavior:");
 }
 
 - (void)postNotificationName:(NSNotificationName)name
@@ -184,28 +46,36 @@ static NSString *checkedObject(id object)
 	userInfo:(NSDictionary *)userInfo
 	deliverImmediately:(BOOL)deliverImmediately
 {
-	[self postNotificationName:name object:object userInfo:userInfo options:deliverImmediately ? NSDistributedNotificationDeliverImmediately : 0];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
 }
 
-- (void)postNotificationName:(NSNotificationName)aName object:(NSString *)anObject userInfo:(NSDictionary *)aUserInfo
+- (void)postNotificationName:(NSNotificationName)name
+	object:(NSString *)object
+	userInfo:(NSDictionary *)userInfo
+	options:(NSDistributedNotificationOptions)options
 {
-	[self postNotificationName:aName object:anObject userInfo:aUserInfo options:0];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
+}
+
+
+- (void)addObserver:(id)observer selector:(SEL)aSelector name:(NSNotificationName)aName object:(NSString *)anObject
+{
+	NSLog(@"%s", __PRETTY_FUNCTION__);
 }
 
 - (void)postNotificationName:(NSNotificationName)aName object:(NSString *)anObject
 {
-	[self postNotificationName:aName object:anObject userInfo:nil options:0];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
 }
 
-- (void)postNotification:(NSNotification *)notification
+- (void)postNotificationName:(NSNotificationName)aName object:(NSString *)anObject userInfo:(NSDictionary *)aUserInfo
 {
-	[self postNotificationName:[notification name] object:[notification object] userInfo:[notification userInfo] options:0];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
 }
 
-- (void)dealloc
+- (void)removeObserver:(id)observer name:(NSNotificationName)aName object:(NSString *)anObject
 {
-	[_registrations release];
-	[super dealloc];
+	NSLog(@"%s", __PRETTY_FUNCTION__);
 }
 
 @end

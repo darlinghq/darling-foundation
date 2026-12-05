@@ -8,9 +8,6 @@
 #import <Foundation/NSOrthography.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
-#import <Foundation/NSDictionary.h>
-#import <Foundation/NSSet.h>
-#import <Foundation/NSString.h>
 #import "NSObjectInternal.h"
 
 typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
@@ -29,6 +26,7 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
 - (NSOrthographyFlags)orthographyFlags;
 - (NSDictionary *)languageMap;
 - (NSString *)dominantScript;
+- (instancetype)initWithCoder:(NSCoder *)coder;
 - (void)dealloc;
 
 @end
@@ -38,11 +36,6 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
 + (void)initialize
 {
 
-}
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
 }
 
 + (id)allocWithZone:(NSZone *)zone
@@ -67,6 +60,12 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
     NSRequestConcreteImplementation();
     [self release];
     return nil;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    [self release];
+    return [[NSComplexOrthography alloc] initWithCoder:coder];
 }
 
 - (NSArray *)allLanguages
@@ -109,14 +108,14 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
     NSArray *languages = [self languagesForScript:script];
     if ([languages count] > 0)
     {
-        dominant = [languages objectAtIndex:0];
+        dominant = languages[0];
     }
     return dominant;
 }
 
 - (NSArray *)languagesForScript:(NSString *)script
 {
-    return [[self languageMap] objectForKey:script];
+    return [[self languageMap] objectForKey:[self dominantScript]];
 }
 
 - (NSOrthographyFlags)orthographyFlags
@@ -168,18 +167,6 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
     return [self retain];
 }
 
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    NSRequestConcreteImplementation();
-}
-
-- (id)initWithCoder:(NSCoder *)coder
-{
-    NSRequestConcreteImplementation();
-    [self release];
-    return nil;
-}
-
 @end
 
 @interface NSSimpleOrthography : NSOrthography
@@ -199,7 +186,7 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
 - (NSOrthographyFlags)orthographyFlags;
 - (NSDictionary *)languageMap;
 - (NSString *)dominantScript;
-- (id)initWithCoder:(NSCoder *)coder;
+- (instancetype)initWithCoder:(NSCoder *)coder;
 - (void)encodeWithCoder:(NSCoder *)coder;
 - (Class)classForCoder;
 
@@ -211,29 +198,6 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
 
 @implementation NSComplexOrthography
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-- (id)initWithDominantScript:(NSString *)script languageMap:(NSDictionary *)map
-{
-    self = [super init];
-    if (self)
-    {
-        _dominantScript = [script copy];
-        _languageMap = [map copy];
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    [_dominantScript release];
-    [_languageMap release];
-    [super dealloc];
-}
-
 - (NSString *)dominantScript
 {
     return _dominantScript;
@@ -244,60 +208,50 @@ typedef NS_OPTIONS(NSUInteger, NSOrthographyFlags) {
     return _languageMap;
 }
 
-- (NSOrthographyFlags)orthographyFlags
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return _orthographyFlags;
-}
+    self = [super init];
+    if (self == nil)
+    {
+        return nil;
+    }
 
-- (Class)classForCoder
-{
-    return [NSOrthography class];
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    [coder encodeObject:_dominantScript forKey:@"NSDominantScript"];
-    [coder encodeObject:_languageMap forKey:@"NSLanguageMap"];
-}
-
-- (id)initWithCoder:(NSCoder *)coder
-{
     NSString *script = nil;
     NSDictionary *map = nil;
     if ([coder allowsKeyedCoding])
     {
-        script = [coder decodeObjectOfClass:[NSString class] forKey:@"NSDominantScript"];
-        map = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], nil] forKey:@"NSLanguageMap"];
-    }
-    // Archived property-list values are not checked against the classes passed to
-    // -decodeObjectOfClass(es):forKey:, so their types are checked here.
-    BOOL valid = [script isKindOfClass:[NSString class]] && [map isKindOfClass:[NSDictionary class]];
-    if (valid)
-    {
-        for (id key in map)
+        script = [coder decodeObjectForKey:@"NSDominantScript"];
+        if (script == nil)
         {
-            id languages = [map objectForKey:key];
-            if (![key isKindOfClass:[NSString class]] || ![languages isKindOfClass:[NSArray class]])
-            {
-                valid = NO;
-                break;
-            }
-            for (id language in languages)
-            {
-                if (![language isKindOfClass:[NSString class]])
-                {
-                    valid = NO;
-                    break;
-                }
-            }
+            script = [coder decodeObjectForKey:@"dominantScript"];
+        }
+        map = [coder decodeObjectForKey:@"NSLanguageMap"];
+        if (map == nil)
+        {
+            map = [coder decodeObjectForKey:@"languageMap"];
         }
     }
-    if (!valid)
+    else
+    {
+        script = [coder decodeObject];
+        map = [coder decodeObject];
+    }
+
+    if (![script isKindOfClass:[NSString class]] || ![map isKindOfClass:[NSDictionary class]])
     {
         [self release];
         return nil;
     }
-    return [self initWithDominantScript:script languageMap:map];
+    _dominantScript = [script copy];
+    _languageMap = [map copy];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_dominantScript release];
+    [_languageMap release];
+    [super dealloc];
 }
 
 @end

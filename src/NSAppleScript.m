@@ -18,8 +18,9 @@
 */
 
 #import <Foundation/NSAppleScript.h>
-#import <Foundation/NSMethodSignature.h>
-#import <Foundation/NSInvocation.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSValue.h>
+#import <Foundation/NSAppleEventDescriptor.h>
 
 NSString *const NSAppleScriptErrorMessage = @"NSAppleScriptErrorMessage";
 NSString *const NSAppleScriptErrorNumber = @"NSAppleScriptErrorNumber";
@@ -27,73 +28,61 @@ NSString *const NSAppleScriptErrorAppName = @"NSAppleScriptErrorAppName";
 NSString *const NSAppleScriptErrorBriefMessage = @"NSAppleScriptErrorBriefMessage";
 NSString *const NSAppleScriptErrorRange = @"NSAppleScriptErrorRange";
 
+/*
+ * Darling has no AppleScript (OSA) interpreter, so a script can be created and
+ * its source read back, but compiling and executing report the failure through
+ * the error dictionary the way a missing scripting component would.
+ */
+static const int NSAppleScriptUnavailableErrorNumber = -1751; // errOSAGeneralError
+
+static void NSAppleScriptReportUnavailable(NSDictionary **errorInfo)
+{
+    if (errorInfo == NULL)
+        return;
+
+    NSString *message = @"AppleScript is not available on this system.";
+    *errorInfo = [NSDictionary dictionaryWithObjectsAndKeys:
+        message, NSAppleScriptErrorMessage,
+        message, NSAppleScriptErrorBriefMessage,
+        [NSNumber numberWithInt: NSAppleScriptUnavailableErrorNumber], NSAppleScriptErrorNumber,
+        nil];
+}
+
 @implementation NSAppleScript
 
-- (instancetype)initWithSource:(NSString *)source {
-    self = [super init];
-    if (self) {
-        _source = [source copy];
-    }
+- (instancetype)initWithSource:(NSString *)source
+{
+    if ((self = [super init]) != nil)
+        _appleScriptSource = [source copy];
     return self;
 }
 
-- (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSDictionary **)errorInfo {
-    self = [super init];
-    if (self) {
-        if (url == nil) {
-            if (errorInfo != NULL) {
-                *errorInfo = [NSDictionary dictionaryWithObject: @"Invalid URL" forKey: NSAppleScriptErrorMessage];
-            }
-            [self release];
-            return nil;
-        }
-        _url = [url copy];
-    }
-    return self;
-}
-
-- (void)dealloc {
-    [_source release];
-    [_url release];
+- (void)dealloc
+{
+    [_appleScriptSource release];
     [super dealloc];
 }
 
-- (NSString *)source {
-    return _source;
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[NSAppleScript allocWithZone: zone] initWithSource: _appleScriptSource];
 }
 
-- (BOOL)isCompiled {
-    return _compiled;
+- (NSString *)source
+{
+    return _appleScriptSource;
 }
 
-- (BOOL)compileAndReturnError:(NSDictionary **)errorInfo {
-    // STUB: AppleScript compilation is not supported on Linux
-    if (errorInfo != NULL) {
-        *errorInfo = [NSDictionary dictionaryWithObject: @"AppleScript compilation is not supported on this platform"
-                                                 forKey: NSAppleScriptErrorMessage];
-    }
+- (BOOL)compileAndReturnError:(NSDictionary **)errorInfo
+{
+    NSAppleScriptReportUnavailable(errorInfo);
     return NO;
 }
 
-- (NSAppleEventDescriptor *)executeAndReturnError:(NSDictionary **)errorInfo {
-    if (errorInfo != NULL) {
-        *errorInfo = [NSDictionary dictionaryWithObject: @"AppleScript execution is not supported on this platform"
-                                                 forKey: NSAppleScriptErrorMessage];
-    }
+- (NSAppleEventDescriptor *)executeAndReturnError:(NSDictionary **)errorInfo
+{
+    NSAppleScriptReportUnavailable(errorInfo);
     return nil;
-}
-
-- (NSAppleEventDescriptor *)executeAppleEvent:(NSAppleEventDescriptor *)event error:(NSDictionary **)errorInfo {
-    if (errorInfo != NULL) {
-        *errorInfo = [NSDictionary dictionaryWithObject: @"AppleScript execution is not supported on this platform"
-                                                 forKey: NSAppleScriptErrorMessage];
-    }
-    return nil;
-}
-
-- (id)copyWithZone:(NSZone *)zone {
-    // STUB: returns self; true copy unsupported on this platform
-    return [self retain];
 }
 
 @end

@@ -5,9 +5,7 @@
 
 #import <objc/runtime.h>
 
-#if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
-#endif
 
 #import "NSKeyValueCodingInternal.h"
 #import "NSKeyValueAccessor.h"
@@ -15,11 +13,11 @@
 static NSMutableDictionary<Class, NSMutableDictionary<NSString*, NSMutableArray<NSKeyBinding*>*>*>* bindingsByClassAndKeyAndType = nil;
 
 static void initializeBindingsTable(void) {
-	static __CFOnceToken onceToken;
+	static dispatch_once_t onceToken;
 
-	CF_ONCE_BEGIN(onceToken)
+	dispatch_once(&onceToken, ^{
 		bindingsByClassAndKeyAndType = [NSMutableDictionary new];
-	CF_ONCE_END(onceToken);
+	});
 };
 
 static NSMutableDictionary<NSString*, NSMutableArray<NSKeyBinding*>*>* bindingsByKeyAndTypeForClass(Class class) {
@@ -28,9 +26,9 @@ static NSMutableDictionary<NSString*, NSMutableArray<NSKeyBinding*>*>* bindingsB
 	NSMutableDictionary<NSString*, NSMutableArray<NSKeyBinding*>*>* dict = nil;
 
 	@synchronized(bindingsByClassAndKeyAndType) {
-		dict = [bindingsByClassAndKeyAndType objectForKey:class];
+		dict = bindingsByClassAndKeyAndType[class];
 		if (dict == nil) {
-			[bindingsByClassAndKeyAndType setObject:dict = [NSMutableDictionary new] forKey:class];
+			bindingsByClassAndKeyAndType[class] = dict = [NSMutableDictionary new];
 		}
 	}
 
@@ -43,9 +41,9 @@ static NSMutableArray<NSKeyBinding*>* bindingsByTypeForClassAndKey(Class class, 
 	NSMutableArray<NSKeyBinding*>* array = nil;
 
 	@synchronized(bindingsByKeyAndType) {
-		array = [bindingsByKeyAndType objectForKey:key];
+		array = bindingsByKeyAndType[key];
 		if (array == nil) {
-			[bindingsByKeyAndType setObject:array = [[NSArray arrayWithObjects:(id[]){ [NSNull null], [NSNull null], [NSNull null], [NSNull null] } count:4] mutableCopy] forKeyedSubscript:key];
+			bindingsByKeyAndType[key] = array = [@[[NSNull null], [NSNull null], [NSNull null], [NSNull null]] mutableCopy];
 		}
 	}
 
@@ -56,7 +54,7 @@ static NSKeyBinding* bindingForClassAndKeyAndType(NSObject* object, Class class,
 	NSMutableArray<NSKeyBinding*>* bindingsByType = bindingsByTypeForClassAndKey(class, key);
 	NSKeyBinding* binding = nil;
 	@synchronized(bindingsByType) {
-		binding = [bindingsByType objectAtIndex:type & NSKeyValueBindingOptionsMask];
+		binding = bindingsByType[type & NSKeyValueBindingOptionsMask];
 		if ([binding isEqual: [NSNull null]]) {
 			binding = [object createKeyValueBindingForKey: key typeMask: type];
 			if (binding == nil) {
@@ -68,7 +66,7 @@ static NSKeyBinding* bindingForClassAndKeyAndType(NSObject* object, Class class,
 				binding.key = key;
 			}
 			binding.targetClass = class;
-			[bindingsByType setObject:binding atIndexedSubscript:type & NSKeyValueBindingOptionsMask];
+			bindingsByType[type & NSKeyValueBindingOptionsMask] = binding;
 		}
 	}
 	if (binding != nil) {
@@ -103,18 +101,18 @@ static IMP classImplementationForOptions(NSKeyValueBindingOptions options, Class
 };
 
 static IMP defaultImplementationForOptions(NSKeyValueBindingOptions options) {
-	static __CFOnceToken onceToken;
+	static dispatch_once_t onceToken;
 	static IMP valueForKey;
 	static IMP storedValueForKey;
 	static IMP takeValueForKey;
 	static IMP takeStoredValueForKey;
 
-	CF_ONCE_BEGIN(onceToken)
+	dispatch_once(&onceToken, ^{
 		valueForKey = [NSObject instanceMethodForSelector: @selector(valueForKey:)];
 		storedValueForKey = [NSObject instanceMethodForSelector: @selector(storedValueForKey:)];
 		takeValueForKey = [NSObject instanceMethodForSelector: @selector(takeValue:forKey:)];
 		takeStoredValueForKey = [NSObject instanceMethodForSelector: @selector(takeStoredValue:forKey:)];
-	CF_ONCE_END(onceToken);
+	});
 
 	if (options & NSKeyValueBindingForSetter) {
 		if (options & NSKeyValueBindingIsStored) {
@@ -132,7 +130,10 @@ static IMP defaultImplementationForOptions(NSKeyValueBindingOptions options) {
 };
 
 static void raiseKeyValueException(NSString* reason, NSObject* object, NSString* key) {
-	NSException* exc = [NSException exceptionWithName: @"NSUnknownKeyException" reason: reason userInfo: [NSDictionary dictionaryWithObjects:(id[]){ object, key } forKeys:(id[]){ @"NSTargetObjectUserInfoKey", @"NSUnknownUserInfoKey" } count:2]];
+	NSException* exc = [NSException exceptionWithName: @"NSUnknownKeyException" reason: reason userInfo: @{
+		@"NSTargetObjectUserInfoKey": object,
+		@"NSUnknownUserInfoKey": key
+	}];
 	[exc raise];
 };
 
@@ -399,14 +400,14 @@ static void raiseKeyValueException(NSString* reason, NSObject* object, NSString*
 - (NSKeyBinding*)createKeyValueBindingForKey: (NSString*)key typeMask: (NSKeyValueBindingOptions)mask
 {
 	if (mask & NSKeyValueBindingIsStored) {
-		if (![[self class] useStoredAccessor]) {
+		if (!self.class.useStoredAccessor) {
 			mask &= ~NSKeyValueBindingIsStored;
 		}
 	}
 
 	BOOL isSetter = mask & NSKeyValueBindingForSetter;
 	BOOL isStored = mask & NSKeyValueBindingIsStored;
-	BOOL accessIVars = [[self class] accessInstanceVariablesDirectly];
+	BOOL accessIVars = self.class.accessInstanceVariablesDirectly;
 	NSKeyBinding* binding = nil;
 
 	// don't use `capitalizedString`; that turns other letters into lowercase
@@ -415,69 +416,69 @@ static void raiseKeyValueException(NSString* reason, NSObject* object, NSString*
 
 	if (isSetter) {
 		if (isStored) {
-			binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_set%@:", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
+			binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_set%@:", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
 			if (accessIVars) {
 				if (binding == nil) {
-					binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForSetter];
+					binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForSetter];
 				}
 				if (binding == nil) {
 					binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingTypeForSetter];
 				}
 			}
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"set%@:", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"set%@:", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 		} else {
-			binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"set%@:", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
+			binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"set%@:", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_set%@:", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_set%@:", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForSetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (accessIVars) {
 				if (binding == nil) {
 					binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingTypeForSetter];
 				}
 				if (binding == nil) {
-					binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForSetter];
+					binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForSetter];
 				}
 			}
 		}
 	} else {
 		if (isStored) {
-			binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_get%@", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+			binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_get%@", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (accessIVars) {
 				if (binding == nil) {
-					binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForGetter];
+					binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForGetter];
 				}
 				if (binding == nil) {
 					binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingTypeForGetter];
 				}
 			}
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"get%@", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"get%@", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (binding == nil) {
 				binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 		} else {
-			binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"get%@", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+			binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"get%@", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			if (binding == nil) {
 				binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_get%@", capitalizedKey] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_get%@", capitalizedKey].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (binding == nil) {
-				binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
+				binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForGetter | NSKeyValueBindingTypeNoDirectAccess];
 			}
 			if (accessIVars) {
 				if (binding == nil) {
 					binding = [self _createKeyValueBindingForKey: key name: key.UTF8String bindingType: NSKeyValueBindingTypeForGetter];
 				}
 				if (binding == nil) {
-					binding = [self _createKeyValueBindingForKey: key name: [[NSString stringWithFormat: @"_%@", key] UTF8String] bindingType: NSKeyValueBindingTypeForGetter];
+					binding = [self _createKeyValueBindingForKey: key name: [NSString stringWithFormat: @"_%@", key].UTF8String bindingType: NSKeyValueBindingTypeForGetter];
 				}
 			}
 		}

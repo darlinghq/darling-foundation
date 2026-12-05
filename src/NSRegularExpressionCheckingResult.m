@@ -10,16 +10,8 @@
 #import <Foundation/NSValue.h>
 #import <Foundation/NSRegularExpression.h>
 #import "NSObjectInternal.h"
-#import "NSTextCheckingResultCoding.h"
-#import <Foundation/NSSet.h>
-#import <Foundation/NSCoder.h>
 
 @implementation NSRegularExpressionCheckingResult
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
 
 - (id)initWithRangeArray:(NSArray *)ranges regularExpression:(NSRegularExpression *)expression
 {
@@ -33,36 +25,6 @@
     NSRequestConcreteImplementation();
     [self release];
     return nil;
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    NSArray *ranges = self.rangeArray;
-    NSTextCheckingResultEncodeRange(coder, [ranges count] > 0 ? self.range : NSMakeRange(0, 0));
-    [coder encodeObject:self.regularExpression forKey:@"NSRegularExpression"];
-    [coder encodeObject:[NSMutableArray arrayWithArray:ranges] forKey:@"NSRangeArray"];
-}
-
-- (id)initWithCoder:(NSCoder *)coder
-{
-    NSRange range;
-    NSRegularExpression *expression = [coder decodeObjectOfClass:[NSRegularExpression class] forKey:@"NSRegularExpression"];
-    NSArray *ranges = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSValue class], nil] forKey:@"NSRangeArray"];
-    BOOL valid = expression != nil && [ranges isKindOfClass:[NSArray class]] && NSTextCheckingResultDecodeRange(coder, &range);
-    for (id value in ranges)
-    {
-        if (!valid || ![value isKindOfClass:[NSValue class]] || strcmp([value objCType], @encode(NSRange)) != 0)
-        {
-            valid = NO;
-            break;
-        }
-    }
-    if (!valid)
-    {
-        [self release];
-        return nil;
-    }
-    return [self initWithRangeArray:ranges regularExpression:expression];
 }
 
 - (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
@@ -140,7 +102,7 @@
     self = [super init];
     if (self)
     {
-        NSAssert(count <= NSRegularExpressionCheckingResultSimpleLimit, @"Should be no more than %lu ranges", (unsigned long)NSRegularExpressionCheckingResultSimpleLimit);
+        NSAssert(count <= NSRegularExpressionCheckingResultSimpleLimit, @"Should be no more than %u ranges", NSRegularExpressionCheckingResultSimpleLimit);
         _numberOfRanges = count;
         memcpy(_ranges, ranges, count * sizeof(NSRange));
         _regularExpression = [expression retain];
@@ -157,7 +119,7 @@
 - (NSArray *)rangeArray
 {
     NSMutableArray *rangeArray = [[NSMutableArray alloc] init];
-    for (NSUInteger idx = 0; idx < _numberOfRanges; idx++)
+    for (NSUInteger idx = 0; idx < NSRegularExpressionCheckingResultSimpleLimit; idx++)
     {
         [rangeArray addObject:[NSValue valueWithBytes:&_ranges[idx] objCType:@encode(NSRange)]];
     }
@@ -176,7 +138,7 @@
 
 - (BOOL)_adjustRangesWithOffset:(NSInteger)offset
 {
-    for (NSUInteger i = 0; i < _numberOfRanges; ++i) {
+    for (NSUInteger i = 0; i < NSRegularExpressionCheckingResultSimpleLimit; ++i) {
         _ranges[i].location += offset;
     }
     return YES;
@@ -220,8 +182,6 @@
     self = [super init];
     if (self)
     {
-        NSAssert(count <= NSRegularExpressionCheckingResultExtendedLimit, @"Should be no more than %lu ranges", (unsigned long)NSRegularExpressionCheckingResultExtendedLimit);
-        _numberOfRanges = count;
         memcpy(_ranges, ranges, count * sizeof(NSRange));
         _regularExpression = [expression retain];
     }
@@ -237,7 +197,7 @@
 - (NSArray *)rangeArray
 {
     NSMutableArray *rangeArray = [[NSMutableArray alloc] init];
-    for (NSUInteger idx = 0; idx < _numberOfRanges; idx++)
+    for (NSUInteger idx = 0; idx < NSRegularExpressionCheckingResultExtendedLimit; idx++)
     {
         [rangeArray addObject:[NSValue valueWithBytes:&_ranges[idx] objCType:@encode(NSRange)]];
     }
@@ -251,12 +211,12 @@
 
 - (NSUInteger)numberOfRanges
 {
-    return _numberOfRanges;
+    return NSRegularExpressionCheckingResultExtendedLimit;
 }
 
 - (BOOL)_adjustRangesWithOffset:(NSInteger)offset
 {
-    for (NSUInteger i = 0; i < _numberOfRanges; ++i)
+    for (NSUInteger i = 0; i < NSRegularExpressionCheckingResultExtendedLimit; ++i)
     {
         _ranges[i].location += offset;
     }
@@ -314,7 +274,7 @@
 - (NSRange)rangeAtIndex:(NSUInteger)index
 {
     NSRange r;
-    [(NSValue *)[_rangeArray objectAtIndex:index] getValue:&r];
+    [(NSValue *)_rangeArray[index] getValue:&r];
     return r;
 }
 

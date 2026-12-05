@@ -6,15 +6,14 @@
 //
 
 #import <stdlib.h>
+#import <string.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSMutableData.h>
 #import <CoreFoundation/CFArray.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import "utlist.h"
 
 typedef struct RangeList {
@@ -112,28 +111,37 @@ static inline void NSIndexSetBuildCache(NSIndexSetCache **cache, RangeList *rang
     RangeList **values = &stack_values[0];
     RangeList *entry = NULL;
     NSUInteger rangeCount = 0;
-    NSUInteger total = 0;
+    NSUInteger count = 0;
+    NSUInteger capacity = STACK_SIZE;
     
     DL_FOREACH(ranges, entry)
     {
-        total++;
-    }
-    
-    // More ranges than the stack array holds go to a heap array sized for all of them.
-    if (total > STACK_SIZE)
-    {
-        values = malloc(total * sizeof(RangeList *));
-        if (values == NULL)
+        if (rangeCount == capacity)
         {
-            free(*cache);
-            *cache = NULL;
-            return;
+            capacity *= 2;
+            if (values == &stack_values[0])
+            {
+                values = malloc(capacity * sizeof(RangeList *));
+                if (values != NULL)
+                {
+                    memcpy(values, stack_values, rangeCount * sizeof(RangeList *));
+                }
+            }
+            else
+            {
+                values = reallocf(values, capacity * sizeof(RangeList *));
+            }
+            if (values == NULL) // prev values cleaned up by reallocf
+            {
+                free(*cache);
+                *cache = NULL;
+                return;
+            }
         }
-    }
-    
-    DL_FOREACH(ranges, entry)
-    {
+        
         values[rangeCount] = entry;
+        count += entry->range.length;
+        
         rangeCount++;
     }
     
@@ -144,6 +152,7 @@ static inline void NSIndexSetBuildCache(NSIndexSetCache **cache, RangeList *rang
     
     (*cache)->ranges = CFArrayCreate(kCFAllocatorDefault, (const void **)values, rangeCount, &callbacks);
     (*cache)->rangeCount = rangeCount;
+    (*cache)->count = count;
     
     if (values != &stack_values[0] && values != NULL)
     {
@@ -222,12 +231,15 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
         }
         else if (NSContainsRange(ptr->range, range))
         {
-            free(newRange);
             return;
         }
         else
         {
-            // DL_INSERT puts the new node in front of the given one; the new range follows ptr.
+            // ptr is the last range starting at or before the new one, so the
+            // new range goes after it (DL_INSERT inserts before its node, and
+            // appends for NULL). Inserting before ptr left ranges out of
+            // order: adding 0, 2 and 5 gave {0, 5, 2}. DL_INSERT evaluates
+            // its node argument repeatedly, so pass a copy of ptr->next.
             RangeList *following = ptr->next;
             DL_INSERT(MULTIPLE_RANGE_DATA(self), following, newRange);
         }
@@ -376,50 +388,6 @@ static inline CFComparisonResult NSIndexSetCompareEntry(RangeList *r1, RangeList
     return self;
 }
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-// Sets with two or more ranges archive them as one data blob: every range is a
-// (location, length) pair of unsigned base-128 varints, lowest group first.
-static void appendIndexSetVarint(NSMutableData *data, NSUInteger value)
-{
-    do
-    {
-        uint8_t byte = value & 0x7f;
-        value >>= 7;
-        if (value != 0)
-        {
-            byte |= 0x80;
-        }
-        [data appendBytes:&byte length:1];
-    } while (value != 0);
-}
-
-static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *position, NSUInteger *value)
-{
-    NSUInteger result = 0;
-    const unsigned bits = sizeof(NSUInteger) * 8;
-    unsigned shift = 0;
-    while (*position < length)
-    {
-        uint8_t byte = bytes[(*position)++];
-        if (shift >= bits || (shift + 7 > bits && ((byte & 0x7f) >> (bits - shift)) != 0))
-        {
-            return NO;
-        }
-        result |= (NSUInteger)(byte & 0x7f) << shift;
-        if ((byte & 0x80) == 0)
-        {
-            *value = result;
-            return YES;
-        }
-        shift += 7;
-    }
-    return NO;
-}
-
 - (void) encodeWithCoder: (NSCoder*)aCoder
 {
     if ([aCoder allowsKeyedCoding])
@@ -433,12 +401,12 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
         }
         else if (count > 1)
         {
-            NSMutableData *data = [NSMutableData data];
+            NSMutableData *data = [[NSMutableData alloc] init];
             RangeList *ptr = NULL;
             DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
             {
-                appendIndexSetVarint(data, ptr->range.location);
-                appendIndexSetVarint(data, ptr->range.length);
+                [data appendBytes:&ptr->range.location length:sizeof(NSUInteger)];
+                [data appendBytes:&ptr->range.length length:sizeof(NSUInteger)];
             }
             [aCoder encodeObject:data forKey:@"NSRangeData"];
         }
@@ -452,59 +420,34 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 - (id)initWithCoder:(NSCoder *)coder {
     if ([coder allowsKeyedCoding])
     {
-        int64_t count = [coder decodeInt64ForKey:@"NSRangeCount"];
+        NSUInteger count = [coder decodeInt64ForKey:@"NSRangeCount"];
         if (count == 1)
         {
-            int64_t location = [coder decodeInt64ForKey:@"NSLocation"];
-            int64_t length = [coder decodeInt64ForKey:@"NSLength"];
-            if (location < 0 || length < 0 || (uint64_t)location + (uint64_t)length < (uint64_t)location)
-            {
-                [self release];
-                return nil;
-            }
-            return [self initWithIndexesInRange:NSMakeRange((NSUInteger)location, (NSUInteger)length)];
+            NSRange range = NSMakeRange([coder decodeInt64ForKey:@"NSLocation"], [coder decodeInt64ForKey:@"NSLength"]);
+            return [self initWithIndexesInRange:range];
         }
         else if (count > 1)
         {
-            NSData *data = [coder decodeObjectOfClass:[NSData class] forKey:@"NSRangeData"];
-            const uint8_t *bytes = [data bytes];
-            NSUInteger dataLength = [data length];
-            // Each range takes at least two bytes.
-            if (data == nil || (uint64_t)count > dataLength / 2)
-            {
-                [self release];
-                return nil;
-            }
             [self _init];
             if (self)
             {
-                NSUInteger position = 0;
-                for (int64_t i = 0; i < count; i++)
+                NSData *data = [coder decodeObjectForKey:@"NSRangeData"];
+                // increase the by two since ranges always come in pair
+                for (int i = 1; i <= count; i = i+2)
                 {
-                    NSUInteger location, length;
-                    if (!readIndexSetVarint(bytes, dataLength, &position, &location) ||
-                        !readIndexSetVarint(bytes, dataLength, &position, &length) ||
-                        location + length < location)
-                    {
-                        [self release];
-                        return nil;
-                    }
+                    NSUInteger location;
+                    [data getBytes:&location length:sizeof(NSUInteger)];
+                    NSUInteger length;
+                    [data getBytes:&length length:sizeof(NSUInteger)];
                     addIndexesInRange(self, NSMakeRange(location, length));
-                }
-                if (position != dataLength)
-                {
-                    [self release];
-                    return nil;
-                }
+                }  
             }
             return self;
         }
-        else if (count == 0)
+        else
         {
             return [self init];
         }
-        [self release];
-        return nil;
     }
     else 
     {
@@ -595,39 +538,37 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     }
 }
 
-// This method is not part of the public NSIndexSet interface, so it is deliberately absent from NSIndexSet.h.
-// QUIRK: an index that is not smaller than -rangeCount raises NSInvalidArgumentException. Undocumented; evidence:
-// black-box observation on macOS 27 (tier 2, probe vd-upstream/mac-probes/v215-rangeatindex.m): an empty set, a
-// single-range set and a multi-range set (for NSNotFound) all raise that exception for such an index.
-// Test: nsindexset-rangeatindex.m (test_quirk_range_at_index_out_of_bounds_raises)
-- (NSRange) rangeAtIndex: (NSUInteger) idx
+- (NSRange)rangeAtIndex:(NSUInteger)rangeIndex
 {
-    if (idx >= [self rangeCount])
-    {
-        [NSException raise:NSInvalidArgumentException format:@"range index %lu is out of bounds", (unsigned long) idx];
-    }
-
-    if (HAS_SINGLE_RANGE(self))
-    {
-        return SINGLE_RANGE(self);
-    }
-
-    if (!BUILD_CACHE(self))
-    {
-        NSUInteger seen = 0;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+    __block NSRange result = NSMakeRange(NSNotFound, 0);
+    __block NSUInteger current = 0;
+    [self enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
+        if (current++ == rangeIndex)
         {
-            if (seen == idx)
-            {
-                return ptr->range;
-            }
-            seen++;
+            result = range;
+            *stop = YES;
         }
-        return NSMakeRange(NSNotFound, 0);
-    }
+    }];
+    return result;
+}
 
-    return *(NSRange *) CFArrayGetValueAtIndex(CACHE(self)->ranges, idx);
+- (NSUInteger)_indexOfRangeContainingIndex:(NSUInteger)value
+{
+    __block NSUInteger result = NSNotFound;
+    __block NSUInteger current = 0;
+    [self enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
+        if (value < range.location)
+        {
+            *stop = YES;
+        }
+        else if (value - range.location < range.length)
+        {
+            result = current;
+            *stop = YES;
+        }
+        current++;
+    }];
+    return result;
 }
 
 - (NSUInteger)firstIndex
@@ -1229,7 +1170,6 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     [super dealloc];
 }
 
-#if __BLOCKS__
 typedef void (^IndexCallback)(NSUInteger, BOOL *);
 
 static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexCallback block)
@@ -1269,9 +1209,7 @@ static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions op
         }
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, IndexCallback block)
 {
     NSUInteger count = [self count];
@@ -1304,16 +1242,12 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
     }
     free(indexes);
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateIndexesUsingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     [self enumerateIndexesWithOptions:0 usingBlock:block];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateIndexesInRange:(NSRange)range options:(NSEnumerationOptions)options usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     if (block == nil)
@@ -1370,9 +1304,7 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
         }
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateIndexesWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(NSUInteger idx, BOOL *stop))block
 {
     if (block == nil)
@@ -1412,9 +1344,7 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
         }
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 typedef void (^RangeCallback)(NSRange, BOOL *);
 
 static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, RangeCallback block)
@@ -1471,16 +1401,12 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
     }
     free(ranges);
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateRangesUsingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     [self enumerateRangesWithOptions:0 usingBlock:block];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateRangesInRange:(NSRange)range options:(NSEnumerationOptions)options usingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     if (block == nil)
@@ -1532,9 +1458,7 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
         }
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)enumerateRangesWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(NSRange range, BOOL *stop))block
 {
     if (block == nil)
@@ -1572,9 +1496,7 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
         }
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 typedef BOOL (^IndexTest)(NSUInteger, BOOL *);
 
 static NSUInteger __NSEnumerateIndexSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexTest block)
@@ -1598,7 +1520,7 @@ static NSUInteger __NSEnumerateIndexSingleIndexRange(NSRange range, NSEnumeratio
     else if (options & NSEnumerationReverse)
     {
         BOOL stop = NO;
-        for (NSInteger i = range.location + range.length - 1 ; i >= range.location; i--)
+        for (NSInteger i = (NSInteger)(range.location + range.length) - 1 ; i >= (NSInteger)range.location; i--)
         {
             if (block(i, &stop))
             {
@@ -1668,18 +1590,14 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
     free(indexes);
     return found;
 }
-#endif /* __BLOCKS__ */
 
 
-#if __BLOCKS__
 - (NSUInteger)indexPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     return [self indexWithOptions:0 passingTest:predicate];
 }
-#endif /* __BLOCKS__ */
 
 
-#if __BLOCKS__
 - (NSUInteger)indexInRange:(NSRange)range options:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1734,9 +1652,7 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         return NSNotFound;
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (NSUInteger)indexWithOptions:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1777,9 +1693,7 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         return NSNotFound;
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 static NSIndexSet *__NSEnumerateIndexesSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexTest block)
 {
     __block NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
@@ -1799,7 +1713,7 @@ static NSIndexSet *__NSEnumerateIndexesSingleIndexRange(NSRange range, NSEnumera
     else if (options & NSEnumerationReverse)
     {
         BOOL stop = NO;
-        for (NSInteger i = range.location + range.length - 1 ; i >= range.location; i--)
+        for (NSInteger i = (NSInteger)(range.location + range.length) - 1 ; i >= (NSInteger)range.location; i--)
         {
             if (block(i, &stop))
             {
@@ -1870,16 +1784,12 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     free(indexes);
     return [indexSet autorelease];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (NSIndexSet *)indexesPassingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     return [self indexesWithOptions:0 passingTest:predicate];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (NSIndexSet *)indexesInRange:(NSRange)range options:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1937,9 +1847,7 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         return [indexSet autorelease];
     }
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (NSIndexSet *)indexesWithOptions:(NSEnumerationOptions)options passingTest:(BOOL (^)(NSUInteger idx, BOOL *stop))predicate
 {
     if (predicate == nil)
@@ -1982,7 +1890,6 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         return [indexSet autorelease];
     }
 }
-#endif /* __BLOCKS__ */
 
 - (RangeList *)_pointerToRangeBeforeOrContainingIndex:(NSUInteger)index
 {
@@ -2241,7 +2148,10 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
                 second->range.location = end + 1;
                 second->range.length = rangeEnd - end;
                 
-                DL_INSERT(MULTIPLE_RANGE_DATA(self), ptr, second);
+                // The second part follows ptr (DL_INSERT inserts before
+                // its node, and evaluates it repeatedly: pass a copy).
+                RangeList *following = ptr->next;
+                DL_INSERT(MULTIPLE_RANGE_DATA(self), following, second);
                 break;
             }
         }

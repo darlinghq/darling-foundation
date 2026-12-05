@@ -6,19 +6,10 @@
 //
 
 #import <stdio.h>
-#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
-#define NSXPCCoderClass() Nil
-#else
-#define NSXPCCoderClass() [NSXPCCoder class]
-#endif
-#include <poll.h>
-#include <pthread.h>
 #import <sys/ioctl.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSString.h>
@@ -29,7 +20,6 @@
 #import <Foundation/NSURL.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSError.h>
-#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSProgress.h>
 
 NSString * const NSFileHandleConnectionAcceptedNotification = @"NSFileHandleConnectionAcceptedNotification";
@@ -68,20 +58,9 @@ CF_PRIVATE
     int _resultSocket;
     dispatch_source_t _dsrc;
     dispatch_data_t _resultData;
-#if !__BLOCKS__
-    NSData *_resultNSData; // what the thread that does the activity read
-#endif
     dispatch_queue_t _fhQueue;
-    
-#if __BLOCKS__
-void (^_readabilityHandler)(NSFileHandle *);
-
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
-
+    void (^_readabilityHandler)(NSFileHandle *);
     void (^_writeabilityHandler)(NSFileHandle *);
-#endif /* __BLOCKS__ */
-
     dispatch_source_t _readMonitoringSource;
     dispatch_source_t _writeMonitoringSource;
     dispatch_queue_t _monitoringQueue;
@@ -111,21 +90,10 @@ CF_PRIVATE
 - (id)loadWeak;
 @end
 
-static NSString * const _NSFileHandleErrnoKey = @"_NSFileHandleErrno";
-
-// reportedErrno is the POSIX error the error-returning methods report; 0 means errno as it is now.
-static void _NSFileHandleRaiseOperationExceptionWithErrno(id object, SEL selector, int reportedErrno)
-{
-    int code = errno;
-    NSString *reason = [NSString stringWithFormat:@"%@: %s", _NSMethodExceptionProem(object, selector),
-        code ? strerror(code) : "unknown error"];
-    NSDictionary *userInfo = [NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:reportedErrno != 0 ? reportedErrno : (code != 0 ? code : EIO)] } forKeys:(id[]){ _NSFileHandleErrnoKey } count:1];
-    [[NSException exceptionWithName:@"NSFileHandleOperationException" reason:reason userInfo:userInfo] raise];
-}
-
 static void _NSFileHandleRaiseOperationException(id object, SEL selector)
 {
-    _NSFileHandleRaiseOperationExceptionWithErrno(object, selector, 0);
+    [NSException raise:@"NSFileHandleOperationException" format:@"%@: %s", _NSMethodExceptionProem(object, selector),
+        errno ? strerror(errno) : "unknown error"];
 }
 
 static int _NSOpenFileDescriptor(const char *path, int flags, NSInteger createMode)
@@ -234,8 +202,8 @@ static ssize_t _NSReadFromFileDescriptor(int fd, void *bytes, size_t nbytes)
 
 static NSError *_NSErrorWithFilePath(int code, id path)
 {
-    NSDictionary *userInfo = [path isKindOfClass:[NSURL class]] ? [NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ @"NSURL"/*NSURLErrorKey*/ } count:1] :
-                                                                  [NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ @"NSFilePath"/*NSFilePathErrorKey*/ } count:1];
+    NSDictionary *userInfo = [path isKindOfClass:[NSURL class]] ? @{ @"NSURL"/*NSURLErrorKey*/: path } :
+                                                                  @{ @"NSFilePath"/*NSFilePathErrorKey*/: path };
     return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:userInfo];
 }
 
@@ -243,60 +211,60 @@ static NSError *_NSErrorWithFilePath(int code, id path)
 
 + (id)fileHandleWithStandardInput
 {
-    static __CFOnceToken onceToken;
+    static dispatch_once_t onceToken;
     static NSFileHandle *__NSFileHandleStandardInput = nil;
 
-    CF_ONCE_BEGIN(onceToken)
+    dispatch_once(&onceToken, ^{
         __NSFileHandleStandardInput = [[_NSStdIOFileHandle alloc] initWithFileDescriptor:STDIN_FILENO closeOnDealloc:NO];
         if (__NSFileHandleStandardInput != nil) {
             ((NSConcreteFileHandle *)__NSFileHandleStandardInput)->_flags |= NSConcreteFileHandleIsStandardInput;
         } else {
             __NSFileHandleStandardInput = [self fileHandleWithNullDevice];
         }
-    CF_ONCE_END(onceToken);
+    });
     return __NSFileHandleStandardInput;
 }
 
 + (id)fileHandleWithStandardOutput
 {
-    static __CFOnceToken onceToken;
+    static dispatch_once_t onceToken;
     static NSFileHandle *__NSFileHandleStandardOutput = nil;
 
-    CF_ONCE_BEGIN(onceToken)
+    dispatch_once(&onceToken, ^{
         __NSFileHandleStandardOutput = [[_NSStdIOFileHandle alloc] initWithFileDescriptor:STDOUT_FILENO closeOnDealloc:NO];
         if (__NSFileHandleStandardOutput != nil) {
             ((NSConcreteFileHandle *)__NSFileHandleStandardOutput)->_flags |= NSConcreteFileHandleIsStandardOutput;
         } else {
             __NSFileHandleStandardOutput = [self fileHandleWithNullDevice];
         }
-    CF_ONCE_END(onceToken);
+    });
     return __NSFileHandleStandardOutput;
 }
 
 + (id)fileHandleWithStandardError
 {
-    static __CFOnceToken onceToken;
+    static dispatch_once_t onceToken;
     static NSFileHandle *__NSFileHandleStandardError = nil;
 
-    CF_ONCE_BEGIN(onceToken)
+    dispatch_once(&onceToken, ^{
         __NSFileHandleStandardError = [[_NSStdIOFileHandle alloc] initWithFileDescriptor:STDERR_FILENO closeOnDealloc:NO];
         if (__NSFileHandleStandardError != nil) {
             ((NSConcreteFileHandle *)__NSFileHandleStandardError)->_flags |= NSConcreteFileHandleIsStandardError;
         } else {
             __NSFileHandleStandardError = [self fileHandleWithNullDevice];
         }
-    CF_ONCE_END(onceToken);
+    });
     return __NSFileHandleStandardError;
 }
 
 + (id)fileHandleWithNullDevice
 {
-    static __CFOnceToken onceToken;
+    static dispatch_once_t onceToken;
     static NSFileHandle *__NSNullFileHandle = nil;
 
-    CF_ONCE_BEGIN(onceToken)
+    dispatch_once(&onceToken, ^{
         __NSNullFileHandle = [[NSNullFileHandle alloc] init];
-    CF_ONCE_END(onceToken);
+    });
     return __NSNullFileHandle;
 }
 
@@ -396,7 +364,7 @@ static NSError *_NSErrorWithFilePath(int code, id path)
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (![decoder isKindOfClass:NSXPCCoderClass()])
+    if (![decoder isKindOfClass:[NSXPCCoder self]])
     {
         [self release];
         [NSException raise:NSInvalidArgumentException format:@"File handles can only be decoded by xpc coders"];
@@ -469,150 +437,26 @@ static NSError *_NSErrorWithFilePath(int code, id path)
     NSRequestConcreteImplementation();
 }
 
-#if __BLOCKS__
 - (void (^)(NSFileHandle *))readabilityHandler
 {
     NSRequestConcreteImplementation();
     return nil;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setReadabilityHandler:(void (^)(NSFileHandle *))handler
 {
     NSRequestConcreteImplementation();
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void (^)(NSFileHandle *))writeabilityHandler
 {
     NSRequestConcreteImplementation();
     return nil;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setWriteabilityHandler:(void (^)(NSFileHandle *))handler
 {
     NSRequestConcreteImplementation();
-}
-#endif /* __BLOCKS__ */
-
-/* The Cocoa error for a POSIX error of a file handle operation: the file error codes that exist
-   for it, else the unknown read or write error (reading and positioning count as reading;
-   writing, truncating and synchronizing as writing). */
-static NSInteger _NSFileHandleCocoaCode(int posix, BOOL reading)
-{
-    switch (posix)
-    {
-        case ENOENT: return reading ? NSFileReadNoSuchFileError : NSFileNoSuchFileError;
-        case EACCES:
-        case EPERM: return reading ? NSFileReadNoPermissionError : NSFileWriteNoPermissionError;
-        case ENOSPC: return reading ? NSFileReadUnknownError : NSFileWriteOutOfSpaceError;
-        case EROFS: return reading ? NSFileReadUnknownError : NSFileWriteVolumeReadOnlyError;
-        default: return reading ? NSFileReadUnknownError : NSFileWriteUnknownError;
-    }
-}
-
-/* The error-returning forms (macOS 10.15) run the exception-raising ones. A failure comes back
-   as an NSCocoaErrorDomain error with the POSIX error of the failed call as its underlying
-   error (and no other user info). The operation exception records that POSIX error in its user
-   info, as errno does not survive the raise. */
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-static BOOL NSFileHandleRun(NSError **error, BOOL reading, void (^body)(void))
-{
-    @try {
-        body();
-        return YES;
-    } @catch (NSException *exception) {
-        if (![[exception name] isEqualToString:@"NSFileHandleOperationException"])
-        {
-            @throw;
-        }
-        if (error != NULL) {
-            NSNumber *posix = [[exception userInfo] objectForKey:_NSFileHandleErrnoKey];
-            int code = posix != nil ? [posix intValue] : EIO;
-            NSError *underlying = [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil];
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:_NSFileHandleCocoaCode(code, reading)
-                                     userInfo:[NSDictionary dictionaryWithObjects:(id[]){ underlying } forKeys:(id[]){ NSUnderlyingErrorKey } count:1]];
-        }
-        return NO;
-    }
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (NSData *)readDataToEndOfFileAndReturnError:(NSError **)error
-{
-    __block NSData *data = nil;
-    return NSFileHandleRun(error, YES, ^{ data = [self readDataToEndOfFile]; }) ? data : nil;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (NSData *)readDataUpToLength:(NSUInteger)length error:(NSError **)error
-{
-    __block NSData *data = nil;
-    return NSFileHandleRun(error, YES, ^{ data = [self readDataOfLength:length]; }) ? data : nil;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)writeData:(NSData *)data error:(NSError **)error
-{
-    return NSFileHandleRun(error, NO, ^{ [self writeData:data]; });
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)getOffset:(unsigned long long *)offsetInFile error:(NSError **)error
-{
-    __block unsigned long long offset = 0;
-    BOOL ok = NSFileHandleRun(error, YES, ^{ offset = [self offsetInFile]; });
-    if (ok && offsetInFile != NULL)
-        *offsetInFile = offset;
-    return ok;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)seekToEndReturningOffset:(unsigned long long *)offsetInFile error:(NSError **)error
-{
-    __block unsigned long long offset = 0;
-    BOOL ok = NSFileHandleRun(error, YES, ^{ offset = [self seekToEndOfFile]; });
-    if (ok && offsetInFile != NULL)
-        *offsetInFile = offset;
-    return ok;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)seekToOffset:(unsigned long long)offset error:(NSError **)error
-{
-    return NSFileHandleRun(error, YES, ^{ [self seekToFileOffset:offset]; });
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)truncateAtOffset:(unsigned long long)offset error:(NSError **)error
-{
-    return NSFileHandleRun(error, NO, ^{ [self truncateFileAtOffset:offset]; });
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__ /* the error-returning forms are Mac OS X 10.15 */
-- (BOOL)synchronizeAndReturnError:(NSError **)error
-{
-    return NSFileHandleRun(error, NO, ^{ [self synchronizeFile]; });
-}
-#endif /* __BLOCKS__ */
-
-- (BOOL)closeAndReturnError:(NSError **)error
-{
-    // Closing never fails, and closing a closed handle again succeeds.
-    [self closeFile];
-    return YES;
 }
 
 - (int)fileDescriptor
@@ -621,18 +465,67 @@ static BOOL NSFileHandleRun(NSError **error, BOOL reading, void (^body)(void))
     return -1;
 }
 
+- (id)initWithFileDescriptor:(int)fd
+{
+    return [self initWithFileDescriptor:fd closeOnDealloc:NO];
+}
+
+- (id)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)closeopt
+{
+    NSRequestConcreteImplementation();
+    return nil;
+}
+
+- (void)readInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    NSRequestConcreteImplementation();
+}
+
+- (void)readInBackgroundAndNotify
+{
+    [self readInBackgroundAndNotifyForModes:nil];
+}
+
+- (void)readToEndOfFileInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    NSRequestConcreteImplementation();
+}
+
+- (void)readToEndOfFileInBackgroundAndNotify
+{
+    [self readToEndOfFileInBackgroundAndNotifyForModes:nil];
+}
+
+- (void)acceptConnectionInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    NSRequestConcreteImplementation();
+}
+
+- (void)acceptConnectionInBackgroundAndNotify
+{
+    [self acceptConnectionInBackgroundAndNotifyForModes:nil];
+}
+
+- (void)waitForDataInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    NSRequestConcreteImplementation();
+}
+
+- (void)waitForDataInBackgroundAndNotify
+{
+    [self waitForDataInBackgroundAndNotifyForModes:nil];
+}
+
 @end
 
 @implementation NSConcreteFileHandle
 
 #define FAIL() _NSFileHandleRaiseOperationException(self, _cmd)
 
-// An operation on a closed handle reports EBADF as the underlying POSIX error of the error-returning
-// forms. (macOS reports whatever errno held at the time, so only the Cocoa error is comparable.)
 #define FAIL_IF_CLOSED(retval) \
 if ((_flags & NSConcreteFileHandleClosed) != 0) \
 { \
-    _NSFileHandleRaiseOperationExceptionWithErrno(self, _cmd, EBADF); \
+    FAIL(); \
     return retval; \
 }
 
@@ -672,9 +565,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         [self release];
         return nil;
     }
-#if __BLOCKS__
     _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
-#endif /* __BLOCKS__ */
     return self;
 }
 
@@ -693,9 +584,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 - (id)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)cloDealloc
 {
     _fd = fd;
-#if __BLOCKS__
     _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
-#endif /* __BLOCKS__ */
     if (cloDealloc) {
         _flags |= NSConcreteFileHandleOwnsFileDescriptor;
     }
@@ -712,9 +601,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 
     FAIL_IF_CLOSED();
 
-    
-#if __BLOCKS__
-[data enumerateByteRangesUsingBlock: ^ (const void *bytes, NSRange byteRange, BOOL *stop) {
+    [data enumerateByteRangesUsingBlock: ^ (const void *bytes, NSRange byteRange, BOOL *stop) {
         if (byteRange.length == 0)
         {
             return;
@@ -731,8 +618,6 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
             n += r;
         }
     }];
-#endif /* __BLOCKS__ */
-
 }
 
 - (NSData *)readDataToEndOfFile
@@ -869,7 +754,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 {
     FAIL_IF_CLOSED();
 
-    if (lseek(_fd, offset, SEEK_SET) < 0)
+    if (lseek(_fd, offset, SEEK_CUR) < 0)
     {
         FAIL();
     }
@@ -901,7 +786,6 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     _NSCloseFileDescriptor(_fd);
 }
 
-#if __BLOCKS__
 - (void (^)(NSFileHandle *))readabilityHandler
 {
     __block void (^handler)(NSFileHandle *);
@@ -910,9 +794,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     });
     return [handler autorelease];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setReadabilityHandler:(void (^)(NSFileHandle *))handler
 {
     void (^copy)(NSFileHandle *) = [handler copy];
@@ -925,9 +807,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         }
     });
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void (^)(NSFileHandle *))writeabilityHandler
 {
     __block void (^handler)(NSFileHandle *);
@@ -936,9 +816,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     });
     return [handler autorelease];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setWriteabilityHandler:(void (^)(NSFileHandle *))handler
 {
     void (^copy)(NSFileHandle *) = [handler copy];
@@ -951,89 +829,6 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         }
     });
 }
-#endif /* __BLOCKS__ */
-
-#if !__BLOCKS__
-struct NSFileHandleActivityWork {
-    NSConcreteFileHandle *handle;
-    NSFileHandleActivity activity;
-    int descriptor;
-    int originalDescriptor;
-    CFRunLoopSourceRef source;
-    CFRunLoopRef runLoop;
-};
-
-static void *NSFileHandleActivityMain(void *info)
-{
-    struct NSFileHandleActivityWork *work = (struct NSFileHandleActivityWork *)info;
-    NSConcreteFileHandle *fh = work->handle;
-
-    NS_AUTORELEASEPOOL_BEGIN
-        switch (work->activity)
-        {
-            case NSFileHandleNoActivity:
-                break;
-
-            case NSFileHandleAcceptConnectionActivity:
-                fh->_resultSocket = accept(work->originalDescriptor, NULL, NULL);
-                if (fh->_resultSocket < 0)
-                {
-                    fh->_error = errno;
-                }
-                break;
-
-            case NSFileHandleWaitForDataActivity:
-            {
-                struct pollfd pfd = { work->descriptor, POLLIN, 0 };
-                if (poll(&pfd, 1, -1) < 0)
-                {
-                    fh->_error = errno;
-                }
-                break;
-            }
-
-            case NSFileHandleReadActivity:
-            {
-                char buffer[4096];
-                ssize_t length = read(work->descriptor, buffer, sizeof(buffer));
-                if (length < 0)
-                {
-                    fh->_error = errno;
-                }
-                else
-                {
-                    fh->_resultNSData = [[NSData alloc] initWithBytes:buffer length:length];
-                }
-                break;
-            }
-
-            case NSFileHandleReadToEndOfFileActivity:
-            {
-                NSMutableData *result = [[NSMutableData alloc] init];
-                char buffer[4096];
-                ssize_t length;
-                while ((length = read(work->descriptor, buffer, sizeof(buffer))) > 0)
-                {
-                    [result appendBytes:buffer length:length];
-                }
-                if (length < 0)
-                {
-                    fh->_error = errno;
-                }
-                fh->_resultNSData = result;
-                break;
-            }
-        }
-    NS_AUTORELEASEPOOL_END
-
-    close(work->descriptor);
-    CFRunLoopSourceSignal(work->source);
-    CFRunLoopWakeUp(work->runLoop);
-    CFRelease(work->runLoop);
-    free(work);
-    return NULL;
-}
-#endif
 
 static void NSConcreteFileHandlePerform(void *info)
 {
@@ -1044,7 +839,8 @@ static void NSConcreteFileHandlePerform(void *info)
     NSDictionary *userInfo = nil;
     NSString *notification = nil;
 
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool
+    {
         switch (fh->_activity)
         {
             case NSFileHandleNoActivity:
@@ -1056,12 +852,12 @@ static void NSConcreteFileHandlePerform(void *info)
 
                 if (fh->_resultSocket < 0)
                 {
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithUnsignedInt:fh->_error] } forKeys:(id[]){ NSFileHandleError } count:1];
+                    userInfo = @{ NSFileHandleError : @(fh->_error) };
                 }
                 else
                 {
                     NSFileHandle *fhCopy = [[NSFileHandle alloc] initWithFileDescriptor:fh->_resultSocket closeOnDealloc:YES];
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ fhCopy } forKeys:(id[]){ NSFileHandleNotificationFileHandleItem } count:1];
+                    userInfo = @{ NSFileHandleNotificationFileHandleItem : fhCopy };
                     [fhCopy release];
                 }
 
@@ -1082,18 +878,20 @@ static void NSConcreteFileHandlePerform(void *info)
 
                 if (fh->_error != 0)
                 {
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithUnsignedInt:fh->_error], [NSData data] } forKeys:(id[]){ NSFileHandleError, NSFileHandleNotificationDataItem } count:2];
+                    userInfo = @{
+                        NSFileHandleError : @(fh->_error),
+                        NSFileHandleNotificationDataItem : [NSData data]
+                    };
                 }
                 else
                 {
-#if __BLOCKS__
                     NSData *data = (NSData *)fh->_resultData;
                     if (fh->_resultData == nil)
                     {
                         data = [NSData data];
                     }
 
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ data } forKeys:(id[]){ NSFileHandleNotificationDataItem } count:1];
+                    userInfo = @{ NSFileHandleNotificationDataItem : data };
 
                     if (fh->_resultData != nil)
                     {
@@ -1101,18 +899,6 @@ static void NSConcreteFileHandlePerform(void *info)
                     }
 
                     fh->_resultData = nil;
-#else
-                    NSData *data = fh->_resultNSData;
-                    if (data == nil)
-                    {
-                        data = [NSData data];
-                    }
-
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ data } forKeys:(id[]){ NSFileHandleNotificationDataItem } count:1];
-
-                    [fh->_resultNSData autorelease];
-                    fh->_resultNSData = nil;
-#endif
                 }
 
                 break;
@@ -1124,11 +910,11 @@ static void NSConcreteFileHandlePerform(void *info)
 
                 if (fh->_error != 0)
                 {
-                    userInfo = [NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithUnsignedInt:fh->_error] } forKeys:(id[]){ NSFileHandleError } count:1];
+                    userInfo = @{ NSFileHandleError : @(fh->_error) };
                 }
                 else
                 {
-                    userInfo = [NSDictionary dictionary];
+                    userInfo = @{};
                 }
 
                 break;
@@ -1142,7 +928,7 @@ static void NSConcreteFileHandlePerform(void *info)
         fh->_activity = NSFileHandleNoActivity;
 
         [userInfo retain];
-    NS_AUTORELEASEPOOL_END
+    }
 
     if (notification != nil)
     {
@@ -1193,7 +979,6 @@ static void NSConcreteFileHandlePerform(void *info)
 
         _error = 0;
 
-#if __BLOCKS__
         switch (activityType)
         {
             case NSFileHandleNoActivity:
@@ -1204,18 +989,12 @@ static void NSConcreteFileHandlePerform(void *info)
             {
                 dispatch_source_t acceptSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, dupFd, 0, _fhQueue);
                 _dsrc = acceptSource;
-                
-#if __BLOCKS__
-dispatch_source_set_cancel_handler(_dsrc, ^{
+                dispatch_source_set_cancel_handler(_dsrc, ^{
                     CFRelease(currentRunLoop);
                     close(dupFd);
                     dispatch_release(acceptSource);
                 });
-#endif /* __BLOCKS__ */
-
-                
-#if __BLOCKS__
-dispatch_source_set_event_handler(_dsrc, ^{
+                dispatch_source_set_event_handler(_dsrc, ^{
                     _dsrc = nil;
                     dispatch_source_cancel(acceptSource);
                     if (_activity == NSFileHandleAcceptConnectionActivity)
@@ -1230,8 +1009,6 @@ dispatch_source_set_event_handler(_dsrc, ^{
                     CFRunLoopSourceSignal(runLoopSource);
                     CFRunLoopWakeUp(currentRunLoop);
                 });
-#endif /* __BLOCKS__ */
-
                 dispatch_resume(_dsrc);
                 break;
             }
@@ -1239,9 +1016,7 @@ dispatch_source_set_event_handler(_dsrc, ^{
             case NSFileHandleReadActivity:
             {
                 const size_t readSize = 4096;
-                
-#if __BLOCKS__
-dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
+                dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
                     if (error != 0)
                     {
                         _error = error;
@@ -1256,28 +1031,16 @@ dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
                     close(dupFd);
                     CFRelease(currentRunLoop);
                 });
-#endif /* __BLOCKS__ */
-
                 break;
             }
 
             case NSFileHandleReadToEndOfFileActivity:
             {
-                
-#if __BLOCKS__
-dispatch_io_t channel = dispatch_io_create(DISPATCH_IO_STREAM, dupFd, _fhQueue, ^(int error) {
+                dispatch_io_t channel = dispatch_io_create(DISPATCH_IO_STREAM, dupFd, _fhQueue, ^(int error) {
                     close(dupFd);
                 });
-
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
-
                 dispatch_io_set_low_water(channel, SIZE_MAX);
-#endif /* __BLOCKS__ */
-
-                
-#if __BLOCKS__
-dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t data, int error) {
+                dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t data, int error) {
                     if (error != 0)
                     {
                         _error = error;
@@ -1305,36 +1068,9 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
                         }
                     }
                 });
-#endif /* __BLOCKS__ */
-
                 break;
             }
         }
-#else
-        // without libdispatch a thread does the work and then signals the run loop source
-        struct NSFileHandleActivityWork *work = malloc(sizeof(*work));
-        work->handle = self;
-        work->activity = activityType;
-        work->descriptor = dupFd;
-        work->originalDescriptor = originalFd;
-        work->source = runLoopSource;
-        work->runLoop = currentRunLoop;
-        pthread_t thread;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&thread, &attr, NSFileHandleActivityMain, work) != 0)
-        {
-            _error = errno;
-            close(dupFd);
-            CFRunLoopSourceSignal(runLoopSource);
-            CFRunLoopWakeUp(currentRunLoop);
-            CFRelease(currentRunLoop);
-            free(work);
-        }
-        pthread_attr_destroy(&attr);
-#endif
-
     }
 
     for (NSString *mode in modes)
@@ -1385,7 +1121,6 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     [self waitForDataInBackgroundAndNotifyForModes:nil];
 }
 
-#if __BLOCKS__
 - (void)_locked_clearHandler:(void (^*)(NSFileHandle *))handlerPtr forSource:(dispatch_source_t *)sourcePtr
 {
     dispatch_source_t source = *sourcePtr;
@@ -1399,9 +1134,7 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     *handlerPtr = nil;
     [handler release];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (dispatch_source_t)_monitor:(BOOL)write
 {
     void (^handler)(NSFileHandle *) = write ? _writeabilityHandler : _readabilityHandler;
@@ -1427,13 +1160,13 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     dispatch_source_set_event_handler(source, ^{
         if (dispatch_source_get_data(source) != 0)
         {
-            NS_AUTORELEASEPOOL_BEGIN
+            @autoreleasepool {
                 NSConcreteFileHandle *myself = [weakSelf loadWeak];
                 if (myself != nil)
                 {
                     handler(myself);
                 }
-            NS_AUTORELEASEPOOL_END
+            }
         }
     });
 
@@ -1448,7 +1181,6 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
 
     return source;
 }
-#endif /* __BLOCKS__ */
 
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -1470,19 +1202,15 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
         _NSCloseFileDescriptor(_fd);
     }
 
-#if __BLOCKS__
     if (_fhQueue != nil)
     {
         dispatch_release(_fhQueue);
     }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
     if (_monitoringQueue != nil)
     {
         dispatch_release(_monitoringQueue);
     }
-#endif /* __BLOCKS__ */
 
     [super dealloc];
 }
@@ -1496,12 +1224,9 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     return nil;
 }
 
-#if __BLOCKS__
 - (void)_cancelDispatchSources
 {
-    
-#if __BLOCKS__
-void (^block)(void) = ^{
+    void (^block)(void) = ^{
         if (_dsrc != nil)
         {
             dispatch_source_cancel(_dsrc);
@@ -1509,28 +1234,16 @@ void (^block)(void) = ^{
         [self _locked_clearHandler:&_readabilityHandler forSource:&_readMonitoringSource];
         [self _locked_clearHandler:&_writeabilityHandler forSource:&_writeMonitoringSource];
     };
-#endif /* __BLOCKS__ */
-
 
     if (_fhQueue != nil)
     {
-        
-#if __BLOCKS__
-dispatch_sync(_fhQueue, block);
-#endif /* __BLOCKS__ */
-
+        dispatch_sync(_fhQueue, block);
     }
     else
     {
         block();
     }
 }
-#else
-- (void)_cancelDispatchSources
-{
-    // there are no dispatch sources
-}
-#endif /* __BLOCKS__ */
 
 - (NSUInteger)readDataOfLength:(NSUInteger)length buffer:(char *)buffer
 {
@@ -1632,7 +1345,7 @@ dispatch_sync(_fhQueue, block);
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    if (![coder isKindOfClass:NSXPCCoderClass()])
+    if (![coder isKindOfClass:[NSXPCCoder self]])
     {
         [NSException raise:NSInvalidArgumentException format:@"File handles can only be encoded by xpc coders"];
         return;
@@ -1703,31 +1416,55 @@ dispatch_sync(_fhQueue, block);
     return -1;
 }
 
-#if __BLOCKS__
+- (id)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)closeopt
+{
+    return self;
+}
+
+- (void)_postEmptyDataNotification:(NSString *)name
+{
+    NSDictionary *info = [NSDictionary dictionaryWithObject:[NSData data] forKey:NSFileHandleNotificationDataItem];
+    [[NSNotificationCenter defaultCenter] postNotificationName:name object:self userInfo:info];
+}
+
+// The null device is always at end of file: every read completes immediately with no data.
+- (void)readInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    [self _postEmptyDataNotification:NSFileHandleReadCompletionNotification];
+}
+
+- (void)readToEndOfFileInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    [self _postEmptyDataNotification:NSFileHandleReadToEndOfFileCompletionNotification];
+}
+
+- (void)waitForDataInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSFileHandleDataAvailableNotification object:self];
+}
+
+// Nothing can ever connect to the null device.
+- (void)acceptConnectionInBackgroundAndNotifyForModes:(NSArray *)modes
+{
+}
+
 - (void (^)(NSFileHandle *))readabilityHandler
 {
     return nil;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setReadabilityHandler:(void (^)(NSFileHandle *))handler
 {
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void (^)(NSFileHandle *))writeabilityHandler
 {
     return nil;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)setWriteabilityHandler:(void (^)(NSFileHandle *))handler
 {
 }
-#endif /* __BLOCKS__ */
 
 @end
 

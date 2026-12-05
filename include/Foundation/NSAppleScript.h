@@ -26,20 +26,15 @@ FOUNDATION_EXPORT NSString *const NSAppleScriptErrorAppName;
 FOUNDATION_EXPORT NSString *const NSAppleScriptErrorBriefMessage;
 FOUNDATION_EXPORT NSString *const NSAppleScriptErrorRange;
 
-@class NSURL, NSDictionary, NSAppleEventDescriptor;
+@class NSDictionary, NSMutableDictionary, NSAppleEventDescriptor;
 
 @interface NSAppleScript : NSObject<NSCopying> {
-    NSString *_source;
-    NSURL *_url;
-    BOOL _compiled;
+    NSString *_appleScriptSource;
 }
 
 - (instancetype)initWithSource:(NSString *)source;
-- (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSDictionary **)errorInfo;
 - (NSString *)source;
-- (BOOL)isCompiled;
 - (BOOL)compileAndReturnError:(NSDictionary **)errorInfo;
 - (NSAppleEventDescriptor *)executeAndReturnError:(NSDictionary **)errorInfo;
-- (NSAppleEventDescriptor *)executeAppleEvent:(NSAppleEventDescriptor *)event error:(NSDictionary **)errorInfo;
 
 @end

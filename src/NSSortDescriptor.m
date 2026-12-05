@@ -10,9 +10,6 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSSet.h>
-#import <Foundation/NSKeyedArchiver.h>
-#import <Foundation/NSCoder.h>
-#import <Foundation/NSString.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
 
@@ -40,12 +37,10 @@ enum {
     return [[[self alloc] initWithKey:key ascending:ascending selector:selector] autorelease];
 }
 
-#if __BLOCKS__
 + (id)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator
 {
     return [[[self alloc] initWithKey:key ascending:ascending comparator:comparator] autorelease];
 }
-#endif /* __BLOCKS__ */
 
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending
 {
@@ -82,7 +77,6 @@ enum {
  @note  When key is nil, it will specify that it should compare the objects and not the keys
  @bug   If comparator is nil, it will cause crashes
  */
-#if __BLOCKS__
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator
 {
     self = [super init];
@@ -95,71 +89,27 @@ enum {
     }
     return self;
 }
-#endif /* __BLOCKS__ */
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
 
 - (id)initWithCoder:(NSCoder *)aDecoder
 {
-    if (![aDecoder allowsKeyedCoding])
-    {
-        // Sequence read by the older non-keyed archives (as found in old
-        // nibs holding array controllers): the key, the ascending flag, then
-        // the selector name. It does not depend on the class version.
-        NSString *nonKeyedKey = [[aDecoder decodeObject] retain];
-        char nonKeyedAscending = 0;
-        [aDecoder decodeValuesOfObjCTypes:"c", &nonKeyedAscending];
-        NSString *nonKeyedSelectorName = [aDecoder decodeObject];
-        SEL nonKeyedSelector = [nonKeyedSelectorName isKindOfClass:[NSString class]] ? NSSelectorFromString(nonKeyedSelectorName) : NULL;
-        self = [self initWithKey:nonKeyedKey ascending:nonKeyedAscending != 0 selector:nonKeyedSelector];
-        [nonKeyedKey release];
-        return self;
-    }
-    NSString *key = [aDecoder decodeObjectOfClass:[NSString class] forKey:@"NSKey"];
-    NSString *selectorName = [aDecoder decodeObjectOfClass:[NSString class] forKey:@"NSSelector"];
-    BOOL ascending = [aDecoder decodeBoolForKey:@"NSAscending"];
-    // Archived property-list values (strings, numbers, data) are not checked against the classes
-    // passed to -decodeObjectOfClass:forKey:, so their types are checked here.
-    if ((key != nil && ![key isKindOfClass:[NSString class]]) ||
-        (selectorName != nil && ![selectorName isKindOfClass:[NSString class]]))
-    {
-        [self release];
-        return nil;
-    }
-    // No selector name decodes as NULL, which initWithKey:ascending:selector: turns into compare:.
-    SEL selector = selectorName != nil ? NSSelectorFromString(selectorName) : NULL;
-    return [self initWithKey:key ascending:ascending selector:selector];
+#warning TODO https://code.google.com/p/apportable/issues/detail?id=254
+    [self release];
+    return nil;
 }
 
 - (void)dealloc
 {
-#if __BLOCKS__
     if ((_sortDescriptorFlags & NSSortDescriptorComparator)!= 0)
     {
         Block_release(_selectorOrBlock);
     }
-#endif /* __BLOCKS__ */
     [_key release];
     [super dealloc];
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder
 {
-    if ((_sortDescriptorFlags & NSSortDescriptorComparator) != 0)
-    {
-        [NSException raise:NSInvalidArchiveOperationException format:@"NSSortDescriptor using Blocks cannot be encoded."];
-    }
-    if (![aCoder allowsKeyedCoding])
-    {
-        [NSException raise:NSInvalidArchiveOperationException format:@"NSSortDescriptor can only be encoded by a keyed archiver."];
-    }
-    [aCoder encodeObject:_key forKey:@"NSKey"];
-    [aCoder encodeBool:(_sortDescriptorFlags & NSSortDescriptorAscending) != 0 forKey:@"NSAscending"];
-    [aCoder encodeObject:NSStringFromSelector(_selector) forKey:@"NSSelector"];
-    [aCoder encodeBool:NO forKey:@"NSReverseNullOrder"];
+#warning TODO https://code.google.com/p/apportable/issues/detail?id=254
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -182,12 +132,10 @@ enum {
     return _selector;
 }
 
-#if __BLOCKS__
 - (NSComparator)comparator
 {
     return _selectorOrBlock;
 }
-#endif /* __BLOCKS__ */
 
 /*!
  Replicated behavior:
@@ -224,14 +172,12 @@ enum {
         return ascending ? NSOrderedAscending : NSOrderedDescending;
     }
 
-#if __BLOCKS__
     if (selector == NULL)
     {
         NSComparator comp = [self comparator];
         result = comp(val1, val2);
     }
     else
-#endif
     {
         Class cls = object_getClass(val1);
         NSComparisonResult (*imp)(id, SEL, id) = (NSComparisonResult (*)(id, SEL, id))class_getMethodImplementation(cls, selector);
@@ -292,7 +238,7 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     NSUInteger count = [self count];
     if (count == 0)
     {
-        return [NSArray array];
+        return @[];
     }
 
     id *objects = malloc(count * sizeof(id));
@@ -319,7 +265,7 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     NSUInteger count = [self count];
     if (count == 0)
     {
-        return [NSArray array];
+        return @[];
     }
 
     id *objects = malloc(count * sizeof(id));

@@ -27,7 +27,7 @@
 @protocol NSSecureCoding <NSCoding>
 @required
 
-@property (class, readonly) BOOL supportsSecureCoding;
++ (BOOL)supportsSecureCoding;
 
 @end
 
@@ -91,7 +91,3 @@ NS_INLINE id CFBridgingRelease(CFTypeRef CF_CONSUMED X) {
 }
 
 #endif
-
-@interface NSObject (NSObjectLegacyCompletions)
-+ (void)poseAsClass:(Class)aClass;
-@end
