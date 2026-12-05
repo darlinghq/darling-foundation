@@ -1020,9 +1020,8 @@ SINGLETON_RR()
     }
     if (shouldCopy)
     {
-        id string = [self initWithBytes:bytes length:length encoding:encoding];
-        free(bytes);
-        return string;
+        // The caller keeps the bytes: they are the storage of its NSData.
+        return [self initWithBytes:bytes length:length encoding:encoding];
     }
     else
     {
