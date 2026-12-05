@@ -1,27 +1,10 @@
-/*
- This file is part of Darling.
-
- Copyright (C) 2026 Lubos Dolezel
-
- Darling is free software: you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
-
- Darling is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU General Public License for more details.
-
- You should have received a copy of the GNU General Public License
- along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-*/
-
 #import <Foundation/NSExtensionItem.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSAttributedString.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/NSString.h>
+#import <Foundation/NSItemProvider.h>
+#import <Foundation/NSSet.h>
 
 NSString * const NSExtensionItemAttributedTitleKey = @"NSExtensionItemAttributedTitleKey";
 NSString * const NSExtensionItemAttributedContentTextKey = @"NSExtensionItemAttributedContentTextKey";
@@ -29,91 +12,87 @@ NSString * const NSExtensionItemAttachmentsKey = @"NSExtensionItemAttachmentsKey
 
 @implementation NSExtensionItem
 
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
 - (void)dealloc
 {
+    [_attributedTitle release];
+    [_attributedContentText release];
+    [_attachments release];
     [_userInfo release];
     [super dealloc];
+}
+
+- (NSAttributedString *)attributedTitle { return _attributedTitle; }
+- (NSAttributedString *)attributedContentText { return _attributedContentText; }
+- (NSArray<NSItemProvider *> *)attachments { return _attachments; }
+- (NSDictionary *)userInfo { return _userInfo; }
+
+- (void)setAttributedTitle:(NSAttributedString *)value
+{
+    if (_attributedTitle != value) {
+        [_attributedTitle release];
+        _attributedTitle = [value copy];
+    }
+}
+
+- (void)setAttributedContentText:(NSAttributedString *)value
+{
+    if (_attributedContentText != value) {
+        [_attributedContentText release];
+        _attributedContentText = [value copy];
+    }
+}
+
+- (void)setAttachments:(NSArray<NSItemProvider *> *)value
+{
+    if (_attachments != value) {
+        [_attachments release];
+        _attachments = [value copy];
+    }
+}
+
+- (void)setUserInfo:(NSDictionary *)value
+{
+    if (_userInfo != value) {
+        [_userInfo release];
+        _userInfo = [value copy];
+    }
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
     NSExtensionItem *copy = [[[self class] allocWithZone:zone] init];
-    copy.userInfo = self.userInfo;
+    [copy setAttributedTitle:_attributedTitle];
+    [copy setAttributedContentText:_attributedContentText];
+    [copy setAttachments:_attachments];
+    [copy setUserInfo:_userInfo];
     return copy;
 }
 
-- (NSDictionary *)userInfo
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-    @synchronized (self) {
-        return [[_userInfo retain] autorelease];
+    if ((self = [super init])) {
+        _attributedTitle = [[coder decodeObjectOfClass:[NSAttributedString class] forKey:NSExtensionItemAttributedTitleKey] copy];
+        _attributedContentText = [[coder decodeObjectOfClass:[NSAttributedString class] forKey:NSExtensionItemAttributedContentTextKey] copy];
+        NSSet *arrayClasses = [NSSet setWithObjects:[NSArray class], [NSItemProvider class], nil];
+        _attachments = [[coder decodeObjectOfClasses:arrayClasses forKey:NSExtensionItemAttachmentsKey] copy];
+        NSSet *plistClasses = [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class],
+                               [NSNumber class], [NSData class], [NSDate class], nil];
+        _userInfo = [[coder decodeObjectOfClasses:plistClasses forKey:@"NSExtensionItemUserInfoKey"] copy];
     }
+    return self;
 }
 
-- (void)setUserInfo:(NSDictionary *)userInfo
+- (void)encodeWithCoder:(NSCoder *)coder
 {
-    NSDictionary *copied = [userInfo copy];
-    @synchronized (self) {
-        [_userInfo release];
-        _userInfo = copied;
-    }
-}
-
-- (id)userInfoValueForKey:(NSString *)key
-{
-    return [self.userInfo objectForKey:key];
-}
-
-// Sets one key of the user info, keeping the others; nil removes it.
-- (void)setUserInfoValue:(id)value forKey:(NSString *)key
-{
-    id copied = [value copy];
-    @synchronized (self) {
-        NSMutableDictionary *userInfo = _userInfo ? [_userInfo mutableCopy] : [[NSMutableDictionary alloc] init];
-        if (copied != nil) {
-            [userInfo setObject:copied forKey:key];
-        } else {
-            [userInfo removeObjectForKey:key];
-        }
-        [_userInfo release];
-        _userInfo = [userInfo copy];
-        [userInfo release];
-    }
-    [copied release];
-}
-
-- (NSAttributedString *)attributedTitle
-{
-    return [self userInfoValueForKey:NSExtensionItemAttributedTitleKey];
-}
-
-- (void)setAttributedTitle:(NSAttributedString *)title
-{
-    [self setUserInfoValue:title forKey:NSExtensionItemAttributedTitleKey];
-}
-
-- (NSAttributedString *)attributedContentText
-{
-    return [self userInfoValueForKey:NSExtensionItemAttributedContentTextKey];
-}
-
-- (void)setAttributedContentText:(NSAttributedString *)text
-{
-    [self setUserInfoValue:text forKey:NSExtensionItemAttributedContentTextKey];
-}
-
-- (NSArray *)attachments
-{
-    return [self userInfoValueForKey:NSExtensionItemAttachmentsKey];
-}
-
-- (void)setAttachments:(NSArray *)attachments
-{
-    [self setUserInfoValue:attachments forKey:NSExtensionItemAttachmentsKey];
-}
-
-- (NSString *)description
-{
-    return [NSString stringWithFormat:@"<%@: %p> - userInfo: %@", [self class], self, self.userInfo];
+    [coder encodeObject:_attributedTitle forKey:NSExtensionItemAttributedTitleKey];
+    [coder encodeObject:_attributedContentText forKey:NSExtensionItemAttributedContentTextKey];
+    [coder encodeObject:_attachments forKey:NSExtensionItemAttachmentsKey];
+    [coder encodeObject:_userInfo forKey:@"NSExtensionItemUserInfoKey"];
 }
 
 @end

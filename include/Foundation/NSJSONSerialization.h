@@ -5,14 +5,12 @@
 typedef NS_OPTIONS(NSUInteger, NSJSONReadingOptions) {
     NSJSONReadingMutableContainers = (1UL << 0),
     NSJSONReadingMutableLeaves     = (1UL << 1),
-    NSJSONReadingFragmentsAllowed  = (1UL << 2),
-    NSJSONReadingAllowFragments    = NSJSONReadingFragmentsAllowed
+    NSJSONReadingAllowFragments    = (1UL << 2)
 };
 
 typedef NS_OPTIONS(NSUInteger, NSJSONWritingOptions) {
     NSJSONWritingPrettyPrinted = (1UL << 0),
-    NSJSONWritingSortedKeys = (1UL << 1),
-    NSJSONWritingFragmentsAllowed = (1UL << 2),
+    NSJSONWritingSortedKeys = (1UL << 1), // TODO: figure out the actual value
 };
 
 @interface NSJSONSerialization : NSObject

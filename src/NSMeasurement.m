@@ -1,181 +1,145 @@
-/*
- This file is part of Darling.
-
- Copyright (C) 2026 Lubos Dolezel
-
- Darling is free software: you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
-
- Darling is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU General Public License for more details.
-
- You should have received a copy of the GNU General Public License
- along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-*/
-
 #import <Foundation/NSMeasurement.h>
-#import <Foundation/NSCoder.h>
+#import <Foundation/NSUnit.h>
+#import <Foundation/NSDimension.h>
+#import <Foundation/NSUnitConverter.h>
 #import <Foundation/NSException.h>
-#import <Foundation/NSKeyedArchiver.h>
-#import <Foundation/NSValue.h>
+#import <objc/runtime.h>
 
-// Whether the units are of the same dimension: the units of the same NSDimension subclass, or of
-// subclasses that share a base unit. Other units are only convertible to themselves.
-static BOOL unitsAreConvertible(NSUnit *from, NSUnit *to)
+@interface NSUnitConverter (NSMeasurementConversion)
+- (double)baseUnitValueFromValue:(double)value;
+- (double)valueFromBaseUnitValue:(double)value;
+@end
+
+@interface NSMeasurement ()
+- (NSUnit *)unit;
+- (instancetype)initWithDoubleValue:(double)value unit:(NSUnit *)unit;
+- (NSMeasurement *)measurementByConvertingToUnit:(NSUnit *)unit;
+@end
+
+@interface _NSMeasurementStorage : NSObject
 {
-    if ([from isEqual:to])
-        return YES;
-    if (![from isKindOfClass:[NSDimension class]] || ![to isKindOfClass:[NSDimension class]])
-        return NO;
-
-    Class fromClass = [from class], toClass = [to class];
-    if (fromClass == toClass)
-        return YES;
-    if (fromClass == [NSDimension class] || toClass == [NSDimension class])
-        return NO;
-    return [[fromClass baseUnit] isEqual:[toClass baseUnit]];
+@public
+    NSUnit *unit;
+    double doubleValue;
 }
+- (instancetype)initWithDoubleValue:(double)value unit:(NSUnit *)measurementUnit;
+@end
 
-@implementation NSMeasurement
+@implementation _NSMeasurementStorage
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-- (instancetype)initWithDoubleValue:(double)doubleValue unit:(NSUnit *)unit
+- (instancetype)initWithDoubleValue:(double)value unit:(NSUnit *)measurementUnit
 {
     self = [super init];
     if (self != nil)
     {
-        _doubleValue = doubleValue;
-        _unit = [unit copy];
+        doubleValue = value;
+        unit = [measurementUnit retain];
     }
     return self;
 }
 
 - (void)dealloc
 {
-    [_unit release];
+    [unit release];
     [super dealloc];
+}
+
+@end
+
+static char NSMeasurementStorageKey;
+
+static _NSMeasurementStorage *measurementStorage(id measurement)
+{
+    return objc_getAssociatedObject(measurement, &NSMeasurementStorageKey);
+}
+
+static id unitConverter(NSUnit *unit)
+{
+    if (unit == nil)
+    {
+        return nil;
+    }
+    Ivar converterIvar = class_getInstanceVariable([unit class], "_dimensionConverter");
+    if (converterIvar == NULL)
+    {
+        converterIvar = class_getInstanceVariable([unit class], "_converter");
+    }
+    return converterIvar == NULL ? nil : object_getIvar(unit, converterIvar);
+}
+
+static BOOL converterImplements(id converter, SEL selector)
+{
+    return converter != nil && class_getInstanceMethod([converter class], selector) != NULL;
+}
+
+@implementation NSMeasurement
+
+- (double)doubleValue
+{
+    _NSMeasurementStorage *storage = measurementStorage(self);
+    return storage == nil ? 0.0 : storage->doubleValue;
 }
 
 - (NSUnit *)unit
 {
-    return _unit;
+    _NSMeasurementStorage *storage = measurementStorage(self);
+    return storage == nil ? nil : storage->unit;
 }
 
-- (double)doubleValue
+- (instancetype)initWithDoubleValue:(double)value unit:(NSUnit *)unit
 {
-    return _doubleValue;
-}
-
-- (BOOL)canBeConvertedToUnit:(NSUnit *)unit
-{
-    return unit != nil && unitsAreConvertible(_unit, unit);
+    if (unit == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"A measurement requires a unit"];
+        [self release];
+        return nil;
+    }
+    self = [super init];
+    if (self != nil)
+    {
+        _NSMeasurementStorage *storage = [[_NSMeasurementStorage alloc] initWithDoubleValue:value unit:unit];
+        objc_setAssociatedObject(self, &NSMeasurementStorageKey, storage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [storage release];
+    }
+    return self;
 }
 
 - (NSMeasurement *)measurementByConvertingToUnit:(NSUnit *)unit
 {
-    if (![self canBeConvertedToUnit:unit])
+    if (unit == nil)
     {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"A measurement in %@ cannot be converted to %@", [_unit symbol], [unit symbol]];
-    }
-    if ([_unit isEqual:unit])
-        return [[[[self class] alloc] initWithDoubleValue:_doubleValue unit:unit] autorelease];
-
-    NSDimension *from = (NSDimension *) _unit;
-    NSDimension *to = (NSDimension *) unit;
-    double base = [[from converter] baseUnitValueFromValue:_doubleValue];
-    return [[[[self class] alloc] initWithDoubleValue:[[to converter] valueFromBaseUnitValue:base] unit:unit] autorelease];
-}
-
-// The measurement in the unit of the receiver if the units are equal, otherwise in the base unit
-// of their dimension.
-- (NSMeasurement *)combinedWithMeasurement:(NSMeasurement *)other subtracting:(BOOL)subtracting
-{
-    if (![self canBeConvertedToUnit:[other unit]])
-    {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"Measurements in %@ and %@ cannot be combined", [_unit symbol], [[other unit] symbol]];
+        [NSException raise:NSInvalidArgumentException format:@"A target unit is required for conversion"];
+        return nil;
     }
 
-    NSUnit *unit = _unit;
-    double left = _doubleValue, right = [other doubleValue];
-    if (![_unit isEqual:[other unit]])
+    _NSMeasurementStorage *storage = measurementStorage(self);
+    double value = storage == nil ? 0.0 : storage->doubleValue;
+    id originalUnit = storage == nil ? nil : storage->unit;
+    double convertedValue = value;
+    if (unit != originalUnit)
     {
-        NSDimension *dimension = (NSDimension *) _unit;
-        unit = [[dimension class] baseUnit];
-        left = [[dimension converter] baseUnitValueFromValue:left];
-        right = [[(NSDimension *) [other unit] converter] baseUnitValueFromValue:right];
+        if (originalUnit == nil || [unit class] != [originalUnit class])
+        {
+            [NSException raise:NSInvalidArgumentException format:@"Cannot convert a measurement between different unit dimensions"];
+            return nil;
+        }
+
+        id sourceConverter = unitConverter(originalUnit);
+        id targetConverter = unitConverter(unit);
+        SEL toBase = @selector(baseUnitValueFromValue:);
+        SEL fromBase = @selector(valueFromBaseUnitValue:);
+        if (!converterImplements(sourceConverter, toBase) || !converterImplements(targetConverter, fromBase))
+        {
+            [NSException raise:NSInvalidArgumentException format:@"The unit converters do not provide conversion behavior"];
+            return nil;
+        }
+
+        double baseValue = [sourceConverter baseUnitValueFromValue:value];
+        convertedValue = [targetConverter valueFromBaseUnitValue:baseValue];
     }
-    return [[[[self class] alloc] initWithDoubleValue:subtracting ? left - right : left + right unit:unit] autorelease];
-}
 
-- (NSMeasurement *)measurementByAddingMeasurement:(NSMeasurement *)measurement
-{
-    return [self combinedWithMeasurement:measurement subtracting:NO];
-}
-
-- (NSMeasurement *)measurementBySubtractingMeasurement:(NSMeasurement *)measurement
-{
-    return [self combinedWithMeasurement:measurement subtracting:YES];
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-    return [self retain];
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    NSUnit *unit = [coder decodeObjectOfClass:[NSUnit class] forKey:@"NS.unit"];
-    if (unit == nil || ![coder containsValueForKey:@"NS.value"])
-    {
-        [self release];
-        [NSException raise:NSInvalidUnarchiveOperationException format:@"A measurement has no value or no unit"];
-    }
-    return [self initWithDoubleValue:[coder decodeDoubleForKey:@"NS.value"] unit:unit];
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    [coder encodeDouble:_doubleValue forKey:@"NS.value"];
-    [coder encodeObject:_unit forKey:@"NS.unit"];
-}
-
-// Equal if the unit is the same and so is the value, or if the units are of one dimension and the
-// values are equal in the base unit.
-- (BOOL)isEqual:(id)object
-{
-    if (object == self)
-        return YES;
-    if (![object isKindOfClass:[NSMeasurement class]])
-        return NO;
-
-    NSMeasurement *other = object;
-    if ([_unit isEqual:other->_unit])
-        return _doubleValue == other->_doubleValue;
-    if (![self canBeConvertedToUnit:other->_unit])
-        return NO;
-    return [[(NSDimension *) _unit converter] baseUnitValueFromValue:_doubleValue]
-        == [[(NSDimension *) other->_unit converter] baseUnitValueFromValue:other->_doubleValue];
-}
-
-- (NSUInteger)hash
-{
-    if ([_unit isKindOfClass:[NSDimension class]] && [(NSDimension *) _unit converter] != nil)
-    {
-        double base = [[(NSDimension *) _unit converter] baseUnitValueFromValue:_doubleValue];
-        // -0.0 is equal to 0.0
-        return [[NSNumber numberWithDouble:base == 0.0 ? 0.0 : base] hash];
-    }
-    return [[NSNumber numberWithDouble:_doubleValue == 0.0 ? 0.0 : _doubleValue] hash] ^ [_unit hash];
+    NSMeasurement *measurement = [[[self class] alloc] initWithDoubleValue:convertedValue unit:unit];
+    return [measurement autorelease];
 }
 
 @end

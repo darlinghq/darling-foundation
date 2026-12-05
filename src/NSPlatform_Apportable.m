@@ -6,7 +6,6 @@
 //
 
 #import <CoreFoundation/CFBundle.h>
-#include "CFOnce.h"
 #import <Foundation/NSObject.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSString.h>
@@ -31,9 +30,6 @@ static void _NSToDoAtProcessStart() {
     class_setSuperclass(objc_getClass("__NSCFAttributedString"), objc_getClass("NSMutableAttributedString"));
     class_setSuperclass(objc_getClass("__NSCFBoolean"), objc_getClass("NSNumber"));
     class_setSuperclass(objc_getClass("__NSCFNumber"), objc_getClass("NSNumber"));
-    // A dispatch_data_t object is an NSData on macOS (it can be copied, compared and sliced like one);
-    // libdispatch roots its class at NSObject, as NSData is not loaded yet, so the link is made here.
-    class_setSuperclass(objc_getClass("OS_dispatch_data"), objc_getClass("NSData"));
 };
 
 static void NSPlatformInitialize() __attribute__((constructor));
@@ -52,7 +48,7 @@ static void NSPlatformInitialize()
 
     _NSToDoAtProcessStart();
 
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
 #if 0
         NSString* appName = [[[NSBundle mainBundle] infoDictionary] objectForKey:(id)kCFBundleExecutableKey];
         __printf_tag = strdup([appName UTF8String]);
@@ -60,7 +56,7 @@ static void NSPlatformInitialize()
         snprintf((*argv)[0], PATH_MAX, "%s/%s", __virtual_prefix(virtual_bundle), __printf_tag);
 #endif
         objc_setEnumerationMutationHandler(_enumerationMutationHandler);
-    NS_AUTORELEASEPOOL_END
+    }
 
     // TODO: we also need to setup a bridge for NSData to dispatch_data
 }

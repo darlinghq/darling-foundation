@@ -1,4 +1,3 @@
-#if __BLOCKS__ /* whole file: predicateWithBlock: is post-10.5 and the class is built on a Block */
 //
 //  NSBlockPredicate.m
 //  Foundation
@@ -26,7 +25,6 @@
     return _block;
 }
 
-#if __BLOCKS__
 - (id)initWithBlock:(BOOL (^)(id evaluateWithObject, NSDictionary *bindings))block
 {
     self = [super init];
@@ -36,7 +34,6 @@
     }
     return self;
 }
-#endif /* __BLOCKS__ */
 
 - (id)predicateWithSubstitutionVariables:(NSDictionary *)variables
 {
@@ -74,10 +71,9 @@
     [NSException raise:NSInvalidArgumentException format:@"Cannot encode block predicates"];
 }
 
-+ (BOOL)supportsSecureCoding
+- (BOOL)supportsSecureCoding
 {
     return NO;
 }
 
 @end
-#endif /* __BLOCKS__ */

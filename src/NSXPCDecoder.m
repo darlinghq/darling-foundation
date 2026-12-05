@@ -33,7 +33,6 @@
 #import "NSXPCConnectionInternal.h"
 #import "_NSXPCDistantObject.h"
 #import "NSXPCInterfaceInternal.h"
-#import <CoreFoundation/NSObjCRuntimeInternal.h>
 
 @implementation NSXPCDecoder
 
@@ -57,10 +56,6 @@
 
     // We start reading from the top-level collection.
     _collection = &_rootObject;
-}
-
-- (unsigned char) _bplistVersion {
-    return _deserializer.version;
 }
 
 - (BOOL) allowsKeyedCoding {
@@ -326,22 +321,9 @@ static BOOL findObject(
                 [NSException raise: NSInvalidArgumentException
                             format: @"Missing method signature"];
             }
-            // The sender's type string is laid out for the sender's
-            // architecture (pointer and long sizes differ between i386 and
-            // x86_64). NSXPCInterface describes methods by the protocol, so
-            // build the invocation from the receiving side's own signature
-            // when the interface knows the method; the wire signature is
-            // only used for methods the interface does not describe.
-            if (isReply) {
-                signature = [interface replyBlockSignatureForSelector: replySelector];
-            } else if (selector != NULL) {
-                signature = [interface _methodSignatureForRemoteSelector: selector];
-            }
-            if (signature == nil) {
-                signature = [NSMethodSignature signatureWithObjCTypes:
-                    [types UTF8String]
-                ];
-            }
+            signature = [NSMethodSignature signatureWithObjCTypes:
+                [types UTF8String]
+            ];
             invocation = [NSInvocation invocationWithMethodSignature:
                 signature
             ];
@@ -358,13 +340,13 @@ static BOOL findObject(
                 self,
                 &_deserializer,
                 item,
-                [interface _allowedClassesForSelector: (isReply ? replySelector : selector) reply: isReply],
+                [interface _allowedClassesForSelector: (isReply ? replySelector : selector) reply: (isReply ? replySelector != nil : selector != nil)],
                 isReply
             );
             _collection = savedCollection;
 
             for (NSUInteger i = isReply ? 1 : 2; i < signature.numberOfArguments; ++i) {
-                const char* paramType = stripQualifiersAndComments([signature getArgumentTypeAtIndex: i]);
+                const char* paramType = [signature getArgumentTypeAtIndex: i];
                 size_t paramTypeLen = strlen(paramType);
 
                 if (paramTypeLen > 0 && paramType[0] == '@') {
@@ -396,11 +378,6 @@ static BOOL findObject(
         _collection,
         block
     );
-
-    if (index != 3 || !invocation) {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"Malformed invocation payload"];
-    }
 
     if (outInvocation) {
         *outInvocation = invocation;

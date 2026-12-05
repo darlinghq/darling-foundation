@@ -1,4 +1,3 @@
-#if !DARLING_NO_LIBDISPATCH /* xpc and its connections need Blocks and libdispatch */
 /*
  This file is part of Darling.
 
@@ -37,4 +36,3 @@
 - (id)valueForEntitlement: (NSString*)entitlement;
 
 @end
-#endif /* !DARLING_NO_LIBDISPATCH */

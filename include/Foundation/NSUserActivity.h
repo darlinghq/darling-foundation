@@ -17,80 +17,32 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Foundation/NSObject.h>
+#import <Foundation/Foundation.h>
 
-@class NSString, NSDictionary, NSSet<ObjectType>, NSURL, NSDate, NSError, NSInputStream, NSOutputStream;
+@class NSDate;
 @protocol NSUserActivityDelegate;
 
-NS_ASSUME_NONNULL_BEGIN
-
-typedef NSString *NSUserActivityPersistentIdentifier;
-
-FOUNDATION_EXPORT NSString * const NSUserActivityTypeBrowsingWeb;
-
-@interface NSUserActivity : NSObject
-{
+@interface NSUserActivity : NSObject {
     NSString *_activityType;
     NSString *_title;
     NSDictionary *_userInfo;
-    NSSet *_requiredUserInfoKeys;
-    NSURL *_webpageURL;
-    NSURL *_referrerURL;
     NSDate *_expirationDate;
     NSSet *_keywords;
-    BOOL _supportsContinuationStreams;
-    id _delegate;
-    NSString *_targetContentIdentifier;
-    NSUserActivityPersistentIdentifier _persistentIdentifier;
-    BOOL _eligibleForHandoff;
-    BOOL _eligibleForSearch;
-    BOOL _eligibleForPublicIndexing;
-    BOOL _eligibleForPrediction;
-    BOOL _needsSave;
-    BOOL _invalidated;
-    BOOL _saveScheduled;
+    id<NSUserActivityDelegate> _delegate;
+    BOOL _isCurrent;
+    BOOL _isInvalidated;
 }
 
-- (instancetype)initWithActivityType:(NSString *)activityType NS_DESIGNATED_INITIALIZER;
-- (instancetype)init;
+- (instancetype)initWithActivityType:(NSString *)activityType;
 
 @property (readonly, copy) NSString *activityType;
 @property (nullable, copy) NSString *title;
 @property (nullable, copy) NSDictionary *userInfo;
-- (void)addUserInfoEntriesFromDictionary:(NSDictionary *)otherDictionary;
-@property (nullable, copy) NSSet<NSString *> *requiredUserInfoKeys;
-@property BOOL needsSave;
-@property (nullable, copy) NSURL *webpageURL;
-@property (nullable, copy) NSURL *referrerURL;
 @property (nullable, copy) NSDate *expirationDate;
-@property (copy) NSSet<NSString *> *keywords;
-@property BOOL supportsContinuationStreams;
-@property (nullable, weak) id<NSUserActivityDelegate> delegate;
-@property (nullable, copy) NSString *targetContentIdentifier;
-@property (nullable, copy) NSUserActivityPersistentIdentifier persistentIdentifier;
+@property (copy) NSSet *keywords;
+@property (nullable, assign) id<NSUserActivityDelegate> delegate;
 
-@property (getter=isEligibleForHandoff) BOOL eligibleForHandoff;
-@property (getter=isEligibleForSearch) BOOL eligibleForSearch;
-@property (getter=isEligibleForPublicIndexing) BOOL eligibleForPublicIndexing;
-@property (getter=isEligibleForPrediction) BOOL eligibleForPrediction;
-
-- (void)becomeCurrent;
-- (void)resignCurrent;
 - (void)invalidate;
-
-#if __BLOCKS__
-- (void)getContinuationStreamsWithCompletionHandler:(void (^)(NSInputStream * _Nullable inputStream, NSOutputStream * _Nullable outputStream, NSError * _Nullable error))completionHandler;
-#endif /* __BLOCKS__ */
+- (void)resignCurrent;
 
 @end
-
-@protocol NSUserActivityDelegate <NSObject>
-@optional
-
-- (void)userActivityWillSave:(NSUserActivity *)userActivity;
-- (void)userActivityWasContinued:(NSUserActivity *)userActivity;
-- (void)userActivity:(NSUserActivity *)userActivity didReceiveInputStream:(NSInputStream *)inputStream outputStream:(NSOutputStream *)outputStream;
-
-@end
-
-NS_ASSUME_NONNULL_END

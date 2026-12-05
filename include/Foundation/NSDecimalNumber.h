@@ -46,7 +46,7 @@ FOUNDATION_EXPORT NSString * const NSDecimalNumberDivideByZeroException;
 - (id)initWithString:(NSString *)numberValue;
 - (id)initWithString:(NSString *)numberValue locale:(id)locale;
 - (NSString *)descriptionWithLocale:(id)locale;
-@property (readonly) NSDecimal decimalValue;
+- (NSDecimal)decimalValue;
 - (NSDecimalNumber *)decimalNumberByAdding:(NSDecimalNumber *)decimalNumber;
 - (NSDecimalNumber *)decimalNumberByAdding:(NSDecimalNumber *)decimalNumber withBehavior:(id <NSDecimalNumberBehaviors>)behavior;
 - (NSDecimalNumber *)decimalNumberBySubtracting:(NSDecimalNumber *)decimalNumber;
@@ -67,15 +67,6 @@ FOUNDATION_EXPORT NSString * const NSDecimalNumberDivideByZeroException;
 @end
 
 @interface NSDecimalNumberHandler : NSObject <NSDecimalNumberBehaviors, NSCoding>
-{
-@private
-    NSRoundingMode _roundingMode;
-    short _scale;
-    BOOL _raiseOnExact;
-    BOOL _raiseOnOverflow;
-    BOOL _raiseOnUnderflow;
-    BOOL _raiseOnDivideByZero;
-}
 
 + (id)defaultDecimalNumberHandler;
 + (id)decimalNumberHandlerWithRoundingMode:(NSRoundingMode)roundingMode scale:(short)scale raiseOnExactness:(BOOL)exact raiseOnOverflow:(BOOL)overflow raiseOnUnderflow:(BOOL)underflow raiseOnDivideByZero:(BOOL)divideByZero;
@@ -85,7 +76,7 @@ FOUNDATION_EXPORT NSString * const NSDecimalNumberDivideByZeroException;
 
 @interface NSNumber (NSDecimalNumberExtensions)
 
-@property (readonly) NSDecimal decimalValue;
+- (NSDecimal)decimalValue;
 
 @end
 

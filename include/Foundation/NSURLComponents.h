@@ -1,20 +1,27 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSURL.h>
+#import <Foundation/NSRange.h>
 
-#import <Foundation/NSArray.h>
-
-@class NSNumber;
+@class NSArray, NSNumber;
 
 @interface NSURLComponents : NSObject <NSCopying> {
-    void *_components;
+@private
+    NSString *_scheme;
+    NSString *_user;      // percent encoded
+    NSString *_password;  // percent encoded
+    NSString *_host;      // percent encoded
+    NSNumber *_port;
+    NSString *_path;      // percent encoded, never nil
+    NSString *_query;     // percent encoded
+    NSString *_fragment;  // percent encoded
 }
 
 - (instancetype)init;
 - (instancetype)initWithURL:(NSURL *)url resolvingAgainstBaseURL:(BOOL)resolve;
 + (instancetype)componentsWithURL:(NSURL *)url resolvingAgainstBaseURL:(BOOL)resolve;
-- (instancetype)initWithString:(NSString *)string;
-+ (instancetype)componentsWithString:(NSString *)string;
+- (instancetype)initWithString:(NSString *)URLString;
++ (instancetype)componentsWithString:(NSString *)URLString;
 
 @property(nullable, readonly, copy) NSURL *URL;
 - (NSURL *)URLRelativeToURL:(NSURL *)baseURL;
@@ -45,15 +52,7 @@
 @property(readonly) NSRange rangeOfQuery;
 @property(readonly) NSRange rangeOfFragment;
 
-@property(nullable, copy) NSArray<NSURLQueryItem *> *queryItems;
-@property(nullable, copy) NSArray<NSURLQueryItem *> *percentEncodedQueryItems;
+@property(nullable, copy) NSArray *queryItems;
+@property(nullable, copy) NSArray *percentEncodedQueryItems;
 
 @end
-
-NS_ASSUME_NONNULL_BEGIN
-@interface NSURLComponents (NSURLComponentsEncodingInvalidCharacters)
-+ (nullable instancetype)componentsWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
-- (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
-@property (nullable, copy) NSString *encodedHost;
-@end
-NS_ASSUME_NONNULL_END

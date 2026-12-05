@@ -6,37 +6,14 @@
 //
 
 #import <Foundation/NSDateFormatter.h>
-#import "NSFormatterInternal.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
-#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSTimeZone.h>
 #import <Foundation/NSCalendar.h>
-#import <Foundation/NSCalendarDate.h>
 #import <Foundation/NSLocale.h>
-#include <unicode/udisplaycontext.h>
-
-static UDisplayContext displayContextForFormattingContext(NSFormattingContext context)
-{
-    switch (context)
-    {
-        case NSFormattingContextStandalone:
-            return UDISPCTX_CAPITALIZATION_FOR_STANDALONE;
-        case NSFormattingContextListItem:
-            return UDISPCTX_CAPITALIZATION_FOR_UI_LIST_OR_MENU;
-        case NSFormattingContextBeginningOfSentence:
-            return UDISPCTX_CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE;
-        case NSFormattingContextMiddleOfSentence:
-            return UDISPCTX_CAPITALIZATION_FOR_MIDDLE_OF_SENTENCE;
-        case NSFormattingContextUnknown:
-        case NSFormattingContextDynamic:
-        default:
-            return UDISPCTX_CAPITALIZATION_NONE;
-    }
-}
 
 @implementation NSDateFormatter
 
@@ -52,12 +29,10 @@ static UDisplayContext displayContextForFormattingContext(NSFormattingContext co
     return ret;
 }
 
-#if !defined(__ppc__) /* dateFormatFromTemplate:options:locale: is Mac OS X 10.6 and later */
 + (NSString *)dateFormatFromTemplate:(NSString *)tmplate options:(NSUInteger)opts locale:(NSLocale *)locale
 {
     return [(NSString *)CFDateFormatterCreateDateFormatFromTemplate(kCFAllocatorDefault, (CFStringRef)tmplate, opts, (CFLocaleRef)locale) autorelease];
 }
-#endif
 
 static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
@@ -82,6 +57,20 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
     return self;
 }
 
+- (id)initWithDateFormat:(NSString *)format allowNaturalLanguage:(BOOL)flag
+{
+    self = [self init];
+    if (self)
+    {
+        if (format != nil)
+        {
+            [self setDateFormat:format];
+        }
+        _attributes[@"allowsNaturalLanguage"] = @(flag);
+    }
+    return self;
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
     NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
@@ -97,101 +86,66 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
     [super dealloc];
 }
 
-- (NSString *)stringForObjectValue:(id)obj
-{
-    if (![obj isKindOfClass:[NSDate class]])
-    {
-        return nil;
-    }
-    return [self stringFromDate:obj];
-}
-
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string range:(inout NSRange *)rangep error:(out NSError **)error
 {
-    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
-    {
-        NSString *fmt = [_attributes objectForKey:@"dateFormat"] ?: @"%Y-%m-%d %H:%M:%S %z";
-        NSCalendarDate *parsed = [NSCalendarDate dateWithString:string calendarFormat:fmt locale:[_attributes objectForKey:@"locale"]];
-        if (!parsed && [self allowsNaturalLanguage])
-            parsed = [NSCalendarDate dateWithNaturalLanguageString:string locale:[_attributes objectForKey:@"locale"]];
-        if (!parsed)
-        {
-            if (error != NULL)
-                *error = _NSFormatterInvalidValueError(string);
-            return NO;
-        }
-        if (rangep != NULL)
-            *rangep = NSMakeRange(0, [string length]);
-        if (obj != NULL)
-            *obj = [self generatesCalendarDates] ? (id)parsed : (id)[NSDate dateWithTimeIntervalSinceReferenceDate:[parsed timeIntervalSinceReferenceDate]];
-        return YES;
-    }
-    NSRange range = rangep != NULL ? *rangep : NSMakeRange(0, [string length]);
-    CFRange cfRange = CFRangeMake(range.location, range.length);
-    CFAbsoluteTime time = 0;
     [self _regenerateFormatter];
-    if (_formatter == NULL || !CFDateFormatterGetAbsoluteTimeFromString(_formatter, (CFStringRef)string, &cfRange, &time))
+    NSDate *date = nil;
+    NSRange range = (rangep != NULL) ? *rangep : NSMakeRange(0, [string length]);
+    if (_formatter != NULL && string != nil && NSMaxRange(range) <= [string length])
+    {
+        CFRange cfRange = CFRangeMake(range.location, range.length);
+        date = [(NSDate *)CFDateFormatterCreateDateFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, &cfRange) autorelease];
+        if (date != nil && rangep != NULL)
+        {
+            *rangep = NSMakeRange(cfRange.location, cfRange.length);
+        }
+    }
+    if (date == nil)
     {
         if (error != NULL)
         {
-            *error = _NSFormatterInvalidValueError(string);
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:2048 userInfo:@{
+                NSLocalizedDescriptionKey: @"The value couldn\u2019t be formatted as a date.",
+            }];
         }
         return NO;
     }
-    if (rangep != NULL)
-    {
-        *rangep = NSMakeRange(cfRange.location, cfRange.length);
-    }
     if (obj != NULL)
     {
-        *obj = [NSDate dateWithTimeIntervalSinceReferenceDate:time];
+        *obj = date;
     }
     return YES;
+}
+
+- (void)setLocalizedDateFormatFromTemplate:(NSString *)dateFormatTemplate
+{
+    NSString *format = [NSDateFormatter dateFormatFromTemplate:dateFormatTemplate options:0 locale:[self locale]];
+    if (format != nil)
+    {
+        [self setDateFormat:format];
+    }
 }
 
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string errorDescription:(out NSString **)error
 {
     NSError *err = nil;
-    NSRange r = NSMakeRange(0, [string length]);
-    id value = nil;
-    BOOL success = [self getObjectValue:&value forString:string range:&r error:&err];
-    if (success && r.length != [string length])
+    NSRange r;
+    BOOL success = [self getObjectValue:obj forString:string range:&r error:&err];
+    if (error != NULL)
     {
-        success = NO;
-        err = _NSFormatterInvalidValueError(string);
-    }
-    if (success && obj != NULL)
-    {
-        *obj = value;
-    }
-    if (!success && error != NULL)
-    {
-        *error = [err localizedDescription];
+        *error= [err localizedDescription];
     }
     return success;
 }
 
 - (NSString *)stringFromDate:(NSDate *)date
 {
-    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
-    {
-        if (!date)
-            return nil;
-        NSString *fmt = [_attributes objectForKey:@"dateFormat"] ?: @"%Y-%m-%d %H:%M:%S %z";
-        NSTimeZone *tz = [_attributes objectForKey:(id)kCFDateFormatterTimeZone];
-        return [[date dateWithCalendarFormat:fmt timeZone:tz] descriptionWithCalendarFormat:fmt locale:[_attributes objectForKey:@"locale"]];
-    }
     [self _regenerateFormatter];
     return [(NSString *)CFDateFormatterCreateStringWithDate(kCFAllocatorDefault, _formatter, (CFDateRef)date) autorelease];
 }
 
 - (NSDate *)dateFromString:(NSString *)string
 {
-    if ([self formatterBehavior] == NSDateFormatterBehavior10_0)
-    {
-        id obj = nil;
-        return [self getObjectValue:&obj forString:string range:NULL error:NULL] ? obj : nil;
-    }
     [self _regenerateFormatter];
     return [(NSDate *)CFDateFormatterCreateDateFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, NULL) autorelease];
 }
@@ -204,7 +158,7 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
 - (void)setDateStyle:(NSDateFormatterStyle)style
 {
-    [_attributes setObject:[NSNumber numberWithUnsignedInt:style] forKeyedSubscript:@"dateStyle"];
+    _attributes[@"dateStyle"] = @(style);
     [self _reset];
 }
 
@@ -216,41 +170,19 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
 - (void)setTimeStyle:(NSDateFormatterStyle)style
 {
-    [_attributes setObject:[NSNumber numberWithUnsignedInt:style] forKeyedSubscript:@"timeStyle"];
+    _attributes[@"timeStyle"] = @(style);
     [self _reset];
 }
 
 - (NSString *)dateFormat
 {
-    NSString *format = [_attributes objectForKey:@"dateFormat"];
-    if (format != nil)
-    {
-        return format;
-    }
-    // null_resettable: without an explicit format, report the one the date and time styles produce.
-    [self _regenerateFormatter];
-    return _formatter != NULL ? (NSString *)CFDateFormatterGetFormat(_formatter) : nil;
+    return _attributes[@"dateFormat"];
 }
 
 - (void)setDateFormat:(NSString *)string
 {
-    if (string != nil)
-    {
-        [_attributes setObject:[[string copy] autorelease] forKeyedSubscript:@"dateFormat"];
-    }
-    else
-    {
-        [_attributes removeObjectForKey:@"dateFormat"];
-    }
+    _attributes[@"dateFormat"] = string;
     [self _reset];
-}
-
-- (void)setLocalizedDateFormatFromTemplate:(NSString *)dateFormatTemplate
-{
-    NSString *format = [[self class] dateFormatFromTemplate:dateFormatTemplate
-                                                   options:0
-                                                    locale:[self locale]];
-    [self setDateFormat:format];
 }
 
 - (NSLocale *)locale
@@ -261,29 +193,18 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 
 - (void)setLocale:(NSLocale *)locale
 {
-    [_attributes setObject:locale forKeyedSubscript:@"locale"];
-    [self _reset];
-}
-
-- (NSFormattingContext)formattingContext
-{
-    return (NSFormattingContext)[[_attributes objectForKey:@"formattingContext"] integerValue];
-}
-
-- (void)setFormattingContext:(NSFormattingContext)context
-{
-    [_attributes setObject:[NSNumber numberWithInt:context] forKeyedSubscript:@"formattingContext"];
+    _attributes[@"locale"] = locale;
     [self _reset];
 }
 
 - (BOOL)generatesCalendarDates
 {
-    return [[_attributes objectForKey:@"generatesCalendarDates"] boolValue];
+    return [_attributes[@"generatesCalendarDates"] boolValue];
 }
 
 - (void)setGeneratesCalendarDates:(BOOL)generate
 {
-    [_attributes setObject:[NSNumber numberWithBool:generate] forKeyedSubscript:@"generatesCalendarDates"];
+    _attributes[@"generatesCalendarDates"] = @(generate);
 }
 
 - (void)_reset
@@ -299,7 +220,7 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
         return;
     }
     // NOTE: _attributes stores both the creation/parameters AND properties, so a simple iterator wont work
-    _formatter = CFDateFormatterCreate(kCFAllocatorDefault, (CFLocaleRef)([_attributes objectForKey:@"locale"] ?: [NSLocale currentLocale]), [[_attributes objectForKey:@"dateStyle"] intValue], [[_attributes objectForKey:@"timeStyle"] intValue]);
+    _formatter = CFDateFormatterCreate(kCFAllocatorDefault, (CFLocaleRef)(_attributes[@"locale"] ?: [NSLocale currentLocale]), [_attributes[@"dateStyle"] intValue], [_attributes[@"timeStyle"] intValue]);
 
     if (_formatter == nil)
     {
@@ -307,134 +228,126 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
         return;
     }
 
-    if ([_attributes objectForKey:@"dateFormat"])
+    if (_attributes[@"dateFormat"])
     {
-        CFDateFormatterSetFormat(_formatter, (CFStringRef)[_attributes objectForKey:@"dateFormat"]);
+        CFDateFormatterSetFormat(_formatter, (CFStringRef)_attributes[@"dateFormat"]);
     }
 
-    if ([_attributes objectForKey:@"formattingContext"])
+    if (_attributes[(id)kCFDateFormatterIsLenient])
     {
-        // CoreFoundation already passes this private property through to ICU.
-        // Its key is currently private, so use the same string as CFDateFormatter.
-        NSNumber *icuContext = [NSNumber numberWithUnsignedInt:displayContextForFormattingContext([self formattingContext])];
-        CFDateFormatterSetProperty(_formatter, CFSTR("kCFDateFormatterFormattingContextKey"), (CFTypeRef)icuContext);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterIsLenient, (CFTypeRef)_attributes[(id)kCFDateFormatterIsLenient]);
     }
-
-    if ([_attributes objectForKey:(id)kCFDateFormatterIsLenient])
+    if (_attributes[(id)kCFDateFormatterTimeZone])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterIsLenient, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterIsLenient]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterTimeZone, (CFTypeRef)_attributes[(id)kCFDateFormatterTimeZone ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterTimeZone])
+    if (_attributes[(id)kCFDateFormatterCalendarName])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterTimeZone, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterTimeZone]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterCalendarName, (CFTypeRef)_attributes[(id) kCFDateFormatterCalendarName]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterCalendarName])
+    if (_attributes[(id)kCFDateFormatterDefaultFormat])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterCalendarName, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterCalendarName]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDefaultFormat, (CFTypeRef)_attributes[(id)kCFDateFormatterDefaultFormat]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterDefaultFormat])
+    if (_attributes[(id)kCFDateFormatterTwoDigitStartDate])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDefaultFormat, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterDefaultFormat]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterTwoDigitStartDate, (CFTypeRef)_attributes[(id)kCFDateFormatterTwoDigitStartDate]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterTwoDigitStartDate])
+    if (_attributes[(id)kCFDateFormatterDefaultDate])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterTwoDigitStartDate, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterTwoDigitStartDate]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDefaultDate, (CFTypeRef)_attributes[(id)kCFDateFormatterDefaultDate ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterDefaultDate])
+    if (_attributes[(id)kCFDateFormatterCalendar])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDefaultDate, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterDefaultDate]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterCalendar, (CFTypeRef)_attributes[(id)kCFDateFormatterCalendar]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterCalendar])
+    if (_attributes[(id)kCFDateFormatterEraSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterCalendar, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterCalendar]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterEraSymbols, (CFTypeRef)_attributes[(id)kCFDateFormatterEraSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterEraSymbols])
+    if (_attributes[(id)kCFDateFormatterMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterEraSymbols, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterEraSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterMonthSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterShortMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortMonthSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterShortMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterShortMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterWeekdaySymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterWeekdaySymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterShortWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterWeekdaySymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterWeekdaySymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortWeekdaySymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterShortWeekdaySymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterAMSymbol])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortWeekdaySymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterShortWeekdaySymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterAMSymbol, (CFTypeRef)_attributes[(id)kCFDateFormatterAMSymbol ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterAMSymbol])
+    if (_attributes[(id)kCFDateFormatterPMSymbol])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterAMSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterAMSymbol]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterPMSymbol, (CFTypeRef)_attributes[(id) kCFDateFormatterPMSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterPMSymbol])
+    if (_attributes[(id)kCFDateFormatterLongEraSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterPMSymbol, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterPMSymbol]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterLongEraSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterLongEraSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterLongEraSymbols])
+    if (_attributes[(id)kCFDateFormatterVeryShortMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterLongEraSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterLongEraSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortMonthSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterVeryShortMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterVeryShortMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterStandaloneMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterVeryShortMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneMonthSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterStandaloneMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterStandaloneMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterShortStandaloneMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterStandaloneMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneMonthSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterShortStandaloneMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortStandaloneMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterVeryShortStandaloneMonthSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterShortStandaloneMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneMonthSymbols, (CFTypeRef)_attributes[(id)kCFDateFormatterVeryShortStandaloneMonthSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterVeryShortStandaloneMonthSymbols])
+    if (_attributes[(id)kCFDateFormatterVeryShortWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterVeryShortStandaloneMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneMonthSymbols, (CFTypeRef)_attributes[(id)kCFDateFormatterVeryShortStandaloneMonthSymbols ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterVeryShortWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterStandaloneWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneMonthSymbols, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterVeryShortStandaloneMonthSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneWeekdaySymbols, (CFTypeRef)_attributes[(id)kCFDateFormatterStandaloneWeekdaySymbols ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterStandaloneWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterShortStandaloneWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneWeekdaySymbols, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterStandaloneWeekdaySymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneWeekdaySymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterShortStandaloneWeekdaySymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortStandaloneWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterVeryShortStandaloneWeekdaySymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneWeekdaySymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterShortStandaloneWeekdaySymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneWeekdaySymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterVeryShortStandaloneWeekdaySymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterVeryShortStandaloneWeekdaySymbols])
+    if (_attributes[(id)kCFDateFormatterQuarterSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterVeryShortStandaloneWeekdaySymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterVeryShortStandaloneWeekdaySymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterQuarterSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterQuarterSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterQuarterSymbols])
+    if (_attributes[(id)kCFDateFormatterShortQuarterSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterQuarterSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterQuarterSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortQuarterSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterShortQuarterSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortQuarterSymbols])
+    if (_attributes[(id)kCFDateFormatterStandaloneQuarterSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortQuarterSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterShortQuarterSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneQuarterSymbols, (CFTypeRef)_attributes[(id) kCFDateFormatterStandaloneQuarterSymbols]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterStandaloneQuarterSymbols])
+    if (_attributes[(id)kCFDateFormatterShortStandaloneQuarterSymbols])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterStandaloneQuarterSymbols, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterStandaloneQuarterSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneQuarterSymbols, (CFTypeRef)_attributes[(id)kCFDateFormatterShortStandaloneQuarterSymbols ]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterShortStandaloneQuarterSymbols])
+    if (_attributes[(id)kCFDateFormatterGregorianStartDate])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterShortStandaloneQuarterSymbols, (CFTypeRef)[_attributes objectForKey:(id)kCFDateFormatterShortStandaloneQuarterSymbols]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterGregorianStartDate, (CFTypeRef)_attributes[(id) kCFDateFormatterGregorianStartDate]);
     }
-    if ([_attributes objectForKey:(id)kCFDateFormatterGregorianStartDate])
+    if (_attributes[(id)kCFDateFormatterDoesRelativeDateFormattingKey])
     {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterGregorianStartDate, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterGregorianStartDate]);
-    }
-    if ([_attributes objectForKey:(id)kCFDateFormatterDoesRelativeDateFormattingKey])
-    {
-        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDoesRelativeDateFormattingKey, (CFTypeRef)[_attributes objectForKey:(id) kCFDateFormatterDoesRelativeDateFormattingKey]);
+        CFDateFormatterSetProperty(_formatter, kCFDateFormatterDoesRelativeDateFormattingKey, (CFTypeRef)_attributes[(id) kCFDateFormatterDoesRelativeDateFormattingKey]);
     }
 }
 
@@ -455,9 +368,9 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
 });
 
 #define SET_BOOL(prop, val) \
-[_attributes setObject:[NSNumber numberWithBool:val] forKeyedSubscript:(id)prop]; \
+_attributes[(id)prop] = @(val); \
 if (_formatter != NULL) { \
-    CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)[NSNumber numberWithBool:val]); \
+    CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)@(val)); \
 }
 
 #define GET_ID(prop) ({ \
@@ -468,7 +381,7 @@ if (_formatter != NULL) { \
 })
 
 #define SET_ID(prop, val) \
-[_attributes setObject:val forKeyedSubscript:(id)prop]; \
+_attributes[(id)prop] = val; \
 if (_formatter != NULL) { \
     CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)val); \
 }
@@ -745,12 +658,12 @@ if (_formatter != NULL) { \
 
 - (NSDateFormatterBehavior)formatterBehavior
 {
-    return [[_attributes objectForKey:@"formatterBehavior"] intValue];
+    return [_attributes[@"formatterBehavior"] intValue];
 }
 
 - (void)setFormatterBehavior:(NSDateFormatterBehavior)behavior
 {
-    [_attributes setObject:[NSNumber numberWithUnsignedInt:behavior] forKeyedSubscript:@"formatterBehavior"];
+    _attributes[@"formatterBehavior"] = @(behavior);
 }
 
 @end

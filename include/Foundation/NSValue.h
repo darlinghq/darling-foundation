@@ -2,19 +2,17 @@
 
 @class NSString, NSDictionary;
 
-NS_ASSUME_NONNULL_BEGIN
-
 @interface NSValue : NSObject <NSCopying, NSSecureCoding>
 
 - (void)getValue:(void *)value;
 - (void)getValue:(void *)value size:(NSUInteger)size;
-@property (readonly) const char *objCType NS_RETURNS_INNER_POINTER;
+- (const char *)objCType NS_RETURNS_INNER_POINTER;
 
 @end
 
 @interface NSValue (NSValueCreation)
 
-- (instancetype)initWithBytes:(const void *)value objCType:(const char *)type;
+- (id)initWithBytes:(const void *)value objCType:(const char *)type;
 + (NSValue *)valueWithBytes:(const void *)value objCType:(const char *)type;
 + (NSValue *)value:(const void *)value withObjCType:(const char *)type;
 
@@ -22,35 +20,35 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface NSValue (NSValueExtensionMethods)
 
-+ (NSValue *)valueWithNonretainedObject:(nullable id)anObject;
-+ (NSValue *)valueWithPointer:(nullable const void *)pointer;
-- (nullable id)nonretainedObjectValue;
-- (nullable void *)pointerValue;
++ (NSValue *)valueWithNonretainedObject:(id)anObject;
++ (NSValue *)valueWithPointer:(const void *)pointer;
+- (id)nonretainedObjectValue;
+- (void *)pointerValue;
 - (BOOL)isEqualToValue:(NSValue *)value;
 
 @end
 
 @interface NSNumber : NSValue
 
-@property (readonly) char charValue;
-@property (readonly) unsigned char unsignedCharValue;
-@property (readonly) short shortValue;
-@property (readonly) unsigned short unsignedShortValue;
-@property (readonly) int intValue;
-@property (readonly) unsigned int unsignedIntValue;
-@property (readonly) long longValue;
-@property (readonly) unsigned long unsignedLongValue;
-@property (readonly) long long longLongValue;
-@property (readonly) unsigned long long unsignedLongLongValue;
-@property (readonly) float floatValue;
-@property (readonly) double doubleValue;
-@property (readonly) BOOL boolValue;
-@property (readonly) NSInteger integerValue;
-@property (readonly) NSUInteger unsignedIntegerValue;
-@property (readonly, copy) NSString *stringValue;
+- (char)charValue;
+- (unsigned char)unsignedCharValue;
+- (short)shortValue;
+- (unsigned short)unsignedShortValue;
+- (int)intValue;
+- (unsigned int)unsignedIntValue;
+- (long)longValue;
+- (unsigned long)unsignedLongValue;
+- (long long)longLongValue;
+- (unsigned long long)unsignedLongLongValue;
+- (float)floatValue;
+- (double)doubleValue;
+- (BOOL)boolValue;
+- (NSInteger)integerValue;
+- (NSUInteger)unsignedIntegerValue;
+- (NSString *)stringValue;
 - (NSComparisonResult)compare:(NSNumber *)other;
 - (BOOL)isEqualToNumber:(NSNumber *)other;
-- (NSString *)descriptionWithLocale:(nullable id)locale;
+- (NSString *)descriptionWithLocale:(id)locale;
 
 @end
 
@@ -88,5 +86,3 @@ NS_ASSUME_NONNULL_BEGIN
 - (id)initWithUnsignedInteger:(NSUInteger)value;
 
 @end
-
-NS_ASSUME_NONNULL_END

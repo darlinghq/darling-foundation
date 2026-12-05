@@ -19,9 +19,20 @@
 
 #import <Foundation/NSObject.h>
 
-@interface NSScriptCommand : NSObject <NSCoding>
+@class NSDictionary, NSString;
 
-// Documented as returning nil when no command is being executed; not marked nullable because this header has no nullability annotations at all.
+@interface NSScriptCommand : NSObject <NSCoding> {
+	NSDictionary *_arguments;
+	NSInteger _scriptErrorNumber;
+	NSString *_scriptErrorString;
+}
+
 + (NSScriptCommand *)currentCommand;
+- (NSDictionary *)arguments;
+- (NSDictionary *)evaluatedArguments;
+- (id)performDefaultImplementation;
+- (void)setArguments:(NSDictionary *)arguments;
+- (void)setScriptErrorNumber:(NSInteger)errorNumber;
+- (void)setScriptErrorString:(NSString *)errorString;
 
 @end

@@ -6,7 +6,6 @@
 //
 
 #import <Foundation/NSNotification.h>
-#include "CFOnce.h"
 #import "NSNotificationInternal.h"
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSPortCoder.h>
@@ -133,10 +132,10 @@ static NSMutableSet *notificationPool = nil;
 
 + (id)newTempNotificationWithName:(NSString *)name object:(id)anObject userInfo:(NSDictionary *)aUserInfo
 {
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         notificationPool = [[NSMutableSet alloc] init];
-    CF_ONCE_END(once);
+    });
     OSSpinLockLock(&notificationPoolLock);
     NSConcreteNotification *notif = [[notificationPool anyObject] retain];
     if (notif == nil) 
@@ -196,13 +195,6 @@ static NSMutableSet *notificationPool = nil;
 
 - (void)recycle
 {
-    // An observer may have kept the notification it was sent: then it is no longer ours to reuse, and it
-    // keeps its name, object and userInfo until the last holder releases it.
-    if ([self retainCount] > 1)
-    {
-        [self release];
-        return;
-    }
     OSSpinLockLock(&notificationPoolLock);
     [notificationPool addObject:self];
     [name release];

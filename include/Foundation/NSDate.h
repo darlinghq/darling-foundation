@@ -1,6 +1,6 @@
 #import <Foundation/NSObject.h>
 
-@class NSString;
+@class NSString, NSTimeZone;
 
 FOUNDATION_EXPORT NSString * const NSSystemClockDidChangeNotification;
 
@@ -34,14 +34,13 @@ typedef double NSTimeInterval;
 @interface NSDate (NSDateCreation)
 
 + (instancetype)date;
-@property (class, readonly, copy) NSDate *now;
 + (instancetype)dateWithTimeIntervalSinceNow:(NSTimeInterval)ti;
 
 + (instancetype)dateWithTimeIntervalSinceReferenceDate:(NSTimeInterval)ti;
 + (instancetype)dateWithTimeIntervalSince1970:(NSTimeInterval)ti;
 + (instancetype)dateWithTimeInterval:(NSTimeInterval)ti sinceDate:(NSDate *)date;
-@property (class, readonly, copy) NSDate *distantFuture;
-@property (class, readonly, copy) NSDate *distantPast;
++ (id)distantFuture;
++ (id)distantPast;
 - (instancetype)init;
 - (instancetype)initWithTimeIntervalSinceNow:(NSTimeInterval)ti;
 - (instancetype)initWithTimeIntervalSinceReferenceDate:(NSTimeInterval)ti;
@@ -50,12 +49,18 @@ typedef double NSTimeInterval;
 
 @end
 
-@class NSCalendarDate, NSTimeZone;
-@interface NSDate (NSDateDeprecatedStrings)
-+ (instancetype)dateWithString:(NSString *)description;
-- (instancetype)initWithString:(NSString *)description;
-+ (instancetype)dateWithNaturalLanguageString:(NSString *)string;
-+ (instancetype)dateWithNaturalLanguageString:(NSString *)string locale:(id)locale;
-- (NSCalendarDate *)dateWithCalendarFormat:(NSString *)format timeZone:(NSTimeZone *)aTimeZone;
-- (NSString *)descriptionWithCalendarFormat:(NSString *)format timeZone:(NSTimeZone *)aTimeZone locale:(id)locale;
+@interface NSCalendarDate : NSDate
+{
+    NSTimeInterval _calDateInterval;
+    NSTimeZone *_calDateTimeZone;
+    NSString *_calDateFormat;
+}
+
+- (NSString *)calendarFormat;
+- (NSInteger)dayOfWeek;
+- (id)initWithString:(NSString *)description;
+- (void)setCalendarFormat:(NSString *)format;
+- (void)setTimeZone:(NSTimeZone *)aTimeZone;
+- (NSTimeZone *)timeZone;
+
 @end

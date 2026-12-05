@@ -6,10 +6,8 @@
 //
 
 #import <Foundation/NSObjCRuntime.h>
-#include "CFOnce.h"
 #import "CFInternal.h"
 #import <Foundation/NSException.h>
-#include <stdio.h>
 #include <sys/time.h>
 
 typedef void (*CFLogFunc)(int32_t lev, const char *message, size_t length, char withBanner);
@@ -37,20 +35,20 @@ static void __NSLogCString(int32_t lev, const char *message, size_t length, char
 
     if (message[length - 1] == '\n')
     {
-        fprintf(stderr, "%s.%03d %s[%d:%x] %.*s", dateFormat, millis, processName, pid, uid, (int)length, message);
+        printf("%s.%03d %s[%d:%x] %.*s", dateFormat, millis, processName, pid, uid, (int)length, message);
     }
     else
     {
-        fprintf(stderr, "%s.%03d %s[%d:%x] %.*s\n", dateFormat, millis, processName, pid, uid, (int)length, message);
+        printf("%s.%03d %s[%d:%x] %.*s\n", dateFormat, millis, processName, pid, uid, (int)length, message);
     }
 
 }
 
 void NSLogv(NSString *fmt, va_list args)
 {
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         _CFLogvEx(&__NSLogCString, &_NSCFCopyDescription2, nil, 4, (CFStringRef)fmt, args);
-    NS_AUTORELEASEPOOL_END
+    }
 }
 
 void NSLog(NSString *fmt, ...)

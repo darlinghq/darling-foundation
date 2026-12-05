@@ -6,11 +6,6 @@
 //
 
 #import <Foundation/NSArray.h>
-#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
-#define NSXPCCoderClass() Nil
-#else
-#define NSXPCCoderClass() [NSXPCCoder class]
-#endif
 #import <Foundation/NSNull.h>
 #import <Foundation/NSString.h>
 #import "NSCoderInternal.h"
@@ -62,7 +57,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     id *objects = NULL;
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass:NSXPCCoderClass()] || [coder isKindOfClass: [NSKeyedUnarchiver class]])
+        if ([coder isKindOfClass:[NSXPCCoder class]] || [coder isKindOfClass: [NSKeyedUnarchiver class]])
         {
             // note: self could be mutable
             return [self initWithArray:[coder _decodeArrayOfObjectsForKey:NS_objects]];
@@ -142,7 +137,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSUInteger count = [self count];
     if ([coder allowsKeyedCoding])
     {
-        if ([coder class] == [NSKeyedArchiver class] || [coder isKindOfClass: NSXPCCoderClass()])
+        if ([coder class] == [NSKeyedArchiver class] || [coder isKindOfClass: [NSXPCCoder class]])
         {
             [coder _encodeArrayOfObjects:self forKey:NS_objects];
         }
@@ -213,51 +208,31 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)valueForKey:(id)key
 {
-    NSMutableArray *resultArray = [NSMutableArray array];
+    // "@key" is a key of the array itself (@"@count", say).
+    if ([key length] > 0 && [key characterAtIndex:0] == '@')
+    {
+        return [super valueForKey:[key substringFromIndex:1]];
+    }
+    NSMutableArray *resultArray = [NSMutableArray arrayWithCapacity:[self count]];
     NSEnumerator *enumerator = [self objectEnumerator];
     id anObj = nil;
     while ((anObj = [enumerator nextObject]))
     {
-        // A nil value is documented to appear as NSNull in the result.
         id value = [anObj valueForKey:key];
-        [resultArray addObject:value ?: [NSNull null]];
+        [resultArray addObject:value != nil ? value : [NSNull null]];
     }
     return resultArray;
 }
 
-- (void)setValue:(id)value forKey:(id)key
+- (void)setValue:(id)value forKey:(NSString *)key
 {
-    for (id member in self)
+    // Set it on every element, as AppKit's bindings and Xcode expect.
+    NSEnumerator *enumerator = [self objectEnumerator];
+    id anObj = nil;
+    while ((anObj = [enumerator nextObject]))
     {
-        [member setValue:value forKey:key];
+        [anObj setValue:value forKey:key];
     }
-}
-
-- (id)_unionOfObjectsForKeyPath:(id)keyPath
-{
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:[self count]];
-    for (id object in self)
-    {
-        // A nil value is omitted, as on macOS.
-        id value = [object valueForKeyPath:keyPath];
-        if (value)
-            [result addObject:value];
-    }
-    return [NSArray arrayWithArray:result];
-}
-
-- (id)_unionOfArraysForKeyPath:(id)keyPath
-{
-    NSMutableArray *result = [NSMutableArray array];
-    for (id array in self)
-    {
-        if (![array isKindOfClass:[NSArray class]])
-            [NSException raise:NSInvalidArgumentException format:@"argument is not an NSArray"];
-        // Mapping the key path over an array stands in NSNull for a nil value, and
-        // macOS keeps those placeholders in the union.
-        [result addObjectsFromArray:[array valueForKeyPath:keyPath]];
-    }
-    return [NSArray arrayWithArray:result];
 }
 
 - (id)_distinctUnionOfObjectsForKeyPath:(id)keyPath
@@ -268,9 +243,12 @@ OBJC_PROTOCOL_IMPL_POP
     NSEnumerator *enumerator = [self objectEnumerator];
     while ((anObj = [enumerator nextObject]) != NULL)
     {
-        id aValue = [anObj valueForKeyPath:keyPath];
+#warning TODO: valueForKey or valueForKeyPath ?
+        id aValue = [anObj valueForKey:keyPath];
         if (aValue)
+        {
             [resultSet addObject:aValue];
+        }
     }
     return [NSArray arrayWithArray:[resultSet allObjects]];
 }

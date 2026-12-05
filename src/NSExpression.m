@@ -110,12 +110,10 @@ static NSString * const NSExpressionTypeKey = @"NSExpressionType";
     return [[[NSSubqueryExpression alloc] initWithExpression:expression usingIteratorVariable:variable predicate:predicate] autorelease];
 }
 
-#if __BLOCKS__
 + (NSExpression *)expressionForBlock:(id (^)(id evaluatedObject, NSArray *expressions, NSMutableDictionary *context))block arguments:(NSArray *)arguments
 {
     return [[[NSBlockExpression alloc] initWithType:NSBlockExpressionType block:block arguments:arguments] autorelease];
 }
-#endif /* __BLOCKS__ */
 
 + (NSExpression *)expressionForAnyKey
 {
@@ -222,13 +220,11 @@ static NSString * const NSExpressionTypeKey = @"NSExpressionType";
     return nil;
 }
 
-#if __BLOCKS__
 - (id (^)(id, NSArray *, NSMutableDictionary *))expressionBlock
 {
     NSRequestConcreteImplementation();
     return nil;
 }
-#endif /* __BLOCKS__ */
 
 - (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context
 {

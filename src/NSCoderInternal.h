@@ -51,7 +51,7 @@ enum {
 @end
 
 CF_PRIVATE
-@interface _NSKeyedCoderOldStyleArray : NSObject <NSSecureCoding>
+@interface _NSKeyedCoderOldStyleArray : NSObject
 {
     void *_addr;
     NSUInteger _count;

@@ -30,10 +30,8 @@
 
 /**** Included Headers *******************************************************/
 
-#import <Foundation/NSArray.h>
 #import <Foundation/NSEnumerator.h>
 #import <Foundation/NSPointerFunctions.h>
-#import <Foundation/NSSet.h>
 #import	<Foundation/NSString.h>
 
 #define GS_EXPORT extern
@@ -62,18 +60,18 @@ enum {
 
 typedef NSUInteger NSHashTableOptions;
 
-@interface NSHashTable<__covariant ObjectType> : NSObject <NSCopying, NSSecureCoding, NSFastEnumeration>
+@interface NSHashTable : NSObject <NSCopying, NSCoding, NSFastEnumeration>
 
-+ (NSHashTable<ObjectType> *) hashTableWithOptions: (NSPointerFunctionsOptions)options;
++ (id) hashTableWithOptions: (NSPointerFunctionsOptions)options;
 
-+ (NSHashTable<ObjectType> *) hashTableWithWeakObjects;
++ (id) hashTableWithWeakObjects;
 /**
  * Creates a hash table that uses zeroing weak references (either using the
  * automatic reference counting or garbage collection mechanism, depending on
  * which mode this framework is compiled in) so that objects are removed when
  * their last other reference disappears.
  */
-+ (NSHashTable<ObjectType> *) weakObjectsHashTable NS_SWIFT_NAME(weakObjects());
++ (id) weakObjectsHashTable;
 
 
 - (id) initWithOptions: (NSPointerFunctionsOptions)options
@@ -84,55 +82,55 @@ typedef NSUInteger NSHashTableOptions;
 
 /** Adds the object to the receiver.
  */
-- (void) addObject: (nullable ObjectType)object;
+- (void) addObject: (id)object;
 
 /** Returns an array containing all objects in the receiver.
  */
-@property (readonly, copy) NSArray<ObjectType> *allObjects;
+- (NSArray*) allObjects;
 
 /** Returns any objct from the receiver, or nil if the receiver contains no
  * objects.
  */
-- (nullable ObjectType) anyObject;
+- (id) anyObject;
 
 /** Returns YES if the receiver contains an item equal to anObject, or NO
  * otherwise.
  */
-- (BOOL) containsObject: (nullable ObjectType)anObject;
+- (BOOL) containsObject: (id)anObject;
 
 /** Return the number of items atored in the receiver.
  */
-@property (readonly) NSUInteger count;
+- (NSUInteger) count;
 
 /** Removes from the receiver any items which are not also present in 'other'.
  */
-- (void) intersectHashTable: (NSHashTable<ObjectType>*)other;
+- (void) intersectHashTable: (NSHashTable*)other;
 
 /** Returns YES if the receiver and 'other' contain any items in common.
  */
-- (BOOL) intersectsHashTable: (NSHashTable<ObjectType>*)other;
+- (BOOL) intersectsHashTable: (NSHashTable*)other;
 
 /** Returns YES if the receiver and 'other' contain equal sets of items.
  */
-- (BOOL) isEqualToHashTable: (NSHashTable<ObjectType>*)other;
+- (BOOL) isEqualToHashTable: (NSHashTable*)other;
 
 /** Returns YES fi all the items in the receiver are also present in 'other'
  */
-- (BOOL) isSubsetOfHashTable: (NSHashTable<ObjectType>*)other;
+- (BOOL) isSubsetOfHashTable: (NSHashTable*)other;
 
 /** Returns an item stored in the receiver which is equal to the supplied
  * object argument, or nil if no matchi is found.
  */
-- (nullable ObjectType) member: (nullable ObjectType)object;
+- (id) member: (id)object;
 
 /** Removes from the receivr all those items which are prsent in both
  * the receiver and in 'other'.
  */
-- (void) minusHashTable: (NSHashTable<ObjectType>*)other;
+- (void) minusHashTable: (NSHashTable*)other;
 
 /** Return an enumerator for the receiver.
  */
-- (NSEnumerator<ObjectType>*) objectEnumerator;
+- (NSEnumerator*) objectEnumerator;
 
 /** Return an NSPointerFunctions value describing the functions used by the
  * receiver to handle its contents.
@@ -145,16 +143,16 @@ typedef NSUInteger NSHashTableOptions;
 
 /** Remove the object (or any equal object) from the receiver.
  */
-- (void) removeObject: (nullable ObjectType)object;
+- (void) removeObject: (id)object;
 
 /** Returns a set containing all the objects in the receiver.
  */
-@property (readonly, copy) NSSet<ObjectType> *setRepresentation;
+- (NSSet*) setRepresentation; 
 
 /** Adds to the receiver thse items present in 'other' which were
  * not present in the receiver.
  */
-- (void) unionHashTable: (NSHashTable<ObjectType>*)other;
+- (void) unionHashTable: (NSHashTable*)other;
 
 
 @end

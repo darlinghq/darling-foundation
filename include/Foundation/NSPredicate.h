@@ -7,7 +7,7 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
     NSPredicateEvaluationBlocked = 1 << 0,
 };
 
-@interface NSPredicate : NSObject <NSSecureCoding, NSCopying>
+@interface NSPredicate : NSObject <NSCoding, NSCopying>
 {
     NSPredicateEvaluationFlags _predicateFlags;
     NSUInteger reserved;
@@ -18,17 +18,13 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
 + (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat arguments:(va_list)args;
 + (NSPredicate *)predicateWithValue:(BOOL)value;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 + (NSPredicate*)predicateWithBlock:(BOOL (^)(id evaluatedObject, NSDictionary *bindings))block;
-#endif /* __BLOCKS__ */
 #endif
 
 - (NSString *)predicateFormat;
 - (NSPredicate *)predicateWithSubstitutionVariables:(NSDictionary *)variables;
 - (BOOL)evaluateWithObject:(id)object;
 - (BOOL)evaluateWithObject:(id)object substitutionVariables:(NSDictionary *)bindings;
-
-- (void)allowEvaluation;
 
 @end
 

@@ -32,9 +32,7 @@
 #import "NSMessageBuilder.h"
 #include <objc/runtime.h>
 
-#if defined(__clang__) /* the ppc slice has the atomic operations from its compat header */
 #include <stdatomic.h>
-#endif
 
 @interface NSObject (NSDOAdditions)
 + (struct objc_method_description *) methodDescriptionForSelector: (SEL) selector;
@@ -299,9 +297,12 @@ static const char *typeString(int type) {
     NSDistantObject *proxy = [self alloc];
 
     proxy->_knownSelectors = [NSMutableDictionary new];
-    [proxy->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(rootObject)] forKeyedSubscript:@"rootObject"];
-    [proxy->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(keyedRootObject)] forKeyedSubscript:@"keyedRootObject"];
-    [proxy->_knownSelectors setObject:[NSObject instanceMethodSignatureForSelector: @selector(methodDescriptionForSelector:)] forKeyedSubscript:@"methodDescriptionForSelector:"];
+    proxy->_knownSelectors[@"rootObject"] =
+        [NSConnection instanceMethodSignatureForSelector: @selector(rootObject)];
+    proxy->_knownSelectors[@"keyedRootObject"] =
+        [NSConnection instanceMethodSignatureForSelector: @selector(keyedRootObject)];
+    proxy->_knownSelectors[@"methodDescriptionForSelector:"] =
+        [NSObject instanceMethodSignatureForSelector: @selector(methodDescriptionForSelector:)];
 
     return proxy;
 }
@@ -472,7 +473,7 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
 
     // First, try to look it up in the cache.
     @synchronized (_knownSelectors) {
-        signature = [_knownSelectors objectForKey:str];
+        signature = _knownSelectors[str];
     }
     if (signature) {
         NSDOLog(@"found %@ in cache", [signature _typeString]);
@@ -524,7 +525,7 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
 
     if (signature) {
         @synchronized(_knownSelectors) {
-            [_knownSelectors setObject:signature forKeyedSubscript:str];
+            _knownSelectors[str] = signature;
         }
     }
 

@@ -1,7 +1,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSSet.h>
 
-@interface NSSortDescriptor : NSObject <NSSecureCoding, NSCopying>
+@interface NSSortDescriptor : NSObject <NSCoding, NSCopying>
 {
     NSUInteger _sortDescriptorFlags;
     NSString *_key;
@@ -12,9 +12,7 @@
 + (id)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)ascending;
 + (id)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 + (id)sortDescriptorWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator;
-#endif /* __BLOCKS__ */
 #endif
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending;
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector;
@@ -22,12 +20,8 @@
 - (BOOL)ascending;
 - (SEL)selector;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
 - (NSComparator)comparator;
-#endif /* __BLOCKS__ */
 #endif
 - (NSComparisonResult)compareObject:(id)obj1 toObject:(id)obj2;
 - (id)reversedSortDescriptor;
@@ -50,8 +44,4 @@
 
 - (void)sortUsingDescriptors:(NSArray *)sortDescriptors;
 
-@end
-
-@interface NSSortDescriptor (NSSortDescriptorSecureCoding)
-- (void)allowEvaluation;
 @end

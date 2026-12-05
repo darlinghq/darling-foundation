@@ -157,7 +157,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     do {
         success = pthread_mutex_trylock(&_lock) == 0;
         sched_yield();
-    } while ([limit timeIntervalSinceNow] > 0.0 && !success);
+    } while ([limit timeIntervalSinceNow] < 0.0 && !success);
     if (success)
     {
         _thread = pthread_self();
@@ -183,7 +183,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     NSString *superDesc = [super description];
     NSString *locked = pthread_equal(_thread, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)_thread, _name];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, _thread, _name];
 }
 
 @end
@@ -243,7 +243,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     NSString *superDesc = [super description];
     NSString *locked = _locked ? @"YES" : @"NO";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)_thread, [_cond name]];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, _thread, [_cond name]];
 }
 
 - (void)unlockWithCondition:(NSInteger)condition
@@ -488,7 +488,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     do {
         success = pthread_mutex_trylock(&_lock) == 0;
         sched_yield();
-    } while ([limit timeIntervalSinceNow] > 0.0 && !success);
+    } while ([limit timeIntervalSinceNow] < 0.0 && !success);
     if (success)
     {
         if (_locks == 0)
@@ -517,7 +517,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, _locks, (unsigned long)_thread, _name];
+    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, _locks, _thread, _name];
 }
 
 @end
@@ -665,7 +665,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     NSString *superDesc = [super description];
     NSString *locked = pthread_equal(_thread, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)_thread, _name];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, _thread, _name];
 }
 
 @end

@@ -31,20 +31,8 @@ add_definitions(
 
 set(foundation_sources
 	src/_DebugUtils.m
+	src/XcodeLazySymbols.m
 	src/NSAppleScript.m
-	src/NSStringCompletions.m
-	src/NSDataCompletions.m
-	src/NSKeyValueCodingValidation.m
-	src/NSObjectScriptKeyValueCoding.m
-	src/NSNumberFormatterSettings.m
-	src/NSBundleLocalizationCompletions.m
-	src/NSUndoProgressCompletions.m
-	src/NSURLXMLCompletions.m
-	src/NSDateStringCompletions.m
-	src/NSXPCActivationCompletions.m
-	src/NSObjectLegacyCompletions.m
-	src/NSAppleEventDescriptorValues.m
-	src/NSMiscSmallCompletions.m
 	src/NSAddressCheckingResult.m
 	src/NSAffineTransform.m
 	src/NSAggregateExpression.m
@@ -53,7 +41,6 @@ set(foundation_sources
 	src/NSArray.m
 	src/NSAttributedString.m
 	src/NSAutoreleasePool.m
-	src/NSBackgroundActivityScheduler.m
 	src/NSBetweenPredicateOperator.m
 	src/NSBlockExpression.m
 	src/NSBlockPredicate.m
@@ -61,11 +48,9 @@ set(foundation_sources
 	src/NSBundle.m
 	src/NSByteCountFormatter.m
 	src/NSCalendar.m
-	src/NSCalendarDate.m
 	src/NSCheapMutableString.m
 	src/NSClassDescription.m
 	src/NSCoder.m
-	src/NSCocoaErrorDescriptions.m
 	src/NSComparisonPredicate.m
 	src/NSComparisonPredicateOperator.m
 	src/NSCompoundPredicate.m
@@ -84,10 +69,7 @@ set(foundation_sources
 	src/NSDirectoryEnumerator.m
 	src/NSDistributedLock.m
 	src/NSDistributedNotificationCenter.m
-	src/NSEnergyFormatter.m
 	src/NSEqualityPredicateOperator.m
-	src/NSErrorConstants.m
-	src/NSErrorUnderlyingErrors.m
 	src/NSException.m
 	src/NSExpression.m
 	src/NSExternals.m
@@ -96,7 +78,6 @@ set(foundation_sources
 	src/NSFileCoordinator.m
 	src/NSFileHandle.m
 	src/_NSFileIO.m
-	src/_NSFileErrors.m
 	src/NSFileManager.m
 	src/NSFilesystemItemRemoveOperation.m
 	src/NSFormatter.m
@@ -128,17 +109,14 @@ set(foundation_sources
 	src/NSKeyValueObserving.m
 	src/NSKeyValueProperty.m
 	src/NSKeyValueUnnestedProperty.m
-	src/NSLengthFormatter.m
 	src/NSLikePredicateOperator.m
 	src/NSLinguisticTagger.m
 	src/NSLinkCheckingResult.m
 	src/NSLocale.m
 	src/NSLocalizableString.m
 	src/NSLock.m
-	src/NSLocalizedFormatString.m
 	src/NSLog.m
 	src/NSMapTable.m
-	src/NSMassFormatter.m
 	src/NSMatchingPredicateOperator.m
 	src/NSMutableStringProxy.m
 	#src/NSMutableStringProxyForMutableAttributedString.m # duplicate?!
@@ -148,7 +126,6 @@ set(foundation_sources
 	src/NSNotification.m
 	src/NSNotificationQueue.m
 	src/NSNumberFormatter.m
-	src/NSConstantNumbers.m
 	src/NSNumber.m
 	src/NSObjCRuntime.m
 	src/NSObjectInternal.m
@@ -188,7 +165,6 @@ set(foundation_sources
 	src/NSPredicateLexer.m
 	src/NSPredicate.m
 	src/NSPredicateOperator.m
-	src/NSPresentationIntent.m
 	src/NSPredicateParser.tab.c
 	src/_NSPredicateOperatorUtilities.m
 	src/_NSPredicateUtilities.m
@@ -202,6 +178,9 @@ set(foundation_sources
 	src/NSRegularExpression.m
 	src/NSRunLoop.m
 	src/NSScanner.m
+	src/NSCoding+XcodeAdditions.m
+	src/NSCopying+XcodeAdditions.m
+	src/NSSecureCoding+XcodeAdditions.m
 	src/NSSelfExpression.m
 	src/NSSetExpression.m
 	src/NSSet.m
@@ -210,7 +189,7 @@ set(foundation_sources
 	src/NSString.m
 	src/NSStringPredicateOperator.m
 	src/NSSubqueryExpression.m
-	src/NSReplacementCheckingResult.m
+	src/NSSubstitutionCheckingResult.m
 	src/NSSubstringPredicateOperator.m
 	src/NSSymbolicExpression.m
 	src/NSTask.m
@@ -229,19 +208,51 @@ set(foundation_sources
 	src/NSUserDefaults.m
 	src/NSURLComponents.m
 	src/NSURLError.m
-	src/NSURLHandle.m
-	src/NSStreamConstants.m
+	# src/NSURLHandle.m # deprecated since 10.4, from GNUstep
 	src/NSURL.m
 	src/NSUUID.m
 	src/NSValue.m
 	src/NSValueTransformer.m
 	src/NSVariableAssignmentExpression.m
 	src/NSVariableExpression.m
-	src/NSWebKitSupport.m
 	src/NSXMLDocument.m
 	src/NSXMLDTD.m
 	src/NSXMLDTDNode.m
 	src/NSXMLElement.m
+	src/NSArray+XcodeAdditions.m
+	src/NSBackgroundActivityScheduler.m
+	src/NSBundleResourceRequest.m
+	src/NSCalendar+XcodeAdditions.m
+	src/NSCharacterSet+XcodeAdditions.m
+	src/NSData+XcodeAdditions.m
+	src/NSDate+XcodeAdditions.m
+	src/NSDateComponents+XcodeAdditions.m
+	src/NSDictionary+XcodeAdditions.m
+	src/NSError+XcodeAdditions.m
+	src/NSExtensionItem.m
+	src/NSExtension.m
+	src/NSFileProviderService.m
+	src/NSFileVersion.m
+	src/NSLocale+XcodeAdditions.m
+	src/NSMessagePortNameServer.m
+	src/NSMutableOrderedSet+XcodeAdditions.m
+	src/NSOrderedSet+XcodeAdditions.m
+	src/NSPersonNameComponents.m
+	src/NSPersonNameComponentsFormatter.m
+	src/NSRunLoop+XcodeAdditions.m
+	src/NSScriptWhoseTest.m
+	src/NSSpecifierTest.m
+	src/NSTimeZone+XcodeAdditions.m
+	src/NSURLProtocol+XcodeAdditions.m
+	src/NSURLRequest+XcodeAdditions.m
+	src/NSURLSession+XcodeAdditions.m
+	src/NSURLSessionConfiguration+XcodeAdditions.m
+	src/NSURLSessionTask+XcodeAdditions.m
+	src/NSURLSessionTaskTransactionMetrics.m
+	src/NSUnitAcceleration.m
+	src/NSUnitPressure.m
+	src/NSUserAutomatorTask.m
+	src/NSUserUnixTask.m
 	src/NSXMLNode.m
 	src/NSXMLParser.m
 
@@ -263,18 +274,18 @@ set(foundation_sources
 	src/NSSpellServer.m
 	src/NSSpellEngine.m
 	src/NSFileWrapper.m
-	src/NSFileWrapperSerialization.m
 	src/NSAppleEventDescriptor.m
 
 	src/NSXPCConnection.m
 	src/NSAppleEventManager.m
-	src/NSAppleEventManagerHandlers.m
 	src/NSDateComponentsFormatter.m
 	src/NSMeasurementFormatter.m
 	src/NSAppleScript.m
 	src/NSMetadata.m
+	src/NSLayoutAnchor.m
+	src/NSLayoutConstraint.m
 	src/NSExtensionContext.m
-	src/NSExtensionItem.m
+	src/_NSExtensionContextVendor.m
 	src/NSISO8601DateFormatter.m
 	src/NSScriptObjectSpecifiers.m
 	src/NSScriptCoercionHandler.m
@@ -284,12 +295,9 @@ set(foundation_sources
 	src/NSScriptExecutionContext.m
 	src/NSScriptStandardSuiteCommands.m
 	src/NSScriptSuiteRegistry.m
-	src/NSScriptWhoseTests.m
 	src/NSUserNotification.m
 	src/NSUserScriptTask.m
 	src/NSDateInterval.m
-	src/NSDateIntervalFormatter.m
-	src/NSPersonNameComponents.m
 	src/NSGarbageCollector.m
 	src/NSUnarchiver.m
 	src/NSDeserializer.m
@@ -297,28 +305,20 @@ set(foundation_sources
 	src/NSHFSFileTypes.m
 	src/NSMeasurement.m
 	src/NSUnit.m
+	src/NSUnitDuration.m
 	src/NSDimension.m
 	src/NSUnitConverter.m
 	src/NSUnitConverterLinear.m
-	src/NSUnitDimensions.m
+	src/NSUnitLength.m
+	src/NSAutoresizingMaskLayoutConstraint.m
+	src/NSContentSizeLayoutConstraint.m
+	src/NSIBPrototypingLayoutConstraint.m
 	src/NSDeprecatedKeyValueCoding.m
 	src/NSCFType.m
-	src/NSOrderedCollectionChange.m
-	src/NSOrderedCollectionDifference.m
-	src/NSOrderedCollectionDiffing.m
-	src/NSMorphology.m
-	src/NSMorphologyPronoun.m
-	src/NSInflectionRule.m
-	src/NSTermOfAddress.m
-	src/NSListFormatter.m
-	src/NSRelativeDateTimeFormatter.m
-	src/NSPersonNameComponentsFormatter.m
 )
 
 # Includes ObjC headers -> must be compiled as ObjC
 set_source_files_properties(src/NSPredicateParser.tab.c PROPERTIES COMPILE_FLAGS "-x objective-c -fblocks")
-# the decoder raises Objective-C exceptions from blocks that this C file calls; they must unwind through its frames
-set_source_files_properties(src/NSXPCSerialization.c PROPERTIES COMPILE_FLAGS "-fexceptions")
 
 set(DYLIB_COMPAT_VERSION "300.0.0")
 set(DYLIB_CURRENT_VERSION "1349.0.0")
@@ -335,126 +335,31 @@ add_separated_framework(Foundation
 	CURRENT_VERSION
 	SOURCES
 		${foundation_sources}
-	RESOURCES
-		Info.plist Info.plist
 	VERSION ${FRAMEWORK_VERSION}
 	DEPENDENCIES
 		objc
 		system
 		CoreFoundation
 		CFNetwork_firstpass
-		# Foundation re-exports the Auto Layout classes of CoreAutoLayout (reexport_*.exp); CoreAutoLayout links
-		# the finished Foundation upward, so Foundation links its first pass
-		CoreAutoLayout_firstpass
 		xml2
-		compression
 	LINK_FLAGS " -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/external/corefoundation/CoreFoundation \
 				-Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/external/objc4/runtime/libobjc.A.dylib"
 )
-
-# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain, from a copy
-# without the annotations clang accepts and GCC does not (as for CoreFoundation, whose copy of the tree provides the headers)
-if (DARLING_PPC)
-	set(fnd_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/foundation")
-	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
-	set(foundation_ppc_sources "")
-	foreach (source IN LISTS foundation_sources)
-		# NSXPC* (XPC connections between processes) did not exist on Mac OS X 10.5
-		if (NOT source MATCHES "^/" AND NOT source MATCHES "\\.S$" AND NOT source MATCHES "NSXPC")
-			list(APPEND foundation_ppc_sources "${fnd_ppc_mirror}/${source}")
-		endif ()
-	endforeach ()
-	list(REMOVE_DUPLICATES foundation_ppc_sources)
-	darling_ppc_mirror(foundation_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${fnd_ppc_mirror}" BYPRODUCTS ${foundation_ppc_sources})
-	darling_ppc_library(Foundation
-		SOURCES ${foundation_ppc_sources}
-		COMPILE_DEPENDS "${fnd_ppc_mirror}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp"
-		DEFINITIONS -DNSBUILDINGFOUNDATION=1 -DINCLUDE_OBJC -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1
-			-D__CONSTANT_STRINGS__=1 -DOBJC_OLD_DISPATCH_PROTOTYPES=1
-		INCLUDE_DIRECTORIES
-			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
-			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation" "${fnd_ppc_mirror}/src"
-			"${fnd_ppc_mirror}/internal_include"
-		COMPILE_OPTIONS
-			-x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
-			-include "${cf_ppc_mirror_dir}/corefoundation/CoreFoundation_Prefix.h"
-			-include "${cf_ppc_mirror_dir}/corefoundation/macros.h"
-		OUTPUT_NAME Foundation
-		INSTALL_NAME /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
-		STATIC_LIBGCC
-		ALLOW_UNDEFINED)
-	add_dependencies(Foundation_ppc foundation_ppc_mirror_target cf_ppc_mirror)
-	# the ppc slice goes into the framework's fat file once the other slices have been joined
-	darling_ppc_merge(Foundation Foundation)
-	add_dependencies(Foundation_ppc_merge Foundation_lipo)
-endif ()
 
 # if (TARGET_i386)
 # set_property(
 # 	TARGET CoreFoundation_i386 APPEND_STRING PROPERTY
 # 	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_i386.exp")
 # endif (TARGET_i386)
-if (TARGET_i386)
-set_property(
-	TARGET Foundation_i386 APPEND_STRING PROPERTY
-	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_coreautolayout_i386.exp"
-)
-# A change to the list relinks Foundation.
-set_property(TARGET Foundation_i386 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_coreautolayout_i386.exp)
-endif (TARGET_i386)
 if (TARGET_x86_64)
 set_property(
 	TARGET Foundation_x86_64 APPEND_STRING PROPERTY
 	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_x86_64.exp"
 )
-# A change to the list relinks Foundation.
-set_property(TARGET Foundation_x86_64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_x86_64.exp)
 endif (TARGET_x86_64)
-if (TARGET_ARM64)
-set_property(
-	TARGET Foundation_arm64 APPEND_STRING PROPERTY
-	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp"
-)
-# A change to the list relinks Foundation.
-set_property(TARGET Foundation_arm64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp)
-endif (TARGET_ARM64)
 
-# Since macOS 14 the Swift Foundation overlay lives in Foundation.framework itself, so applications bind symbols
-# such as $sSS10FoundationE19_bridgeToObjectiveCSo8NSStringCyF to Foundation. Foundation therefore re-exports
-# the overlay, /usr/lib/swift/libswiftFoundation.dylib, which darling-swift builds from source (target
-# swiftFoundation) when a Swift toolchain is available (cmake/swift_toolchain.cmake).
-#
-# The overlay links against Foundation, so Foundation cannot link against the finished overlay. It re-exports an
-# empty placeholder dylib with the overlay's install name instead, which is all the re-export load command needs.
-# The overlay is installed at that install name and dyld loads it from there. ld64 follows the re-export by install
-# name when a client links Foundation, so the Swift dylib install-name map in cmake/swift_dylib_map.cmake
-# (-dylib_file) must be applied to that link.
-#
-# Without a Swift toolchain there is no overlay to re-export, so Foundation is built without the re-export.
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
-	set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftFoundation.dylib")
-	set(DARLING_LIB_64BIT_ONLY TRUE)
-	add_darling_library(swiftFoundation_placeholder SHARED swift_overlay_placeholder.c)
-	set(DARLING_LIB_64BIT_ONLY FALSE)
-	unset(DYLIB_INSTALL_NAME)
-	target_link_libraries(swiftFoundation_placeholder system)
-	set_target_properties(swiftFoundation_placeholder PROPERTIES
-		LINKER_LANGUAGE C
-		OUTPUT_NAME "swiftFoundation_placeholder")
-	# The overlay has every 64-bit slice
-	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		reexport(Foundation_${arch} swiftFoundation_placeholder
-			"${CMAKE_CURRENT_BINARY_DIR}/libswiftFoundation_placeholder.dylib")
-	endforeach ()
-elseif (NOT SWIFT_TOOLCHAIN_FOUND)
-	message(STATUS "Foundation: no Swift toolchain, so no Swift overlay to re-export")
-endif ()
-
-add_darling_executable(defaults tools/defaults.c)
-target_link_libraries(defaults CoreFoundation)
+add_darling_executable(defaults tools/defaults.m)
+target_link_libraries(defaults Foundation)
 install(TARGETS defaults DESTINATION libexec/darling/usr/bin)
 install(FILES tools/defaults.1 DESTINATION libexec/darling/usr/share/man/man1)
 
-add_darling_executable(plutil tools/plutil.m)
-target_link_libraries(plutil Foundation)
-install(TARGETS plutil DESTINATION libexec/darling/usr/bin)

@@ -13,7 +13,6 @@ CF_PRIVATE
     NSFileAttributes *directoryAttributes;
     NSString *pathToLastReportedItem;
     NSUInteger depth;
-    NSUInteger lastLevel;
     BOOL cross;
     char _padding[3];
 }
@@ -31,14 +30,11 @@ CF_PRIVATE
 
 @end
 
-#if __BLOCKS__ /* enumeratorAtURL: with an error handler Block is Mac OS X 10.6 */
 CF_PRIVATE
 @interface NSURLDirectoryEnumerator : NSDirectoryEnumerator {
     CFURLEnumeratorRef _enumerator;
     BOOL (^_errorHandler)(NSURL *url, NSError *error);
     BOOL shouldContinue;
-    NSURL *_pendingErrorURL;
-    NSError *_pendingError;
 }
 
 @property (copy) BOOL (^errorHandler)(NSURL *url, NSError *error);
@@ -53,5 +49,3 @@ CF_PRIVATE
 - (id)nextObject;
 
 @end
-
-#endif /* __BLOCKS__ */

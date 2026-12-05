@@ -6,7 +6,6 @@
 //
 
 #import "NSValueInternal.h"
-#include "CFOnce.h"
 #import <Foundation/NSObjCRuntime.h>
 #import "NSObjectInternal.h"
 #import "NSExternals.h"
@@ -14,6 +13,7 @@
 #import <Foundation/NSPortCoder.h>
 #import "NSCoderInternal.h"
 #import <Foundation/NSRange.h>
+#import <Foundation/NSGeometry.h>
 #include <libkern/OSAtomic.h>
 #include <objc/runtime.h>
 #import "ForFoundationOnly.h"
@@ -30,19 +30,19 @@ static NSValue *_NSNewValue(void *value, const char *type);
     if (self == [NSNumber class])
     {
         static NSPlaceholderNumber *placeholder = nil;
-        static __CFOnceToken once = 0L;
-        CF_ONCE_BEGIN(once)
+        static dispatch_once_t once = 0L;
+        dispatch_once(&once, ^{
             placeholder = [NSPlaceholderNumber allocWithZone:zone];
-        CF_ONCE_END(once);
+        });
         return (NSNumber *)placeholder;
     }
     else if (self == [NSValue class])
     {
         static NSPlaceholderValue *placeholder = nil;
-        static __CFOnceToken once = 0L;
-        CF_ONCE_BEGIN(once)
+        static dispatch_once_t once = 0L;
+        dispatch_once(&once, ^{
             placeholder = [NSPlaceholderValue allocWithZone:zone];
-        CF_ONCE_END(once);
+        });
         return (NSValue *)placeholder;
     }
     else
@@ -58,19 +58,12 @@ static NSValue *_NSNewValue(void *value, const char *type);
 
 - (void)getValue:(void *)value size:(NSUInteger)size
 {
-    NSUInteger expected = 0;
-    NSGetSizeAndAlignment([self objCType], &expected, NULL);
-    // QUIRK: a size that differs from the encoded type's size raises
-    // NSInvalidArgumentException instead of copying a partial or larger value.
-    // The documentation only says the buffer must hold the value. Evidence:
-    // black-box observation on macOS 26.7.3 (tier 2), for int, CGRect and
-    // NSNumber values, sizes both smaller and larger.
-    // Test: tests/nsvalue-get-value-size.m
-    if (size != expected)
+    NSUInteger valueSize = 0;
+    NSGetSizeAndAlignment([self objCType], &valueSize, NULL);
+    if (size != valueSize)
     {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"Cannot get value with size %lu: the type %s has size %lu",
-                           (unsigned long)size, [self objCType], (unsigned long)expected];
+        [NSException raise:NSInvalidArgumentException format:@"-[NSValue getValue:size:]: buffer size %lu does not match the value size %lu", (unsigned long)size, (unsigned long)valueSize];
+        return;
     }
     [self getValue:value];
 }
@@ -178,17 +171,10 @@ static Boolean NSTypeInfoEqual(NSValueTypeInfo *type1, NSValueTypeInfo *type2)
 
 static CFHashCode NSTypeInfoHash(NSValueTypeInfo *type)
 {
-    return CFStringHashISOLatin1CString((const uint8_t *)type->name, strlen(type->name));
+    return CFStringHashISOLatin1CString(type->name, strlen(type->name));
 }
 
 @implementation NSPlaceholderValue
-
-SINGLETON_RR()
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
 
 - (id)initWithBytes:(const void *)value objCType:(const char *)type
 {
@@ -199,10 +185,10 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
 {
     NSConcreteValue *obj = NSAllocateObject([NSConcreteValue class], size, NULL);
     obj->_specialFlags = flags;
-    static __CFOnceToken once = 0L;
+    static dispatch_once_t once = 0L;
     static CFMutableSetRef typeInfoCache = NULL;
     static OSSpinLock lock = OS_SPINLOCK_INIT;
-    CF_ONCE_BEGIN(once)
+    dispatch_once(&once, ^{
             CFSetCallBacks callbacks = {
                 0,
                 NULL,
@@ -212,7 +198,7 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
                 (CFSetHashCallBack)&NSTypeInfoHash
             };
             typeInfoCache = CFSetCreateMutable(kCFAllocatorDefault, 0, &callbacks);
-        CF_ONCE_END(once);
+        });
     NSValueTypeInfo tempInfo = {
         .name = type
     };
@@ -341,18 +327,6 @@ static NSValue *_NSNewValue(void *value, const char *type)
     return createValue(value, type, size, flags);
 }
 
-// Range members are archived as NSNumber objects; archives written before that was matched hold
-// inline integers, which are still read.
-static NSUInteger decodeRangeComponent(NSCoder *aCoder, NSString *key)
-{
-    NSNumber *number = [aCoder decodeObjectOfClass:[NSNumber class] forKey:key];
-    if (number != nil)
-    {
-        return (NSUInteger)[number longLongValue];
-    }
-    return (NSUInteger)[aCoder decodeInt64ForKey:key];
-}
-
 static id newDecodedValue(NSCoder *aCoder)
 {
     NSConcreteValueSpecialType flags = NSNotSpecialType;
@@ -379,8 +353,8 @@ static id newDecodedValue(NSCoder *aCoder)
             }
             case NSRangeType: {
                 NSRange r;
-                r.location = decodeRangeComponent(aCoder, NS_rangeval_location);
-                r.length = decodeRangeComponent(aCoder, NS_rangeval_length);
+                r.location = [aCoder decodeIntegerForKey:NS_rangeval_location];
+                r.length = [aCoder decodeIntegerForKey:NS_rangeval_length];
                 return createValue((uint8_t *)&r, @encode(NSRange), sizeof(NSRange), flags);
             }
             case NSAffineTransformType: {
@@ -527,6 +501,11 @@ static id newDecodedValue(NSCoder *aCoder)
     return [NSValue valueWithBytes:&size objCType:@encode(CGSize)];
 }
 
++ (NSValue *)valueWithEdgeInsets:(NSEdgeInsets)insets
+{
+    return [NSValue valueWithBytes:&insets objCType:@encode(NSEdgeInsets)];
+}
+
 - (id)nonretainedObjectValue
 {
     id obj = nil;
@@ -560,6 +539,13 @@ static id newDecodedValue(NSCoder *aCoder)
     CGPoint pt = {0.0f, 0.0f};
     [self getValue:&pt];
     return pt;
+}
+
+- (NSEdgeInsets)edgeInsetsValue
+{
+    NSEdgeInsets insets = {0.0, 0.0, 0.0, 0.0};
+    [self getValue:&insets];
+    return insets;
 }
 
 - (void *)pointerValue
@@ -671,9 +657,8 @@ static id newDecodedValue(NSCoder *aCoder)
 
 - (void)encodeWithCoder:(NSCoder *)aCoder
 {
-    if (_specialFlags == 0 || ![aCoder allowsKeyedCoding])
+    if (_specialFlags == 0)
     {
-        // Non-keyed coders store the type encoding and the raw value for every kind of value.
         [super encodeWithCoder:aCoder];
         return;
     }
@@ -697,12 +682,8 @@ static id newDecodedValue(NSCoder *aCoder)
                 break;
             case NSRangeType: {
                 NSRange r = [self rangeValue];
-                // QUIRK: the range members are archived as references to NSNumber objects, not
-                // as inline integers. Not documented. Evidence: black-box observation on macOS
-                // 26.7.3 (tier 2), MC26.13 (vd-upstream probe v398-pending.m).
-                // Test: tests/secure-coding-conformance.m (test_quirk_nsvalue_range_references)
-                [aCoder encodeObject:[NSNumber numberWithLongLong:(long long)r.location] forKey:NS_rangeval_location];
-                [aCoder encodeObject:[NSNumber numberWithLongLong:(long long)r.length] forKey:NS_rangeval_length];
+                [aCoder encodeObject:[NSNumber numberWithUnsignedInteger:r.location] forKey:NS_rangeval_location];
+                [aCoder encodeObject:[NSNumber numberWithUnsignedInteger:r.length] forKey:NS_rangeval_length];
                 break;
             }
             

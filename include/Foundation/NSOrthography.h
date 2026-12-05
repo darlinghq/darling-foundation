@@ -2,10 +2,11 @@
 
 @class NSString, NSArray, NSDictionary;
 
-@interface NSOrthography : NSObject <NSCopying, NSSecureCoding>
+@interface NSOrthography : NSObject <NSCopying, NSCoding>
 
 @property (readonly) NSString *dominantScript;
 @property (readonly) NSDictionary *languageMap;
+- (instancetype)initWithCoder:(NSCoder *)aDecoder;
 
 @end
 
@@ -25,8 +26,4 @@
 + (id)orthographyWithDominantScript:(NSString *)script languageMap:(NSDictionary *)map;
 - (id)initWithDominantScript:(NSString *)script languageMap:(NSDictionary *)map;
 
-@end
-
-@interface NSOrthography (NSOrthographyDefaults)
-+ (instancetype)defaultOrthographyForLanguage:(NSString *)language;
 @end

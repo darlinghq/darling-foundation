@@ -10,7 +10,6 @@
 #import <Foundation/NSData.h>
 #import <Foundation/NSDecimalNumber.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSStream.h>
@@ -53,8 +52,15 @@
 
     if (isString || isNumber || isNull)
     {
-        // At the top level, only with fragments allowed.
-        return depth != 1 || frags;
+        if (depth == 1 && frags)
+        {
+            return YES;
+        }
+        else if (depth == 0)
+        {
+            return NO;
+        }
+        return YES;
     }
     else if (isArray)
     {
@@ -231,7 +237,9 @@ static inline BOOL skipWhitespace(_NSJSONReader *reader, unichar **buffer) {
     while (is_utf8_whitespace(data)) {
         if (!incrementBuffer(&data)) {
             success = NO;
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unexpected end of document"
+            }]];
             break;
         }
     }
@@ -239,8 +247,6 @@ static inline BOOL skipWhitespace(_NSJSONReader *reader, unichar **buffer) {
     *buffer = data;
     return success;
 }
-
-
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
 static inline NSArray *parseArray(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
@@ -262,9 +268,6 @@ typedef enum {
     JSONErrorData, // NOTE: pass-through, handled by non-collection element's parser, e.g. parseNumber
     JSONErrorCatastrophic,
 } JSONError;
-
-@class _NSJSONReader;
-static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure);
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
 {
@@ -519,24 +522,36 @@ static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure) 
         case JSONErrorEOF:
             // "{\"foo\" : \"bar\""
             // "[1,2" (improper terminator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unexpected end of document"
+            }]];
             break;
         case JSONErrorMalformedDictionary:
             // "{\"foo\" \"bar\"" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse dictionary" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unable to parse dictionary"
+            }]];
             break;
         case JSONErrorMalformedArray:
             // "[1 2" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse array" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unable to parse array"
+            }]];
             break;
         case JSONErrorMalformedStringEscaping:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse string; invalid escaping" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unable to parse string; invalid escaping"
+            }]];
             break;
         case JSONErrorUnterminatedString:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unterminated string literal" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unterminated string literal"
+            }]];
             break;
         case JSONErrorCatastrophic:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse document; out of memory" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                NSLocalizedDescriptionKey: @"unable to parse document; out of memory"
+            }]];
             break;
         case JSONErrorNone:
         case JSONErrorData:
@@ -640,7 +655,9 @@ static inline NSUInteger parseEscape(_NSJSONReader *reader, unichar **buffer, un
                 }
                 else if (is_surrogate_trail(c))
                 {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"illegal surrogate code point" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                        NSLocalizedDescriptionKey: @"illegal surrogate code point"
+                    }]];
                     return 0;
                 }
                 else {
@@ -788,7 +805,9 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
                     mantissa += **buffer - '0';
                     break;
                 } else {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                        NSLocalizedDescriptionKey: @"unable to parse number"
+                    }]];
                     return nil;
                 }
 
@@ -805,7 +824,9 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
                 // FALL THROUGH!
             case JSONNumberPhaseExponentPlusMinus:
                 if (!('0' <= **buffer && **buffer <= '9')) {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                        NSLocalizedDescriptionKey: @"unable to parse number"
+                    }]];
                     return nil;
                 } else {
                     if (phase == JSONNumberPhaseFractionalNumberStart) {
@@ -860,7 +881,9 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
 
 
             default:
-                [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unhandle number transition; likely invalid number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+                [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                    NSLocalizedDescriptionKey: @"unhandle number transition; likely invalid number"
+                }]];
                 return nil;
         }
         last = *buffer;
@@ -903,13 +926,15 @@ static inline NSNumber *parseBoolean(_NSJSONReader *reader, unichar **buffer, NS
 
     if (unichar_strncasecmp("true", *buffer, 4) == 0) {
         *buffer = *buffer + 4;
-        return [NSNumber numberWithBool:YES];
+        return @YES;
     } else if (unichar_strncasecmp("false", *buffer, 5) == 0) {
         *buffer = *buffer + 5;
-        return [NSNumber numberWithBool:NO];
+        return @NO;
     }
 
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse boolean" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+        NSLocalizedDescriptionKey: @"unable to parse boolean"
+    }]];
     return nil;
 }
 
@@ -923,7 +948,9 @@ static inline NSNull *parseNull(_NSJSONReader *reader, unichar **buffer, NSJSONR
         return [NSNull null];
     }
 
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse null element" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+        NSLocalizedDescriptionKey: @"unable to parse null element"
+    }]];
     return nil;
 }
 
@@ -986,28 +1013,11 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
                 *jsonData != '[' &&
                 *jsonData != '{')
             {
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"expected object or array when NSJSONReadingAllowFragments is not set" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
+                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:-1 userInfo:@{
+                    NSLocalizedDescriptionKey: @"expected object or array when NSJSONReadingAllowFragments is not set"
+                }]];
             }
             jsonObject = parseObject(self, &jsonData, opts, 0);
-            if (jsonObject == nil)
-            {
-                if ([self error] == nil)
-                {
-                    [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-                }
-                break;
-            }
-            // Only whitespace may follow the top-level value.
-            while (*jsonData != '\0' && is_utf8_whitespace(jsonData))
-            {
-                jsonData++;
-            }
-            if (*jsonData != '\0')
-            {
-                [jsonObject release];
-                jsonObject = nil;
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"garbage at end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            }
 
         } while (0);
     }
@@ -1043,42 +1053,9 @@ static inline BOOL writeBoolean(_NSJSONWriter *writer, NSNumber *object, NSJSONW
 static inline BOOL writeNumber(_NSJSONWriter *writer, NSNumber *object, NSJSONWritingOptions opt, NSUInteger depth);
 static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOptions opts, NSUInteger depth);
 
-// JSON strings may not contain '"', '\\' or control characters (RFC 8259, 7).
 static NSString *escapeString(NSString *string) {
-    NSUInteger length = [string length];
-    unichar *chars = malloc(length * sizeof(unichar));
-    if (chars == NULL && length != 0) {
-        return nil;
-    }
-    [string getCharacters:chars range:NSMakeRange(0, length)];
-    NSMutableString *result = [NSMutableString stringWithCapacity:length];
-    NSUInteger start = 0;
-    for (NSUInteger i = 0; i < length; i++) {
-        unichar c = chars[i];
-        NSString *escape = nil;
-        switch (c) {
-            case '"': escape = @"\\\""; break;
-            case '\\': escape = @"\\\\"; break;
-            case '\b': escape = @"\\b"; break;
-            case '\f': escape = @"\\f"; break;
-            case '\n': escape = @"\\n"; break;
-            case '\r': escape = @"\\r"; break;
-            case '\t': escape = @"\\t"; break;
-            default:
-                if (c < 0x20) {
-                    escape = [NSString stringWithFormat:@"\\u%04x", c];
-                }
-                break;
-        }
-        if (escape != nil) {
-            CFStringAppendCharacters((CFMutableStringRef)result, chars + start, i - start);
-            [result appendString:escape];
-            start = i + 1;
-        }
-    }
-    CFStringAppendCharacters((CFMutableStringRef)result, chars + start, length - start);
-    free(chars);
-    return result;
+    NSString *result = [string stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    return [result stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
 }
 
 static inline BOOL writeString(_NSJSONWriter *writer, NSString *object, NSJSONWritingOptions opts, NSUInteger depth) {
@@ -1101,7 +1078,7 @@ static inline BOOL writeDictionary(_NSJSONWriter *writer, NSDictionary *object, 
     NSUInteger idx = 0;
 
     for (id key in object) {
-        id value = [object objectForKey:key];
+        id value = object[key];
         if (pretty) {
             for (NSUInteger i = 0; i < depth; i++) {
                 [writer appendString:@"\t" range:NSMakeRange(0, 0)];
@@ -1185,7 +1162,7 @@ static inline BOOL writeNumber(_NSJSONWriter *writer, NSNumber *object, NSJSONWr
 }
 
 static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOptions opts, NSUInteger depth) {
-    BOOL allowFragments = (opts & NSJSONWritingFragmentsAllowed) != 0;
+    BOOL allowFragments = (opts & NSJSONReadingAllowFragments) != 0;
     if (![_NSJSONReader validForJSON:object depth:depth + 1 allowFragments:allowFragments]) {
         // TODO populate error here
         return NO;
@@ -1234,7 +1211,7 @@ static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOp
 
     NSInteger written = 0;
     while ([outputStream hasSpaceAvailable] && length > written) {
-        written += [outputStream write:(const uint8_t *)(buffer + written) maxLength:length];
+        written += [outputStream write:buffer + written maxLength:length];
     }
 
     if (length < written) {
@@ -1273,15 +1250,6 @@ static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOp
 
 @end
 
-// Writing an object that would not give valid JSON raises, as documented.
-static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
-{
-    if (![_NSJSONReader validForJSON:obj depth:1 allowFragments:(opt & NSJSONWritingFragmentsAllowed) != 0])
-    {
-        [NSException raise:NSInvalidArgumentException format:@"Invalid type in JSON write"];
-    }
-}
-
 @implementation NSJSONSerialization
 
 + (BOOL)isValidJSONObject:(id)obj
@@ -1296,7 +1264,6 @@ static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
         [NSException raise:NSInvalidArgumentException format:@"object parameter is nil"];
         return nil;
     }
-    raiseIfInvalidForWriting(obj, opt);
     _NSJSONWriter *writer = [[_NSJSONWriter alloc] init];
     NSData *data = [writer dataWithRootObject:obj options:opt error:error];
     [writer release];
@@ -1327,7 +1294,6 @@ static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
         [NSException raise:NSInvalidArgumentException format:@"stream must be open before usage"];
         return 0;
     }
-    raiseIfInvalidForWriting(obj, opt);
     _NSJSONWriter *writer = [[_NSJSONWriter alloc] init];
     NSInteger written = [writer writeRootObject:obj toStream:stream options:opt error:error];
     [writer release];

@@ -1,5 +1,4 @@
 #import <Foundation/NSXPCInterface.h>
-#include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNull.h>
@@ -8,7 +7,6 @@
 #import "_NSXPCDistantObject.h"
 
 #import "NSXPCInterfaceInternal.h"
-#import <CoreFoundation/NSObjCRuntimeInternal.h>
 
 /**
  * The role of protocols and interfaces in NSXPC
@@ -70,7 +68,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
         parameterCount = _methodSignature.numberOfArguments;
 
         for (NSUInteger i = 0; i < parameterCount; ++i) {
-            const char* paramType = stripQualifiersAndComments([_methodSignature getArgumentTypeAtIndex: i]);
+            const char* paramType = [_methodSignature getArgumentTypeAtIndex: i];
             size_t paramTypeLen = strlen(paramType);
 
             if (paramTypeLen > 1 && paramType[0] == '@' && paramType[1] == '?') {
@@ -153,12 +151,12 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     methods = protocol_copyMethodDescriptionList(_protocol, YES, YES, &count);
 
     for (unsigned int i = 0; i < count; ++i) {
-        NS_AUTORELEASEPOOL_BEGIN
+        @autoreleasepool {
             _methods[NSStringFromSelector(methods[i].name)] = [[[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: _protocol selector: methods[i].name] autorelease];
             if (!_methods[NSStringFromSelector(methods[i].name)]) {
                 [NSException raise: NSInternalInconsistencyException format: @"Failed to populate method information for %s (this should be impossible)", sel_getName(methods[i].name)];
             }
-        NS_AUTORELEASEPOOL_END
+        }
     }
 
     free(methods);
@@ -167,12 +165,12 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     methods = protocol_copyMethodDescriptionList(_protocol, NO, YES, &count);
 
     for (unsigned int i = 0; i < count; ++i) {
-        NS_AUTORELEASEPOOL_BEGIN
+        @autoreleasepool {
             _methods[NSStringFromSelector(methods[i].name)] = [[[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: _protocol selector: methods[i].name] autorelease];
             if (!_methods[NSStringFromSelector(methods[i].name)]) {
                 [NSException raise: NSInternalInconsistencyException format: @"Failed to populate method information for %s (this should be impossible)", sel_getName(methods[i].name)];
             }
-        NS_AUTORELEASEPOOL_END
+        }
     }
 
     free(methods);

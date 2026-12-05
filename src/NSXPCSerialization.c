@@ -117,13 +117,6 @@ void _NSXPCSerializationStartWrite(
     serializer->ptr += HEADER_LENGTH;
 }
 
-void _NSXPCSerializationSetWriteVersion(
-    struct NSXPCSerializer *serializer,
-    unsigned char version
-) {
-    serializer->buffer[HEADER_LENGTH - 1] = version;
-}
-
 void _NSXPCSerializationAddNull(struct NSXPCSerializer *serializer) {
     ensureSpace(serializer, 1);
     *serializer->ptr++ = NSXPC_NULL;
@@ -333,9 +326,7 @@ static void endContainer(struct NSXPCSerializer *serializer) {
     CFIndex level = --serializer->containerNestingLevel;
     CFIndex startOffset = serializer->containerOffsets[level];
 
-    // The slot reserved by startContainer() is 8 bytes wide on the wire whatever the architecture; CFIndex is only 4
-    // bytes on i386, which would leave the upper half of the slot unwritten.
-    uint64_t endOffset = (uint64_t) (currentOffset(serializer) - 1);
+    CFIndex endOffset = currentOffset(serializer) - 1;
     memcpy(&serializer->buffer[startOffset], &endOffset, sizeof(endOffset));
 }
 
@@ -432,12 +423,9 @@ Boolean _NSXPCSerializationStartRead(
     if (length < HEADER_LENGTH) {
         return false;
     }
-    // macOS moved from bplist16 to bplist17; the two layouts of the objects NSXPC uses are the same (the 17 data
-    // observed on the wire matches the format described above), so both are read, and the writer is told which to use.
-    if (memcmp(data, header, HEADER_LENGTH - 1) != 0 || (data[HEADER_LENGTH - 1] != '6' && data[HEADER_LENGTH - 1] != '7')) {
+    if (memcmp(data, header, HEADER_LENGTH) != 0) {
         return false;
     }
-    deserializer->version = data[HEADER_LENGTH - 1];
 
     deserializer->buffer = (unsigned char *) data;
     deserializer->bufferSize = length;
@@ -561,7 +549,6 @@ CFNumberRef _NSXPCSerializationNumberForObject(
                 object
             );
             number = CFNumberCreate(NULL, kCFNumberFloat32Type, &value);
-            break;
         }
 
     case NSXPC_FLOAT64:
@@ -571,7 +558,6 @@ CFNumberRef _NSXPCSerializationNumberForObject(
                 object
             );
             number = CFNumberCreate(NULL, kCFNumberFloat64Type, &value);
-            break;
         }
 
     default:  // NSXPC_INTEGER | length
@@ -939,7 +925,7 @@ Boolean _NSXPCSerializationCreateObjectInDictionaryForGenericKey(
         const struct NSXPCObject *aKey,
         const struct NSXPCObject *aValue
     ) {
-        if (_NSXPCSerializationNullForObject(deserializer, aKey)) {
+        if (_NSXPCSerializationNullForObject(deserializer, aValue)) {
             if (currentIndex == key) {
                 *value = *aValue;
                 found = true;

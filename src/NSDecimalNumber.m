@@ -6,7 +6,6 @@
 //
 
 #import <pthread.h>
-#include "CFOnce.h"
 #import <Foundation/NSDecimalNumber.h>
 #import <Foundation/NSString.h>
 #import "NSObjectInternal.h"
@@ -14,9 +13,7 @@
 #import <Foundation/NSThread.h>
 #import <math.h>
 #import <Foundation/NSCoder.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <Foundation/NSKeyedArchiver.h>
 
 static NSString *const KEY_EXPONENT = @"NS.exponent";
@@ -55,20 +52,15 @@ CF_PRIVATE
 
 @implementation NSDecimalNumber
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 + (id<NSDecimalNumberBehaviors>)defaultBehavior
 {
     static id<NSDecimalNumberBehaviors> numberHandler = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         numberHandler = [NSDecimalNumberHandler new];
-    CF_ONCE_END(once);
+    });
     
     NSMutableDictionary *tls = [[NSThread currentThread] threadDictionary];
     id<NSDecimalNumberBehaviors> defaultBehavior = [tls objectForKey:NSDecimalNumberBehaviors];
@@ -88,8 +80,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)zero
 {
     static NSDecimalNumber *zero = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         zero = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         zero->_exponent = 0;
         zero->_length = 0;
@@ -99,7 +91,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         zero->_hasExternalRefCount = 0;
         zero->_refs = 0;
         zero->_mantissa[0] = 0;
-    CF_ONCE_END(once);
+    });
 
     return zero;
 }
@@ -107,8 +99,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 + (NSDecimalNumber *)one
 {
     static NSDecimalNumber *one = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         one = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         one->_exponent = 0;
         one->_length = 1;
@@ -118,47 +110,16 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         one->_hasExternalRefCount = 0;
         one->_refs = 0;
         one->_mantissa[0] = 1;
-    CF_ONCE_END(once);
+    });
 
     return one;
-}
-
-+ (NSDecimalNumber *)maximumDecimalNumber
-{
-    static NSDecimalNumber *maximum = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
-        NSDecimal decimal = {0};
-        decimal._exponent = 127;
-        decimal._length = NSDecimalMaxSize;
-        memset(decimal._mantissa, 0xff, sizeof(decimal._mantissa));
-        maximum = [[NSDecimalNumber alloc] initWithDecimal:decimal];
-    CF_ONCE_END(once);
-
-    return maximum;
-}
-
-+ (NSDecimalNumber *)minimumDecimalNumber
-{
-    static NSDecimalNumber *minimum = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
-        NSDecimal decimal = {0};
-        decimal._exponent = 127;
-        decimal._length = NSDecimalMaxSize;
-        decimal._isNegative = 1;
-        memset(decimal._mantissa, 0xff, sizeof(decimal._mantissa));
-        minimum = [[NSDecimalNumber alloc] initWithDecimal:decimal];
-    CF_ONCE_END(once);
-
-    return minimum;
 }
 
 + (NSDecimalNumber *)notANumber
 {
     static NSDecimalNumber *notANumber = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         notANumber = (NSDecimalNumber *)NSAllocateObject([self class], 0, NSDefaultMallocZone());
         notANumber->_exponent = 0;
         notANumber->_length = 0;
@@ -168,7 +129,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         notANumber->_hasExternalRefCount = 0;
         notANumber->_refs = 0;
         notANumber->_mantissa[0] = 0;
-    CF_ONCE_END(once);
+    });
 
     return notANumber;
 }
@@ -220,19 +181,6 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     return nil;
 }
 
-// NSArchiver (typedstream) records the class of a decimal number as the placeholder class (the
-// layout read by -[NSDecimalNumberPlaceholder initWithCoder:]); keyed archives keep the class
-// they have always used.
-- (Class)classForArchiver
-{
-    return [NSDecimalNumberPlaceholder class];
-}
-
-- (Class)classForKeyedArchiver
-{
-    return [self classForCoder];
-}
-
 - (void)encodeWithCoder:(NSCoder *)encoder
 {
     if ([encoder allowsKeyedCoding])
@@ -247,23 +195,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     }
     else
     {
-        // NSArchiver (typedstream): the same fields, each as its own value, then the mantissa as
-        // an array of eight unsigned shorts. The word after the flags is written as 8, the value
-        // seen in every archive written by macOS 10.14.4 (black-box,
-        // tests/src/typedstream_decimalnumber.m).
-        NSDecimal decimal = [self decimalValue];
-        int exponent = decimal._exponent;
-        unsigned short length = decimal._length;
-        unsigned char isNegative = decimal._isNegative;
-        unsigned char isCompact = decimal._isCompact;
-        unsigned int reserved = 8;
-
-        [encoder encodeValueOfObjCType:@encode(int) at:&exponent];
-        [encoder encodeValueOfObjCType:@encode(unsigned short) at:&length];
-        [encoder encodeValueOfObjCType:@encode(unsigned char) at:&isNegative];
-        [encoder encodeValueOfObjCType:@encode(unsigned char) at:&isCompact];
-        [encoder encodeValueOfObjCType:@encode(unsigned int) at:&reserved];
-        [encoder encodeArrayOfObjCType:@encode(unsigned short) count:NSDecimalMaxSize at:decimal._mantissa];
+        DEBUG_LOG("%s not supported with a coder that disallows keyed coding", __PRETTY_FUNCTION__);
+        DEBUG_BREAK();
     }
 }
 
@@ -579,6 +512,16 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     }
 }
 
+- (NSString *)descriptionWithLocale:(id)locale
+{
+    if ([self isEqual:[NSDecimalNumber notANumber]])
+    {
+        return @"NaN";
+    }
+    NSDecimal decimal = [self decimalValue];
+    return NSDecimalString(&decimal, locale);
+}
+
 - (NSString *)description
 {
     #warning NSDecimalNumber description needs a real implementation
@@ -609,18 +552,13 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 @implementation NSDecimalNumberPlaceholder
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 + (id)allocWithZone:(NSZone *)zone
 {
-    static __CFOnceToken once = 0L;
+    static dispatch_once_t once = 0L;
     static NSDecimalNumberPlaceholder *placeholder = nil;
-    CF_ONCE_BEGIN(once)
+    dispatch_once(&once, ^{
         placeholder = NSAllocateObject(self, 0, NULL);
-    CF_ONCE_END(once);
+    });
     return placeholder;
 }
 
@@ -654,37 +592,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
     else 
     {
-        // NSArchiver (typedstream) data: the fields of NSDecimal one by one, in declaration order
-        // (exponent, length, isNegative, isCompact, reserved), each as its own value, then the
-        // mantissa as an array of eight unsigned shorts. Layout established by archiving decimal
-        // numbers with NSArchiver on macOS 10.14.4 (black-box, tests/src/typedstream_decimalnumber.m).
-        int exponent = 0;
-        unsigned short length = 0;
-        unsigned char isNegative = 0, isCompact = 0;
-        unsigned int reserved = 0;
-        unsigned short mantissa[NSDecimalMaxSize] = {0};
-
-        [coder decodeValueOfObjCType:@encode(int) at:&exponent];
-        [coder decodeValueOfObjCType:@encode(unsigned short) at:&length];
-        [coder decodeValueOfObjCType:@encode(unsigned char) at:&isNegative];
-        [coder decodeValueOfObjCType:@encode(unsigned char) at:&isCompact];
-        [coder decodeValueOfObjCType:@encode(unsigned int) at:&reserved];
-        [coder decodeArrayOfObjCType:@encode(unsigned short) count:NSDecimalMaxSize at:mantissa];
-
-        if (length > NSDecimalMaxSize)
-        {
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"%@", @"data encoded in mantissa is too large"];
-        }
-
-        NSDecimal decimal = {0};
-        decimal._exponent = exponent;
-        decimal._length = length;
-        decimal._isNegative = isNegative;
-        decimal._isCompact = isCompact;
-        decimal._reserved = reserved;
-        memcpy(decimal._mantissa, mantissa, sizeof(mantissa));
-
-        number = [self initWithDecimal:decimal];
+        DEBUG_LOG("%s not supported with a coder that disallows keyed coding", __PRETTY_FUNCTION__);
+        DEBUG_BREAK();
     }
     
     return (id)number;
@@ -863,31 +772,6 @@ SINGLETON_RR()
 
 @implementation NSDecimalNumberHandler
 
-@synthesize roundingMode = _roundingMode;
-@synthesize scale = _scale;
-@synthesize raiseOnExact = _raiseOnExact;
-@synthesize raiseOnOverflow = _raiseOnOverflow;
-@synthesize raiseOnUnderflow = _raiseOnUnderflow;
-@synthesize raiseOnDivideByZero = _raiseOnDivideByZero;
-
-// NSArchiver (typedstream) archives a handler with no fields of its own (observed on macOS
-// 10.14.4, tests/src/typedstream_numberformatter.m, which holds one in a default-behavior
-// formatter). It is read back as the default handler configuration: plain rounding, no scale
-// limit and no exceptions raised.
-- (id)initWithCoder:(NSCoder *)coder
-{
-    return [self initWithRoundingMode:NSRoundPlain
-                                scale:NSDecimalNoScale
-                     raiseOnExactness:NO
-                      raiseOnOverflow:NO
-                     raiseOnUnderflow:NO
-                  raiseOnDivideByZero:NO];
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-}
-
 - (NSDecimalNumber *)exceptionDuringOperation:(SEL)method error:(NSCalculationError)error
                                   leftOperand:(NSDecimalNumber *)leftOperand
                                  rightOperand:(NSDecimalNumber *)rightOperand
@@ -895,17 +779,17 @@ SINGLETON_RR()
     if (error == NSCalculationUnderflow)
     {
         [[NSException exceptionWithName:NSDecimalNumberUnderflowException
-                                 reason:@"NSDecimalNumber underflow exception" userInfo:[NSDictionary dictionary]] raise];
+                                 reason:@"NSDecimalNumber underflow exception" userInfo:@{}] raise];
     }
     else if (error == NSCalculationOverflow)
     {
         [[NSException exceptionWithName:NSDecimalNumberOverflowException
-                                 reason:@"NSDecimalNumber overflow exception" userInfo:[NSDictionary dictionary]] raise];
+                                 reason:@"NSDecimalNumber overflow exception" userInfo:@{}] raise];
     }
     else if (error == NSCalculationDivideByZero)
     {
         [[NSException exceptionWithName:NSDecimalNumberDivideByZeroException
-                                 reason:@"NSDecimalNumber divide by zero exception" userInfo:[NSDictionary dictionary]] raise];
+                                 reason:@"NSDecimalNumber divide by zero exception" userInfo:@{}] raise];
     }
     
     return nil;

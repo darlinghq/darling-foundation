@@ -6,19 +6,17 @@
 
 @class NSURLResponseInternal;
 
-NS_ASSUME_NONNULL_BEGIN
-
-@interface NSURLResponse : NSObject <NSSecureCoding, NSCopying>
+@interface NSURLResponse : NSObject <NSCoding, NSCopying>
 {
     NSURLResponseInternal *_internal;
 }
 
-- (instancetype)initWithURL:(NSURL *)URL MIMEType:(nullable NSString *)MIMEType expectedContentLength:(NSInteger)length textEncodingName:(nullable NSString *)name;
-@property (nullable, readonly, copy) NSURL *URL;
-@property (nullable, readonly, copy) NSString *MIMEType;
-@property (readonly) long long expectedContentLength;
-@property (nullable, readonly, copy) NSString *textEncodingName;
-@property (nullable, readonly, copy) NSString *suggestedFilename;
+- (id)initWithURL:(NSURL *)URL MIMEType:(NSString *)MIMEType expectedContentLength:(NSInteger)length textEncodingName:(NSString *)name;
+- (NSURL *)URL;
+- (NSString *)MIMEType;
+- (long long)expectedContentLength;
+- (NSString *)textEncodingName;
+- (NSString *)suggestedFilename;
 
 @end
 
@@ -30,11 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 + (NSString *)localizedStringForStatusCode:(NSInteger)statusCode;
-- (nullable instancetype)initWithURL:(NSURL *)URL statusCode:(NSInteger)statusCode HTTPVersion:(nullable NSString *)HTTPVersion headerFields:(nullable NSDictionary *)headerFields;
-@property (readonly) NSInteger statusCode;
-@property (readonly, copy) NSDictionary *allHeaderFields;
-- (nullable NSString *)valueForHTTPHeaderField:(NSString *)field API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
+- (id)initWithURL:(NSURL*)URL statusCode:(NSInteger)statusCode HTTPVersion:(NSString*)HTTPVersion headerFields:(NSDictionary *)headerFields;
+- (NSInteger)statusCode;
+- (NSDictionary *)allHeaderFields;
 
 @end
-
-NS_ASSUME_NONNULL_END

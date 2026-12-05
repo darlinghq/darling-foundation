@@ -50,12 +50,10 @@
     }
 }
 
-#if __BLOCKS__
 + (NSPredicate *)predicateWithBlock:(BOOL (^)(id evaluatedObject, NSDictionary *bindings))block
 {
     return [[[NSBlockPredicate alloc] initWithBlock:block] autorelease];
 }
-#endif /* __BLOCKS__ */
 
 + (NSString *)newStringFrom:(id)source usingUnicodeTransforms:(unsigned long long)transforms
 {
@@ -118,7 +116,7 @@
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (_NSPredicateKeyedArchiverCheck(decoder))
     {
         [self release];
         return nil;

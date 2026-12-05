@@ -2,7 +2,6 @@
  This file is part of Darling.
 
  Copyright (C) 2019 Lubos Dolezel
- Copyright (C) 2026 Darling developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -19,99 +18,70 @@
 */
 
 #import <Foundation/NSString.h>
-#import <Foundation/NSDictionary.h>
-#import <Foundation/NSArray.h>
-#import <Foundation/NSDate.h>
 
-typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
-    NSUserNotificationActivationTypeNone = 0,
-    NSUserNotificationActivationTypeContentsClicked = 1,
-    NSUserNotificationActivationTypeActionButtonClicked = 2,
-    NSUserNotificationActivationTypeReplied = 3,
-    NSUserNotificationActivationTypeAdditionalActionClicked = 4
-};
+@class NSArray, NSMutableArray, NSDictionary, NSImage, NSAttributedString;
 
-@class NSUserNotificationAction;
-
-@interface NSUserNotification : NSObject <NSCopying, NSSecureCoding> {
-@package
-    NSString *_identifier;
+@interface NSUserNotification : NSObject <NSCopying> {
     NSString *_title;
     NSString *_subtitle;
     NSString *_informativeText;
     NSString *_actionButtonTitle;
-    NSString *_otherButtonTitle;
-    NSString *_soundName;
     NSDictionary *_userInfo;
-    NSDate *_deliveryDate;
-    NSDate *_actualDeliveryDate;
-    BOOL _hasActionButton;
-    BOOL _hasReplyButton;
-    BOOL _presented;
-    BOOL _remote;
-    NSUserNotificationActivationType _activationType;
-    NSUserNotificationAction *_additionalActivationAction;
-    NSArray<NSUserNotificationAction *> *_additionalActions;
+    NSString *_soundName;
+    NSString *_identifier;
+    NSImage *_contentImage;
+    NSAttributedString *_response;
 }
 
-@property (copy) NSString *identifier;
-@property (copy) NSString *title;
-@property (copy) NSString *subtitle;
-@property (copy) NSString *informativeText;
+@property (nullable, copy) NSString *title;
+@property (nullable, copy) NSString *subtitle;
+@property (nullable, copy) NSString *informativeText;
 @property (copy) NSString *actionButtonTitle;
-@property (copy) NSString *otherButtonTitle;
-@property (copy) NSString *soundName;
-@property (copy) NSDictionary *userInfo;
-@property (copy) NSDate *deliveryDate;
-@property (copy) NSDate *actualDeliveryDate;
-@property BOOL hasActionButton;
-@property BOOL hasReplyButton;
-@property (readonly, getter=isPresented) BOOL presented;
-@property (readonly, getter=isRemote) BOOL remote;
-@property (readonly) NSUserNotificationActivationType activationType;
-@property (readonly, copy) NSUserNotificationAction *additionalActivationAction;
-@property (copy) NSArray<NSUserNotificationAction *> *additionalActions;
+@property (nullable, copy) NSDictionary *userInfo;
+@property (nullable, copy) NSString *soundName;
+@property (nullable, copy) NSString *identifier;
+@property (nullable, copy) NSImage *contentImage;
+@property (nullable, readonly, copy) NSAttributedString *response;
 
+- (void)setTitle:(NSString *)title;
+- (void)setSubtitle:(NSString *)subtitle;
+- (void)setInformativeText:(NSString *)informativeText;
+- (void)setActionButtonTitle:(NSString *)actionButtonTitle;
+- (void)setUserInfo:(NSDictionary *)userInfo;
+- (void)setSoundName:(NSString *)soundName;
+- (void)setIdentifier:(NSString *)identifier;
+- (void)setContentImage:(NSImage *)contentImage;
 @end
 
-@interface NSUserNotificationAction : NSObject <NSCopying, NSSecureCoding> {
-@package
+@interface NSUserNotificationAction : NSObject <NSCopying> {
     NSString *_identifier;
     NSString *_title;
 }
 
-+ (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title;
-
-@property (readonly, copy) NSString *identifier;
-@property (readonly, copy) NSString *title;
-
+@property (nullable, readonly, copy) NSString *identifier;
+@property (nullable, readonly, copy) NSString *title;
 @end
 
-@class NSUserNotificationCenter;
-
 @protocol NSUserNotificationCenterDelegate <NSObject>
-@optional
-- (void)userNotificationCenter:(NSUserNotificationCenter *)center didDeliverNotification:(NSUserNotification *)notification;
-- (void)userNotificationCenter:(NSUserNotificationCenter *)center didActivateNotification:(NSUserNotification *)notification;
-- (BOOL)userNotificationCenter:(NSUserNotificationCenter *)center shouldPresentNotification:(NSUserNotification *)notification;
 @end
 
 @interface NSUserNotificationCenter : NSObject {
     id<NSUserNotificationCenterDelegate> _delegate;
-    NSMutableArray<NSUserNotification *> *_deliveredNotifications;
-    NSMutableArray<NSUserNotification *> *_scheduledNotifications;
+    NSMutableArray *_scheduledNotifications;
+    NSMutableArray *_deliveredNotifications;
 }
 
 @property(class, readonly, strong) NSUserNotificationCenter *defaultUserNotificationCenter;
 @property(assign) id<NSUserNotificationCenterDelegate> delegate;
-@property(readonly, copy) NSArray<NSUserNotification *> *deliveredNotifications;
-@property(readonly, copy) NSArray<NSUserNotification *> *scheduledNotifications;
+@property(copy) NSArray *scheduledNotifications;
+@property(readonly, copy) NSArray *deliveredNotifications;
 
-- (void)deliverNotification:(NSUserNotification *)notification;
-- (void)removeDeliveredNotification:(NSUserNotification *)notification;
-- (void)removeAllDeliveredNotifications;
 - (void)scheduleNotification:(NSUserNotification *)notification;
 - (void)removeScheduledNotification:(NSUserNotification *)notification;
+- (void)setScheduledNotifications:(NSArray *)notifications;
+- (void)removeAllDeliveredNotifications;
+- (void)deliverNotification:(NSUserNotification *)notification;
+- (void)removeDeliveredNotification:(NSUserNotification *)notification;
 
 @end
 

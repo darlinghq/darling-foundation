@@ -22,47 +22,42 @@ typedef NS_OPTIONS(NSUInteger, NSFileManagerItemReplacementOptions) {
     NSFileManagerItemReplacementWithoutDeletingBackupItem = 1UL << 1
 };
 
-// The keys of a file's attributes, the types of file, and the protection a file has.
-typedef NSString *NSFileAttributeKey NS_TYPED_EXTENSIBLE_ENUM;
-typedef NSString *NSFileAttributeType NS_TYPED_ENUM;
-typedef NSString *NSFileProtectionType NS_TYPED_ENUM;
-
 FOUNDATION_EXPORT NSString * const NSUbiquityIdentityDidChangeNotification;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileType;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeDirectory;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeRegular;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeSymbolicLink;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeSocket;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeCharacterSpecial;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeBlockSpecial;
-FOUNDATION_EXPORT NSFileAttributeType const NSFileTypeUnknown;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSize;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileModificationDate;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileReferenceCount;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileDeviceIdentifier;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileOwnerAccountName;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileGroupOwnerAccountName;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFilePosixPermissions;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemNumber;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFileNumber;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileExtensionHidden;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileHFSCreatorCode;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileHFSTypeCode;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileImmutable;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileAppendOnly;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileCreationDate;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileOwnerAccountID;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileGroupOwnerAccountID;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileBusy;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileProtectionKey;
-FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionNone;
-FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionComplete;
-FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionCompleteUnlessOpen;
-FOUNDATION_EXPORT NSFileProtectionType const NSFileProtectionCompleteUntilFirstUserAuthentication;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemSize;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeSize;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemNodes;
-FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
+FOUNDATION_EXPORT NSString * const NSFileType;
+FOUNDATION_EXPORT NSString * const NSFileTypeDirectory;
+FOUNDATION_EXPORT NSString * const NSFileTypeRegular;
+FOUNDATION_EXPORT NSString * const NSFileTypeSymbolicLink;
+FOUNDATION_EXPORT NSString * const NSFileTypeSocket;
+FOUNDATION_EXPORT NSString * const NSFileTypeCharacterSpecial;
+FOUNDATION_EXPORT NSString * const NSFileTypeBlockSpecial;
+FOUNDATION_EXPORT NSString * const NSFileTypeUnknown;
+FOUNDATION_EXPORT NSString * const NSFileSize;
+FOUNDATION_EXPORT NSString * const NSFileModificationDate;
+FOUNDATION_EXPORT NSString * const NSFileReferenceCount;
+FOUNDATION_EXPORT NSString * const NSFileDeviceIdentifier;
+FOUNDATION_EXPORT NSString * const NSFileOwnerAccountName;
+FOUNDATION_EXPORT NSString * const NSFileGroupOwnerAccountName;
+FOUNDATION_EXPORT NSString * const NSFilePosixPermissions;
+FOUNDATION_EXPORT NSString * const NSFileSystemNumber;
+FOUNDATION_EXPORT NSString * const NSFileSystemFileNumber;
+FOUNDATION_EXPORT NSString * const NSFileExtensionHidden;
+FOUNDATION_EXPORT NSString * const NSFileHFSCreatorCode;
+FOUNDATION_EXPORT NSString * const NSFileHFSTypeCode;
+FOUNDATION_EXPORT NSString * const NSFileImmutable;
+FOUNDATION_EXPORT NSString * const NSFileAppendOnly;
+FOUNDATION_EXPORT NSString * const NSFileCreationDate;
+FOUNDATION_EXPORT NSString * const NSFileOwnerAccountID;
+FOUNDATION_EXPORT NSString * const NSFileGroupOwnerAccountID;
+FOUNDATION_EXPORT NSString * const NSFileBusy;
+FOUNDATION_EXPORT NSString * const NSFileProtectionKey;
+FOUNDATION_EXPORT NSString * const NSFileProtectionNone;
+FOUNDATION_EXPORT NSString * const NSFileProtectionComplete;
+FOUNDATION_EXPORT NSString * const NSFileProtectionCompleteUnlessOpen;
+FOUNDATION_EXPORT NSString * const NSFileProtectionCompleteUntilFirstUserAuthentication;
+FOUNDATION_EXPORT NSString * const NSFileSystemSize;
+FOUNDATION_EXPORT NSString * const NSFileSystemFreeSize;
+FOUNDATION_EXPORT NSString * const NSFileSystemNodes;
+FOUNDATION_EXPORT NSString * const NSFileSystemFreeNodes;
 
 @class NSArray, NSData, NSDate, NSDirectoryEnumerator, NSError, NSNumber, NSFileManager;
 
@@ -111,16 +106,17 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
     } _flags;
 }
 
-@property (class, readonly, retain) NSFileManager * _Nonnull defaultManager;
-@property (readonly) NSURL *temporaryDirectory;
++ (NSFileManager *)defaultManager;
 - (NSArray *)mountedVolumeURLsIncludingResourceValuesForKeys:(NSArray *)propertyKeys options:(NSVolumeEnumerationOptions)options;
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error;
-- (NSArray<NSURL *> *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;
+- (NSArray *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;
 - (NSURL *)URLForDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domain appropriateForURL:(NSURL *)url create:(BOOL)shouldCreate error:(NSError **)error;
-- (NSURL *)containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier;
 - (BOOL)createDirectoryAtURL:(NSURL *)url withIntermediateDirectories:(BOOL)createIntermediates attributes:(NSDictionary *)attributes error:(NSError **)error;
 - (BOOL)createSymbolicLinkAtURL:(NSURL *)url withDestinationURL:(NSURL *)destURL error:(NSError **)error;
-@property (weak) id delegate;
+- (void)setDelegate:(id)delegate;
+- (id)delegate;
+@property (readonly, copy) NSURL *homeDirectoryForCurrentUser;
+@property (readonly, copy) NSURL *temporaryDirectory;
 - (BOOL)setAttributes:(NSDictionary *)attributes ofItemAtPath:(NSString *)path error:(NSError **)error;
 - (BOOL)createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)createIntermediates attributes:(NSDictionary *)attributes error:(NSError **)error;
 - (NSArray *)contentsOfDirectoryAtPath:(NSString *)path error:(NSError **)error;
@@ -144,8 +140,10 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (NSDictionary *)fileSystemAttributesAtPath:(NSString *)path;
 - (NSString *)pathContentOfSymbolicLinkAtPath:(NSString *)path;
 - (BOOL)createSymbolicLinkAtPath:(NSString *)path pathContent:(NSString *)otherpath;
-- (BOOL)createDirectoryAtPath:(NSString *)path attributes:(NSDictionary *)attributes;
 - (BOOL)copyPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
+- (BOOL)movePath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
+- (BOOL)removeFileAtPath:(NSString *)path handler:(id)handler;
+- (BOOL)createDirectoryAtPath:(NSString *)path attributes:(NSDictionary *)attributes;
 - (NSString *)currentDirectoryPath;
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path;
 - (BOOL)fileExistsAtPath:(NSString *)path;
@@ -159,9 +157,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (NSArray *)componentsToDisplayForPath:(NSString *)path;
 - (NSDirectoryEnumerator *)enumeratorAtPath:(NSString *)path;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 - (NSDirectoryEnumerator *)enumeratorAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask errorHandler:(BOOL (^)(NSURL *url, NSError *error))handler;
-#endif /* __BLOCKS__ */
 #endif
 - (NSArray *)subpathsAtPath:(NSString *)path;
 - (NSData *)contentsAtPath:(NSString *)path;
@@ -213,44 +209,4 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (NSNumber *)fileOwnerAccountID;
 - (NSNumber *)fileGroupOwnerAccountID;
 
-@end
-
-
-@class NSFileVersion;
-
-typedef NS_OPTIONS(NSUInteger, NSFileManagerUnmountOptions) {
-    NSFileManagerUnmountAllPartitionsAndEjectDisk = 1UL << 0,
-    NSFileManagerUnmountWithoutUI = 1UL << 1,
-};
-
-typedef NS_ENUM(NSInteger, NSFileManagerResumeSyncBehavior) {
-    NSFileManagerResumeSyncBehaviorPreserveLocalChanges = 0,
-    NSFileManagerResumeSyncBehaviorAfterUploadWithFailOnConflict = 1,
-    NSFileManagerResumeSyncBehaviorDropLocalChanges = 2,
-};
-
-typedef NS_ENUM(NSInteger, NSFileManagerUploadLocalVersionConflictPolicy) {
-    NSFileManagerUploadConflictPolicyDefault = 0,
-    NSFileManagerUploadConflictPolicyFailOnConflict = 1,
-};
-
-@interface NSFileManager (NSFileManagerUbiquityAndVolumes)
-#if __BLOCKS__
-- (void)unmountVolumeAtURL:(NSURL *)url options:(NSFileManagerUnmountOptions)mask completionHandler:(void (^)(NSError *errorOrNil))completionHandler;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
-- (void)pauseSyncForUbiquitousItemAtURL:(NSURL *)url completionHandler:(void (^)(NSError *error))completionHandler;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
-- (void)resumeSyncForUbiquitousItemAtURL:(NSURL *)url withBehavior:(NSFileManagerResumeSyncBehavior)behavior completionHandler:(void (^)(NSError *error))completionHandler;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
-- (void)fetchLatestRemoteVersionOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSFileVersion *latestRemoteVersion, NSError *error))completionHandler;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
-- (void)uploadLocalVersionOfUbiquitousItemAtURL:(NSURL *)url withConflictResolutionPolicy:(NSFileManagerUploadLocalVersionConflictPolicy)conflictResolutionPolicy completionHandler:(void (^)(NSFileVersion *uploadedVersion, NSError *error))completionHandler;
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
-- (void)getFileProviderServicesForItemAtURL:(NSURL *)url completionHandler:(void (^)(NSDictionary *services, NSError *error))completionHandler;
-#endif /* __BLOCKS__ */
 @end

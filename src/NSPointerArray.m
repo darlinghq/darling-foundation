@@ -7,7 +7,6 @@
 
 #import <Foundation/NSPointerArray.h>
 #import <Foundation/NSCoder.h>
-#import "NSPointerFunctionsArchiving.h"
 #import "NSPointerFunctionsInternal.h"
 
 CF_PRIVATE
@@ -17,11 +16,6 @@ CF_PRIVATE
 #define NSPointerArraySubclassResponsibility() [NSException raise:@"NSPointerFunctionsAbstractImplementationError" format:@"%s is a subclass responsibility", sel_getName(_cmd)];
 
 @implementation NSPointerArray
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
 
 + (id)allocWithZone:(NSZone *)zone
 {
@@ -160,16 +154,11 @@ CF_PRIVATE
 
 @implementation NSConcretePointerArray
 
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
 static inline BOOL NSPointerArrayRangeCheck(NSUInteger index, NSUInteger count, NSString * const exceptionName)
 {
     if (index >= count)
     {
-        [NSException raise:exceptionName format:@"%lu is out of range of array", (unsigned long)index];
+        [NSException raise:exceptionName format:@"%d is out of range of array", index];
         return NO;
     }
     return YES;
@@ -243,7 +232,7 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     if (![NSConcretePointerFunctions initializeSlice:&slice withOptions:options])
     {
         [NSException raise:NSInternalInconsistencyException
-                    format:@"Invalid set of options to initialize an NSPointerArray: %lx", (unsigned long)options];
+                    format:@"Invalid set of options to initialize an NSPointerArray: %x", options];
         [self release];
         return nil;
     }
@@ -317,48 +306,35 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     {
         [array addPointer:slice.readAt(slice.items + index, NULL)];
     }
-    array->options = options;
     return array;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    if (!NSPointerFunctionsOptionsAreArchivable(options))
+    [coder encodeValueOfObjCType:"i" at:&options];
+    [coder encodeValueOfObjCType:"i" at:&count];
+    for (id obj in self)
     {
-        [NSException raise:NSInvalidArgumentException format:@"NSPointerArray has invalid options for encoding"];
-    }
-    BOOL weak = NSPointerFunctionsOptionsAreWeak(options);
-    int archivedOptions = (int)options;
-    int archivedCount = (int)count;
-    [coder encodeValueOfObjCType:"i" at:&archivedOptions];
-    [coder encodeValueOfObjCType:"i" at:&archivedCount];
-    for (NSUInteger index = 0; index < count; index++)
-    {
-        id obj = slice.readAt(slice.items + index, NULL);
-        [coder encodeObject:(weak && obj != nil) ? NSPointerFunctionsWeakMemberPlaceholder : obj];
+        [coder encodeObject:obj];
     }
     [coder encodeObject:nil];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    int opts = -1;
-    int num = -1;
+    NSPointerFunctionsOptions opts = -1;
     [decoder decodeValueOfObjCType:"i" at:&opts];
-    [decoder decodeValueOfObjCType:"i" at:&num];
-    if (num < 0 || !NSPointerFunctionsOptionsAreArchivable((NSPointerFunctionsOptions)opts))
-    {
-        [self release];
-        return nil;
-    }
-    BOOL weak = NSPointerFunctionsOptionsAreWeak((NSPointerFunctionsOptions)opts);
-    self = [self initWithOptions:(NSPointerFunctionsOptions)opts];
+    self = [self initWithOptions:opts];
     if (self != nil)
     {
-        for (int idx = 0; idx < num; idx++)
+        NSUInteger num = -1;
+        [decoder decodeValueOfObjCType:"i" at:&num];
+        [self setCount:num];
+
+        for (NSUInteger idx = 0; idx < num; idx++)
         {
             id obj = [decoder decodeObject];
-            [self addPointer:weak ? NULL : obj];
+            [self addPointer:obj];
         }
     }
     return self;
@@ -366,21 +342,29 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 
 - (void)setCount:(NSUInteger)num
 {
-    if (num > capacity)
+    if (num > count)
     {
-        NSUInteger oldCount = count;
-        bzero(&slice.items[oldCount], num - count);
-        count = num;
+        // Growing: the buffer has to be able to hold the new slots (the old code
+        // only zeroed `num - count` bytes and left count > capacity, so later
+        // accesses read and released whatever sat after the buffer).
+        if (num > capacity)
+        {
+            [self arrayGrow:num];
+        }
+        for (NSUInteger index = count; index < num; index++)
+        {
+            slice.clearAt(slice.items + index);
+        }
         needsCompaction = YES;
     }
     else
     {
-        for (NSUInteger index = count; index < num; index++)
+        for (NSUInteger index = num; index < count; index++)
         {
             emptyAtIndex(&slice, index);
         }
-        count = num;
     }
+    count = num;
     mutations++;
 }
 

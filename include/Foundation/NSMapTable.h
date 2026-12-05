@@ -34,7 +34,6 @@
 #import	<Foundation/NSObject.h>
 #import	<Foundation/NSString.h>
 #import	<Foundation/NSArray.h>
-#import	<Foundation/NSDictionary.h>
 #import	<Foundation/NSEnumerator.h>
 #import	<Foundation/NSPointerFunctions.h>
 
@@ -61,7 +60,7 @@ enum {
 
 typedef NSUInteger NSMapTableOptions;
 
-@interface NSMapTable<KeyType, ObjectType> : NSObject <NSCopying, NSSecureCoding, NSFastEnumeration>
+@interface NSMapTable<KeyType, ObjectType> : NSObject <NSCopying, NSCoding, NSFastEnumeration>
 
 /** Return a map table initialised using the specified options for
  * keys and values.
@@ -72,42 +71,42 @@ typedef NSUInteger NSMapTableOptions;
 /** Convenience method for creating a map table to store object values
  * using object keys.
  */
-+ (NSMapTable<KeyType, ObjectType> *) mapTableWithStrongToStrongObjects;
++ (id) mapTableWithStrongToStrongObjects;
 
 /** Convenience method for creating a map table to store non-retained
  * object values with retained object keys.
  */
-+ (NSMapTable<KeyType, ObjectType> *) mapTableWithStrongToWeakObjects;
++ (id) mapTableWithStrongToWeakObjects;
 
 /** Convenience method for creating a map table to store retained
  * object values with non-retained object keys.
  */
-+ (NSMapTable<KeyType, ObjectType> *) mapTableWithWeakToStrongObjects;
++ (id) mapTableWithWeakToStrongObjects;
 
 /** Convenience method for creating a map table to store non-retained
  * object values with non-retained object keys.
  */
-+ (NSMapTable<KeyType, ObjectType> *) mapTableWithWeakToWeakObjects;
++ (id) mapTableWithWeakToWeakObjects;
 
 /** Convenience method for creating a map table to store object values
  * using object keys.  The collection will retain both the key and the value.
  */
-+ (NSMapTable<KeyType, ObjectType> *) strongToStrongObjectsMapTable NS_SWIFT_NAME(strongToStrongObjects());
++ (id) strongToStrongObjectsMapTable;
 /** Convenience method for creating a map table to store object values
  * using object keys.  The collection will retain the key, the value will be a
  * zeroing weak reference.
  */
-+ (NSMapTable<KeyType, ObjectType> *) strongToWeakObjectsMapTable NS_SWIFT_NAME(strongToWeakObjects());
++ (id) strongToWeakObjectsMapTable;
 /** Convenience method for creating a map table to store object values
  * using object keys.  The collection will retain the value, the key will be a
  * zeroing weak reference.
  */
-+ (NSMapTable<KeyType, ObjectType> *) weakToStrongObjectsMapTable NS_SWIFT_NAME(weakToStrongObjects());
++ (id) weakToStrongObjectsMapTable;
 /** Convenience method for creating a map table to store object values
  * using object keys.  The collection will use zeroing weak references for both
  * the key and the value.
  */
-+ (NSMapTable<KeyType, ObjectType> *) weakToWeakObjectsMapTable NS_SWIFT_NAME(weakToWeakObjects());
++ (id) weakToWeakObjectsMapTable;
 
 
 /** Initialiser using option bitmasks to describe the keys and values.
@@ -125,15 +124,15 @@ typedef NSUInteger NSMapTableOptions;
 
 /** Return the number of items stored in the map.
  */
-@property (readonly) NSUInteger count;
+- (NSUInteger) count;
 
 /** Return a dictionary containing the keys and values in the receiver.
  */
-- (NSDictionary<KeyType, ObjectType> *) dictionaryRepresentation;
+- (NSDictionary*) dictionaryRepresentation;
 
 /** Return an enumerator able to enumerate the keys in the receiver.
  */
-- (NSEnumerator<KeyType> *) keyEnumerator;
+- (NSEnumerator*) keyEnumerator;
 
 /** Return an NSPointerFunctions value describind the functions used by the
  * receiver to handle keys.
@@ -146,7 +145,7 @@ typedef NSUInteger NSMapTableOptions;
 
 /** Return the object stored under the specified key.
  */
-- (nullable ObjectType) objectForKey: (KeyType)aKey;
+- (id) objectForKey: (id)aKey;
 
 /** Empty the receiver of all stored values.
  */
@@ -154,12 +153,12 @@ typedef NSUInteger NSMapTableOptions;
 
 /** Remove the object stored under the specified key.
  */
-- (void) removeObjectForKey: (KeyType)aKey;
+- (void) removeObjectForKey: (id)aKey;
 
 /** Store the object under the specified key, replacing any object which
  * was previously stored under that key.
  */
-- (void) setObject: (ObjectType)anObject forKey: (KeyType)aKey;
+- (void) setObject: (id)anObject forKey: (id)aKey;
 
 /** Return an NSPointerFunctions value describind the functions used by the
  * receiver to handle values.

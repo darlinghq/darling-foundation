@@ -32,7 +32,7 @@ struct NSSlice {
 };
 
 
-@interface NSPointerArray : NSObject <NSFastEnumeration, NSCopying, NSSecureCoding>
+@interface NSPointerArray : NSObject <NSFastEnumeration, NSCopying, NSCoding>
 {
     struct NSSlice slice;
     NSUInteger count;

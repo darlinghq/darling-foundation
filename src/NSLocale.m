@@ -10,10 +10,6 @@
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSNotification.h>
-#import <Foundation/NSString.h>
-
-NSString *const NSLocaleLanguageConfidenceHigh = @"NSLocaleLanguageConfidenceHigh";
-NSString *const NSLocaleLanguageConfidenceMedium = @"NSLocaleLanguageConfidenceMedium";
 
 CF_PRIVATE
 @interface NSAutoLocale : NSLocale
@@ -40,134 +36,8 @@ CF_PRIVATE
     return [[[NSAutoLocale alloc] _init] autorelease];
 }
 
-// The NSExtendedLocale properties are documented as the values of the matching
-// -objectForKey: keys, so they go through it and work for every NSLocale subclass.
 - (NSString *) languageCode {
     return [self objectForKey: NSLocaleLanguageCode];
-}
-
-- (NSString *)countryCode {
-    return [self objectForKey: NSLocaleCountryCode];
-}
-
-- (NSString *)regionCode {
-    return [self objectForKey: NSLocaleCountryCode];
-}
-
-- (NSString *)scriptCode {
-    return [self objectForKey: NSLocaleScriptCode];
-}
-
-- (NSString *)variantCode {
-    return [self objectForKey: NSLocaleVariantCode];
-}
-
-- (NSCharacterSet *)exemplarCharacterSet {
-    return [self objectForKey: NSLocaleExemplarCharacterSet];
-}
-
-- (NSString *)calendarIdentifier {
-    return [[self objectForKey: NSLocaleCalendar] calendarIdentifier];
-}
-
-- (NSString *)collationIdentifier {
-    return [self objectForKey: NSLocaleCollationIdentifier];
-}
-
-- (BOOL)usesMetricSystem {
-    return [[self objectForKey: NSLocaleUsesMetricSystem] boolValue];
-}
-
-- (NSString *)decimalSeparator {
-    return [self objectForKey: NSLocaleDecimalSeparator];
-}
-
-- (NSString *)groupingSeparator {
-    return [self objectForKey: NSLocaleGroupingSeparator];
-}
-
-- (NSString *)currencySymbol {
-    return [self objectForKey: NSLocaleCurrencySymbol];
-}
-
-- (NSString *)currencyCode {
-    return [self objectForKey: NSLocaleCurrencyCode];
-}
-
-- (NSString *)collatorIdentifier {
-    return [self objectForKey: NSLocaleCollatorIdentifier];
-}
-
-- (NSString *)quotationBeginDelimiter {
-    return [self objectForKey: NSLocaleQuotationBeginDelimiterKey];
-}
-
-- (NSString *)quotationEndDelimiter {
-    return [self objectForKey: NSLocaleQuotationEndDelimiterKey];
-}
-
-- (NSString *)alternateQuotationBeginDelimiter {
-    return [self objectForKey: NSLocaleAlternateQuotationBeginDelimiterKey];
-}
-
-- (NSString *)alternateQuotationEndDelimiter {
-    return [self objectForKey: NSLocaleAlternateQuotationEndDelimiterKey];
-}
-
-- (NSString *)languageIdentifier {
-    NSString *identifier = [self localeIdentifier];
-    NSRange keywordStart = [identifier rangeOfString:@"@"];
-    if (keywordStart.location != NSNotFound) {
-        identifier = [identifier substringToIndex:keywordStart.location];
-    }
-    return [[self class] canonicalLanguageIdentifierFromString:identifier];
-}
-
-@end
-
-
-// Each of these is documented as equivalent to -displayNameForKey:value: with the matching key, so they
-// go through it and work for every NSLocale subclass.
-@implementation NSLocale (NSLocaleDisplayNames)
-
-- (NSString *)localizedStringForLocaleIdentifier:(NSString *)localeIdentifier
-{
-    return [self displayNameForKey:NSLocaleIdentifier value:localeIdentifier];
-}
-
-- (NSString *)localizedStringForLanguageCode:(NSString *)languageCode
-{
-    return [self displayNameForKey:NSLocaleLanguageCode value:languageCode];
-}
-
-- (NSString *)localizedStringForCountryCode:(NSString *)countryCode
-{
-    return [self displayNameForKey:NSLocaleCountryCode value:countryCode];
-}
-
-- (NSString *)localizedStringForScriptCode:(NSString *)scriptCode
-{
-    return [self displayNameForKey:NSLocaleScriptCode value:scriptCode];
-}
-
-- (NSString *)localizedStringForVariantCode:(NSString *)variantCode
-{
-    return [self displayNameForKey:NSLocaleVariantCode value:variantCode];
-}
-
-- (NSString *)localizedStringForCollationIdentifier:(NSString *)collationIdentifier
-{
-    return [self displayNameForKey:NSLocaleCollationIdentifier value:collationIdentifier];
-}
-
-- (NSString *)localizedStringForCurrencyCode:(NSString *)currencyCode
-{
-    return [self displayNameForKey:NSLocaleCurrencyCode value:currencyCode];
-}
-
-- (NSString *)localizedStringForCollatorIdentifier:(NSString *)collatorIdentifier
-{
-    return [self displayNameForKey:NSLocaleCollatorIdentifier value:collatorIdentifier];
 }
 
 @end

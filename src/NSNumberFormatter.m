@@ -7,85 +7,13 @@
 
 #import <CoreFoundation/CFNumberFormatter.h>
 #import <Foundation/NSNumberFormatter.h>
+#import <Foundation/NSAttributedString.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
-#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSLocale.h>
-#import <Foundation/NSException.h>
-#import <Foundation/NSArray.h>
-#import <Foundation/NSDecimalNumber.h>
-#import "NSFormatterInternal.h"
-#include <math.h>
-
-// Splits a number pattern at the semicolons outside '...' quotes.
-static NSArray *patternSegments(NSString *pattern)
-{
-    NSMutableArray *segments = [NSMutableArray array];
-    NSUInteger start = 0;
-    BOOL quoted = NO;
-    for (NSUInteger i = 0; i < [pattern length]; i++)
-    {
-        unichar c = [pattern characterAtIndex:i];
-        if (c == '\'')
-        {
-            quoted = !quoted;
-        }
-        else if (c == ';' && !quoted)
-        {
-            [segments addObject:[pattern substringWithRange:NSMakeRange(start, i - start)]];
-            start = i + 1;
-        }
-    }
-    [segments addObject:[pattern substringFromIndex:start]];
-    return segments;
-}
-
-// The text of a pattern without digit placeholders ("'none'", "-"), with ICU quoting
-// removed; nil when the pattern has digits and must be formatted.
-static NSString *literalPattern(NSString *pattern)
-{
-    NSMutableString *text = [NSMutableString string];
-    BOOL quoted = NO;
-    for (NSUInteger i = 0; i < [pattern length]; i++)
-    {
-        unichar c = [pattern characterAtIndex:i];
-        if (c == '\'')
-        {
-            if (i + 1 < [pattern length] && [pattern characterAtIndex:i + 1] == '\'')
-            {
-                [text appendString:@"'"];
-                i++;
-            }
-            else
-            {
-                quoted = !quoted;
-            }
-            continue;
-        }
-        if (!quoted && ((c >= '0' && c <= '9') || c == '#' || c == '@'))
-        {
-            return nil;
-        }
-        [text appendFormat:@"%C", c];
-    }
-    return text;
-}
-
-// The error for a number outside the formatter's minimum and maximum. As on macOS 26.7.3
-// (black-box), the message shows the number in the decimal style of the current locale.
-static NSError *limitError(NSNumber *number, BOOL tooSmall)
-{
-    NSString *value = [NSNumberFormatter localizedStringFromNumber:number numberStyle:NSNumberFormatterDecimalStyle];
-    NSString *description = [NSString stringWithFormat:tooSmall ? @"The value %@ is too small." : @"The value %@ is too large.", value];
-    return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError
-                           userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
-}
 
 @implementation NSNumberFormatter
-
-// Declared by the header but not implemented yet; @dynamic keeps Clang from synthesizing inert storage.
-@dynamic partialStringValidationEnabled;
 
 + (NSString *)localizedStringFromNumber:(NSNumber *)num numberStyle:(NSNumberFormatterStyle)nstyle
 {
@@ -108,6 +36,38 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     defaultBehavior = behavior;
 }
 
+static NSString *localizedFormatString(NSString *format)
+{
+    NSMutableString *localized = [NSMutableString stringWithCapacity:[format length]];
+    BOOL quoted = NO;
+    for (NSUInteger i = 0; i < [format length]; i++)
+    {
+        unichar character = [format characterAtIndex:i];
+        if (character == 39)
+        {
+            [localized appendFormat:@"%C", character];
+            if (i + 1 < [format length] && [format characterAtIndex:i + 1] == 39)
+            {
+                [localized appendFormat:@"%C", character];
+                i++;
+            }
+            else
+            {
+                quoted = !quoted;
+            }
+        }
+        else if (character == '$' && !quoted)
+        {
+            [localized appendString:@"¤"];
+        }
+        else
+        {
+            [localized appendFormat:@"%C", character];
+        }
+    }
+    return localized;
+}
+
 - (id)init
 {
     self = [super init];
@@ -123,85 +83,11 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     return self;
 }
 
-- (id)initWithCoder:(NSCoder *)coder
-{
-    self = [self init];
-    if (self == nil || [coder allowsKeyedCoding])
-    {
-        return self;
-    }
-
-    // NSArchiver (typedstream) data, as written for every number formatter regardless of its
-    // behavior (and decoded as one of the original 10.0 behavior): seven objects (positive format,
-    // negative format, the text attributes for negative and for positive values, then the
-    // attributed strings for zero, nil and not-a-number), followed by five objects (minimum,
-    // maximum, one that is always nil, decimal separator, thousand separator; the limits are
-    // decimal numbers, not-a-number when unset) and three flags (has thousand separators,
-    // localizes format, allows floats). Layout established by archiving formatters with
-    // NSArchiver on macOS 10.14.4 (black-box, tests/src/typedstream_numberformatter.m).
-    // The minimum and maximum are decoded but not applied.
-    NSString *positiveFormat = nil, *negativeFormat = nil;
-    id positiveAttributes = nil, negativeAttributes = nil;
-    NSAttributedString *zero = nil, *nilValue = nil, *notANumber = nil;
-    NSDecimalNumber *minimum = nil, *maximum = nil;
-    id unused = nil;
-    NSString *decimalSeparator = nil, *thousandSeparator = nil;
-    char hasThousandSeparators = 0, localizesFormat = 0, allowsFloats = 0;
-
-    [coder decodeValuesOfObjCTypes:"@@@@@@@", &positiveFormat, &negativeFormat, &negativeAttributes,
-        &positiveAttributes, &zero, &nilValue, &notANumber];
-    [coder decodeValuesOfObjCTypes:"@@@@@ccc", &minimum, &maximum, &unused, &decimalSeparator,
-        &thousandSeparator, &hasThousandSeparators, &localizesFormat, &allowsFloats];
-
-    if ([positiveFormat length] > 0)
-        [self setPositiveFormat:positiveFormat];
-    if ([negativeFormat length] > 0)
-        [self setNegativeFormat:negativeFormat];
-    if (positiveAttributes != nil)
-        [self setTextAttributesForPositiveValues:positiveAttributes];
-    if (negativeAttributes != nil)
-        [self setTextAttributesForNegativeValues:negativeAttributes];
-    // The zero symbol is "0" unless the archive carries a non-empty one (observed on macOS 10.14.4,
-    // tests/src/typedstream_numberformatter.m, nf-default: nil there).
-    NSString *zeroString = [zero string];
-    [self setZeroSymbol:[zeroString length] > 0 ? zeroString : @"0"];
-    if (nilValue != nil)
-        [self setNilSymbol:[nilValue string]];
-    if (notANumber != nil)
-        [self setNotANumberSymbol:[notANumber string]];
-    if (decimalSeparator != nil)
-        [self setDecimalSeparator:decimalSeparator];
-    if (thousandSeparator != nil)
-        [self setThousandSeparator:thousandSeparator];
-    [self setAllowsFloats:allowsFloats != 0];
-    [self setHasThousandSeparators:hasThousandSeparators != 0];
-    [self setLocalizesFormat:localizesFormat != 0];
-    // With localizesFormat set, the thousand separators flag follows the positive format instead
-    // of the archived flag (observed on macOS 10.14.4, tests/src/typedstream_numberformatter.m:
-    // on only for the formats with a grouping separator, flag cases and nf-default).
-    if (localizesFormat && [positiveFormat length] > 0)
-        [self setHasThousandSeparators:[positiveFormat rangeOfString:@","].location != NSNotFound];
-
-    [positiveFormat release];
-    [negativeFormat release];
-    [positiveAttributes release];
-    [negativeAttributes release];
-    [zero release];
-    [nilValue release];
-    [notANumber release];
-    [minimum release];
-    [maximum release];
-    [unused release];
-    [decimalSeparator release];
-    [thousandSeparator release];
-    return self;
-}
-
 - (id)copyWithZone:(NSZone *)zone
 {
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
     [formatter->_attributes release];
-    formatter->_attributes = [_attributes mutableCopy];
+    formatter->_attributes = [_attributes copy];
     return formatter;
 }
 
@@ -212,73 +98,51 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     [super dealloc];
 }
 
-- (NSString *)stringForObjectValue:(id)obj
-{
-    if (obj == nil)
-    {
-        return [self nilSymbol];
-    }
-    if (![obj isKindOfClass:[NSNumber class]])
-    {
-        return nil;
-    }
-    return [self stringFromNumber:obj];
-}
-
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string range:(inout NSRange *)rangep error:(out NSError **)error
 {
-    NSRange range = rangep != NULL ? *rangep : NSMakeRange(0, [string length]);
-    NSUInteger length = [string length];
-    if (range.location > length || range.length > length - range.location)
+    [self _regenerateFormatter];
+    NSRange range = (rangep != NULL) ? *rangep : NSMakeRange(0, [string length]);
+    NSNumber *number = nil;
+    if (_formatter != NULL && string != nil && range.location <= [string length] && range.length <= [string length] - range.location)
     {
-        [NSException raise:NSRangeException format:@"range %@ out of bounds for string of length %lu", NSStringFromRange(range), (unsigned long)length];
-    }
-    NSString *nilSymbol = [self nilSymbol];
-    if (nilSymbol != nil && string != nil && [[string substringWithRange:range] isEqualToString:nilSymbol])
-    {
-        if (obj != NULL)
+        CFRange cfRange = CFRangeMake(range.location, range.length);
+        CFNumberRef parsed = CFNumberFormatterCreateNumberFromString(kCFAllocatorDefault,
+                                                                       _formatter,
+                                                                       (CFStringRef)string,
+                                                                       &cfRange,
+                                                                       [_attributes[@"parseIntegersOnly"] boolValue] ? kCFNumberFormatterParseIntegersOnly : 0);
+        if (parsed != NULL)
         {
-            *obj = nil;
+            number = [(NSNumber *)parsed autorelease];
+            if ((self.minimum != nil && [number compare:self.minimum] == NSOrderedAscending) ||
+                (self.maximum != nil && [number compare:self.maximum] == NSOrderedDescending))
+            {
+                number = nil;
+            }
+            else if (rangep != NULL)
+            {
+                *rangep = NSMakeRange(cfRange.location, cfRange.length);
+            }
         }
-        return YES;
     }
 
-    CFRange cfRange = CFRangeMake(range.location, range.length);
-    NSNumber *number = nil;
-    [self _regenerateFormatter];
-    if (string != nil && _formatter != NULL)
-    {
-        CFOptionFlags options = [[_attributes objectForKey:@"parseIntegersOnly"] boolValue] ? kCFNumberFormatterParseIntegersOnly : 0;
-        number = [(NSNumber *)CFNumberFormatterCreateNumberFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, &cfRange, options) autorelease];
-    }
-    if (number != nil && ![self allowsFloats] && [number doubleValue] != trunc([number doubleValue]))
-    {
-        number = nil;
-    }
     if (number == nil)
     {
         if (error != NULL)
         {
-            *error = _NSFormatterInvalidValueError(string ?: @"");
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:2048 userInfo:@{
+                NSLocalizedDescriptionKey: @"The value couldn’t be formatted as a number.",
+            }];
         }
         return NO;
     }
-    NSError *outOfRange = [self _limitErrorForNumber:number];
-    if (outOfRange != nil)
+    if (error != NULL)
     {
-        if (error != NULL)
-        {
-            *error = outOfRange;
-        }
-        return NO;
-    }
-    if (rangep != NULL)
-    {
-        *rangep = NSMakeRange(cfRange.location, cfRange.length);
+        *error = nil;
     }
     if (obj != NULL)
     {
-        *obj = [self generatesDecimalNumbers] ? [NSDecimalNumber decimalNumberWithDecimal:[number decimalValue]] : number;
+        *obj = number;
     }
     return YES;
 }
@@ -286,19 +150,9 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string errorDescription:(out NSString **)errorStr
 {
     NSError *error = nil;
-    NSRange r = NSMakeRange(0, [string length]);
-    id value = nil;
-    BOOL success = [self getObjectValue:&value forString:string range:&r error:&error];
-    if (success && r.length != [string length])
-    {
-        success = NO;
-        error = _NSFormatterInvalidValueError(string ?: @"");
-    }
-    if (success && obj != NULL)
-    {
-        *obj = value;
-    }
-    if (!success && errorStr != NULL)
+    NSRange r;
+    BOOL success = [self getObjectValue:obj forString:string range:&r error:&error];
+    if (errorStr != NULL)
     {
         *errorStr = [error localizedDescription];
     }
@@ -320,42 +174,160 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
         return nil;
     }
     [self _regenerateFormatter];
-    NSNumber *number = [(NSNumber *)CFNumberFormatterCreateNumberFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, NULL, [[_attributes objectForKey:@"parseIntegersOnly"] boolValue] ? kCFNumberFormatterParseIntegersOnly : 0) autorelease];
-    // Like on macOS, a number outside the minimum and maximum is not one the formatter accepts.
-    if (number != nil && [self _limitErrorForNumber:number] != nil)
+    NSNumber *number = [(NSNumber *)CFNumberFormatterCreateNumberFromString(kCFAllocatorDefault, _formatter, (CFStringRef)string, NULL, [_attributes[@"parseIntegersOnly"] boolValue] ? kCFNumberFormatterParseIntegersOnly : 0) autorelease];
+    if (number == nil)
+    {
+        return nil;
+    }
+    if ((self.minimum != nil && [number compare:self.minimum] == NSOrderedAscending) ||
+        (self.maximum != nil && [number compare:self.maximum] == NSOrderedDescending))
     {
         return nil;
     }
     return number;
 }
 
-// The minimum is checked first, so with a maximum below the minimum a number below both is
-// reported as too small (macOS 26.7.3, black-box).
-- (NSError *)_limitErrorForNumber:(NSNumber *)number
+- (NSAttributedString *)attributedStringForZero
 {
-    NSNumber *minimum = [self minimum];
-    if (minimum != nil && [number compare:minimum] == NSOrderedAscending)
+    NSAttributedString *attributedString = _attributes[@"attributedStringForZero"];
+    if (attributedString != nil)
     {
-        return limitError(number, YES);
+        return attributedString;
     }
-    NSNumber *maximum = [self maximum];
-    if (maximum != nil && [number compare:maximum] == NSOrderedDescending)
+    NSString *symbol = [self zeroSymbol] ?: @"0";
+    return [[[NSAttributedString alloc] initWithString:symbol attributes:[self textAttributesForZero]] autorelease];
+}
+
+- (void)setAttributedStringForZero:(NSAttributedString *)attributedString
+{
+    if (attributedString == nil)
     {
-        return limitError(number, NO);
+        [_attributes removeObjectForKey:@"attributedStringForZero"];
+        return;
     }
-    return nil;
+    NSAttributedString *copy = [attributedString copy];
+    _attributes[@"attributedStringForZero"] = copy;
+    [self setZeroSymbol:[copy string]];
+    [self setTextAttributesForZero:[copy length] ? [copy attributesAtIndex:0 effectiveRange:NULL] : nil];
+    [copy release];
+}
+
+- (NSAttributedString *)attributedStringForNil
+{
+    NSAttributedString *attributedString = _attributes[@"attributedStringForNil"];
+    if (attributedString != nil)
+    {
+        return attributedString;
+    }
+    NSString *symbol = [self nilSymbol] ?: @"";
+    return [[[NSAttributedString alloc] initWithString:symbol attributes:[self textAttributesForNil]] autorelease];
+}
+
+- (void)setAttributedStringForNil:(NSAttributedString *)attributedString
+{
+    if (attributedString == nil)
+    {
+        [_attributes removeObjectForKey:@"attributedStringForNil"];
+        return;
+    }
+    NSAttributedString *copy = [attributedString copy];
+    _attributes[@"attributedStringForNil"] = copy;
+    [self setNilSymbol:[copy string]];
+    [self setTextAttributesForNil:[copy length] ? [copy attributesAtIndex:0 effectiveRange:NULL] : nil];
+    [copy release];
+}
+
+- (NSAttributedString *)attributedStringForNotANumber
+{
+    NSAttributedString *attributedString = _attributes[@"attributedStringForNotANumber"];
+    if (attributedString != nil)
+    {
+        return attributedString;
+    }
+    NSString *symbol = [self notANumberSymbol] ?: @"NaN";
+    return [[[NSAttributedString alloc] initWithString:symbol attributes:[self textAttributesForNotANumber]] autorelease];
+}
+
+- (void)setAttributedStringForNotANumber:(NSAttributedString *)attributedString
+{
+    if (attributedString == nil)
+    {
+        [_attributes removeObjectForKey:@"attributedStringForNotANumber"];
+        return;
+    }
+    NSAttributedString *copy = [attributedString copy];
+    _attributes[@"attributedStringForNotANumber"] = copy;
+    [self setNotANumberSymbol:[copy string]];
+    [self setTextAttributesForNotANumber:[copy length] ? [copy attributesAtIndex:0 effectiveRange:NULL] : nil];
+    [copy release];
+}
+
+- (BOOL)hasThousandSeparators
+{
+    return [self usesGroupingSeparator];
+}
+
+- (void)setHasThousandSeparators:(BOOL)flag
+{
+    [self setUsesGroupingSeparator:flag];
+}
+
+- (NSString *)thousandSeparator
+{
+    return [self groupingSeparator];
+}
+
+- (void)setThousandSeparator:(NSString *)separator
+{
+    [self setGroupingSeparator:separator];
+}
+
+- (BOOL)localizesFormat
+{
+    return [_attributes[@"localizesFormat"] boolValue];
+}
+
+- (void)setLocalizesFormat:(BOOL)localizes
+{
+    _attributes[@"localizesFormat"] = @(localizes);
+    [self _reset];
+}
+
+- (NSString *)format
+{
+    NSString *format = _attributes[@"format"];
+    if (format != nil)
+    {
+        return format;
+    }
+    [self _regenerateFormatter];
+    CFStringRef currentFormat = (_formatter != NULL) ? CFNumberFormatterGetFormat(_formatter) : NULL;
+    return (NSString *)currentFormat ?: @"";
+}
+
+- (void)setFormat:(NSString *)format
+{
+    if (format != nil)
+    {
+        _attributes[@"format"] = [[format copy] autorelease];
+    }
+    else
+    {
+        [_attributes removeObjectForKey:@"format"];
+    }
+    [self _reset];
 }
 
 - (NSNumber *)minimum
 {
-    return [_attributes objectForKey:@"minimum"];
+    return _attributes[@"minimum"];
 }
 
-- (void)setMinimum:(NSNumber *)number
+- (void)setMinimum:(NSNumber *)minimum
 {
-    if (number != nil)
+    if (minimum != nil)
     {
-        [_attributes setObject:number forKeyedSubscript:@"minimum"];
+        _attributes[@"minimum"] = [[minimum copy] autorelease];
     }
     else
     {
@@ -365,14 +337,14 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 
 - (NSNumber *)maximum
 {
-    return [_attributes objectForKey:@"maximum"];
+    return _attributes[@"maximum"];
 }
 
-- (void)setMaximum:(NSNumber *)number
+- (void)setMaximum:(NSNumber *)maximum
 {
-    if (number != nil)
+    if (maximum != nil)
     {
-        [_attributes setObject:number forKeyedSubscript:@"maximum"];
+        _attributes[@"maximum"] = [[maximum copy] autorelease];
     }
     else
     {
@@ -388,8 +360,7 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 
 - (void)setNumberStyle:(NSNumberFormatterStyle)style
 {
-    [_attributes setObject:[NSNumber numberWithUnsignedInt:style] forKeyedSubscript:@"style"];
-    [_attributes removeObjectsForKeys:[NSArray arrayWithObjects:(id[]){ @"positiveFormat", @"zeroFormat", @"negativeFormat" } count:3]];
+    _attributes[@"style"] = @(style);
     [self _reset];
 }
 
@@ -405,132 +376,78 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     {
         locale = [NSLocale currentLocale];
     }
-    [_attributes setObject:locale forKeyedSubscript:@"locale"];
+    _attributes[@"locale"] = locale;
     [self _reset];
 }
 
 - (BOOL)generatesDecimalNumbers
 {
-    return [[_attributes objectForKey:@"generatesDecimalNumbers"] boolValue];
+    return [_attributes[@"generatesDecimalNumbers"] boolValue];
 }
 
 - (void)setGeneratesDecimalNumbers:(BOOL)b
 {
-    [_attributes setObject:[NSNumber numberWithBool:b] forKeyedSubscript:@"generatesDecimalNumbers"];
+    _attributes[@"generatesDecimalNumbers"] = @(b);
 }
 
 - (NSNumberFormatterBehavior)formatterBehavior
 {
-    return [[_attributes objectForKey:@"formatterBehavior"] intValue];
+    return [_attributes[@"formatterBehavior"] intValue];
 }
 
 - (void)setFormatterBehavior:(NSNumberFormatterBehavior)behavior
 {
-    [_attributes setObject:[NSNumber numberWithUnsignedInt:behavior] forKeyedSubscript:@"formatterBehavior"];
-}
-
-- (void)_setAttribute:(NSString *)key toPattern:(NSString *)pattern
-{
-    if ([pattern length] > 0)
-    {
-        [_attributes setObject:[[pattern copy] autorelease] forKeyedSubscript:key];
-    }
-    else
-    {
-        [_attributes removeObjectForKey:key];
-    }
-    [self _clearFormatter];
-}
-
-- (NSString *)format
-{
-    NSString *zero = [_attributes objectForKey:@"zeroFormat"];
-    if (zero != nil)
-    {
-        return [NSString stringWithFormat:@"%@;%@;%@", [self positiveFormat], zero, [self negativeFormat]];
-    }
-    return [NSString stringWithFormat:@"%@;%@", [self positiveFormat], [self negativeFormat]];
-}
-
-// "positive", "positive;negative" or "positive;zero;negative"
-- (void)setFormat:(NSString *)format
-{
-    NSArray *segments = patternSegments(format ?: @"");
-    NSUInteger count = [segments count];
-    if (count > 3)
-    {
-        [NSException raise:NSInvalidArgumentException format:@"-[NSNumberFormatter setFormat:]: more than three patterns in \"%@\"", format];
-    }
-    [self _setAttribute:@"positiveFormat" toPattern:[segments objectAtIndex:0]];
-    [self _setAttribute:@"zeroFormat" toPattern:count == 3 ? [segments objectAtIndex:1] : nil];
-    [self _setAttribute:@"negativeFormat" toPattern:count > 1 ? [segments objectAtIndex:count - 1] : nil];
+    _attributes[@"formatterBehavior"] = @(behavior);
 }
 
 - (NSString *)negativeFormat
 {
-    NSString *format = [_attributes objectForKey:@"negativeFormat"];
-    if (format != nil)
-    {
-        return format;
-    }
-    // Without a negative pattern, negatives get the minus sign before the positive pattern.
-    NSString *positive = [self positiveFormat];
-    return positive != nil ? [@"-" stringByAppendingString:positive] : nil;
+    return _attributes[@"negativeFormat"];
 }
 
 - (void)setNegativeFormat:(NSString *)format
 {
-    [self _setAttribute:@"negativeFormat" toPattern:format];
+    _attributes[@"negativeFormat"] = format;
 }
 
 - (NSDictionary *)textAttributesForNegativeValues
 {
-    return [_attributes objectForKey:@"textAttributesForNegativeValues"];
+    return _attributes[@"textAttributesForNegativeValues"];
 }
 
 - (void)setTextAttributesForNegativeValues:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForNegativeValues"];
+    _attributes[@"textAttributesForNegativeValues"] = newAttributes;
 }
 
 - (NSString *)positiveFormat
 {
-    NSString *format = [_attributes objectForKey:@"positiveFormat"];
-    if (format != nil)
-    {
-        return format;
-    }
-    [self _regenerateFormatter];
-    if (_formatter == NULL)
-    {
-        return nil;
-    }
-    return [patternSegments((NSString *)CFNumberFormatterGetFormat(_formatter)) objectAtIndex:0];
+    return _attributes[@"positiveFormat"];
 }
 
 - (void)setPositiveFormat:(NSString *)format
 {
-    [self _setAttribute:@"positiveFormat" toPattern:format];
+    _attributes[@"positiveFormat"] = format;
 }
 
 - (NSDictionary *)textAttributesForPositiveValues
 {
-    return [_attributes objectForKey:@"textAttributesForPositiveValues"];
+    return _attributes[@"textAttributesForPositiveValues"];
 }
 
 - (void)setTextAttributesForPositiveValues:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForPositiveValues"];
+    _attributes[@"textAttributesForPositiveValues"] = newAttributes;
 }
 
 - (BOOL)allowsFloats
 {
-    return [[_attributes objectForKey:@"allowsFloats"] boolValue];
+    return [_attributes[@"allowsFloats"] boolValue];
 }
 
 - (void)setAllowsFloats:(BOOL)flag
 {
-    [_attributes setObject:[NSNumber numberWithBool:flag] forKeyedSubscript:@"allowsFloats"];
+    _attributes[@"allowsFloats"] = @(flag);
 }
 
 
@@ -542,9 +459,9 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 });
 
 #define SET_BOOL(prop, val) \
-[_attributes setObject:[NSNumber numberWithBool:val] forKeyedSubscript:(id)(prop)]; \
+_attributes[(id)(prop)] = @(val); \
 if (_formatter != NULL) { \
-    CFNumberFormatterSetProperty(_formatter, (prop), (CFTypeRef)[NSNumber numberWithBool:val]); \
+    CFNumberFormatterSetProperty(_formatter, (prop), (CFTypeRef)@(val)); \
 }
 
 #define GET_UNSIGNEDINTEGER(prop) ({ \
@@ -555,9 +472,9 @@ if (_formatter != NULL) { \
 })
 
 #define SET_UNSIGNEDINTEGER(prop, val) \
-[_attributes setObject:[NSNumber numberWithUnsignedInteger:val] forKeyedSubscript:(id)(prop)]; \
+_attributes[(id)(prop)] = @(val); \
 if (_formatter != NULL) { \
-    CFNumberFormatterSetProperty(_formatter, (prop), (CFTypeRef)[NSNumber numberWithUnsignedInteger:val]); \
+    CFNumberFormatterSetProperty(_formatter, (prop), (CFTypeRef)@(val)); \
 }
 
 #define GET_ID(prop) ({ \
@@ -568,7 +485,7 @@ if (_formatter != NULL) { \
 })
 
 #define SET_ID(prop, val) \
-[_attributes setObject:(val) forKeyedSubscript:(id)(prop)]; \
+_attributes[(id)(prop)] = (val); \
 if (_formatter != NULL) { \
     CFNumberFormatterSetProperty(_formatter, (prop), (CFTypeRef)val); \
 }
@@ -623,87 +540,44 @@ if (_formatter != NULL) { \
     SET_ID(kCFNumberFormatterGroupingSeparator, string);
 }
 
-- (NSString *)thousandSeparator
-{
-    return [self groupingSeparator];
-}
-
-- (void)setThousandSeparator:(NSString *)string
-{
-    [self setGroupingSeparator:string];
-}
-
-- (BOOL)hasThousandSeparators
-{
-    return [self usesGroupingSeparator];
-}
-
-- (void)setHasThousandSeparators:(BOOL)b
-{
-    [self setUsesGroupingSeparator:b];
-}
-
-// Formatting already follows the formatter's locale, as for a 10.4-style formatter, where the
-// flag does not change the output; it is only kept so it can be read back. Defaults to YES.
-- (BOOL)localizesFormat
-{
-    NSNumber *flag = [_attributes objectForKey:@"localizesFormat"];
-    return flag != nil ? [flag boolValue] : YES;
-}
-
-- (void)setLocalizesFormat:(BOOL)flag
-{
-    [_attributes setObject:[NSNumber numberWithBool:flag] forKeyedSubscript:@"localizesFormat"];
-}
-
-// Read back what was set: the formatter's own zero symbol may come from a zero pattern.
 - (NSString *)zeroSymbol
 {
-    return [_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol];
+    return GET_ID(kCFNumberFormatterZeroSymbol);
 }
 
-// Rebuilds the formatter so that clearing the symbol brings back a zero pattern.
 - (void)setZeroSymbol:(NSString *)string
 {
-    if (string != nil)
-    {
-        [_attributes setObject:[[string copy] autorelease] forKeyedSubscript:(id)kCFNumberFormatterZeroSymbol];
-    }
-    else
-    {
-        [_attributes removeObjectForKey:(id)kCFNumberFormatterZeroSymbol];
-    }
-    [self _clearFormatter];
+    SET_ID(kCFNumberFormatterZeroSymbol, string);
 }
 
 - (NSDictionary *)textAttributesForZero
 {
-    return [_attributes objectForKey:@"textAttributesForZero"];
+    return _attributes[@"textAttributesForZero"];
 }
 
 - (void)setTextAttributesForZero:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForZero"];
+    _attributes[@"textAttributesForZero"] = newAttributes;
 }
 
 - (NSString *)nilSymbol
 {
-    return [_attributes objectForKey:@"nilSymbol"];
+    return _attributes[@"nilSymbol"];
 }
 
 - (void)setNilSymbol:(NSString *)string
 {
-    [_attributes setObject:string forKeyedSubscript:@"nilSymbol"];
+    _attributes[@"nilSymbol"] = string;
 }
 
 - (NSDictionary *)textAttributesForNil
 {
-    return [_attributes objectForKey:@"textAttributesForNil"];
+    return _attributes[@"textAttributesForNil"];
 }
 
 - (void)setTextAttributesForNil:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForNil"];
+    _attributes[@"textAttributesForNil"] = newAttributes;
 }
 
 - (NSString *)notANumberSymbol
@@ -718,53 +592,53 @@ if (_formatter != NULL) { \
 
 - (NSDictionary *)textAttributesForNotANumber
 {
-    return [_attributes objectForKey:@"textAttributesForNotANumber"]; 
+    return _attributes[@"textAttributesForNotANumber"]; 
 }
 
 - (void)setTextAttributesForNotANumber:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForNotANumber"];
+    _attributes[@"textAttributesForNotANumber"] = newAttributes;
 }
 
 - (NSString *)positiveInfinitySymbol
 {
-    return [_attributes objectForKey:@"positiveInfinitySymbol"];
+    return _attributes[@"positiveInfinitySymbol"];
 }
 
 - (void)setPositiveInfinitySymbol:(NSString *)string
 {
-    [_attributes setObject:string forKeyedSubscript:@"positiveInfinitySymbol"];
+    _attributes[@"positiveInfinitySymbol"] = string;
 }
 
 - (NSDictionary *)textAttributesForPositiveInfinity
 {
-    return [_attributes objectForKey:@"textAttributesForPositiveInfinity"];
+    return _attributes[@"textAttributesForPositiveInfinity"];
 }
 
 - (void)setTextAttributesForPositiveInfinity:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForPositiveInfinity"];
+    _attributes[@"textAttributesForPositiveInfinity"] = newAttributes;
 }
 
 
 - (NSString *)negativeInfinitySymbol
 {
-    return [_attributes objectForKey:@"negativeInfinitySymbol"];
+    return _attributes[@"negativeInfinitySymbol"];
 }
 
 - (void)setNegativeInfinitySymbol:(NSString *)string
 {
-    [_attributes setObject:string forKeyedSubscript:@"negativeInfinitySymbol"];
+    _attributes[@"negativeInfinitySymbol"] = string;
 }
 
 - (NSDictionary *)textAttributesForNegativeInfinity
 {
-    return [_attributes objectForKey:@"textAttributesForNegativeInfinity"];
+    return _attributes[@"textAttributesForNegativeInfinity"];
 }
 
 - (void)setTextAttributesForNegativeInfinity:(NSDictionary *)newAttributes
 {
-    [_attributes setObject:newAttributes forKeyedSubscript:@"textAttributesForNegativeInfinity"];
+    _attributes[@"textAttributesForNegativeInfinity"] = newAttributes;
 }
 
 - (NSString *)positivePrefix
@@ -1070,7 +944,7 @@ if (_formatter != NULL) { \
         return;
     }
     // NOTE: _attributes stores both the creation/parameters AND properties, so a simple iterator wont work
-    _formatter = CFNumberFormatterCreate(kCFAllocatorDefault, (CFLocaleRef)[_attributes objectForKey:@"locale"] ?: (CFLocaleRef)[NSLocale currentLocale], [[_attributes objectForKey:@"style"] intValue]);
+    _formatter = CFNumberFormatterCreate(kCFAllocatorDefault, (CFLocaleRef)_attributes[@"locale"] ?: (CFLocaleRef)[NSLocale currentLocale], [_attributes[@"style"] intValue]);
 
     if (_formatter == nil)
     {
@@ -1078,178 +952,166 @@ if (_formatter != NULL) { \
         return;
     }
 
-    NSString *positive = [_attributes objectForKey:@"positiveFormat"];
-    NSString *negative = [_attributes objectForKey:@"negativeFormat"];
-    if (positive != nil || negative != nil)
+    if (_attributes[@"format"])
     {
-        positive = positive ?: [patternSegments((NSString *)CFNumberFormatterGetFormat(_formatter)) objectAtIndex:0];
-        NSString *pattern = negative != nil ? [NSString stringWithFormat:@"%@;%@", positive, negative] : positive;
-        CFNumberFormatterSetFormat(_formatter, (CFStringRef)pattern);
-    }
-    NSString *zero = [_attributes objectForKey:@"zeroFormat"];
-    if (zero != nil && [_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol] == nil)
-    {
-        NSString *symbol = literalPattern(zero);
-        if (symbol == nil)
+        NSString *format = _attributes[@"format"];
+        if ([self localizesFormat])
         {
-            CFNumberFormatterRef zeroFormatter = CFNumberFormatterCreate(kCFAllocatorDefault, CFNumberFormatterGetLocale(_formatter), kCFNumberFormatterNoStyle);
-            CFNumberFormatterSetFormat(zeroFormatter, (CFStringRef)zero);
-            symbol = [(NSString *)CFNumberFormatterCreateStringWithNumber(kCFAllocatorDefault, zeroFormatter, (CFNumberRef)[NSNumber numberWithInt:0]) autorelease];
-            CFRelease(zeroFormatter);
+            format = localizedFormatString(format);
         }
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterZeroSymbol, (CFStringRef)symbol);
+        CFNumberFormatterSetFormat(_formatter, (CFStringRef)format);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterCurrencyCode])
+    if (_attributes[(id)kCFNumberFormatterCurrencyCode])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyCode, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterCurrencyCode]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyCode, (CFTypeRef)_attributes[(id)kCFNumberFormatterCurrencyCode]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterDecimalSeparator])
+    if (_attributes[(id)kCFNumberFormatterDecimalSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterDecimalSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterDecimalSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterDecimalSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterDecimalSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterCurrencyDecimalSeparator])
+    if (_attributes[(id)kCFNumberFormatterCurrencyDecimalSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyDecimalSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterCurrencyDecimalSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyDecimalSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterCurrencyDecimalSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterAlwaysShowDecimalSeparator])
+    if (_attributes[(id)kCFNumberFormatterAlwaysShowDecimalSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterAlwaysShowDecimalSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterAlwaysShowDecimalSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterAlwaysShowDecimalSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterAlwaysShowDecimalSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterGroupingSeparator])
+    if (_attributes[(id)kCFNumberFormatterGroupingSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterGroupingSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterGroupingSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterGroupingSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterGroupingSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterUseGroupingSeparator])
+    if (_attributes[(id)kCFNumberFormatterUseGroupingSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterUseGroupingSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterUseGroupingSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterUseGroupingSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterUseGroupingSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPercentSymbol])
+    if (_attributes[(id)kCFNumberFormatterPercentSymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPercentSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPercentSymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPercentSymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterPercentSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol])
+    if (_attributes[(id)kCFNumberFormatterZeroSymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterZeroSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterZeroSymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterZeroSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterNaNSymbol])
+    if (_attributes[(id)kCFNumberFormatterNaNSymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNaNSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterNaNSymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNaNSymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterNaNSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterInfinitySymbol])
+    if (_attributes[(id)kCFNumberFormatterInfinitySymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterInfinitySymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterInfinitySymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterInfinitySymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterInfinitySymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMinusSign])
+    if (_attributes[(id)kCFNumberFormatterMinusSign])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinusSign, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMinusSign]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinusSign, (CFTypeRef)_attributes[(id)kCFNumberFormatterMinusSign]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPlusSign])
+    if (_attributes[(id)kCFNumberFormatterPlusSign])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPlusSign, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPlusSign]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPlusSign, (CFTypeRef)_attributes[(id)kCFNumberFormatterPlusSign]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterCurrencySymbol])
+    if (_attributes[(id)kCFNumberFormatterCurrencySymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencySymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterCurrencySymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencySymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterCurrencySymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterExponentSymbol])
+    if (_attributes[(id)kCFNumberFormatterExponentSymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterExponentSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterExponentSymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterExponentSymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterExponentSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMinIntegerDigits])
+    if (_attributes[(id)kCFNumberFormatterMinIntegerDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinIntegerDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMinIntegerDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinIntegerDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMinIntegerDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMaxIntegerDigits])
+    if (_attributes[(id)kCFNumberFormatterMaxIntegerDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxIntegerDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMaxIntegerDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxIntegerDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMaxIntegerDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMinFractionDigits])
+    if (_attributes[(id)kCFNumberFormatterMinFractionDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinFractionDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMinFractionDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinFractionDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMinFractionDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMaxFractionDigits])
+    if (_attributes[(id)kCFNumberFormatterMaxFractionDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxFractionDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMaxFractionDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxFractionDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMaxFractionDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterGroupingSize])
+    if (_attributes[(id)kCFNumberFormatterGroupingSize])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterGroupingSize, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterGroupingSize]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterGroupingSize, (CFTypeRef)_attributes[(id)kCFNumberFormatterGroupingSize]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterSecondaryGroupingSize])
+    if (_attributes[(id)kCFNumberFormatterSecondaryGroupingSize])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterSecondaryGroupingSize, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterSecondaryGroupingSize]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterSecondaryGroupingSize, (CFTypeRef)_attributes[(id)kCFNumberFormatterSecondaryGroupingSize]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterRoundingMode])
+    if (_attributes[(id)kCFNumberFormatterRoundingMode])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterRoundingMode, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterRoundingMode]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterRoundingMode, (CFTypeRef)_attributes[(id)kCFNumberFormatterRoundingMode]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterRoundingIncrement])
+    if (_attributes[(id)kCFNumberFormatterRoundingIncrement])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterRoundingIncrement, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterRoundingIncrement]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterRoundingIncrement, (CFTypeRef)_attributes[(id)kCFNumberFormatterRoundingIncrement]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterFormatWidth])
+    if (_attributes[(id)kCFNumberFormatterFormatWidth])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterFormatWidth, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterFormatWidth]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterFormatWidth, (CFTypeRef)_attributes[(id)kCFNumberFormatterFormatWidth]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPaddingPosition])
+    if (_attributes[(id)kCFNumberFormatterPaddingPosition])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPaddingPosition, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPaddingPosition]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPaddingPosition, (CFTypeRef)_attributes[(id)kCFNumberFormatterPaddingPosition]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPaddingCharacter])
+    if (_attributes[(id)kCFNumberFormatterPaddingCharacter])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPaddingCharacter, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPaddingCharacter]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPaddingCharacter, (CFTypeRef)_attributes[(id)kCFNumberFormatterPaddingCharacter]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterDefaultFormat])
+    if (_attributes[(id)kCFNumberFormatterDefaultFormat])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterDefaultFormat, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterDefaultFormat]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterDefaultFormat, (CFTypeRef)_attributes[(id)kCFNumberFormatterDefaultFormat]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMultiplier])
+    if (_attributes[(id)kCFNumberFormatterMultiplier])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMultiplier, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMultiplier]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMultiplier, (CFTypeRef)_attributes[(id)kCFNumberFormatterMultiplier]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPositivePrefix])
+    if (_attributes[(id)kCFNumberFormatterPositivePrefix])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPositivePrefix, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPositivePrefix]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPositivePrefix, (CFTypeRef)_attributes[(id)kCFNumberFormatterPositivePrefix]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPositiveSuffix])
+    if (_attributes[(id)kCFNumberFormatterPositiveSuffix])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPositiveSuffix, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPositiveSuffix]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPositiveSuffix, (CFTypeRef)_attributes[(id)kCFNumberFormatterPositiveSuffix]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterNegativePrefix])
+    if (_attributes[(id)kCFNumberFormatterNegativePrefix])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNegativePrefix, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterNegativePrefix]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNegativePrefix, (CFTypeRef)_attributes[(id)kCFNumberFormatterNegativePrefix]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterNegativeSuffix])
+    if (_attributes[(id)kCFNumberFormatterNegativeSuffix])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNegativeSuffix, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterNegativeSuffix]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterNegativeSuffix, (CFTypeRef)_attributes[(id)kCFNumberFormatterNegativeSuffix]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterPerMillSymbol])
+    if (_attributes[(id)kCFNumberFormatterPerMillSymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPerMillSymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterPerMillSymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterPerMillSymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterPerMillSymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterInternationalCurrencySymbol])
+    if (_attributes[(id)kCFNumberFormatterInternationalCurrencySymbol])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterInternationalCurrencySymbol, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterInternationalCurrencySymbol]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterInternationalCurrencySymbol, (CFTypeRef)_attributes[(id)kCFNumberFormatterInternationalCurrencySymbol]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterCurrencyGroupingSeparator])
+    if (_attributes[(id)kCFNumberFormatterCurrencyGroupingSeparator])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyGroupingSeparator, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterCurrencyGroupingSeparator]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterCurrencyGroupingSeparator, (CFTypeRef)_attributes[(id)kCFNumberFormatterCurrencyGroupingSeparator]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterIsLenient])
+    if (_attributes[(id)kCFNumberFormatterIsLenient])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterIsLenient, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterIsLenient]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterIsLenient, (CFTypeRef)_attributes[(id)kCFNumberFormatterIsLenient]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterUseSignificantDigits])
+    if (_attributes[(id)kCFNumberFormatterUseSignificantDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterUseSignificantDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterUseSignificantDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterUseSignificantDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterUseSignificantDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMinSignificantDigits])
+    if (_attributes[(id)kCFNumberFormatterMinSignificantDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinSignificantDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMinSignificantDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMinSignificantDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMinSignificantDigits]);
     }
-    if ([_attributes objectForKey:(id)kCFNumberFormatterMaxSignificantDigits])
+    if (_attributes[(id)kCFNumberFormatterMaxSignificantDigits])
     {
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxSignificantDigits, (CFTypeRef)[_attributes objectForKey:(id)kCFNumberFormatterMaxSignificantDigits]);
+        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterMaxSignificantDigits, (CFTypeRef)_attributes[(id)kCFNumberFormatterMaxSignificantDigits]);
     }
 }
 

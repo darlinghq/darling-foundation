@@ -1,4 +1,3 @@
-#if __BLOCKS__ /* whole file: expressionForBlock: is post-10.5 and the class is built on a Block */
 //
 //  NSBlockExpression.m
 //  Foundation
@@ -12,7 +11,6 @@
 
 @implementation NSBlockExpression
 
-#if __BLOCKS__
 - (id)initWithType:(NSExpressionType)type block:(id (^)(id, NSArray *, NSMutableDictionary *))block arguments:(NSArray *)arguments
 {
     self = [super initWithExpressionType:type];
@@ -23,7 +21,6 @@
     }
     return self;
 }
-#endif /* __BLOCKS__ */
 
 - (void)dealloc
 {
@@ -72,12 +69,10 @@
     return _arguments;
 }
 
-#if __BLOCKS__
 - (id (^)(id, NSArray *, NSMutableDictionary *))expressionBlock
 {
     return _block;
 }
-#endif /* __BLOCKS__ */
 
 - (void)acceptVisitor:(id)visitor flags:(NSPredicateVisitorFlags)flags
 {
@@ -125,4 +120,3 @@
 }
 
 @end
-#endif /* __BLOCKS__ */

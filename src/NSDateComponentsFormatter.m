@@ -1,4 +1,3 @@
-#if !defined(__ppc__) /* WHOLE-FILE: NSDateComponentsFormatter is Mac OS X 10.10 and later */
 /*
  This file is part of Darling.
 
@@ -19,278 +18,68 @@
 */
 
 #import <Foundation/NSDateComponentsFormatter.h>
-#include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSException.h>
-#import <Foundation/NSLocale.h>
+#import <Foundation/NSNumber.h>
+#import <Foundation/NSNumberFormatter.h>
 #import <Foundation/NSString.h>
-#if !DARLING_NO_LIBDISPATCH
-#include <dispatch/dispatch.h>
-#endif
-#include <limits.h>
-#include <math.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unicode/uameasureformat.h>
-#include <unicode/udata.h>
-#include <unicode/uloc.h>
-#include <unicode/ulistformatter.h>
-#include <unicode/unum.h>
-#include <unicode/ures.h>
 
-// Darling's NSDateComponents marks unset fields with INT_MAX; Apple's use NSUndefinedDateComponent.
-static BOOL NSDCFIsUnset(NSInteger value)
-{
-    return value == INT_MAX || value == NSUndefinedDateComponent;
-}
+#define DCF_UNIT_MASK (NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekOfMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond)
 
-enum {
-    NSDCFYear, NSDCFMonth, NSDCFWeek, NSDCFDay, NSDCFHour, NSDCFMinute, NSDCFSecond, NSDCFUnitCount
-};
+enum { DCFUnitCount = 7 };
 
-static const NSCalendarUnit NSDCFCalendarUnits[NSDCFUnitCount] = {
+static const NSCalendarUnit DCFUnits[DCFUnitCount] = {
     NSCalendarUnitYear, NSCalendarUnitMonth, NSCalendarUnitWeekOfMonth, NSCalendarUnitDay,
-    NSCalendarUnitHour, NSCalendarUnitMinute, NSCalendarUnitSecond,
+    NSCalendarUnitHour, NSCalendarUnitMinute, NSCalendarUnitSecond
 };
 
-static const UAMeasureUnit NSDCFMeasureUnits[NSDCFUnitCount] = {
-    UAMEASUNIT_DURATION_YEAR, UAMEASUNIT_DURATION_MONTH, UAMEASUNIT_DURATION_WEEK, UAMEASUNIT_DURATION_DAY,
-    UAMEASUNIT_DURATION_HOUR, UAMEASUNIT_DURATION_MINUTE, UAMEASUNIT_DURATION_SECOND,
+// Approximate length of each unit in seconds, used only for fractional values.
+static const double DCFUnitSeconds[DCFUnitCount] = {
+    31557600.0, 2629800.0, 604800.0, 86400.0, 3600.0, 60.0, 1.0
 };
 
-static const NSCalendarUnit NSDCFSupportedUnits = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitWeekOfMonth |
-    NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute | NSCalendarUnitSecond;
+// The factor to convert one of a unit into the next smaller one, or 0 when not exact.
+static const NSInteger DCFUnitFactor[DCFUnitCount] = { 0, 0, 7, 24, 60, 60, 0 };
 
-static NSInteger NSDCFComponentValue(NSDateComponents *components, int index)
+static BOOL DCFIsUndefined(NSInteger value)
 {
-    switch (index)
-    {
-        case NSDCFYear: return [components year];
-        case NSDCFMonth: return [components month];
-        case NSDCFWeek: return [components weekOfMonth];
-        case NSDCFDay: return [components day];
-        case NSDCFHour: return [components hour];
-        case NSDCFMinute: return [components minute];
-        default: return [components second];
-    }
+    return value == NSIntegerMax || value == INT32_MAX || value == NSIntegerMin;
 }
 
-#if __BLOCKS__
-static void NSDCFSetComponentValue(NSDateComponents *components, int index, NSInteger value)
+static NSInteger DCFComponentValue(NSDateComponents *c, NSCalendarUnit unit)
 {
-    switch (index)
+    switch (unit)
     {
-        case NSDCFYear: [components setYear:value]; break;
-        case NSDCFMonth: [components setMonth:value]; break;
-        case NSDCFWeek: [components setWeekOfMonth:value]; break;
-        case NSDCFDay: [components setDay:value]; break;
-        case NSDCFHour: [components setHour:value]; break;
-        case NSDCFMinute: [components setMinute:value]; break;
-        default: [components setSecond:value]; break;
+        case NSCalendarUnitYear: return [c year];
+        case NSCalendarUnitMonth: return [c month];
+        case NSCalendarUnitWeekOfMonth: return [c weekOfMonth];
+        case NSCalendarUnitDay: return [c day];
+        case NSCalendarUnitHour: return [c hour];
+        case NSCalendarUnitMinute: return [c minute];
+        case NSCalendarUnitSecond: return [c second];
+        default: return NSIntegerMax;
     }
-}
-
-typedef int32_t (^NSDCFICUWriter)(UChar *buffer, int32_t capacity, UErrorCode *status);
-
-static NSString *NSDCFStringFromICU(NSDCFICUWriter write)
-{
-    UChar stackBuffer[128];
-    UErrorCode status = U_ZERO_ERROR;
-    int32_t length = write(stackBuffer, sizeof(stackBuffer) / sizeof(stackBuffer[0]), &status);
-    if (status != U_BUFFER_OVERFLOW_ERROR)
-    {
-        return U_SUCCESS(status) ? [NSString stringWithCharacters:stackBuffer length:length] : nil;
-    }
-    UChar *heapBuffer = malloc(sizeof(UChar) * (length + 1));
-    if (heapBuffer == NULL)
-    {
-        return nil;
-    }
-    status = U_ZERO_ERROR;
-    length = write(heapBuffer, length + 1, &status);
-    NSString *result = U_SUCCESS(status) ? [NSString stringWithCharacters:heapBuffer length:length] : nil;
-    free(heapBuffer);
-    return result;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__
-static NSString *NSDCFJoinUnits(NSArray *parts, const char *locale, UListFormatterWidth width)
-{
-    if ([parts count] == 1)
-    {
-        return [parts objectAtIndex:0];
-    }
-    UErrorCode status = U_ZERO_ERROR;
-    UListFormatter *list = ulistfmt_openForType(locale, ULISTFMT_TYPE_UNITS, width, &status);
-    if (U_FAILURE(status))
-    {
-        return nil;
-    }
-    int32_t count = (int32_t)[parts count];
-    NSString *joined = [parts componentsJoinedByString:@""];
-    UChar *characters = malloc(sizeof(UChar) * ([joined length] + 1));
-    const UChar **strings = malloc(sizeof(UChar *) * count);
-    int32_t *lengths = malloc(sizeof(int32_t) * count);
-    NSString *result = nil;
-    if (characters != NULL && strings != NULL && lengths != NULL)
-    {
-        [joined getCharacters:characters range:NSMakeRange(0, [joined length])];
-        int32_t offset = 0;
-        for (int32_t i = 0; i < count; i++)
-        {
-            strings[i] = characters + offset;
-            lengths[i] = (int32_t)[[parts objectAtIndex:i] length];
-            offset += lengths[i];
-        }
-        result = NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-            return ulistfmt_format(list, strings, lengths, count, buffer, capacity, error);
-        });
-    }
-    free(characters);
-    free(strings);
-    free(lengths);
-    ulistfmt_close(list);
-    return result;
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__
-static NSString *NSDCFFormatMeasure(UAMeasureFormat *format, double value, int index)
-{
-    return NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-        return uameasfmt_format(format, value, NSDCFMeasureUnits[index], buffer, capacity, error);
-    });
-}
-#endif /* __BLOCKS__ */
-
-// The CLDR "durationUnits" pattern (e.g. "h:mm:ss") for hours-minutes, minutes-seconds or all three,
-// looked up in the locale and then its parents, as a table can lack some of the three keys.
-static NSString *NSDCFPositionalPattern(const char *locale, const char *key)
-{
-    char current[ULOC_FULLNAME_CAPACITY];
-    strlcpy(current, locale, sizeof(current));
-    for (;;)
-    {
-        UErrorCode status = U_ZERO_ERROR;
-        UResourceBundle *units = ures_open(U_ICUDATA_NAME U_TREE_SEPARATOR_STRING "unit", current, &status);
-        UResourceBundle *durations = ures_getByKey(units, "durationUnits", NULL, &status);
-        int32_t length = 0;
-        const UChar *pattern = ures_getStringByKey(durations, key, &length, &status);
-        NSString *result = U_SUCCESS(status) ? [NSString stringWithCharacters:pattern length:length] : nil;
-        ures_close(durations);
-        ures_close(units);
-        if (result != nil || current[0] == '\0')
-        {
-            return result;
-        }
-        char parent[ULOC_FULLNAME_CAPACITY];
-        status = U_ZERO_ERROR;
-        uloc_getParent(current, parent, sizeof(parent), &status);
-        if (U_FAILURE(status))
-        {
-            return nil;
-        }
-        strlcpy(current, parent, sizeof(current));
-    }
-}
-
-#if __BLOCKS__
-static NSString *NSDCFFormatNumber(UNumberFormat *format, double value, int32_t minimumDigits)
-{
-    unum_setAttribute(format, UNUM_MIN_INTEGER_DIGITS, minimumDigits);
-    return NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-        return unum_formatDouble(format, value, buffer, capacity, NULL, error);
-    });
-}
-#endif /* __BLOCKS__ */
-
-// Fills the pattern the way ICU's MeasureFormat does for its numeric width; padAll gives every field
-// two digits instead of the pattern's own (doubled letters).
-static NSString *NSDCFFormatPositional(const char *locale, const double *values, BOOL hasHour, BOOL hasSecond,
-                                       BOOL padAll)
-{
-    const char *key = hasHour && !hasSecond ? "hm" : (!hasHour ? "ms" : "hms");
-    NSString *pattern = NSDCFPositionalPattern(locale, key);
-    if (pattern == nil)
-    {
-        return nil;
-    }
-    UErrorCode status = U_ZERO_ERROR;
-    UNumberFormat *number = unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &status);
-    if (U_FAILURE(status))
-    {
-        return nil;
-    }
-    unum_setAttribute(number, UNUM_GROUPING_USED, 0);
-
-    NSMutableString *result = [NSMutableString string];
-    NSUInteger length = [pattern length];
-    BOOL quoted = NO;
-    for (NSUInteger i = 0; i < length; i++)
-    {
-        unichar c = [pattern characterAtIndex:i];
-        if (c == '\'')
-        {
-            if (i + 1 < length && [pattern characterAtIndex:i + 1] == '\'')
-            {
-                [result appendString:@"'"];
-                i++;
-            }
-            else
-            {
-                quoted = !quoted;
-            }
-            continue;
-        }
-        double value;
-        if (!quoted && (c == 'h' || c == 'H'))
-        {
-            value = values[NSDCFHour];
-        }
-        else if (!quoted && c == 'm')
-        {
-            value = values[NSDCFMinute];
-        }
-        else if (!quoted && c == 's')
-        {
-            value = values[NSDCFSecond];
-        }
-        else
-        {
-            [result appendFormat:@"%C", c];
-            continue;
-        }
-        int32_t run = 1;
-        while (i + 1 < length && [pattern characterAtIndex:i + 1] == c)
-        {
-            run++;
-            i++;
-        }
-        int32_t digits = padAll ? 2 : run;
-        NSString *field = NSDCFFormatNumber(number, value, digits);
-        if (field == nil)
-        {
-            result = nil;
-            break;
-        }
-        [result appendString:field];
-    }
-    unum_close(number);
-    return result;
 }
 
 @implementation NSDateComponentsFormatter
 
-- (instancetype)init
++ (NSString *)localizedStringFromDateComponents:(NSDateComponents *)components unitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle
+{
+    NSDateComponentsFormatter *formatter = [[NSDateComponentsFormatter alloc] init];
+    [formatter setUnitsStyle:unitsStyle];
+    NSString *result = [formatter stringFromDateComponents:components];
+    [formatter release];
+    return result;
+}
+
+- (id)init
 {
     self = [super init];
     if (self != nil)
     {
+        _calendar = [[NSCalendar autoupdatingCurrentCalendar] retain];
         _unitsStyle = NSDateComponentsFormatterUnitsStylePositional;
         _zeroFormattingBehavior = NSDateComponentsFormatterZeroFormattingBehaviorDefault;
-        _calendar = [[NSCalendar autoupdatingCurrentCalendar] retain];
-        _formattingContext = NSFormattingContextUnknown;
     }
     return self;
 }
@@ -304,29 +93,87 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSDateComponentsFormatter *copy = [[[self class] allocWithZone:zone] init];
-    [copy->_calendar release];
-    copy->_calendar = [_calendar copy];
-    copy->_referenceDate = [_referenceDate copy];
-    copy->_unitsStyle = _unitsStyle;
+    NSDateComponentsFormatter *copy = [[NSDateComponentsFormatter allocWithZone:zone] init];
+    [copy setCalendar:_calendar];
+    [copy setReferenceDate:_referenceDate];
     copy->_allowedUnits = _allowedUnits;
+    copy->_unitsStyle = _unitsStyle;
     copy->_zeroFormattingBehavior = _zeroFormattingBehavior;
-    copy->_allowsFractionalUnits = _allowsFractionalUnits;
     copy->_maximumUnitCount = _maximumUnitCount;
+    copy->_allowsFractionalUnits = _allowsFractionalUnits;
     copy->_collapsesLargestUnit = _collapsesLargestUnit;
     copy->_includesApproximationPhrase = _includesApproximationPhrase;
     copy->_includesTimeRemainingPhrase = _includesTimeRemainingPhrase;
-    copy->_formattingContext = _formattingContext;
     return copy;
 }
 
-+ (NSString *)localizedStringFromDateComponents:(NSDateComponents *)components unitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle
+#pragma mark - Properties
+
+- (NSDateComponentsFormatterUnitsStyle)unitsStyle { return _unitsStyle; }
+- (void)setUnitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle { _unitsStyle = unitsStyle; }
+
+- (NSCalendarUnit)allowedUnits { return _allowedUnits; }
+- (void)setAllowedUnits:(NSCalendarUnit)allowedUnits
 {
-    NSDateComponentsFormatter *formatter = [[self alloc] init];
-    [formatter setUnitsStyle:unitsStyle];
-    NSString *result = [formatter stringFromDateComponents:components];
-    [formatter release];
-    return result;
+    if (allowedUnits & ~(NSCalendarUnit)DCF_UNIT_MASK)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"NSDateComponentsFormatter only supports year, month, week of month, day, hour, minute and second units"];
+    }
+    _allowedUnits = allowedUnits;
+}
+
+- (NSDateComponentsFormatterZeroFormattingBehavior)zeroFormattingBehavior { return _zeroFormattingBehavior; }
+- (void)setZeroFormattingBehavior:(NSDateComponentsFormatterZeroFormattingBehavior)zeroFormattingBehavior { _zeroFormattingBehavior = zeroFormattingBehavior; }
+
+- (NSCalendar *)calendar { return _calendar; }
+- (void)setCalendar:(NSCalendar *)calendar
+{
+    if (calendar != _calendar)
+    {
+        [_calendar release];
+        _calendar = [calendar copy];
+    }
+}
+
+- (NSDate *)referenceDate { return _referenceDate; }
+- (void)setReferenceDate:(NSDate *)referenceDate
+{
+    if (referenceDate != _referenceDate)
+    {
+        [_referenceDate release];
+        _referenceDate = [referenceDate copy];
+    }
+}
+
+- (BOOL)allowsFractionalUnits { return _allowsFractionalUnits; }
+- (void)setAllowsFractionalUnits:(BOOL)allowsFractionalUnits { _allowsFractionalUnits = allowsFractionalUnits; }
+
+- (NSInteger)maximumUnitCount { return _maximumUnitCount; }
+- (void)setMaximumUnitCount:(NSInteger)maximumUnitCount { _maximumUnitCount = maximumUnitCount; }
+
+- (BOOL)collapsesLargestUnit { return _collapsesLargestUnit; }
+- (void)setCollapsesLargestUnit:(BOOL)collapsesLargestUnit { _collapsesLargestUnit = collapsesLargestUnit; }
+
+- (BOOL)includesApproximationPhrase { return _includesApproximationPhrase; }
+- (void)setIncludesApproximationPhrase:(BOOL)includesApproximationPhrase { _includesApproximationPhrase = includesApproximationPhrase; }
+
+- (BOOL)includesTimeRemainingPhrase { return _includesTimeRemainingPhrase; }
+- (void)setIncludesTimeRemainingPhrase:(BOOL)includesTimeRemainingPhrase { _includesTimeRemainingPhrase = includesTimeRemainingPhrase; }
+
+#pragma mark - Formatting entry points
+
+- (NSCalendar *)_effectiveCalendar
+{
+    if (_calendar != nil)
+    {
+        return _calendar;
+    }
+    return [[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian] autorelease];
+}
+
+- (NSDate *)_effectiveReferenceDate
+{
+    return _referenceDate != nil ? _referenceDate : [NSDate dateWithTimeIntervalSinceReferenceDate:0];
 }
 
 - (NSString *)stringForObjectValue:(id)obj
@@ -335,123 +182,77 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     {
         return [self stringFromDateComponents:obj];
     }
+    if ([obj isKindOfClass:[NSNumber class]])
+    {
+        return [self stringFromTimeInterval:[obj doubleValue]];
+    }
     return nil;
 }
 
 - (NSString *)stringFromDateComponents:(NSDateComponents *)components
 {
-    NSCalendarUnit units = _allowedUnits;
-    NSDateComponents *duration = [[[NSDateComponents alloc] init] autorelease];
-    for (int i = 0; i < NSDCFUnitCount; i++)
-    {
-        NSInteger value = NSDCFComponentValue(components, i);
-        if (!NSDCFIsUnset(value))
-        {
-            NSDCFSetComponentValue(duration, i, value);
-            if (_allowedUnits == 0)
-            {
-                units |= NSDCFCalendarUnits[i];
-            }
-        }
-    }
-    if (units == 0)
+    if (components == nil)
     {
         return nil;
     }
-    NSCalendar *calendar = [components calendar] ?: [self _formattingCalendar];
-    NSDate *start = _referenceDate ?: [NSDate date];
-    NSDate *end = [calendar dateByAddingComponents:duration toDate:start options:0];
+    NSCalendarUnit allowed = _allowedUnits;
+    if (allowed == 0)
+    {
+        for (int i = 0; i < DCFUnitCount; i++)
+        {
+            if (!DCFIsUndefined(DCFComponentValue(components, DCFUnits[i])))
+            {
+                allowed |= DCFUnits[i];
+            }
+        }
+    }
+
+    // Express the quantity in exactly the allowed units, counting from the reference date.
+    NSCalendar *calendar = [self _effectiveCalendar];
+    NSDate *start = [self _effectiveReferenceDate];
+    NSDateComponents *quantity = [[components copy] autorelease];
+    [quantity setCalendar:nil];
+    NSDate *end = [calendar dateByAddingComponents:quantity toDate:start options:0];
     if (end == nil)
     {
         return nil;
     }
-    return [self _stringFromDate:start toDate:end units:units calendar:calendar];
+    return [self _formatFromDate:start toDate:end allowedUnits:allowed];
 }
 
 - (NSString *)stringFromDate:(NSDate *)startDate toDate:(NSDate *)endDate
 {
-    return [self _stringFromDate:startDate toDate:endDate units:[self _intervalUnits] calendar:[self _formattingCalendar]];
+    if (startDate == nil || endDate == nil)
+    {
+        return nil;
+    }
+    NSCalendarUnit allowed = _allowedUnits != 0 ? _allowedUnits : (NSCalendarUnit)DCF_UNIT_MASK;
+    return [self _formatFromDate:startDate toDate:endDate allowedUnits:allowed];
 }
 
 - (NSString *)stringFromTimeInterval:(NSTimeInterval)ti
 {
-    if (!isfinite(ti))
-    {
-        return nil;
-    }
-    NSDate *start = _referenceDate ?: [NSDate date];
-    return [self stringFromDate:start toDate:[start dateByAddingTimeInterval:ti]];
+    NSDate *start = [self _effectiveReferenceDate];
+    NSDate *end = [start dateByAddingTimeInterval:ti];
+    return [self stringFromDate:start toDate:end];
 }
 
 - (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string errorDescription:(out NSString **)error
 {
+    // Parsing is not supported by NSDateComponentsFormatter.
+    if (error != NULL)
+    {
+        *error = @"Parsing date components is not supported.";
+    }
     return NO;
 }
 
-- (NSCalendarUnit)allowedUnits
-{
-    return _allowedUnits;
-}
+#pragma mark - Formatting
 
-- (void)setAllowedUnits:(NSCalendarUnit)allowedUnits
+- (NSString *)_formatFromDate:(NSDate *)start toDate:(NSDate *)end allowedUnits:(NSCalendarUnit)allowed
 {
-    if ((allowedUnits & ~NSDCFSupportedUnits) != 0)
-    {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"NSDateComponentsFormatter: allowed units must be years, months, weeks (NSCalendarUnitWeekOfMonth), days, hours, minutes or seconds"];
-    }
-    _allowedUnits = allowedUnits;
-}
-
-- (NSCalendarUnit)_intervalUnits
-{
-    return _allowedUnits != 0 ? _allowedUnits : NSDCFSupportedUnits;
-}
-
-// A nil calendar means the Gregorian calendar with the en_US_POSIX locale.
-- (NSCalendar *)_formattingCalendar
-{
-    if (_calendar != nil)
-    {
-        return _calendar;
-    }
-    // The CF identifier: Darling's NSCalendarIdentifierGregorian does not match it yet (darling#979).
-    NSCalendar *calendar = [[[NSCalendar alloc] initWithCalendarIdentifier:(NSString *)kCFGregorianCalendar] autorelease];
-    [calendar setLocale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]];
-    return calendar;
-}
-
-- (BOOL)_readComponentsFrom:(NSDate *)start to:(NSDate *)end units:(NSCalendarUnit)units calendar:(NSCalendar *)calendar
-                       into:(double *)values
-{
-    NSDateComponents *difference = [calendar components:units fromDate:start toDate:end options:0];
-    if (difference == nil)
-    {
-        return NO;
-    }
-    for (int i = 0; i < NSDCFUnitCount; i++)
-    {
-        values[i] = (units & NSDCFCalendarUnits[i]) != 0 ? NSDCFComponentValue(difference, i) : 0;
-    }
-    return YES;
-}
-
-- (NSString *)_stringFromDate:(NSDate *)start toDate:(NSDate *)end units:(NSCalendarUnit)units calendar:(NSCalendar *)calendar
-{
-    if (_includesApproximationPhrase || _includesTimeRemainingPhrase)
-    {
-        // Darling's ICU (CLDR 36) has no localized "About ..." or "... remaining" phrases.
-        static __CFOnceToken once;
-        CF_ONCE_BEGIN(once)
-            NSLog(@"NSDateComponentsFormatter: includesApproximationPhrase and includesTimeRemainingPhrase are not implemented");
-        CF_ONCE_END(once);
-        return nil;
-    }
-    if (start == nil || end == nil)
-    {
-        return nil;
-    }
-    BOOL negative = [end compare:start] == NSOrderedAscending;
+    NSCalendar *calendar = [self _effectiveCalendar];
+    BOOL negative = [end timeIntervalSinceDate:start] < 0;
     if (negative)
     {
         NSDate *swap = start;
@@ -459,296 +260,290 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         end = swap;
     }
 
-    BOOL allowed[NSDCFUnitCount];
-    int smallest = -1;
-    for (int i = 0; i < NSDCFUnitCount; i++)
+    allowed &= DCF_UNIT_MASK;
+    NSDateComponents *diff = [calendar components:allowed fromDate:start toDate:end options:0];
+
+    // Collect the allowed units, largest first.
+    double values[DCFUnitCount];
+    int units[DCFUnitCount];
+    int count = 0;
+    for (int i = 0; i < DCFUnitCount; i++)
     {
-        allowed[i] = (units & NSDCFCalendarUnits[i]) != 0;
-        if (allowed[i])
+        if (allowed & DCFUnits[i])
         {
-            smallest = i;
+            NSInteger v = DCFComponentValue(diff, DCFUnits[i]);
+            units[count] = i;
+            values[count] = DCFIsUndefined(v) ? 0 : (double)v;
+            count++;
         }
     }
-
-    double values[NSDCFUnitCount];
-    if (![self _readComponentsFrom:start to:end units:units calendar:calendar into:values])
+    if (count == 0)
     {
         return nil;
-    }
-
-    int first = -1;
-    for (int i = 0; i < NSDCFUnitCount && first < 0; i++)
-    {
-        if (values[i] != 0)
-        {
-            first = i;
-        }
-    }
-
-    // "1m 3s" becomes "63s": a largest unit of exactly one is re-expressed in the next allowed unit.
-    if (_collapsesLargestUnit && first >= 0 && first < smallest && values[first] == 1)
-    {
-        units &= ~NSDCFCalendarUnits[first];
-        allowed[first] = NO;
-        if (![self _readComponentsFrom:start to:end units:units calendar:calendar into:values])
-        {
-            return nil;
-        }
-        first = -1;
-        for (int i = 0; i < NSDCFUnitCount && first < 0; i++)
-        {
-            if (values[i] != 0)
-            {
-                first = i;
-            }
-        }
-    }
-
-    int lastKept = smallest;
-    if (_maximumUnitCount > 0 && first >= 0)
-    {
-        NSInteger slots = 0;
-        for (int i = first; i < NSDCFUnitCount; i++)
-        {
-            if (!allowed[i])
-            {
-                continue;
-            }
-            if (++slots > _maximumUnitCount)
-            {
-                values[i] = 0;
-            }
-            else
-            {
-                lastKept = i;
-            }
-        }
     }
 
     if (_allowsFractionalUnits)
     {
         NSDateComponents *whole = [[[NSDateComponents alloc] init] autorelease];
-        for (int i = 0; i < NSDCFUnitCount; i++)
+        for (int j = 0; j < count; j++)
         {
-            NSDCFSetComponentValue(whole, i, (NSInteger)values[i]);
-        }
-        NSDate *reached = [calendar dateByAddingComponents:whole toDate:start options:0];
-        NSDateComponents *one = [[[NSDateComponents alloc] init] autorelease];
-        NSDCFSetComponentValue(one, lastKept, 1);
-        NSDate *next = reached != nil ? [calendar dateByAddingComponents:one toDate:reached options:0] : nil;
-        if (next == nil)
-        {
-            return nil;
-        }
-        NSTimeInterval remainder = [end timeIntervalSinceDate:reached];
-        NSTimeInterval unitLength = [next timeIntervalSinceDate:reached];
-        if (remainder > 0 && unitLength > 0)
-        {
-            values[lastKept] += remainder / unitLength;
-        }
-    }
-
-    BOOL positional = _unitsStyle == NSDateComponentsFormatterUnitsStylePositional;
-    NSDateComponentsFormatterZeroFormattingBehavior zeros = _zeroFormattingBehavior;
-    if ((zeros & NSDateComponentsFormatterZeroFormattingBehaviorDefault) != 0)
-    {
-        zeros |= positional ? NSDateComponentsFormatterZeroFormattingBehaviorDropLeading
-                            : NSDateComponentsFormatterZeroFormattingBehaviorDropAll;
-    }
-
-    int firstNonZero = -1, lastNonZero = -1;
-    for (int i = 0; i < NSDCFUnitCount; i++)
-    {
-        if (allowed[i] && values[i] != 0)
-        {
-            if (firstNonZero < 0)
+            switch (DCFUnits[units[j]])
             {
-                firstNonZero = i;
+                case NSCalendarUnitYear: [whole setYear:(NSInteger)values[j]]; break;
+                case NSCalendarUnitMonth: [whole setMonth:(NSInteger)values[j]]; break;
+                case NSCalendarUnitWeekOfMonth: [whole setWeekOfMonth:(NSInteger)values[j]]; break;
+                case NSCalendarUnitDay: [whole setDay:(NSInteger)values[j]]; break;
+                case NSCalendarUnitHour: [whole setHour:(NSInteger)values[j]]; break;
+                case NSCalendarUnitMinute: [whole setMinute:(NSInteger)values[j]]; break;
+                case NSCalendarUnitSecond: [whole setSecond:(NSInteger)values[j]]; break;
+                default: break;
             }
-            lastNonZero = i;
+        }
+        NSDate *covered = [calendar dateByAddingComponents:whole toDate:start options:0];
+        NSTimeInterval leftover = covered != nil ? [end timeIntervalSinceDate:covered] : 0;
+        if (leftover > 0)
+        {
+            values[count - 1] += leftover / DCFUnitSeconds[units[count - 1]];
         }
     }
 
-    BOOL shown[NSDCFUnitCount];
-    int shownCount = 0;
-    for (int i = 0; i < NSDCFUnitCount; i++)
+    // Drop the units beyond the maximum count, starting from the first non-zero one.
+    if (_maximumUnitCount > 0)
     {
-        if (!allowed[i])
+        int first = 0;
+        while (first < count - 1 && values[first] == 0)
         {
-            shown[i] = NO;
-            continue;
+            first++;
         }
-        if (values[i] != 0)
+        for (int j = first + (int)_maximumUnitCount; j < count; j++)
         {
-            shown[i] = YES;
+            values[j] = 0;
         }
-        else if (firstNonZero < 0 || i < firstNonZero)
+        if (first + _maximumUnitCount < count)
         {
-            shown[i] = (zeros & NSDateComponentsFormatterZeroFormattingBehaviorDropLeading) == 0;
+            count = first + (int)_maximumUnitCount;
         }
-        else if (i > lastNonZero)
+    }
+
+    // Express a largest unit of one as a quantity of the next smaller unit, e.g. "1m 3s" as "63s".
+    if (_collapsesLargestUnit)
+    {
+        int first = 0;
+        while (first < count - 1 && values[first] == 0)
         {
-            shown[i] = (zeros & NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing) == 0;
+            first++;
+        }
+        if (first + 1 < count && values[first] == 1 && units[first + 1] == units[first] + 1 && DCFUnitFactor[units[first + 1]] != 0)
+        {
+            values[first + 1] += DCFUnitFactor[units[first + 1]];
+            values[first] = 0;
+        }
+    }
+
+    // Zero handling.
+    NSDateComponentsFormatterZeroFormattingBehavior zero = _zeroFormattingBehavior;
+    BOOL dropLeading, dropMiddle, dropTrailing, pad;
+    if (zero & NSDateComponentsFormatterZeroFormattingBehaviorDefault)
+    {
+        if (_unitsStyle == NSDateComponentsFormatterUnitsStylePositional)
+        {
+            dropLeading = YES;
+            dropMiddle = NO;
+            dropTrailing = NO;
+            pad = YES;
         }
         else
         {
-            shown[i] = (zeros & NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle) == 0;
+            dropLeading = dropMiddle = dropTrailing = YES;
+            pad = NO;
         }
-        shownCount += shown[i];
-    }
-
-    // Keep the smallest unit ("0s"); a positional clock keeps two of its units ("0:05").
-    if (shownCount == 0)
-    {
-        shown[smallest] = YES;
-        shownCount = 1;
-    }
-    for (int i = smallest; positional && i >= NSDCFHour && shownCount < 2; i--)
-    {
-        if (allowed[i] && !shown[i] && (firstNonZero < 0 || i < firstNonZero))
-        {
-            shown[i] = YES;
-            shownCount++;
-        }
-    }
-
-    for (int i = 0; negative && firstNonZero >= 0 && i < NSDCFUnitCount; i++)
-    {
-        if (shown[i])
-        {
-            values[i] = -values[i];
-            break;
-        }
-    }
-
-    NSString *localeIdentifier = [[calendar locale] localeIdentifier];
-    if ([localeIdentifier length] == 0)
-    {
-        localeIdentifier = [[NSLocale currentLocale] localeIdentifier];
-    }
-    const char *localeID = [localeIdentifier UTF8String];
-
-    if (positional)
-    {
-        return [self _positionalStringWithValues:values shown:shown locale:localeID];
-    }
-    return [self _unitsStringWithValues:values shown:shown locale:localeID];
-}
-
-- (NSString *)_positionalStringWithValues:(const double *)values shown:(const BOOL *)shown locale:(const char *)locale
-{
-    BOOL hasHour = shown[NSDCFHour], hasMinute = shown[NSDCFMinute], hasSecond = shown[NSDCFSecond];
-    if (hasHour && hasSecond && !hasMinute)
-    {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"NSDateComponentsFormatter: dropping minutes between hours and seconds is ambiguous in the positional style"];
-    }
-    BOOL numeric = hasHour + hasMinute + hasSecond >= 2;
-    BOOL padAll = (_zeroFormattingBehavior & NSDateComponentsFormatterZeroFormattingBehaviorPad) != 0;
-
-    // Units a clock face cannot show (and a lone hour, minute or second) fall back to abbreviated units.
-    UErrorCode status = U_ZERO_ERROR;
-    UAMeasureFormat *narrow = uameasfmt_open(locale, UAMEASFMT_WIDTH_NARROW, NULL, &status);
-    if (U_FAILURE(status))
-    {
-        return nil;
-    }
-    NSMutableArray *parts = [NSMutableArray array];
-    for (int i = 0; i < NSDCFUnitCount; i++)
-    {
-        if (!shown[i] || (numeric && i >= NSDCFHour))
-        {
-            continue;
-        }
-        NSString *part = NSDCFFormatMeasure(narrow, values[i], i);
-        if (part == nil)
-        {
-            uameasfmt_close(narrow);
-            return nil;
-        }
-        [parts addObject:part];
-    }
-    uameasfmt_close(narrow);
-    if (numeric)
-    {
-        NSString *clock = NSDCFFormatPositional(locale, values, hasHour, hasSecond, padAll);
-        if (clock == nil)
-        {
-            return nil;
-        }
-        [parts addObject:clock];
-    }
-    return NSDCFJoinUnits(parts, locale, ULISTFMT_WIDTH_NARROW);
-}
-
-#if __BLOCKS__
-- (NSString *)_unitsStringWithValues:(const double *)values shown:(const BOOL *)shown locale:(const char *)locale
-{
-    UAMeasureFormatWidth width;
-    switch (_unitsStyle)
-    {
-        case NSDateComponentsFormatterUnitsStyleAbbreviated: width = UAMEASFMT_WIDTH_NARROW; break;
-        case NSDateComponentsFormatterUnitsStyleShort: width = UAMEASFMT_WIDTH_SHORT; break;
-        case NSDateComponentsFormatterUnitsStyleBrief: width = UAMEASFMT_WIDTH_SHORTER; break;
-        case NSDateComponentsFormatterUnitsStyleFull:
-        case NSDateComponentsFormatterUnitsStyleSpellOut: width = UAMEASFMT_WIDTH_WIDE; break;
-        default:
-            [NSException raise:NSInvalidArgumentException format:@"Invalid NSDateComponentsFormatterUnitsStyle %ld", (long)_unitsStyle];
-            return nil;
-    }
-
-    UErrorCode status = U_ZERO_ERROR;
-    BOOL spellOut = _unitsStyle == NSDateComponentsFormatterUnitsStyleSpellOut;
-    UNumberFormat *numberFormat = spellOut ? unum_open(UNUM_SPELLOUT, NULL, 0, locale, NULL, &status) : NULL;
-    // Adopts numberFormat, also when it fails; after a failed unum_open it opens nothing.
-    UAMeasureFormat *format = uameasfmt_open(locale, width, numberFormat, &status);
-    if (U_FAILURE(status))
-    {
-        return nil;
-    }
-
-    NSString *result;
-    if (spellOut)
-    {
-        // uameasfmt_formatMultiple spells out only the last value.
-        NSMutableArray *parts = [NSMutableArray array];
-        BOOL failed = NO;
-        for (int i = 0; i < NSDCFUnitCount && !failed; i++)
-        {
-            if (shown[i])
-            {
-                NSString *part = NSDCFFormatMeasure(format, values[i], i);
-                failed = part == nil;
-                if (!failed)
-                {
-                    [parts addObject:part];
-                }
-            }
-        }
-        result = failed ? nil : NSDCFJoinUnits(parts, locale, ULISTFMT_WIDTH_WIDE);
     }
     else
     {
-        UAMeasure measures[NSDCFUnitCount];
-        int32_t count = 0;
-        for (int i = 0; i < NSDCFUnitCount; i++)
+        dropLeading = (zero & NSDateComponentsFormatterZeroFormattingBehaviorDropLeading) != 0;
+        dropMiddle = (zero & NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle) != 0;
+        dropTrailing = (zero & NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing) != 0;
+        pad = (zero & NSDateComponentsFormatterZeroFormattingBehaviorPad) != 0;
+    }
+
+    int firstNonZero = -1, lastNonZero = -1;
+    for (int j = 0; j < count; j++)
+    {
+        if (values[j] != 0)
         {
-            if (shown[i])
+            if (firstNonZero < 0)
             {
-                measures[count].value = values[i];
-                measures[count].unit = NSDCFMeasureUnits[i];
-                count++;
+                firstNonZero = j;
+            }
+            lastNonZero = j;
+        }
+    }
+
+    double shownValues[DCFUnitCount];
+    int shownUnits[DCFUnitCount];
+    int shown = 0;
+    for (int j = 0; j < count; j++)
+    {
+        BOOL isZero = (values[j] == 0);
+        if (isZero)
+        {
+            BOOL drop;
+            if (firstNonZero < 0)
+            {
+                // Everything is zero: keep only the smallest unit.
+                drop = (j != count - 1);
+            }
+            else if (j < firstNonZero)
+            {
+                drop = dropLeading;
+            }
+            else if (j > lastNonZero)
+            {
+                drop = dropTrailing;
+            }
+            else
+            {
+                drop = dropMiddle;
+            }
+            if (drop)
+            {
+                continue;
             }
         }
-        const UAMeasure *list = measures;
-        result = NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-            return uameasfmt_formatMultiple(format, list, count, buffer, capacity, error);
-        });
+        shownValues[shown] = values[j];
+        shownUnits[shown] = units[j];
+        shown++;
     }
-    uameasfmt_close(format);
+
+    // Positional output only makes sense for hours, minutes and seconds.
+    BOOL positional = (_unitsStyle == NSDateComponentsFormatterUnitsStylePositional);
+    for (int j = 0; positional && j < shown; j++)
+    {
+        if (shownUnits[j] < 4)
+        {
+            positional = NO;
+        }
+    }
+
+    NSString *body = [self _stringForValues:shownValues units:shownUnits count:shown positional:positional pad:pad];
+    if (body == nil)
+    {
+        return nil;
+    }
+    if (negative)
+    {
+        body = [@"-" stringByAppendingString:body];
+    }
+    if (_includesApproximationPhrase)
+    {
+        body = [@"About " stringByAppendingString:body];
+    }
+    if (_includesTimeRemainingPhrase)
+    {
+        body = [body stringByAppendingString:@" remaining"];
+    }
+    return body;
+}
+
+- (NSString *)_numberString:(double)value spellOut:(BOOL)spellOut
+{
+    if (spellOut)
+    {
+        NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+        [formatter setNumberStyle:NSNumberFormatterSpellOutStyle];
+        NSString *spelled = [formatter stringFromNumber:@(value)];
+        [formatter release];
+        if ([spelled length] > 0)
+        {
+            return spelled;
+        }
+    }
+    if (value == (double)(long long)value)
+    {
+        return [NSString stringWithFormat:@"%lld", (long long)value];
+    }
+    return [NSString stringWithFormat:@"%.2f", value];
+}
+
+- (NSString *)_stringForValues:(double *)values units:(int *)units count:(int)count positional:(BOOL)positional pad:(BOOL)pad
+{
+    if (count == 0)
+    {
+        return nil;
+    }
+
+    NSDateComponentsFormatterUnitsStyle style = _unitsStyle;
+    if (style == NSDateComponentsFormatterUnitsStylePositional && !positional)
+    {
+        style = NSDateComponentsFormatterUnitsStyleAbbreviated;
+    }
+
+    if (style == NSDateComponentsFormatterUnitsStylePositional)
+    {
+        if (count == 1)
+        {
+            // A lone positional unit has no separator to distinguish it; use the abbreviated form.
+            style = NSDateComponentsFormatterUnitsStyleAbbreviated;
+        }
+        else
+        {
+            NSMutableString *result = [NSMutableString string];
+            for (int j = 0; j < count; j++)
+            {
+                NSString *number = [self _numberString:values[j] spellOut:NO];
+                if (j > 0 || pad)
+                {
+                    if ([number length] < 2 && values[j] >= 0)
+                    {
+                        number = [@"0" stringByAppendingString:number];
+                    }
+                }
+                [result appendString:j > 0 ? @":" : @""];
+                [result appendString:number];
+            }
+            return result;
+        }
+    }
+
+    static NSString * const abbreviated[DCFUnitCount] = { @"y", @"mo", @"w", @"d", @"h", @"m", @"s" };
+    static NSString * const shortNames[DCFUnitCount] = { @"yr", @"mth", @"wk", @"day", @"hr", @"min", @"sec" };
+    static NSString * const singular[DCFUnitCount] = { @"year", @"month", @"week", @"day", @"hour", @"minute", @"second" };
+    static NSString * const plural[DCFUnitCount] = { @"years", @"months", @"weeks", @"days", @"hours", @"minutes", @"seconds" };
+
+    NSMutableArray *parts = [NSMutableArray arrayWithCapacity:count];
+    for (int j = 0; j < count; j++)
+    {
+        int u = units[j];
+        BOOL spell = (style == NSDateComponentsFormatterUnitsStyleSpellOut);
+        NSString *number = [self _numberString:values[j] spellOut:spell];
+        NSString *part;
+        switch (style)
+        {
+            case NSDateComponentsFormatterUnitsStyleAbbreviated:
+                part = [number stringByAppendingString:abbreviated[u]];
+                break;
+            case NSDateComponentsFormatterUnitsStyleShort:
+            case NSDateComponentsFormatterUnitsStyleBrief:
+                part = [number stringByAppendingString:shortNames[u]];
+                if (style == NSDateComponentsFormatterUnitsStyleShort && [shortNames[u] isEqualToString:@"day"] && values[j] != 1)
+                {
+                    part = [part stringByAppendingString:@"s"];
+                }
+                break;
+            default:
+                part = [NSString stringWithFormat:@"%@ %@", number, values[j] == 1 ? singular[u] : plural[u]];
+                break;
+        }
+        [parts addObject:part];
+    }
+
+    NSString *separator = (style == NSDateComponentsFormatterUnitsStyleAbbreviated || style == NSDateComponentsFormatterUnitsStyleBrief) ? @" " : @", ";
+    NSString *result = [parts componentsJoinedByString:separator];
+    if (style == NSDateComponentsFormatterUnitsStyleSpellOut && [result length] > 0)
+    {
+        result = [[[result substringToIndex:1] uppercaseString] stringByAppendingString:[result substringFromIndex:1]];
+    }
     return result;
 }
-#endif /* __BLOCKS__ */
 
 @end
-#endif /* !__ppc__ */

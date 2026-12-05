@@ -6,11 +6,6 @@
 //
 
 #import <Foundation/NSSet.h>
-#if defined(__ppc__) /* NSXPCCoder is post-10.5: nothing is such a coder there */
-#define NSXPCCoderClass() Nil
-#else
-#define NSXPCCoderClass() [NSXPCCoder class]
-#endif
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSException.h>
@@ -42,7 +37,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     id *objects = NULL;
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: NSXPCCoderClass()])
+        if ([coder isKindOfClass: [NSKeyedUnarchiver class]] || [coder isKindOfClass: [NSXPCCoder class]])
         {
             return [self initWithArray:[coder _decodeArrayOfObjectsForKey:NS_objects]];
         }
@@ -69,7 +64,7 @@ OBJC_PROTOCOL_IMPL_PUSH
                     return nil;
                 }
             }
-            object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)index]];
+            object = [coder decodeObjectForKey:[NSString stringWithFormat:@"NS.object.%d", index]];
             if (object != nil)
             {
                 objects[index] = object;
@@ -111,7 +106,7 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSUInteger count = [self count];
     if ([coder allowsKeyedCoding])
     {
-        if ([coder isKindOfClass: [NSKeyedArchiver class]] || [coder isKindOfClass: NSXPCCoderClass()])
+        if ([coder isKindOfClass: [NSKeyedArchiver class]] || [coder isKindOfClass: [NSXPCCoder class]])
         {
             [coder _encodeArrayOfObjects:[self allObjects] forKey:NS_objects];
         }
@@ -120,7 +115,7 @@ OBJC_PROTOCOL_IMPL_PUSH
             NSUInteger idx = 0;
             for (id object in self)
             {
-                [coder encodeObject:object forKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)idx]];
+                [coder encodeObject:object forKey:[NSString stringWithFormat:@"NS.object.%d", idx]];
             }
         }
     }
@@ -183,9 +178,12 @@ OBJC_PROTOCOL_IMPL_POP
     NSEnumerator *enumerator = [self objectEnumerator];
     while ((anObj = [enumerator nextObject]) != NULL)
     {
-        id aValue = [anObj valueForKeyPath:keyPath];
+#warning TODO https://code.google.com/p/apportable/issues/detail?id=268
+        id aValue = [anObj valueForKey:keyPath];
         if (aValue)
+        {
             [resultSet addObject:aValue];
+        }
     }
     return resultSet;
 }
@@ -236,21 +234,33 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)valueForKey:(id)key
 {
+    // "@key" is a key of the set itself (@"@count", say).
+    if ([key length] > 0 && [key characterAtIndex:0] == '@')
+    {
+        return [super valueForKey:[key substringFromIndex:1]];
+    }
     NSMutableSet *resultSet = [NSMutableSet set];
     NSEnumerator *enumerator = [self objectEnumerator];
     id anObj = nil;
     while ((anObj = [enumerator nextObject]))
     {
-        [resultSet addObject:[anObj valueForKey:key]];
+        // Unlike NSArray, a set leaves out the nil results.
+        id value = [anObj valueForKey:key];
+        if (value != nil)
+        {
+            [resultSet addObject:value];
+        }
     }
     return resultSet;
 }
 
-- (void)setValue:(id)value forKey:(id)key
+- (void)setValue:(id)value forKey:(NSString *)key
 {
-    for (id member in self)
+    NSEnumerator *enumerator = [self objectEnumerator];
+    id anObj = nil;
+    while ((anObj = [enumerator nextObject]))
     {
-        [member setValue:value forKey:key];
+        [anObj setValue:value forKey:key];
     }
 }
 
@@ -503,26 +513,6 @@ OBJC_PROTOCOL_IMPL_POP
         return [super replacementObjectForPortCoder: portCoder];
     }
     return self;
-}
-
-@end
-
-// The private messages CoreFoundation sends an NSSet that is not one of its own (see
-// CF_OBJC_FUNCDISPATCHV in CFSet.c), such as Swift's bridged sets.
-@implementation NSSet (NSCFSetDispatch)
-
-- (BOOL)__getValue:(id *)value forObj:(id)object
-{
-    id member = [self member:object];
-    if (member != nil && value != NULL) *value = member;
-    return member != nil;
-}
-
-- (void)__applyValues:(void (*)(const void *, void *))applier context:(void *)context
-{
-    for (id object in [self allObjects]) {
-        applier(object, context);
-    }
 }
 
 @end

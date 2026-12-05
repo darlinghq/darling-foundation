@@ -19,7 +19,7 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 #endif
 };
 
-@interface NSExpression : NSObject <NSSecureCoding, NSCopying>
+@interface NSExpression : NSObject <NSCoding, NSCopying>
 {
 @package
     NSUInteger _expressionFlags;
@@ -42,9 +42,7 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 + (NSExpression *)expressionForSubquery:(NSExpression *)expression usingIteratorVariable:(NSString *)variable predicate:(id)predicate;
 + (NSExpression *)expressionForFunction:(NSExpression *)target selectorName:(NSString *)name arguments:(NSArray *)parameters;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 + (NSExpression *)expressionForBlock:(id (^)(id evaluatedObject, NSArray *expressions, NSMutableDictionary *context))block arguments:(NSArray *)arguments;
-#endif /* __BLOCKS__ */
 #endif
 - (id)initWithExpressionType:(NSExpressionType)type;
 - (NSExpressionType)expressionType;
@@ -59,9 +57,7 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 - (NSExpression *)leftExpression;
 - (NSExpression *)rightExpression;
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 - (id (^)(id, NSArray *, NSMutableDictionary *))expressionBlock;
-#endif /* __BLOCKS__ */
 #endif
 - (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context;
 

@@ -188,23 +188,23 @@ __NSKVCOperatorType __NSKVCOperatorTypeFromKey(const NSString *key)
     {
         return NSSumKeyValueOperatorType;
     }
-    else if ([operatorName isEqualToString:NSDistinctUnionOfObjectsKeyValueOperator])
+    else if ([key isEqualToString:NSDistinctUnionOfObjectsKeyValueOperator])
     {
         return NSDistinctUnionOfObjectsKeyValueOperatorType;
     }
-    else if ([operatorName isEqualToString:NSUnionOfObjectsKeyValueOperator])
+    else if ([key isEqualToString:NSUnionOfObjectsKeyValueOperator])
     {
         return NSUnionOfObjectsKeyValueOperatorType;
     }
-    else if ([operatorName isEqualToString:NSDistinctUnionOfArraysKeyValueOperator])
+    else if ([key isEqualToString:NSDistinctUnionOfArraysKeyValueOperator])
     {
         return NSDistinctUnionOfArraysKeyValueOperatorType;
     }
-    else if ([operatorName isEqualToString:NSUnionOfArraysKeyValueOperator])
+    else if ([key isEqualToString:NSUnionOfArraysKeyValueOperator])
     {
         return NSUnionOfArraysKeyValueOperatorType;
     }
-    else if ([operatorName isEqualToString:NSDistinctUnionOfSetsKeyValueOperator])
+    else if ([key isEqualToString:NSDistinctUnionOfSetsKeyValueOperator])
     {
         return NSDistinctUnionOfSetsKeyValueOperatorType;
     }

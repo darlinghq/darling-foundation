@@ -99,13 +99,13 @@
 }
 
 - (NSPort *) decodePortObject {
-    return [_components objectAtIndex:_componentIndex++];
+    return _components[_componentIndex++];
 }
 
 - (BOOL) _hasMoreData {
     // Handle the case where we haven't even started reading the data specially.
     if (_componentIndex == 0) {
-        if ([_components count] == 0 || [[_components objectAtIndex:0] length] == 0) {
+        if ([_components count] == 0 || [_components[0] length] == 0) {
             return NO;
         }
     }
@@ -128,7 +128,7 @@ static void appendByte(NSUnkeyedPortCoder *self, char byte) {
 }
 
 static void advanceComponentIfNeeded(NSUnkeyedPortCoder *self) {
-    NSData *data = [self->_components objectAtIndex:self->_componentIndex];
+    NSData *data = self->_components[self->_componentIndex];
     if (self->_readingOffset == [data length]) {
         self->_componentIndex++;
         self->_readingOffset = 0;
@@ -140,7 +140,7 @@ static void readBytes(NSUnkeyedPortCoder *self, void *buffer, size_t count) {
         // Make sure not to try to access the components at all in this case.
         return;
     }
-    NSData *data = [self->_components objectAtIndex:self->_componentIndex];
+    NSData *data = self->_components[self->_componentIndex];
     [data getBytes: buffer range: NSMakeRange(self->_readingOffset, count)];
     self->_readingOffset += count;
     advanceComponentIfNeeded(self);
@@ -205,7 +205,7 @@ static NSData *decodeString(NSUnkeyedPortCoder *self) {
     NSRange range;
     decodeInteger(self, &range.length, sizeof(range.length));
     range.location = self->_readingOffset;
-    NSData *data = [[self->_components objectAtIndex:self->_componentIndex] subdataWithRange: range];
+    NSData *data = [self->_components[self->_componentIndex] subdataWithRange: range];
     self->_readingOffset += range.length;
     advanceComponentIfNeeded(self);
     return data;
@@ -728,13 +728,7 @@ static unsigned int encodeReturnValueType(const char *type) {
             [invocation getArgument: &object atIndex: index];
             [self encodeObject: object isBycopy: isBycopy isByref: isByref];
         } else {
-            // Copy the argument out with the public accessor: on some architectures an
-            // argument is not stored contiguously in the invocation's frame.
-            NSUInteger size;
-            NSGetSizeAndAlignment(type, &size, NULL);
-            NSMutableData *value = [NSMutableData dataWithLength: size];
-            [invocation getArgument: [value mutableBytes] atIndex: index];
-            [self encodeValueOfObjCType: type at: [value mutableBytes]];
+            [self encodeValueOfObjCType: type at: [invocation _idxToArg: index + 1]];
         }
     }
 }
@@ -792,11 +786,7 @@ static unsigned int encodeReturnValueType(const char *type) {
             [invocation setArgument: &str atIndex: index];
             free(str);
         } else {
-            NSUInteger size;
-            NSGetSizeAndAlignment(type, &size, NULL);
-            NSMutableData *value = [NSMutableData dataWithLength: size];
-            [self decodeValueOfObjCType: type at: [value mutableBytes]];
-            [invocation setArgument: [value mutableBytes] atIndex: index];
+            [self decodeValueOfObjCType: type at: [invocation _idxToArg: index + 1]];
         }
     }
 
@@ -914,13 +904,12 @@ static unsigned int encodeReturnValueType(const char *type) {
 - (NSData *) decodeDataObject {
     BOOL isLarge = readByte(self);
     if (isLarge) {
-        return [_components objectAtIndex:_componentIndex++];
+        return _components[_componentIndex++];
     } else {
         NSRange range;
         decodeInteger(self, &range.length, sizeof(range.length));
         range.location = _readingOffset;
-        NSData *data = [[_components objectAtIndex:_componentIndex] subdataWithRange: range];
-        _readingOffset += range.length;
+        NSData *data = [_components[_componentIndex] subdataWithRange: range];
         advanceComponentIfNeeded(self);
         return data;
     }

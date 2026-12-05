@@ -1,6 +1,4 @@
-#import <Foundation/NSDictionary.h>
 #import <Foundation/NSObject.h>
-#import <Foundation/NSArray.h>
 
 enum {
     NSBundleExecutableArchitectureI386   = 0x00000007,
@@ -23,7 +21,7 @@ typedef struct __CFBundle *CFBundleRef;
     Class _principalClass;
 }
 
-@property (class, readonly, retain) NSBundle * _Nonnull mainBundle;
++ (NSBundle *)mainBundle;
 + (NSBundle *)bundleWithPath:(NSString *)path;
 + (NSBundle *)bundleWithURL:(NSURL *)url;
 + (NSBundle *)bundleForClass:(Class)aClass;
@@ -37,7 +35,7 @@ typedef struct __CFBundle *CFBundleRef;
 - (BOOL)unload;
 - (BOOL)preflightAndReturnError:(NSError **)error;
 - (BOOL)loadAndReturnError:(NSError **)error;
-@property (readonly, retain) NSURL *bundleURL;
+- (NSURL *)bundleURL;
 - (NSURL *)resourceURL;
 - (NSURL *)executableURL;
 - (NSURL *)URLForAuxiliaryExecutable:(NSString *)executableName;
@@ -46,7 +44,7 @@ typedef struct __CFBundle *CFBundleRef;
 - (NSURL *)sharedSupportURL;
 - (NSURL *)builtInPlugInsURL;
 - (NSURL *)appStoreReceiptURL;
-@property (readonly, retain) NSString *bundlePath;
+- (NSString *)bundlePath;
 - (NSString *)resourcePath;
 - (NSString *)executablePath;
 - (NSString *)pathForAuxiliaryExecutable:(NSString *)executableName;
@@ -68,19 +66,20 @@ typedef struct __CFBundle *CFBundleRef;
 - (NSString *)pathForResource:(NSString *)name ofType:(NSString *)ext inDirectory:(NSString *)subpath forLocalization:(NSString *)localizationName;
 - (NSArray *)pathsForResourcesOfType:(NSString *)ext inDirectory:(NSString *)subpath;
 - (NSArray *)pathsForResourcesOfType:(NSString *)ext inDirectory:(NSString *)subpath forLocalization:(NSString *)localizationName;
-- (nonnull NSString *)localizedStringForKey:(nonnull NSString *)key value:(nullable NSString *)value table:(nullable NSString *)tableName NS_FORMAT_ARGUMENT(1);
-@property (readonly, retain) NSString *bundleIdentifier;
-@property (nullable, readonly, copy) NSDictionary<NSString *, id> *infoDictionary;
-@property (nullable, readonly, copy) NSDictionary<NSString *, id> *localizedInfoDictionary;
+- (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName NS_FORMAT_ARGUMENT(1);
+- (NSString *)bundleIdentifier;
+- (NSDictionary *)infoDictionary;
+- (NSDictionary *)localizedInfoDictionary;
 - (id)objectForInfoDictionaryKey:(NSString *)key;
 - (Class)classNamed:(NSString *)className;
 - (Class)principalClass;
 - (NSArray *)localizations;
-@property (readonly, copy) NSArray<NSString *> *preferredLocalizations;
+- (NSArray *)preferredLocalizations;
 - (NSString *)developmentLocalization;
-+ (NSArray<NSString *> *)preferredLocalizationsFromArray:(NSArray<NSString *> *)localizationsArray;
-+ (NSArray<NSString *> *)preferredLocalizationsFromArray:(NSArray<NSString *> *)localizationsArray forPreferences:(NSArray<NSString *> *)preferencesArray;
++ (NSArray *)preferredLocalizationsFromArray:(NSArray *)localizationsArray;
++ (NSArray *)preferredLocalizationsFromArray:(NSArray *)localizationsArray forPreferences:(NSArray *)preferencesArray;
 - (NSArray *)executableArchitectures;
+- (id)imageForResource:(NSString *)name;
 
 @end
 
@@ -95,11 +94,3 @@ typedef struct __CFBundle *CFBundleRef;
 
 FOUNDATION_EXPORT NSString * const NSBundleDidLoadNotification;
 FOUNDATION_EXPORT NSString * const NSLoadedClasses;
-
-@class NSAttributedString;
-NS_ASSUME_NONNULL_BEGIN
-@interface NSBundle (NSBundlePublicCompletions)
-- (NSAttributedString *)localizedAttributedStringForKey:(NSString *)key value:(nullable NSString *)value table:(nullable NSString *)tableName NS_FORMAT_ARGUMENT(1) NS_REFINED_FOR_SWIFT;
-- (NSString *)localizedStringForKey:(NSString *)key value:(nullable NSString *)value table:(nullable NSString *)tableName localizations:(NSArray<NSString *> *)localizations NS_FORMAT_ARGUMENT(1) NS_REFINED_FOR_SWIFT;
-@end
-NS_ASSUME_NONNULL_END

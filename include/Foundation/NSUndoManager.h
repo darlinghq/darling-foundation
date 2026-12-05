@@ -19,7 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSObject.h>
 
-@class NSArray, NSMutableArray, NSInvocation;
+@class NSArray, NSMutableArray, NSMutableSet, NSInvocation;
 
 enum {
     NSUndoCloseGroupingRunLoopOrdering = 350000,
@@ -49,6 +49,7 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
     NSString *_actionName;
     id _preparedTarget;
     BOOL _performRegistered;
+    NSMutableSet *_discardableInvocations;
 }
 
 - (NSArray *) runLoopModes;
@@ -80,14 +81,13 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 - (void) registerUndoWithTarget: (id) target
                        selector: (SEL) selector
                          object: (id) object;
+- (void)registerUndoWithTarget:(id)target handler:(void (^)(id target))undoHandler;
+- (void)setActionIsDiscardable:(BOOL)discardable;
+- (BOOL)undoActionIsDiscardable;
+- (BOOL)redoActionIsDiscardable;
 
 - (void) removeAllActions;
 - (void) removeAllActionsWithTarget: (id) target;
-
-#if __BLOCKS__
-- (void) registerUndoWithTarget: (id) target
-                        handler: (void (^)(id target)) undoHandler NS_REFINED_FOR_SWIFT;
-#endif /* __BLOCKS__ */
 
 - (id) prepareWithInvocationTarget: (id) target;
 - (void) forwardInvocation: (NSInvocation *) invocation;
@@ -103,19 +103,3 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 
 - (void) clearRedoStackIfStateIsNormal;
 @end
-
-typedef NSString * NSUndoManagerUserInfoKey NS_TYPED_EXTENSIBLE_ENUM;
-FOUNDATION_EXPORT NSString * const NSUndoManagerGroupIsDiscardableKey;
-
-NS_ASSUME_NONNULL_BEGIN
-@interface NSUndoManager (NSUndoManagerActionState)
-@property (readonly) NSUInteger undoCount;
-@property (readonly) NSUInteger redoCount;
-- (void)setActionIsDiscardable:(BOOL)discardable;
-@property (readonly) BOOL undoActionIsDiscardable;
-@property (readonly) BOOL redoActionIsDiscardable;
-- (void)setActionUserInfoValue:(nullable id)info forKey:(NSUndoManagerUserInfoKey)key;
-- (nullable id)undoActionUserInfoValueForKey:(NSUndoManagerUserInfoKey)key;
-- (nullable id)redoActionUserInfoValueForKey:(NSUndoManagerUserInfoKey)key;
-@end
-NS_ASSUME_NONNULL_END

@@ -6,28 +6,14 @@
 //
 
 #import <Foundation/NSException.h>
-#include "CFOnce.h"
 #import "NSObjectInternal.h"
 
 #import <Foundation/NSString.h>
 #import <Foundation/NSPortCoder.h>
 
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <objc/runtime.h>
 #import <unistd.h>
-
-NSString *const NSObjectInaccessibleException = @"NSObjectInaccessibleException";
-NSString *const NSObjectNotAvailableException = @"NSObjectNotAvailableException";
-NSString *const NSDestinationInvalidException = @"NSDestinationInvalidException";
-NSString *const NSPortTimeoutException = @"NSPortTimeoutException";
-NSString *const NSInvalidSendPortException = @"NSInvalidSendPortException";
-NSString *const NSInvalidReceivePortException = @"NSInvalidReceivePortException";
-NSString *const NSPortSendException = @"NSPortSendException";
-NSString *const NSPortReceiveException = @"NSPortReceiveException";
-NSString *const NSCharacterConversionException = @"NSCharacterConversionException";
-NSString *const NSFileHandleOperationException = @"NSFileHandleOperationException";
 
 #define __is_being_debugged__ 0
 
@@ -46,10 +32,7 @@ BOOL NSHangOnUncaughtException = NO;
 
 static void printExceptionInformation(id exception)
 {
-    // The stack is the only thing that says where it came from: by the time an
-    // uncaught exception is reported the app is gone, and without it a crash
-    // in guest code is a bare message.
-    NSLog(@"Terminating app due to uncaught exception '%@', reason: '%@', stack: %@", NSStringFromClass([exception class]), [exception reason], [exception callStackSymbols]);
+    NSLog(@"Terminating app due to uncaught exception '%@', reason: '%@'", NSStringFromClass([exception class]), [exception reason]);
 }
 
 __attribute__((constructor))
@@ -109,10 +92,10 @@ NSString *_NSMethodExceptionProem(id object, SEL selector)
 + (NSAssertionHandler *)currentHandler
 {
     static NSAssertionHandler *current = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         current = [[NSAssertionHandler alloc] init];
-    CF_ONCE_END(once);
+    });
     return current;
 }
 
@@ -146,28 +129,11 @@ NSString *_NSMethodExceptionProem(id object, SEL selector)
 @implementation NSException (NSException)
 OBJC_PROTOCOL_IMPL_PUSH
 
-+ (BOOL) supportsSecureCoding {
-    return YES;
-}
-
 - (instancetype) initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
-        // The user info is decoded as a dictionary whose values may only be
-        // these property-list style classes (and nested exceptions).
-        NSSet *infoClasses = [NSSet setWithObjects:
-            [NSDictionary class], [NSArray class], [NSString class], [NSNumber class],
-            [NSData class], [NSDate class], [NSURL class], [NSException class], nil];
-        _name = [[coder decodeObjectOfClass: [NSString class] forKey: @"NS.name"] retain];
-        _reason = [[coder decodeObjectOfClass: [NSString class] forKey: @"NS.reason"] retain];
-        _userInfo = [[coder decodeObjectOfClasses: infoClasses forKey: @"NS.userinfo"] retain];
-        // Archived property-list values (strings, numbers, data) are not checked against the
-        // classes passed to -decodeObjectOfClass:forKey:, so their types are checked here.
-        if ((_name != nil && ![_name isKindOfClass: [NSString class]]) ||
-            (_reason != nil && ![_reason isKindOfClass: [NSString class]]) ||
-            (_userInfo != nil && ![_userInfo isKindOfClass: [NSDictionary class]])) {
-            [self release];
-            return nil;
-        }
+        _name = [[coder decodeObjectForKey: @"NS.name"] retain];
+        _reason = [[coder decodeObjectForKey: @"NS.reason"] retain];
+        _userInfo = [[coder decodeObjectForKey: @"NS.userinfo"] retain];
     } else {
         _name = [[coder decodeObject] retain];
         _reason = [[coder decodeObject] retain];

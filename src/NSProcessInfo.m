@@ -7,7 +7,6 @@
 //
 
 #import <Foundation/NSProcessInfo.h>
-#include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
@@ -16,14 +15,13 @@
 #import <CoreFoundation/CFPriv.h>
 #import "NSConnectionInternal.h"
 #import "NSObjectInternal.h"
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <crt_externs.h>
 #import <sys/param.h>
 #import <unistd.h>
 #import <sys/utsname.h>
 #import <sys/types.h>
+#import <pwd.h>
 #import <sys/sysctl.h>
 #import <mach/mach_time.h>
 #import <stdio.h>
@@ -31,6 +29,8 @@
 #import <objc/objc-internal.h>
 
 extern char ***_NSGetEnviron();
+
+static NSInteger suddenTerminationOptOutCounter = 1;
 
 /*
  TODO: this probably should be more thread safe since some of the underpinnings may not necessarily be
@@ -42,10 +42,10 @@ extern char ***_NSGetEnviron();
 + (NSProcessInfo *)processInfo
 {
     static NSProcessInfo *processInfo = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
+    static dispatch_once_t once = 0L;
+    dispatch_once(&once, ^{
         processInfo = [[NSProcessInfo alloc] init];
-    CF_ONCE_END(once);
+    });
     return processInfo;
 }
 
@@ -254,7 +254,7 @@ SINGLETON_RR()
     }
 #else
 	NSDictionary* dict = (NSDictionary*) _CFCopySystemVersionDictionary();
-	NSString* string = [dict objectForKey: @"FullVersionString"];
+	NSString* string = [dict objectForKey: @"ProductVersion"];
 
 	[string retain];
 	[dict release];
@@ -290,7 +290,7 @@ SINGLETON_RR()
 {
     unsigned long long amt = 1;
     size_t len = sizeof(unsigned long long);
-    if (sysctlbyname("hw.memsize", &amt, &len, 0, 0) != 0)
+    if (sysctlbyname("hw.physmem", &amt, &len, 0, 0) != 0)
     {
         amt = 1;
     }
@@ -299,22 +299,21 @@ SINGLETON_RR()
 
 - (NSTimeInterval)systemUptime
 {
-    // Time since the system started, on the same clock as mach_absolute_time().
-    mach_timebase_info_data_t timebase;
-    if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.denom == 0)
+    struct timeval t;
+    size_t len = sizeof(struct timeval);
+    if (sysctlbyname("kern.boottime", &t, &len, 0, 0) != 0)
     {
         return 0.0;
     }
-    return (NSTimeInterval) mach_absolute_time() * timebase.numer / timebase.denom / (NSTimeInterval) NSEC_PER_SEC;
+    return t.tv_sec + t.tv_usec / (NSTimeInterval)USEC_PER_SEC;
 }
 
 - (NSOperatingSystemVersion)operatingSystemVersion
 {
 	NSOperatingSystemVersion version = { 0, 0, 0 };
 
-	NSDictionary* dict = (NSDictionary*) _CFCopySystemVersionDictionary();
-	NSArray* arr = [[dict objectForKey: @"ProductVersion"] componentsSeparatedByString:@"."];
-	[dict release];
+	NSString* string = [self operatingSystemVersionString];
+	NSArray* arr = [string componentsSeparatedByString:@"."];
 
 	if ([arr count] >= 1)
 	{
@@ -356,57 +355,63 @@ SINGLETON_RR()
 	}
 }
 
-- (BOOL)isLowPowerModeEnabled
+- (void)disableSuddenTermination
 {
-	/* Linux has no low power mode for Darling to follow, so it is never on and
-	 * NSProcessInfoPowerStateDidChangeNotification is never posted. */
-	return NO;
+    suddenTerminationOptOutCounter++;
 }
-
-- (NSProcessInfoThermalState)thermalState
-{
-	/* There is no thermal-pressure source on Linux; report Nominal, so
-	 * NSProcessInfoThermalStateDidChangeNotification is never posted. */
-	return NSProcessInfoThermalStateNominal;
-}
-
-@end
-
-// Darling has no sudden-termination mechanism, so there is no state to track.
-@implementation NSProcessInfo (NSSuddenTermination)
 
 - (void)enableSuddenTermination
 {
+    if (suddenTerminationOptOutCounter > 0)
+    {
+        suddenTerminationOptOutCounter--;
+    }
 }
 
-- (void)disableSuddenTermination
+// Private; Xcode (DVTKit/IDEKit) asks how many disableSuddenTermination calls are outstanding.
+- (NSInteger)_suddenTerminationDisablingCount
 {
+    return suddenTerminationOptOutCounter;
 }
 
-@end
-
-// Nothing in Darling terminates an idle app, so the calls only have to exist and the flag round-trips.
-// NSProcessInfo is a process-wide singleton, so the flag lives in a static instead of a new ivar.
-static BOOL _automaticTerminationSupportEnabled;
-
-@implementation NSProcessInfo (NSProcessInfoAutomaticTermination)
-
-- (BOOL)automaticTerminationSupportEnabled
+- (void)disableAutomaticTermination:(NSString *)reason
 {
-    return _automaticTerminationSupportEnabled;
+    (void)reason;
+    automaticTerminationOptOutCounter++;
 }
 
-- (void)setAutomaticTerminationSupportEnabled: (BOOL) enabled
+- (void)enableAutomaticTermination:(NSString *)reason
 {
-    _automaticTerminationSupportEnabled = enabled;
+    (void)reason;
+    if (automaticTerminationOptOutCounter > 0)
+    {
+        automaticTerminationOptOutCounter--;
+    }
 }
 
-- (void)disableAutomaticTermination: (NSString *) reason
+- (NSString *)userName
 {
+    struct passwd *user = getpwuid(getuid());
+    const char *name = (user != NULL) ? user->pw_name : getenv("USER");
+    NSString *userName = (name != NULL) ? [NSString stringWithUTF8String:name] : nil;
+    return userName ?: @"";
 }
 
-- (void)enableAutomaticTermination: (NSString *) reason
+- (id)beginActivityWithOptions:(NSUInteger)options reason:(NSString *)reason
 {
+    // Darling does not currently manage host sleep or process termination
+    // through NSProcessInfo activities. Return a token so callers can still
+    // use the begin/end API pair.
+    (void) options;
+    (void) reason;
+    return [[[NSObject alloc] init] autorelease];
+}
+
+- (void)endActivity:(id)activity
+{
+    // Activity tokens are placeholders until Darling implements activity
+    // management.
+    (void) activity;
 }
 
 @end
@@ -453,56 +458,3 @@ void __NSInitializeProcess(int argc,const char *argv[]) {
     }
 }
 #endif
-
-NSString *const NSProcessInfoThermalStateDidChangeNotification = @"NSProcessInfoThermalStateDidChangeNotification";
-NSString *const NSProcessInfoPowerStateDidChangeNotification = @"NSProcessInfoPowerStateDidChangeNotification";
-
-@interface _NSProcessActivityToken : NSObject {
-    NSActivityOptions _options;
-    NSString *_reason;
-}
-- (instancetype)initWithOptions:(NSActivityOptions)options reason:(NSString *)reason;
-@end
-
-@implementation _NSProcessActivityToken
-- (instancetype)initWithOptions:(NSActivityOptions)options reason:(NSString *)reason {
-    if ((self = [super init])) {
-        _options = options;
-        _reason = [reason copy];
-    }
-    return self;
-}
-- (void)dealloc {
-    [_reason release];
-    [super dealloc];
-}
-@end
-
-@implementation NSProcessInfo (NSProcessInfoActivityGeneration)
-
-- (id<NSObject>)beginActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason {
-    return [[[_NSProcessActivityToken alloc] initWithOptions:options reason:reason] autorelease];
-}
-
-- (void)endActivity:(id<NSObject>)activity {
-}
-
-#if __BLOCKS__
-- (void)performActivityWithOptions:(NSActivityOptions)options reason:(NSString *)reason usingBlock:(void (^)(void))block {
-    id<NSObject> activity = [self beginActivityWithOptions:options reason:reason];
-    if (block) {
-        block();
-    }
-    [self endActivity:activity];
-}
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__
-- (void)performExpiringActivityWithReason:(NSString *)reason usingBlock:(void (^)(BOOL expired))block {
-    if (block) {
-        block(NO);
-    }
-}
-#endif /* __BLOCKS__ */
-
-@end

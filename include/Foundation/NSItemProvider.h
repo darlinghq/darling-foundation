@@ -1,34 +1,56 @@
 #import <Foundation/Foundation.h>
+#import <Foundation/NSGeometry.h>
 
 #if __OBJC2__
 
 NS_ASSUME_NONNULL_BEGIN
 
-#if __BLOCKS__
+@class NSProgress;
+
 typedef void (^NSItemProviderCompletionHandler)(__nullable id <NSSecureCoding> item, NSError * __null_unspecified error);
-#endif /* __BLOCKS__ */
-#if __BLOCKS__
 typedef void (^NSItemProviderLoadHandler)(__null_unspecified NSItemProviderCompletionHandler completionHandler, __null_unspecified Class expectedValueClass, NSDictionary * __null_unspecified options);
-#endif /* __BLOCKS__ */
+
+typedef NS_ENUM(NSInteger, NSItemProviderRepresentationVisibility) {
+    NSItemProviderRepresentationVisibilityAll = 0,
+    NSItemProviderRepresentationVisibilityTeam = 1,
+    NSItemProviderRepresentationVisibilityGroup = 2,
+    NSItemProviderRepresentationVisibilityOwnProcess = 3,
+};
+
+@protocol NSItemProviderWriting <NSObject>
++ (NSArray *)writableTypeIdentifiersForItemProvider;
+- (NSProgress *)loadDataWithTypeIdentifier:(NSString *)typeIdentifier forItemProviderCompletionHandler:(void (^)(NSData *data, NSError *error))completionHandler;
+@end
+
+@protocol NSItemProviderReading <NSObject>
++ (NSArray *)readableTypeIdentifiersForItemProvider;
++ (nullable instancetype)objectWithItemProviderData:(NSData *)data typeIdentifier:(NSString *)typeIdentifier error:(NSError **)error;
+@end
 
 NS_CLASS_AVAILABLE(10_10, 8_0)
 @interface NSItemProvider : NSObject <NSCopying>
+{
+    NSMutableArray *_representations;
+}
 
 - (instancetype)initWithItem:(nullable id <NSSecureCoding>)item typeIdentifier:(nullable NSString *)typeIdentifier NS_DESIGNATED_INITIALIZER;
 
 - (nullable instancetype)initWithContentsOfURL:(null_unspecified NSURL *)fileURL;
 
-#if __BLOCKS__
+- (BOOL)canLoadObjectOfClass:(Class<NSItemProviderReading>)aClass;
+- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(id<NSItemProviderReading> object, NSError *error))completionHandler;
+- (void)registerObjectOfClass:(Class<NSItemProviderWriting>)aClass visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress * _Nullable (^)(void (^completionHandler)(id<NSItemProviderWriting> object, NSError *error)))loadHandler;
+
+@property(readonly) NSRect containerFrame;
+@property(readonly) NSRect sourceFrame;
+
 - (void)registerItemForTypeIdentifier:(NSString *)typeIdentifier loadHandler:(NSItemProviderLoadHandler)loadHandler;
-#endif /* __BLOCKS__ */
 
 @property(copy, readonly, NS_NONATOMIC_IOSONLY) NSArray *registeredTypeIdentifiers;
 
 - (BOOL)hasItemConformingToTypeIdentifier:(NSString *)typeIdentifier;
 
-#if __BLOCKS__
 - (void)loadItemForTypeIdentifier:(NSString *)typeIdentifier options:(nullable NSDictionary *)options completionHandler:(nullable NSItemProviderCompletionHandler)completionHandler;
-#endif /* __BLOCKS__ */
 
 @end
 
@@ -36,13 +58,9 @@ FOUNDATION_EXTERN NSString * __null_unspecified const NSItemProviderPreferredIma
 
 @interface NSItemProvider(NSPreviewSupport)
 
-#if __BLOCKS__
 @property(nullable, copy, NS_NONATOMIC_IOSONLY) NSItemProviderLoadHandler previewImageHandler NS_AVAILABLE(10_10, 8_0);
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)loadPreviewImageWithOptions:(null_unspecified NSDictionary *)options completionHandler:(null_unspecified NSItemProviderCompletionHandler)completionHandler NS_AVAILABLE(10_10, 8_0);
-#endif /* __BLOCKS__ */
 
 @end
 

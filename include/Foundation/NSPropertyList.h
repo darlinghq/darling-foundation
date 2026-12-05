@@ -15,7 +15,7 @@ typedef NS_ENUM(NSUInteger, NSPropertyListFormat) {
     NSPropertyListBinaryFormat_v1_0 = kCFPropertyListBinaryFormat_v1_0
 };
 
-typedef NSPropertyListMutabilityOptions NSPropertyListReadOptions;
+typedef NSUInteger NSPropertyListReadOptions;
 typedef NSUInteger NSPropertyListWriteOptions;
 
 @interface NSPropertyListSerialization : NSObject

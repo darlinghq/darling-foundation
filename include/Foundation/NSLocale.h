@@ -21,8 +21,6 @@ FOUNDATION_EXPORT NSString * const NSLocaleExemplarCharacterSet;
 FOUNDATION_EXPORT NSString * const NSLocaleCalendar;
 FOUNDATION_EXPORT NSString * const NSLocaleCollationIdentifier;
 FOUNDATION_EXPORT NSString * const NSLocaleUsesMetricSystem;
-FOUNDATION_EXPORT NSString * const NSLocaleLanguageConfidenceHigh;
-FOUNDATION_EXPORT NSString * const NSLocaleLanguageConfidenceMedium;
 FOUNDATION_EXPORT NSString * const NSLocaleMeasurementSystem;
 FOUNDATION_EXPORT NSString * const NSLocaleDecimalSeparator;
 FOUNDATION_EXPORT NSString * const NSLocaleGroupingSeparator;
@@ -54,27 +52,8 @@ FOUNDATION_EXPORT NSString * const NSISO8601Calendar;
 
 @interface NSLocale (NSExtendedLocale)
 
-@property (readonly, copy) NSString *localeIdentifier;
-@property (readonly, copy) NSString *languageCode;
-@property (readonly, copy) NSString *languageIdentifier;
-// Documented as optional (nil without a region); not marked nullable because this header has no nullability annotations at all.
-@property (readonly, copy) NSString *countryCode API_AVAILABLE(macos(10.12), ios(10.0), watchos(3.0), tvos(10.0));
-@property (readonly, copy) NSString *regionCode;
-@property (readonly, copy) NSString *scriptCode;
-@property (readonly, copy) NSString *variantCode;
-@property (readonly, copy) NSCharacterSet *exemplarCharacterSet;
-@property (readonly, copy) NSString *calendarIdentifier;
-@property (readonly, copy) NSString *collationIdentifier;
-@property (readonly) BOOL usesMetricSystem;
-@property (readonly, copy) NSString *decimalSeparator;
-@property (readonly, copy) NSString *groupingSeparator;
-@property (readonly, copy) NSString *currencySymbol;
-@property (readonly, copy) NSString *currencyCode;
-@property (readonly, copy) NSString *collatorIdentifier;
-@property (readonly, copy) NSString *quotationBeginDelimiter;
-@property (readonly, copy) NSString *quotationEndDelimiter;
-@property (readonly, copy) NSString *alternateQuotationBeginDelimiter;
-@property (readonly, copy) NSString *alternateQuotationEndDelimiter;
+- (NSString *)localeIdentifier;
+- (NSString *)languageCode;
 
 @end
 
@@ -86,20 +65,6 @@ FOUNDATION_EXPORT NSString * const NSISO8601Calendar;
 + (instancetype)localeWithLocaleIdentifier:(NSString *)identifier;
 - (instancetype)initWithLocaleIdentifier:(NSString *)string;
 - (id)init;
-
-@end
-
-@interface NSLocale (NSLocaleDisplayNames)
-
-- (NSString *)localizedStringForLocaleIdentifier:(NSString *)localeIdentifier;
-- (NSString *)localizedStringForLanguageCode:(NSString *)languageCode;
-- (NSString *)localizedStringForCountryCode:(NSString *)countryCode;
-- (NSString *)localizedStringForScriptCode:(NSString *)scriptCode;
-- (NSString *)localizedStringForVariantCode:(NSString *)variantCode;
-- (NSString *)localizedStringForCollationIdentifier:(NSString *)collationIdentifier;
-- (NSString *)localizedStringForCalendarIdentifier:(NSString *)calendarIdentifier;
-- (NSString *)localizedStringForCurrencyCode:(NSString *)currencyCode;
-- (NSString *)localizedStringForCollatorIdentifier:(NSString *)collatorIdentifier;
 
 @end
 

@@ -58,7 +58,7 @@ static NSString *NSDefaultNotificationQueue = @"NSDefaultNotificationQueue";
 
 - (void)enqueueNotification:(NSNotification *)notification postingStyle:(NSPostingStyle)postingStyle
 {
-    [self enqueueNotification:notification postingStyle:postingStyle coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender forModes:[NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1]];
+    [self enqueueNotification:notification postingStyle:postingStyle coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender forModes:@[NSDefaultRunLoopMode]];
 }
 
 static BOOL coalesceNotification(NSNotification *notification, NSUInteger coalesceMask, NSMutableArray *array, BOOL remove)
@@ -110,7 +110,7 @@ static void postNotifications(CFRunLoopObserverRef observer, CFRunLoopActivity a
 {
     if (modes == nil)
     {
-        modes = [NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1];
+        modes = @[NSDefaultRunLoopMode];
     }
 
     if (_asapQueue == nil)

@@ -17,11 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Foundation/NSFormatter.h>
 #import <Foundation/NSCalendar.h>
 #import <Foundation/NSDate.h>
-#import <Foundation/NSFormatter.h>
-
-NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, NSDateComponentsFormatterUnitsStyle) {
     NSDateComponentsFormatterUnitsStylePositional = 0,
@@ -29,54 +27,61 @@ typedef NS_ENUM(NSInteger, NSDateComponentsFormatterUnitsStyle) {
     NSDateComponentsFormatterUnitsStyleShort,
     NSDateComponentsFormatterUnitsStyleFull,
     NSDateComponentsFormatterUnitsStyleSpellOut,
-    NSDateComponentsFormatterUnitsStyleBrief,
+    NSDateComponentsFormatterUnitsStyleBrief
 };
 
 typedef NS_OPTIONS(NSUInteger, NSDateComponentsFormatterZeroFormattingBehavior) {
-    NSDateComponentsFormatterZeroFormattingBehaviorNone = 0,
-    NSDateComponentsFormatterZeroFormattingBehaviorDefault = 1 << 0,
-    NSDateComponentsFormatterZeroFormattingBehaviorDropLeading = 1 << 1,
-    NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle = 1 << 2,
-    NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing = 1 << 3,
-    NSDateComponentsFormatterZeroFormattingBehaviorDropAll = NSDateComponentsFormatterZeroFormattingBehaviorDropLeading | NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle | NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing,
-    NSDateComponentsFormatterZeroFormattingBehaviorPad = 1 << 16,
+    NSDateComponentsFormatterZeroFormattingBehaviorNone = (0),
+    NSDateComponentsFormatterZeroFormattingBehaviorDefault = (1 << 0),
+    NSDateComponentsFormatterZeroFormattingBehaviorDropLeading = (1 << 1),
+    NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle = (1 << 2),
+    NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing = (1 << 3),
+    NSDateComponentsFormatterZeroFormattingBehaviorDropAll = (NSDateComponentsFormatterZeroFormattingBehaviorDropLeading | NSDateComponentsFormatterZeroFormattingBehaviorDropMiddle | NSDateComponentsFormatterZeroFormattingBehaviorDropTrailing),
+    NSDateComponentsFormatterZeroFormattingBehaviorPad = (1 << 16)
 };
 
 @interface NSDateComponentsFormatter : NSFormatter
 {
-    NSDateComponentsFormatterUnitsStyle _unitsStyle;
-    NSCalendarUnit _allowedUnits;
-    NSDateComponentsFormatterZeroFormattingBehavior _zeroFormattingBehavior;
     NSCalendar *_calendar;
     NSDate *_referenceDate;
-    BOOL _allowsFractionalUnits;
+    NSCalendarUnit _allowedUnits;
+    NSDateComponentsFormatterUnitsStyle _unitsStyle;
+    NSDateComponentsFormatterZeroFormattingBehavior _zeroFormattingBehavior;
     NSInteger _maximumUnitCount;
+    BOOL _allowsFractionalUnits;
     BOOL _collapsesLargestUnit;
     BOOL _includesApproximationPhrase;
     BOOL _includesTimeRemainingPhrase;
-    NSFormattingContext _formattingContext;
 }
 
-- (nullable NSString *)stringForObjectValue:(nullable id)obj;
-- (nullable NSString *)stringFromDateComponents:(NSDateComponents *)components;
-- (nullable NSString *)stringFromDate:(NSDate *)startDate toDate:(NSDate *)endDate;
-- (nullable NSString *)stringFromTimeInterval:(NSTimeInterval)ti;
-+ (nullable NSString *)localizedStringFromDateComponents:(NSDateComponents *)components unitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle;
++ (NSString *)localizedStringFromDateComponents:(NSDateComponents *)components unitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle;
 
-@property NSDateComponentsFormatterUnitsStyle unitsStyle;
-@property NSCalendarUnit allowedUnits;
-@property NSDateComponentsFormatterZeroFormattingBehavior zeroFormattingBehavior;
-@property (nullable, copy) NSCalendar *calendar;
-@property (nullable, copy) NSDate *referenceDate;
-@property BOOL allowsFractionalUnits;
-@property NSInteger maximumUnitCount;
-@property BOOL collapsesLargestUnit;
-@property BOOL includesApproximationPhrase;
-@property BOOL includesTimeRemainingPhrase;
-@property NSFormattingContext formattingContext;
+- (NSString *)stringForObjectValue:(id)obj;
+- (NSString *)stringFromDateComponents:(NSDateComponents *)components;
+- (NSString *)stringFromDate:(NSDate *)startDate toDate:(NSDate *)endDate;
+- (NSString *)stringFromTimeInterval:(NSTimeInterval)ti;
 
-- (BOOL)getObjectValue:(out id _Nullable * _Nullable)obj forString:(NSString *)string errorDescription:(out NSString * _Nullable * _Nullable)error;
+- (NSDateComponentsFormatterUnitsStyle)unitsStyle;
+- (void)setUnitsStyle:(NSDateComponentsFormatterUnitsStyle)unitsStyle;
+- (NSCalendarUnit)allowedUnits;
+- (void)setAllowedUnits:(NSCalendarUnit)allowedUnits;
+- (NSDateComponentsFormatterZeroFormattingBehavior)zeroFormattingBehavior;
+- (void)setZeroFormattingBehavior:(NSDateComponentsFormatterZeroFormattingBehavior)zeroFormattingBehavior;
+- (NSCalendar *)calendar;
+- (void)setCalendar:(NSCalendar *)calendar;
+- (NSDate *)referenceDate;
+- (void)setReferenceDate:(NSDate *)referenceDate;
+- (BOOL)allowsFractionalUnits;
+- (void)setAllowsFractionalUnits:(BOOL)allowsFractionalUnits;
+- (NSInteger)maximumUnitCount;
+- (void)setMaximumUnitCount:(NSInteger)maximumUnitCount;
+- (BOOL)collapsesLargestUnit;
+- (void)setCollapsesLargestUnit:(BOOL)collapsesLargestUnit;
+- (BOOL)includesApproximationPhrase;
+- (void)setIncludesApproximationPhrase:(BOOL)includesApproximationPhrase;
+- (BOOL)includesTimeRemainingPhrase;
+- (void)setIncludesTimeRemainingPhrase:(BOOL)includesTimeRemainingPhrase;
+
+- (BOOL)getObjectValue:(out id *)obj forString:(NSString *)string errorDescription:(out NSString **)error;
 
 @end
-
-NS_ASSUME_NONNULL_END

@@ -38,11 +38,7 @@
 #endif
 
 #if !defined(NS_REQUIRES_NIL_TERMINATION)
-#if defined(__clang__)
 #define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel(0,1)))
-#else
-#define NS_REQUIRES_NIL_TERMINATION __attribute__((sentinel))
-#endif
 #endif
 
 #if !defined(NS_BLOCKS_AVAILABLE)
@@ -192,103 +188,49 @@
 #import <AvailabilityMacros.h>
 #import <Availability.h>
 
-#include <CoreFoundation/CFAvailability.h>
-
-// The availability macros take the same arguments as macOS's: the deprecation
-// ones end with an optional message. They are CoreFoundation's under these names.
-#define NS_AVAILABLE(_mac, _ios) CF_AVAILABLE(_mac, _ios)
-#define NS_AVAILABLE_MAC(_mac) CF_AVAILABLE_MAC(_mac)
-#define NS_AVAILABLE_IOS(_ios) CF_AVAILABLE_IOS(_ios)
-#define NS_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep, ...) CF_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep, __VA_ARGS__)
-#define NS_DEPRECATED_IOS(_iosIntro, _iosDep, ...) CF_DEPRECATED_IOS(_iosIntro, _iosDep, __VA_ARGS__)
+#define NS_AVAILABLE(_mac, _ios) __OSX_AVAILABLE_STARTING(__MAC_##_mac, __IPHONE_##_ios)
+#define NS_AVAILABLE_MAC(_mac) __OSX_AVAILABLE_STARTING(__MAC_##_mac, __IPHONE_NA)
+#define NS_AVAILABLE_IOS(_ios) __OSX_AVAILABLE_STARTING(__MAC_NA, __IPHONE_##_ios)
+#define NS_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep) __OSX_AVAILABLE_BUT_DEPRECATED(__MAC_##_macIntro, __MAC_##_macDep, __IPHONE_##_iosIntro, __IPHONE_##_iosDep)
+#define NS_DEPRECATED_IOS(_iosIntro, _iosDep) __OSX_AVAILABLE_BUT_DEPRECATED(__MAC_NA, __MAC_NA, __IPHONE_##_iosIntro, __IPHONE_##_iosDep)
 
 #define NS_AVAILABLE_IPHONE(_ios) NS_AVAILABLE_IOS(_ios)
 #define NS_DEPRECATED_IPHONE(_iosIntro, _iosDep) NS_DEPRECATED_IOS(_iosIntro, _iosDep)
-
-#define NS_ENUM_AVAILABLE(_mac, _ios) CF_ENUM_AVAILABLE(_mac, _ios)
-#define NS_ENUM_AVAILABLE_MAC(_mac) CF_ENUM_AVAILABLE_MAC(_mac)
-#define NS_ENUM_AVAILABLE_IOS(_ios) CF_ENUM_AVAILABLE_IOS(_ios)
-#define NS_ENUM_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep, ...) CF_ENUM_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep, __VA_ARGS__)
-#define NS_ENUM_DEPRECATED_MAC(_macIntro, _macDep, ...) CF_ENUM_DEPRECATED_MAC(_macIntro, _macDep, __VA_ARGS__)
-#define NS_ENUM_DEPRECATED_IOS(_iosIntro, _iosDep, ...) CF_ENUM_DEPRECATED_IOS(_iosIntro, _iosDep, __VA_ARGS__)
 
 #if (__MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_10_6 || __IPHONE_OS_VERSION_MIN_REQUIRED >= __IPHONE_3_1) && \
     ((__has_feature(objc_weak_class) || \
      (defined(__llvm__) && defined(__APPLE_CC__) && (__APPLE_CC__ >= 5658)) || \
      (defined(__APPLE_CC__) && (__APPLE_CC__ >= 5666))))
-#define NS_CLASS_AVAILABLE(_mac, _ios) __attribute__((visibility("default"))) NS_AVAILABLE(_mac, _ios)
-#define NS_CLASS_DEPRECATED(_mac, _macDep, _ios, _iosDep, ...) __attribute__((visibility("default"))) NS_DEPRECATED(_mac, _macDep, _ios, _iosDep, __VA_ARGS__)
+#define NS_CLASS_AVAILABLE(_mac, _ios) __attribute__((visibility("default"))) __OSX_AVAILABLE_STARTING(__MAC_##_mac, __IPHONE_##_ios)
 #else
 #define NS_CLASS_AVAILABLE(_mac, _ios)
-#define NS_CLASS_DEPRECATED(_mac, _macDep, _ios, _iosDep, ...)
 #endif
 
 #define NS_CLASS_AVAILABLE_IOS(_ios) NS_CLASS_AVAILABLE(NA, _ios)
 #define NS_CLASS_AVAILABLE_MAC(_mac) NS_CLASS_AVAILABLE(_mac, NA)
-#define NS_CLASS_DEPRECATED_MAC(_macIntro, _macDep, ...) NS_CLASS_DEPRECATED(_macIntro, _macDep, NA, NA, __VA_ARGS__)
-#define NS_CLASS_DEPRECATED_IOS(_iosIntro, _iosDep, ...) NS_CLASS_DEPRECATED(NA, NA, _iosIntro, _iosDep, __VA_ARGS__)
+
+#if __has_feature(enumerator_attributes) && __has_attribute(availability)
+#define NS_ENUM_AVAILABLE(_mac, _ios) __OSX_AVAILABLE_STARTING(__MAC_##_mac, __IPHONE_##_ios)
+#define NS_ENUM_AVAILABLE_MAC(_mac) __OSX_AVAILABLE_STARTING(__MAC_##_mac, __IPHONE_NA)
+#define NS_ENUM_AVAILABLE_IOS(_ios) __OSX_AVAILABLE_STARTING(__MAC_NA, __IPHONE_##_ios)
+#define NS_ENUM_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep) __OSX_AVAILABLE_BUT_DEPRECATED(__MAC_##_macIntro, __MAC_##_macDep, __IPHONE_##_iosIntro, __IPHONE_##_iosDep)
+#define NS_ENUM_DEPRECATED_MAC(_macIntro, _macDep) __OSX_AVAILABLE_BUT_DEPRECATED(__MAC_##_macIntro, __MAC_##_macDep, __IPHONE_NA, __IPHONE_NA)
+#define NS_ENUM_DEPRECATED_IOS(_iosIntro, _iosDep) __OSX_AVAILABLE_BUT_DEPRECATED(__MAC_NA, __MAC_NA, __IPHONE_##_iosIntro, __IPHONE_##_iosDep)
+#else
+#define NS_ENUM_AVAILABLE(_mac, _ios)
+#define NS_ENUM_AVAILABLE_MAC(_mac)
+#define NS_ENUM_AVAILABLE_IOS(_ios)
+#define NS_ENUM_DEPRECATED(_macIntro, _macDep, _iosIntro, _iosDep)
+#define NS_ENUM_DEPRECATED_MAC(_macIntro, _macDep)
+#define NS_ENUM_DEPRECATED_IOS(_iosIntro, _iosDep)
+#endif
 
 #define NS_NOESCAPE CF_NOESCAPE
 
 #define NS_SWIFT_UNAVAILABLE(_msg) CF_SWIFT_UNAVAILABLE(_msg)
 
-// Import an Objective-C declaration with Swift's Sendable annotation.
-#ifndef NS_SWIFT_SENDABLE
-#if __has_attribute(swift_attr)
-#define NS_SWIFT_SENDABLE __attribute__((swift_attr("@Sendable")))
-#else
-#define NS_SWIFT_SENDABLE
-#endif
-#endif
-
-// Swift concurrency annotations: they matter only to Swift's importer, and
-// expand to nothing for a compiler without the attributes (see Clang's
-// documentation of swift_attr, swift_async, swift_async_name and
-// swift_async_error).
-#ifndef NS_SWIFT_UI_ACTOR
-#if __has_attribute(swift_attr)
-#define NS_SWIFT_UI_ACTOR __attribute__((swift_attr("@UIActor")))
-#define NS_SWIFT_NONISOLATED __attribute__((swift_attr("nonisolated")))
-#else
-#define NS_SWIFT_UI_ACTOR
-#define NS_SWIFT_NONISOLATED
-#endif
-#endif
-
-#ifndef NS_SWIFT_ASYNC
-#if __has_attribute(swift_async)
-#define NS_SWIFT_ASYNC(_completionHandlerIndex) __attribute__((swift_async(not_swift_private, _completionHandlerIndex)))
-#define NS_SWIFT_DISABLE_ASYNC __attribute__((swift_async(none)))
-#else
-#define NS_SWIFT_ASYNC(_completionHandlerIndex)
-#define NS_SWIFT_DISABLE_ASYNC
-#endif
-#endif
-
-#ifndef NS_SWIFT_ASYNC_NAME
-#if __has_attribute(swift_async_name)
-#define NS_SWIFT_ASYNC_NAME(_name) __attribute__((swift_async_name(#_name)))
-#else
-#define NS_SWIFT_ASYNC_NAME(_name)
-#endif
-#endif
-
-#ifndef NS_SWIFT_ASYNC_THROWS_ON_FALSE
-#if __has_attribute(swift_async_error)
-#define NS_SWIFT_ASYNC_THROWS_ON_FALSE(_flagIndex) __attribute__((swift_async_error(zero_argument, _flagIndex)))
-#else
-#define NS_SWIFT_ASYNC_THROWS_ON_FALSE(_flagIndex)
-#endif
-#endif
-
 #define NS_ASSUME_NONNULL_BEGIN _Pragma("clang assume_nonnull begin")
 #define NS_ASSUME_NONNULL_END   _Pragma("clang assume_nonnull end")
-
-// Headers from recent macOS SDKs open with NS_HEADER_AUDIT_BEGIN(nullability, sendability)
-// instead of NS_ASSUME_NONNULL_BEGIN. Of the audit categories only nullability affects the
-// C and Objective-C parse; sendability is a Swift concurrency audit and has no effect here.
-#define NS_HEADER_AUDIT_BEGIN(...) NS_ASSUME_NONNULL_BEGIN
-#define NS_HEADER_AUDIT_END(...)   NS_ASSUME_NONNULL_END
 
 #if __has_attribute(swift_wrapper)
 #define _CF_TYPED_EXTENSIBLE_ENUM __attribute__((swift_wrapper(struct)))
@@ -305,36 +247,16 @@
 #define NS_TYPED_ENUM _NS_TYPED_ENUM
 #define NS_TYPED_EXTENSIBLE_ENUM _NS_TYPED_EXTENSIBLE_ENUM
 
-// flag_enum is what tells the Clang importer an enum is a bit-flag set, so Swift sees the type as an
-// OptionSet rather than a plain raw-value struct. CFAvailability.h already applies both attributes in
-// __CF_OPTIONS_ATTRIBUTES; NS_OPTIONS was the one that did not.
-#if __has_attribute(enum_extensibility)
-#define __NS_ENUM_ATTRIBUTES __attribute__((enum_extensibility(open)))
-#define __NS_OPTIONS_ATTRIBUTES __attribute__((flag_enum,enum_extensibility(open)))
-#else
-#define __NS_ENUM_ATTRIBUTES
-#define __NS_OPTIONS_ATTRIBUTES
-#endif
-
 #if (__cplusplus && __cplusplus >= 201103L && (__has_extension(cxx_strong_enums) || __has_feature(objc_fixed_enum))) || (!__cplusplus && __has_feature(objc_fixed_enum))
-#define NS_ENUM(_type, _name) enum __NS_ENUM_ATTRIBUTES _name : _type _name; enum _name : _type
+#define NS_ENUM(_type, _name) enum _name : _type _name; enum _name : _type
 #if (__cplusplus)
-#define NS_OPTIONS(_type, _name) _type _name; enum __NS_OPTIONS_ATTRIBUTES : _type
+#define NS_OPTIONS(_type, _name) _type _name; enum : _type
 #else
-#define NS_OPTIONS(_type, _name) enum __NS_OPTIONS_ATTRIBUTES _name : _type _name; enum _name : _type
+#define NS_OPTIONS(_type, _name) enum _name : _type _name; enum _name : _type
 #endif
 #else
 #define NS_ENUM(_type, _name) _type _name; enum
 #define NS_OPTIONS(_type, _name) _type _name; enum
-#endif
-
-// NS_ERROR_ENUM(domain, Name): an NSInteger-based enum whose cases are the error codes of an
-// NSError domain. The ns_error_domain attribute is what makes Swift import it as an error struct
-// (Name.Code plus the Swift error conformance) tied to the domain string constant.
-#if ((__cplusplus && __cplusplus >= 201103L && (__has_extension(cxx_strong_enums) || __has_feature(objc_fixed_enum))) || (!__cplusplus && __has_feature(objc_fixed_enum))) && __has_attribute(ns_error_domain)
-#define NS_ERROR_ENUM(_domain, _name) enum __attribute__((ns_error_domain(_domain))) _name : NSInteger _name; enum _name : NSInteger
-#else
-#define NS_ERROR_ENUM(_domain, _name) NS_ENUM(NSInteger, _name)
 #endif
 
 FOUNDATION_EXPORT double NSFoundationVersionNumber;
@@ -371,21 +293,15 @@ typedef unsigned int NSUInteger;
 #define NSINTEGER_DEFINED 1
 
 @class NSString, Protocol;
-// named by the declarations of the headers that come before their own (clang knows them from its modules)
-@class NSError, NSCharacterSet, NSArray, NSDictionary, NSSet, NSData, NSURL, NSDate, NSNumber, NSLocale;
-
-NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *NSStringFromSelector(SEL aSelector);
 FOUNDATION_EXPORT SEL NSSelectorFromString(NSString *aSelectorName);
 
 FOUNDATION_EXPORT NSString *NSStringFromClass(Class aClass);
-FOUNDATION_EXPORT Class _Nullable NSClassFromString(NSString *aClassName);
+FOUNDATION_EXPORT Class NSClassFromString(NSString *aClassName);
 
 FOUNDATION_EXPORT NSString *NSStringFromProtocol(Protocol *proto) NS_AVAILABLE(10_5, 2_0);
-FOUNDATION_EXPORT Protocol * _Nullable NSProtocolFromString(NSString *namestr) NS_AVAILABLE(10_5, 2_0);
-
-NS_ASSUME_NONNULL_END
+FOUNDATION_EXPORT Protocol *NSProtocolFromString(NSString *namestr) NS_AVAILABLE(10_5, 2_0);
 
 FOUNDATION_EXPORT const char *NSGetSizeAndAlignment(const char *typePtr, NSUInteger *sizep, NSUInteger *alignp);
 
@@ -395,9 +311,7 @@ FOUNDATION_EXPORT void NSLogv(NSString *format, va_list args) NS_FORMAT_FUNCTION
 typedef NS_ENUM(NSInteger, NSComparisonResult) {NSOrderedAscending = -1L, NSOrderedSame, NSOrderedDescending};
 
 #if NS_BLOCKS_AVAILABLE
-#if __BLOCKS__
 typedef NSComparisonResult (^NSComparator)(id obj1, id obj2);
-#endif /* __BLOCKS__ */
 #endif
 
 enum {
@@ -424,21 +338,21 @@ enum {NSNotFound = NSIntegerMax};
 
 #if __clang__
 
-#define __NSX_PASTE__(A,B) A##B
+#define __MINMAXPASTE__(A,B) A##B
 
 #if !defined(MIN)
-    #define __NSMIN_IMPL__(A,B,C) ({ __typeof__(A) __NSX_PASTE__(__a,C) = (A); __typeof__(B) __NSX_PASTE__(__b,C) = (B); __NSX_PASTE__(__a,C) < __NSX_PASTE__(__b,C) ? __NSX_PASTE__(__a,C) : __NSX_PASTE__(__b,C); })
-    #define MIN(A,B) __NSMIN_IMPL__(A,B,__COUNTER__)
+    #define __MIN(A,B,C) ({ __typeof__(A) __MINMAXPASTE__(__a,C) = (A); __typeof__(B) __MINMAXPASTE__(__b,C) = (B); __MINMAXPASTE__(__a,C) < __MINMAXPASTE__(__b,C) ? __MINMAXPASTE__(__a,C) : __MINMAXPASTE__(__b,C); })
+    #define MIN(A,B) __MIN(A,B,__COUNTER__)
 #endif
 
 #if !defined(MAX)
-    #define __NSMAX_IMPL__(A,B,C) ({ __typeof__(A) __NSX_PASTE__(__a,C) = (A); __typeof__(B) __NSX_PASTE__(__b,C) = (B); __NSX_PASTE__(__a,C) < __NSX_PASTE__(__b,C) ? __NSX_PASTE__(__b,C) : __NSX_PASTE__(__a,C); })
-    #define MAX(A,B) __NSMAX_IMPL__(A,B,__COUNTER__)
+    #define __MAX(A,B,C) ({ __typeof__(A) __MINMAXPASTE__(__a,C) = (A); __typeof__(B) __MINMAXPASTE__(__b,C) = (B); __MINMAXPASTE__(__a,C) < __MINMAXPASTE__(__b,C) ? __MINMAXPASTE__(__b,C) : __MINMAXPASTE__(__a,C); })
+    #define MAX(A,B) __MAX(A,B,__COUNTER__)
 #endif
 
 #if !defined(ABS)
-    #define __NSABS_IMPL__(A,C)    ({ __typeof__(A) __NSX_PASTE__(__a,C) = (A); __NSX_PASTE__(__a,C) < 0 ? -__NSX_PASTE__(__a,C) : __NSX_PASTE__(__a,C); })
-    #define ABS(A) __NSABS_IMPL__(A,__COUNTER__)
+    #define __ABS(A,C)    ({ __typeof__(A) __MINMAXPASTE__(__a,C) = (A); __MINMAXPASTE__(__a,C) < 0 ? -__MINMAXPASTE__(__a,C) : __MINMAXPASTE__(__a,C); })
+    #define ABS(A) __ABS(A,__COUNTER__)
 #endif
 
 #else
@@ -489,4 +403,3 @@ typedef NS_ENUM(NSInteger, NSQualityOfService) {
 };
 
 #define NS_SWIFT_NAME(_name) CF_SWIFT_NAME(_name)
-#define NS_REFINED_FOR_SWIFT CF_REFINED_FOR_SWIFT

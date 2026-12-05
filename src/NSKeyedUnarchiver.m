@@ -6,7 +6,6 @@
 //
 
 #import <Foundation/NSKeyedArchiver.h>
-#include "CFOnce.h"
 #import "NSArchiver.h"
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
@@ -21,9 +20,7 @@
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFStream.h>
 #import "ForFoundationOnly.h"
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <objc/runtime.h>
 #import <stdlib.h>
 
@@ -37,19 +34,12 @@ NSString *const NSInvalidUnarchiveOperationException = @"NSInvalidUnarchiveOpera
     NSArray *_white;
     NSUInteger _lastRef;
     NSMutableArray *_allowedClasses;
-    NSError *_error;
-    BOOL _setsErrorOnFailure;
-    BOOL _strictSecureDecoding;
 }
 - (BOOL)classNameAllowed:(Class)class;
 - (void)setAllowedClassNames:(NSArray *)classNames;
 - (NSArray *)allowedClassNames;
 - (void)dealloc;
 - (id)init;
-@end
-
-@interface NSKeyedUnarchiver (StrictSecureDecoding)
-- (void)_enableStrictSecureDecodingMode;
 @end
 
 @implementation _NSKeyedUnarchiverHelper
@@ -61,7 +51,6 @@ NSString *const NSInvalidUnarchiveOperationException = @"NSInvalidUnarchiveOpera
         [_white release];
     }
     [_allowedClasses release];
-    [_error release];
 
     [super dealloc];
 }
@@ -124,6 +113,20 @@ typedef struct offsetDataStruct {
 
 @implementation NSKeyedUnarchiver
 
+// A class is allowed when it, or a class it inherits from, was asked for: an
+// archived NSMutableArray will do for an NSArray.
+static BOOL _NSKeyedUnarchiverAllowsClass(NSSet *allowedClasses, Class cls)
+{
+    for (Class candidate = cls; candidate != Nil; candidate = class_getSuperclass(candidate))
+    {
+        if ([allowedClasses containsObject:candidate])
+        {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static NSString *unescapeKey(NSString *key)
 {
     if (key == nil)
@@ -147,23 +150,7 @@ static NSString *unescapeKey(NSString *key)
 static NSString *freshGenericKey(NSKeyedUnarchiver *unarchiver)
 {
     NSUInteger key = unarchiver->_genericKey++;
-    return [NSString stringWithFormat:@"$%lu", (unsigned long)key];
-}
-
-// The keys of values decoded without a key ($0, $1, ...) count from 0 in each object, as they
-// were encoded.
-static id initObjectWithCoder(id allocated, NSKeyedUnarchiver *unarchiver)
-{
-    int savedGenericKey = unarchiver->_genericKey;
-    unarchiver->_genericKey = 0;
-    @try
-    {
-        return [allocated initWithCoder:unarchiver];
-    }
-    @finally
-    {
-        unarchiver->_genericKey = savedGenericKey;
-    }
+    return [NSString stringWithFormat:@"$%d", key];
 }
 
 static BOOL raiseIfFinished(NSKeyedUnarchiver *unarchiver)
@@ -194,25 +181,64 @@ static int64_t _getInt(uint8_t **ptrptr)
     if (encodeKey == (kCFBinaryPlistMarkerInt | 2))
     {
         *ptrptr += 5;
-        return ((uint32_t)ptr[0] << 24) | ((uint32_t)ptr[1] << 16) | ((uint32_t)ptr[2] << 8) | ptr[3];
+        return ((*ptr << 24) + (*(ptr + 1) << 16) + (*(ptr + 2) << 8) + *(ptr + 3));
     }
     if  (encodeKey == (kCFBinaryPlistMarkerInt | 3)) {  // long long encoding, including all negative values
         *ptrptr += 9;
-        uint64_t acc = 0;
+        int64_t acc = 0;
         for (int i = 0; i < 8; i++)
         {
             acc <<= 8;
             acc += ptr[i];
         }
-        return (int64_t)acc;
+        return acc;
     }
-    [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find integer, marker 0x%02x", encodeKey];
+    DEBUG_BREAK();  // unrecognized key
     return 0;
+}
+
+// Reads the binary plist integer, real or boolean at ptr. Like Apple's
+// unarchiver, numbers decode as any numeric type (a constraint constant
+// archived as an integer still decodes with -decodeDoubleForKey:).
+static BOOL _getBinaryNumber(uint8_t *ptr, int64_t *intOut, double *doubleOut)
+{
+    uint8_t marker = *ptr;
+    if ((marker & 0xf0) == kCFBinaryPlistMarkerInt && (marker & 0x0f) <= 3)
+    {
+        uint8_t *cursor = ptr;
+        int64_t value = _getInt(&cursor);
+        *intOut = value;
+        *doubleOut = (double)value;
+        return YES;
+    }
+    if (marker == kCFBinaryPlistMarkerReal + 3) // 8 byte float encoding
+    {
+        CFSwappedFloat64 swapped64;
+        memmove(&swapped64, ptr + 1, 8);
+        *doubleOut = CFConvertFloat64SwappedToHost(swapped64);
+        *intOut = (int64_t)*doubleOut;
+        return YES;
+    }
+    if (marker == kCFBinaryPlistMarkerReal + 2) // 4 byte float encoding
+    {
+        CFSwappedFloat32 swapped32;
+        memmove(&swapped32, ptr + 1, 4);
+        *doubleOut = (double)CFConvertFloat32SwappedToHost(swapped32);
+        *intOut = (int64_t)*doubleOut;
+        return YES;
+    }
+    if (marker == kCFBinaryPlistMarkerTrue || marker == kCFBinaryPlistMarkerFalse)
+    {
+        *intOut = marker == kCFBinaryPlistMarkerTrue;
+        *doubleOut = (double)*intOut;
+        return YES;
+    }
+    return NO;
 }
 
 static BOOL _getOffsetForNestedValueWrap(NSKeyedUnarchiver *unarchiver, NSString *key, uint64_t offset, uint64_t *offsetPtr)
 {
-    return __CFBinaryPlistGetOffsetForValueFromDictionary3((const uint8_t *)unarchiver->_bytes, unarchiver->_len, offset, 
+    return __CFBinaryPlistGetOffsetForValueFromDictionary3(unarchiver->_bytes, unarchiver->_len, offset, 
         &unarchiver->_offsetData->trailer, key, NULL, offsetPtr, NO, unarchiver->_reservedDictionary);
 }
 
@@ -253,8 +279,9 @@ static int64_t _decodeInt(NSKeyedUnarchiver *unarchiver, NSString *key)
         }
         if (CFNumberIsFloatType((CFNumberRef)val))
         {
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Expected an integer, not a float, for key %@", key];
-            return 0;
+            double doubleVal = 0;
+            CFNumberGetValue((CFNumberRef)val, kCFNumberFloat64Type, &doubleVal);
+            return (int64_t)doubleVal;
         }
         if (!CFNumberGetValue((CFNumberRef)val, kCFNumberSInt64Type, &intVal))
         {
@@ -268,7 +295,14 @@ static int64_t _decodeInt(NSKeyedUnarchiver *unarchiver, NSString *key)
         return 0; // Does not distinguish failure from return 0 !
     }
     uint8_t *ptr = (uint8_t *)(unarchiver->_bytes + voffset);
-    return _getInt(&ptr);
+    int64_t intVal = 0;
+    double doubleVal = 0;
+    if (!_getBinaryNumber(ptr, &intVal, &doubleVal))
+    {
+        [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find number for key %@", key];
+        return 0;
+    }
+    return intVal;
 }
 
 
@@ -282,14 +316,11 @@ static BOOL _decodeBool(NSKeyedUnarchiver *unarchiver, NSString *key)
         {
             return NO;
         }
-        // QUIRK: decodeBoolForKey: accepts an integer-typed value (non-zero is YES). Not documented.
-        // Reason: nib archives store booleans as integers. Applies to the binary and XML readers.
-        // Test: tests/keyed-archive-decode.m (test_quirk_decode_bool_from_integer)
-        if (CFGetTypeID(val) == CFNumberGetTypeID() && !CFNumberIsFloatType((CFNumberRef)val))
+        if (CFGetTypeID(val) == CFNumberGetTypeID())
         {
-            int64_t intVal = 0;
-            CFNumberGetValue((CFNumberRef)val, kCFNumberSInt64Type, &intVal);
-            return intVal != 0;
+            double doubleVal = 0;
+            CFNumberGetValue((CFNumberRef)val, kCFNumberFloat64Type, &doubleVal);
+            return doubleVal != 0;
         }
         if (CFGetTypeID(val) != CFBooleanGetTypeID())
         {
@@ -304,23 +335,14 @@ static BOOL _decodeBool(NSKeyedUnarchiver *unarchiver, NSString *key)
     {
         return NO; // Does not distinguish failure from return NO !
     }
-    uint8_t encodedVal = *(uint8_t *)(unarchiver->_bytes + voffset);
-    if (encodedVal == kCFBinaryPlistMarkerTrue)
+    int64_t intVal = 0;
+    double doubleVal = 0;
+    if (!_getBinaryNumber((uint8_t *)(unarchiver->_bytes + voffset), &intVal, &doubleVal))
     {
-        return YES;
-    }
-    else if (encodedVal == kCFBinaryPlistMarkerFalse)
-    {
+        [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find bool value for key %@", key];
         return NO;
     }
-    // QUIRK: integer-typed value accepted as a bool, see the XML branch above.
-    if (encodedVal >= kCFBinaryPlistMarkerInt && encodedVal <= (kCFBinaryPlistMarkerInt | 3))
-    {
-        uint8_t *ptr = (uint8_t *)(unarchiver->_bytes + voffset);
-        return _getInt(&ptr) != 0;
-    }
-    [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find bool value for key %@", key];
-    return NO;
+    return doubleVal != 0;
 }
 
 static double _decodeDouble(NSKeyedUnarchiver *unarchiver, NSString *key)
@@ -350,29 +372,14 @@ static double _decodeDouble(NSKeyedUnarchiver *unarchiver, NSString *key)
     {
         return 0.0; // Does not distinguish failure from return NO !
     }
-    uint8_t *ptr = (uint8_t *)(unarchiver->_bytes + voffset);
-    if (*ptr == kCFBinaryPlistMarkerReal + 3) // 8 byte float encoding
+    int64_t intVal = 0;
+    double doubleVal = 0;
+    if (!_getBinaryNumber((uint8_t *)(unarchiver->_bytes + voffset), &intVal, &doubleVal))
     {
-        CFSwappedFloat64 swapped64;
-        memmove(&swapped64, ptr + 1, 8);
-        return CFConvertFloat64SwappedToHost(swapped64);
+        [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find number for key %@", key];
+        return 0.0;
     }
-    if (*ptr == kCFBinaryPlistMarkerReal + 2) // 4 byte float encoding
-    {
-        CFSwappedFloat32 swapped32;
-        memmove(&swapped32, ptr + 1, 4);
-        return (double)CFConvertFloat32SwappedToHost(swapped32);
-    }
-    // QUIRK: decodeDoubleForKey:/decodeFloatForKey: accept an integer-typed value and convert it.
-    // Not documented. Reason: archives written by other encoders (nib files) store integral
-    // values such as priorities as integers; the integer is converted as is.
-    // Test: tests/keyed-archive-decode.m (test_quirk_decode_double_from_integer)
-    if (*ptr >= kCFBinaryPlistMarkerInt && *ptr <= (kCFBinaryPlistMarkerInt | 3))
-    {
-        return (double)_getInt(&ptr);
-    }
-    [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find number for key %@", key];
-    return 0.0;
+    return doubleVal;
 }
 
 static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key, NSUInteger *lenPtr)
@@ -409,17 +416,16 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
     if ((encodeKey & 0xf0) == kCFBinaryPlistMarkerASCIIString)
     {
         CFPropertyListRef string;
-        if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
+        if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
             string == nil)
         {
             return nil; // bad encoding
         }
-        BOOL isNull = CFEqual(@"$null", string);
-        CFRelease(string);
-        if (isNull)
+        if (CFEqual(@"$null", string))
         {
             return nil;
         }
+        DEBUG_BREAK(); // $null should be the only string (kCFBinaryPlistMarkerASCIIString) possible here
     }
     else if ((encodeKey & 0xf0) == kCFBinaryPlistMarkerData)
     {
@@ -434,7 +440,7 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
             return ptr;
         }
     }
-    [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find byte array for key %@", key];
+    DEBUG_BREAK(); // Should never get here
     return NULL;
 }
 
@@ -479,136 +485,10 @@ static BOOL _getUIDFromData(uint8_t *ptr, NSUInteger *returnVal)
     return YES;
 }
 
-// A class is allowed if it is one of the allowed classes or a subclass of one.
-// In strict secure decoding mode (-_enableStrictSecureDecodingMode) a class is allowed only
-// when it is one of the allowed classes itself; otherwise its subclasses are allowed too.
-// Observed on macOS 26.7.3: strictly, an archived Sub is refused when only its superclass Base
-// is allowed, and an NSMutableArray when only NSArray is. Test:
-// tests/nskeyedunarchiver-strict-decoding.m in Darling's main repository.
-static BOOL _classIsAllowed(NSKeyedUnarchiver *unarchiver, Class class, NSSet *allowedClasses)
-{
-    if (unarchiver->_helper->_strictSecureDecoding)
-    {
-        return [allowedClasses containsObject:class];
-    }
-    for (Class allowedClass in allowedClasses)
-    {
-        if ([class isSubclassOfClass:allowedClass])
-        {
-            return YES;
-        }
-    }
-    return NO;
-}
-
-static NSException *_secureDecodingException(NSString *reason)
-{
-    return [NSException exceptionWithName:NSInvalidUnarchiveOperationException
-                                   reason:reason
-                                 userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:4864] } forKeys:(id[]){ @"__NSCoderInternalErrorCode" } count:1]];
-}
-
-// The class in the superclass chain of `class` whose own implementation of `sel` is the one
-// `class` uses, or Nil when there is none.
-static Class _classProvidingMethod(Class class, SEL sel, BOOL classMethod)
-{
-    Method method = classMethod ? class_getClassMethod(class, sel) : class_getInstanceMethod(class, sel);
-    if (method == NULL)
-    {
-        return Nil;
-    }
-    IMP imp = method_getImplementation(method);
-    for (Class super = class_getSuperclass(class); super != Nil; super = class_getSuperclass(super))
-    {
-        Method inherited = classMethod ? class_getClassMethod(super, sel) : class_getInstanceMethod(super, sel);
-        if (inherited == NULL || method_getImplementation(inherited) != imp)
-        {
-            break;
-        }
-        class = super;
-    }
-    return class;
-}
-
-// With secure coding, only classes that adopt NSSecureCoding and answer YES to
-// +supportsSecureCoding are instantiated. A class whose -initWithCoder: comes from below the
-// class that implements +supportsSecureCoding has not declared that this initializer is
-// secure, and is refused too, as on macOS (where all three are documented requirements of
-// NSSecureCoding). Returns nil when the class may be decoded.
-static NSException *_secureCodingRefusal(Class class)
-{
-    NSString *name = NSStringFromClass(class);
-    if (![class conformsToProtocol:@protocol(NSSecureCoding)])
-    {
-        return _secureDecodingException([NSString stringWithFormat:@"This decoder will only decode classes that adopt NSSecureCoding. Class '%@' does not adopt it.", name]);
-    }
-    if (![class respondsToSelector:@selector(supportsSecureCoding)] || ![class supportsSecureCoding])
-    {
-        return _secureDecodingException([NSString stringWithFormat:@"Class '%@' disallows secure coding. It must return YES from supportsSecureCoding.", name]);
-    }
-    Class declaresSecure = _classProvidingMethod(class, @selector(supportsSecureCoding), YES);
-    Class initializes = _classProvidingMethod(class, @selector(initWithCoder:), NO);
-    if (declaresSecure != Nil && initializes != Nil && initializes != declaresSecure && [initializes isSubclassOfClass:declaresSecure])
-    {
-        return _secureDecodingException([NSString stringWithFormat:@"Class '%@' has a superclass that supports secure coding, but '%@' overrides -initWithCoder: and does not override +supportsSecureCoding. The class must implement +supportsSecureCoding and return YES to verify that its implementation of -initWithCoder: is secure coding compliant.", name, name]);
-    }
-    return nil;
-}
-
-// The class an archived object decodes to (after setClass:forClassName: and
-// +classForKeyedUnarchiver) has to be one of the classes allowed for the current decode, or a
-// subclass of one, and has to support secure coding. `key` is the key the object was found
-// under: the collection's key for its elements in binary archives and the empty string for
-// them in XML archives, as on macOS.
-static NSException *_secureDecodingRefusal(NSKeyedUnarchiver *unarchiver, Class class, NSString *key)
-{
-    if (![unarchiver requiresSecureCoding])
-    {
-        return nil;
-    }
-    NSSet *allowedClassSet = [unarchiver allowedClasses];
-    if (!_classIsAllowed(unarchiver, class, allowedClassSet))
-    {
-        return _secureDecodingException([NSString stringWithFormat:@"value for key '%@' was of unexpected class '%@'. Allowed classes are '%@'.", key ?: @"", NSStringFromClass(class), allowedClassSet]);
-    }
-    return _secureCodingRefusal(class);
-}
-
-
-// In strict secure decoding mode, values archived as plain property-list scalars (strings,
-// numbers, booleans, data), which carry no class name, are checked too: as the public class
-// they were archived as, whatever their concrete class. Observed on macOS 26.7.3: strictly, a
-// plain string decodes with {NSString} but not with {NSObject}. Test:
-// tests/nskeyedunarchiver-strict-decoding.m in Darling's main repository. Outside strict mode
-// they are not checked (see the QUIRK in _decodeObjectBinary). `value` is a +1 reference, which
-// is dropped when the value is refused.
-static id _strictScalarAllowed(NSKeyedUnarchiver *unarchiver, id value, NSString *key)
-{
-    if (value == nil || !unarchiver->_helper->_strictSecureDecoding)
-    {
-        return value;
-    }
-    Class class = [value class];
-    if ([value isKindOfClass:[NSString class]])
-        class = [NSString class];
-    else if ([value isKindOfClass:[NSNumber class]])
-        class = [NSNumber class];
-    else if ([value isKindOfClass:[NSData class]])
-        class = [NSData class];
-    NSSet *allowedClassSet = [unarchiver allowedClasses];
-    if (_classIsAllowed(unarchiver, class, allowedClassSet))
-    {
-        return value;
-    }
-    CFRelease(value);
-    [_secureDecodingException([NSString stringWithFormat:@"value for key '%@' was of unexpected class '%@'. Allowed classes are '%@'.", key ?: @"", NSStringFromClass(class), allowedClassSet]) raise];
-    return nil;
-}
-
-static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NSString *key) NS_RETURNS_RETAINED
+static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1) NS_RETURNS_RETAINED
 {
     uint64_t voffset = unarchiver->_offsetData->valueOffset;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         id mapObject = nil;
         if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid1, (const void **)&mapObject) ||
             CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid1, (const void **)&mapObject))
@@ -617,7 +497,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             return [mapObject retain];
         }
         uint64_t nestOffset;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid1, &nestOffset, unarchiver->_reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid1, &nestOffset, unarchiver->_reservedDictionary))
         {
             return nil;
         }
@@ -627,30 +507,22 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         uint8_t marker = *ptr++;
         uint8_t markerTag = (marker & 0xf0);
 
-        // QUIRK: with secure coding, values archived as plain property-list scalars
-        // (strings, numbers, booleans and data are stored inline, without a class name) are
-        // returned without checking them against the allowed classes: an NSNumber comes back
-        // where only NSString is allowed, and an array of strings and numbers decodes with
-        // only NSArray allowed. Objects archived with a class name (NSDate, NSURL, NSValue,
-        // collections, ...) are always checked. Not documented. Evidence: black-box
-        // observation on macOS 10.14.4 (x86_64, i386) and 26.7.3 (x86_64) (tier 2).
-        // Test: test_quirk_plist_scalars_unchecked in tests/secure-unarchiver-allowed-classes.m
         if (marker == kCFBinaryPlistMarkerNull)
         {
             return nil;
         }
         else if (marker == kCFBinaryPlistMarkerTrue)
         {
-            return _strictScalarAllowed(unarchiver, (id)kCFBooleanTrue, key);
+            return (id)kCFBooleanTrue;
         }
         else if (marker == kCFBinaryPlistMarkerFalse)
         {
-            return _strictScalarAllowed(unarchiver, (id)kCFBooleanFalse, key);
+            return (id)kCFBooleanFalse;
         }
         else if (markerTag == kCFBinaryPlistMarkerASCIIString)
         {
             CFPropertyListRef string;
-            if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
+            if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &string) ||
                 string == nil)
             {
                 return nil;
@@ -659,16 +531,16 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             {
                 return nil; // This is a success. nil is the correctly decoded value here.
             }
-            return _strictScalarAllowed(unarchiver, (id)string, key);
+            return string;
         }
         else if (markerTag == kCFBinaryPlistMarkerInt || markerTag == kCFBinaryPlistMarkerReal || markerTag == kCFBinaryPlistMarkerData || markerTag == kCFBinaryPlistMarkerUnicode16String)
         {
             CFPropertyListRef obj = NULL;
-            if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &obj))
+            if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, nestOffset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &obj))
             {
                 return nil;
             }
-            return _strictScalarAllowed(unarchiver, (id)obj, key);
+            return obj;
         }
         else if (markerTag != kCFBinaryPlistMarkerDict)
         {
@@ -686,7 +558,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             return nil;
         }
         uint64_t classOffset;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid2, &classOffset, unarchiver->_reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2(unarchiver->_bytes, unarchiver->_len, voffset, &unarchiver->_offsetData->trailer, uid2, &classOffset, unarchiver->_reservedDictionary))
         {
             return nil;
         }
@@ -697,7 +569,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         }
 
         CFPropertyListRef className;
-        if (!__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, voffset2, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &className))
+        if (!__CFBinaryPlistCreateObject(unarchiver->_bytes, unarchiver->_len, voffset2, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &className))
         {
             return nil;
         }
@@ -735,7 +607,16 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"No classForKeyedUnarchiver class:%@", className] userInfo:nil];
             return nil;
         }
-        NSException *exception = _secureDecodingRefusal(unarchiver, class, key);
+        NSException *exception = nil;
+        if ([unarchiver requiresSecureCoding])
+        {
+            NSSet *allowedClassSet = [unarchiver allowedClasses];
+            if (!_NSKeyedUnarchiverAllowsClass(allowedClassSet, class)) {
+                exception = [NSException exceptionWithName:NSInvalidUnarchiveOperationException
+                                        reason:[NSString stringWithFormat:@"%@ was unexpected. The expected classes are %@", className, allowedClassSet]
+                                      userInfo: @{@"__NSCoderInternalErrorCode" : @4864}];
+            }
+        }
         if (className != nil)
         {
             CFRelease(className); 
@@ -751,29 +632,28 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         // save the allocated object into the temp map, because we don't want to retain it yet
         CFDictionarySetValue(unarchiver->_tmpRefObjMap, (const void *)uid1, allocated);
         CFDictionarySetValue(unarchiver->_objRefMap, (const void *)allocated, (const void *)uid1);
-        id instance;
-        @try
-        {
-            instance = initObjectWithCoder(allocated, unarchiver);
-        }
-        @catch (id exception)
-        {
-            // a refused member (or any other failure) leaves the unarchiver's position as it was
-            unarchiver->_offsetData->offset = pushOldOffset;
-            CFDictionaryRemoveValue(unarchiver->_tmpRefObjMap, (const void *)uid1);
-            CFDictionaryRemoveValue(unarchiver->_objRefMap, (const void *)allocated);
-            @throw;
-        }
+        id instance = [allocated initWithCoder:unarchiver];
         if (instance != nil)
         {
             instance = [instance awakeAfterUsingCoder:unarchiver];
 
-            NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
+            if (instance == nil) {
+                // A coder is allowed to drop an object; Interface Builder relies
+                // on this for resources it does not understand.  Asserting here
+                // aborted nib loading, so fall back to what we allocated.
+                NSLog(@"Warning: %@ returned nil from awakeAfterUsingCoder:; keeping the original object",
+                      NSStringFromClass([allocated class]));
+                instance = allocated;
+            }
 
-            id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
-            if (delegateRes != nil)
+            // The delegate methods are optional.
+            if ([unarchiver->_delegate respondsToSelector: @selector(unarchiver:didDecodeObject:)])
             {
-                instance = delegateRes;
+                id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
+                if (delegateRes != nil)
+                {
+                    instance = delegateRes;
+                }
             }
 
             // now that we have the actual instance, retain it by putting it into the proper map
@@ -790,7 +670,7 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             CFDictionaryRemoveValue(unarchiver->_objRefMap, (const void*)allocated);
         }
         return instance;
-    NS_AUTORELEASEPOOL_END
+    }
 }
 
 static inline void deleteLastContainer(CFMutableArrayRef containers)
@@ -836,9 +716,7 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
     }
     if (typeID == CFStringGetTypeID() || typeID == CFNumberGetTypeID() || typeID == CFBooleanGetTypeID() || typeID == CFDataGetTypeID())
     {
-        // Not checked against the allowed classes except in strict mode, as in
-        // _decodeObjectBinary (QUIRK there).
-        return _strictScalarAllowed(unarchiver, [obj retain], key);
+        return [obj retain];
     }
 
     CFKeyedArchiverUIDRef keyedArchiverUID;
@@ -892,40 +770,31 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
         @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"No classForKeyedUnarchiver class:%@ key:%@", className, key] userInfo:nil];
         return nil;
     }
-    // checked before the object becomes the current container, so a refusal leaves the
-    // container stack as it was
-    NSException *refusal = _secureDecodingRefusal(unarchiver, class, key);
-    if (refusal != nil)
-    {
-        [refusal raise];
-    }
     CFRetain(obj);
     CFArrayAppendValue(unarchiver->_containers, obj);
+
+    if ([unarchiver requiresSecureCoding])
+    {
+        NSSet *allowedClassSet = [unarchiver allowedClasses];
+        if (!_NSKeyedUnarchiverAllowsClass(allowedClassSet, class)) {
+            [[NSException exceptionWithName:NSInvalidUnarchiveOperationException
+                                    reason:[NSString stringWithFormat:@"%@ was unexpected. The expected classes are %@", className, allowedClassSet]
+                                    userInfo: @{@"__NSCoderInternalErrorCode" : @4864} ] raise];
+        }
+    }
 
     id allocated = [class allocWithZone:nil];
     CFDictionarySetValue(unarchiver->_tmpRefObjMap, (const void *)uid, allocated);
     CFDictionarySetValue(unarchiver->_objRefMap, (const void *)allocated, (const void *)uid);
-    id instance;
-    @try
-    {
-        instance = initObjectWithCoder(allocated, unarchiver);
-    }
-    @catch (id exception)
-    {
-        // a refused member (or any other failure) leaves the unarchiver's position as it was
-        deleteLastContainer(unarchiver->_containers);
-        CFDictionaryRemoveValue(unarchiver->_tmpRefObjMap, (const void *)uid);
-        CFDictionaryRemoveValue(unarchiver->_objRefMap, (const void *)allocated);
-        @throw;
-    }
-    if (instance == nil)
-    {
-        deleteLastContainer(unarchiver->_containers);
-    }
-    else
+    id instance = [allocated initWithCoder:unarchiver];
+    if (instance != nil)
     {
         instance = [instance awakeAfterUsingCoder:unarchiver];
-        NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
+        if (instance == nil) {
+            NSLog(@"Warning: %@ returned nil from awakeAfterUsingCoder:; keeping the original object",
+                  NSStringFromClass([allocated class]));
+            instance = allocated;
+        }
         deleteLastContainer(unarchiver->_containers);
 
     #warning TODO flag update for arrays?   https://code.google.com/p/apportable/issues/detail?id=153
@@ -939,10 +808,13 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
         //     }
         // }
 
-        id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
-        if (delegateRes != nil)
+        if ([unarchiver->_delegate respondsToSelector: @selector(unarchiver:didDecodeObject:)])
         {
-            instance = delegateRes;
+            id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
+            if (delegateRes != nil)
+            {
+                instance = delegateRes;
+            }
         }
         CFDictionarySetValue(unarchiver->_objRefMap, (const void *)instance, (const void *)uid);
         CFDictionarySetValue(unarchiver->_refObjMap, (const void *)uid, instance);
@@ -960,9 +832,10 @@ static id _decodeObject(NSKeyedUnarchiver *unarchiver, NSString *key)
     if (unarchiver->_containers)
     {
         id xmlReturn;
-        NS_AUTORELEASEPOOL_BEGIN
+        @autoreleasepool
+        {
             xmlReturn = _decodeObjectXML(unarchiver, key);
-        NS_AUTORELEASEPOOL_END
+        }
         return [xmlReturn autorelease];
     }
     uint64_t voffset;
@@ -978,39 +851,39 @@ static id _decodeObject(NSKeyedUnarchiver *unarchiver, NSString *key)
     }
     id binaryReturn = nil;
 
-    NS_AUTORELEASEPOOL_BEGIN
-        binaryReturn = _decodeObjectBinary(unarchiver, uid1, key);
-    NS_AUTORELEASEPOOL_END
+    @autoreleasepool
+    {
+        binaryReturn = _decodeObjectBinary(unarchiver, uid1);
+    }
 
     return [binaryReturn autorelease];
 }
 
 static void createArchiverClasses(void)
 {
-    static __CFOnceToken archiverClassesOnce = 0L;
-    CF_ONCE_BEGIN(archiverClassesOnce)
+    static dispatch_once_t archiverClassesOnce = 0L;
+    dispatch_once(&archiverClassesOnce, ^{
         archiverClasses = [[NSMutableDictionary alloc] init];
-    CF_ONCE_END(archiverClassesOnce);
+    });
 }
 
 static Class classForClassName(NSString *codedName)
 {
     createArchiverClasses();
-    return [archiverClasses objectForKey:codedName];
+    Class cls = [archiverClasses objectForKey:codedName];
+
+    if (cls == Nil)
+    {
+        cls = NSClassFromString(codedName);
+    }
+
+    return cls;
 }
 
-// A nil class removes the mapping.
 static void setClassForClassName(Class cls, NSString *codedName)
 {
     createArchiverClasses();
-    if (cls != Nil)
-    {
-        [archiverClasses setObject:cls forKey:codedName];
-    }
-    else
-    {
-        [archiverClasses removeObjectForKey:codedName];
-    }
+    [archiverClasses setObject:cls forKey:codedName];
 }
 
 + (Class)classForClassName:(NSString *)codedName
@@ -1026,25 +899,125 @@ static void setClassForClassName(Class cls, NSString *codedName)
 + (id)unarchiveObjectWithData:(NSData *)data
 {
     id obj = nil;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
         obj = [[unarchiver decodeObjectForKey:@"root"] retain];
         [unarchiver finishDecoding];
         [unarchiver release];
-    NS_AUTORELEASEPOOL_END
+    }
     return [obj autorelease];
+}
+
+static NSError *unarchiverErrorForException(NSException *exception)
+{
+    NSDictionary *userInfo = [NSDictionary dictionaryWithObjectsAndKeys:
+        @"The data couldn’t be read because it isn’t in the correct format.", NSLocalizedDescriptionKey,
+        ([exception reason] ?: [exception name]), NSLocalizedFailureReasonErrorKey,
+        nil];
+    return [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:userInfo];
+}
+
++ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error
+{
+    if (error != NULL)
+    {
+        *error = nil;
+    }
+
+    NSKeyedUnarchiver *unarchiver = nil;
+    @try
+    {
+        unarchiver = [[self alloc] initForReadingWithData:data];
+    }
+    @catch (NSException *exception)
+    {
+        if (error != NULL)
+        {
+            *error = unarchiverErrorForException(exception);
+        }
+        return nil;
+    }
+    if (unarchiver == nil)
+    {
+        if (error != NULL)
+        {
+            *error = unarchiverErrorForException([NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:@"Failed to open archive" userInfo:nil]);
+        }
+        return nil;
+    }
+
+    id object = [[unarchiver decodeTopLevelObjectForKey:NSKeyedArchiveRootObjectKey error:error] retain];
+    [unarchiver finishDecoding];
+    [unarchiver release];
+    return [object autorelease];
+}
+
++ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
+{
+    if (error != NULL)
+    {
+        *error = nil;
+    }
+    if (cls == Nil)
+    {
+        if (error != NULL)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:[NSDictionary dictionaryWithObject:@"A root class is required to securely decode this archive." forKey:NSLocalizedDescriptionKey]];
+        }
+        return nil;
+    }
+
+    NSKeyedUnarchiver *unarchiver = [[self alloc] initForReadingFromData:data error:error];
+    if (unarchiver == nil)
+    {
+        return nil;
+    }
+    [unarchiver setRequiresSecureCoding:YES];
+    [unarchiver setDecodingFailurePolicy:NSDecodingFailurePolicySetErrorAndReturn];
+    id object = [[unarchiver decodeTopLevelObjectOfClass:cls forKey:NSKeyedArchiveRootObjectKey error:error] retain];
+    [unarchiver finishDecoding];
+    [unarchiver release];
+    return [object autorelease];
+}
+
++ (id)unarchivedObjectOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
+{
+    if (error != NULL)
+    {
+        *error = nil;
+    }
+    if (classes == nil || [classes count] == 0)
+    {
+        if (error != NULL)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:4864 userInfo:[NSDictionary dictionaryWithObject:@"At least one allowed root class is required to securely decode this archive." forKey:NSLocalizedDescriptionKey]];
+        }
+        return nil;
+    }
+
+    NSKeyedUnarchiver *unarchiver = [[self alloc] initForReadingFromData:data error:error];
+    if (unarchiver == nil)
+    {
+        return nil;
+    }
+    [unarchiver setRequiresSecureCoding:YES];
+    [unarchiver setDecodingFailurePolicy:NSDecodingFailurePolicySetErrorAndReturn];
+    id object = [[unarchiver decodeTopLevelObjectOfClasses:classes forKey:NSKeyedArchiveRootObjectKey error:error] retain];
+    [unarchiver finishDecoding];
+    [unarchiver release];
+    return [object autorelease];
 }
 
 + (id)unarchiveObjectWithFile:(NSString *)path
 {
     id obj = nil;
-    NS_AUTORELEASEPOOL_BEGIN
+    @autoreleasepool {
         NSData *data = [NSData dataWithContentsOfMappedFile:path];
         NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
         obj = [[unarchiver decodeObjectForKey:@"root"] retain];
         [unarchiver finishDecoding];
         [unarchiver release];
-    NS_AUTORELEASEPOOL_END
+    }
     return [obj autorelease];
 }
 
@@ -1245,7 +1218,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
             }
 
             _data = CFRetain(data);
-            _bytes = (const char *)bytePtr;
+            _bytes = bytePtr;
             _len = len;
 
             _nameClassMap = CFDictionaryCreateMutable(kCFAllocatorSystemDefault, 0, &kCFTypeDictionaryKeyCallBacks, &sNSCFDictionaryValueCallBacks);
@@ -1264,73 +1237,47 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     {
         *error = nil;
     }
-    id unarchiver = nil;
+
     @try
     {
-        unarchiver = [self initForReadingWithData: data];
+        self = [self initForReadingWithData:data];
     }
     @catch (NSException *exception)
     {
-        unarchiver = nil;
-    }
-    if (unarchiver == nil)
-    {
         if (error != NULL)
         {
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data isn't in the correct format." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
+            *error = unarchiverErrorForException(exception);
         }
         return nil;
     }
-    // This initializer requires secure coding and reports decoding failures through -error,
-    // not by raising (both documented for it).
-    [(NSKeyedUnarchiver *)unarchiver setRequiresSecureCoding:YES];
-    [(NSKeyedUnarchiver *)unarchiver setDecodingFailurePolicy:NSDecodingFailurePolicySetErrorAndReturn];
-    return unarchiver;
+
+    if (self == nil)
+    {
+        if (error != NULL)
+        {
+            *error = unarchiverErrorForException([NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:@"Failed to open archive" userInfo:nil]);
+        }
+        return nil;
+    }
+
+    _decodingFailurePolicy = NSDecodingFailurePolicySetErrorAndReturn;
+    [self setRequiresSecureCoding:YES];
+    return self;
+}
+
+- (void)setDecodingFailurePolicy:(NSDecodingFailurePolicy)decodingFailurePolicy
+{
+    if (decodingFailurePolicy != NSDecodingFailurePolicyRaiseException && decodingFailurePolicy != NSDecodingFailurePolicySetErrorAndReturn)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"Invalid decoding failure policy: %ld", (long)decodingFailurePolicy];
+        return;
+    }
+    _decodingFailurePolicy = decodingFailurePolicy;
 }
 
 - (NSDecodingFailurePolicy)decodingFailurePolicy
 {
-    return _helper->_setsErrorOnFailure ? NSDecodingFailurePolicySetErrorAndReturn : NSDecodingFailurePolicyRaiseException;
-}
-
-- (void)setDecodingFailurePolicy:(NSDecodingFailurePolicy)policy
-{
-    _helper->_setsErrorOnFailure = (policy == NSDecodingFailurePolicySetErrorAndReturn);
-}
-
-- (BOOL)_recordDecodeFailure:(NSException *)exception
-{
-    if (![[exception name] isEqualToString:NSInvalidUnarchiveOperationException])
-    {
-        return NO;
-    }
-    // QUIRK: with the set-error-and-return failure policy (the default of
-    // -initForReadingFromData:error:) a refused class or malformed value does not
-    // raise: the decode returns nil (or zero for scalar decodes) and -error holds a
-    // read-corrupt error (code 4864). This applies to binary and XML property list
-    // archives alike. Not documented in detail. Evidence: black-box observation on
-    // macOS 26.7.3 (tier 2), MC26.13.
-    // Test: test_quirk_set_error_policy_returns_nil in tests/secure-coding-conformance.m
-    NSError *failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
-    _helper->_error = [failure retain];
-    return YES;
-}
-
-- (NSError *)error
-{
-    return _helper->_error;
-}
-
-- (void)failWithError:(NSError *)error
-{
-    if (_helper->_error == nil)
-    {
-        _helper->_error = [error retain];
-    }
-    if (!_helper->_setsErrorOnFailure)
-    {
-        [NSException raise:NSInvalidUnarchiveOperationException format:@"%@", [error localizedDescription]];
-    }
+    return _decodingFailurePolicy;
 }
 
 - (id)init
@@ -1424,18 +1371,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
         default:
         {
-            // The values are archived as an object of their own, which a secure unarchiver
-            // decodes whatever classes the caller allows.
-            id objects;
-            [_helper->_allowedClasses addObject:[NSSet setWithObject:[_NSKeyedCoderOldStyleArray class]]];
-            @try
-            {
-                objects = [self decodeObject];
-            }
-            @finally
-            {
-                [_helper->_allowedClasses removeLastObject];
-            }
+            id objects = [self decodeObject];
             if (![objects isKindOfClass:[_NSKeyedCoderOldStyleArray class]])
             {
                 [NSException raise:NSInvalidUnarchiveOperationException format:@"Decoded object was not an array of objects"];
@@ -1529,12 +1465,6 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         case _C_ULNG_LNG:
         {
             *(long long *)addr = (long long)_decodeInt(self, freshGenericKey(self));
-            break;
-        }
-
-        case _C_BOOL:
-        {
-            *(bool *)addr = _decodeBool(self, freshGenericKey(self)) != NO;
             break;
         }
 
@@ -1637,10 +1567,10 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     else
     {
         uint64_t voffset;
-        if (__CFBinaryPlistGetOffsetForValueFromDictionary3((const uint8_t *)_bytes, _len, _offsetData->offset, &_offsetData->trailer, key, NULL, &voffset, NO, _reservedDictionary))
+        if (__CFBinaryPlistGetOffsetForValueFromDictionary3(_bytes, _len, _offsetData->offset, &_offsetData->trailer, key, NULL, &voffset, NO, _reservedDictionary))
         {
             CFPropertyListRef value = NULL;
-            if (!__CFBinaryPlistCreateObject((const uint8_t *)_bytes, _len, voffset, &_offsetData->trailer, NULL, 0, _reservedDictionary, &value))
+            if (!__CFBinaryPlistCreateObject(_bytes, _len, voffset, &_offsetData->trailer, NULL, 0, _reservedDictionary, &value))
             {
                 [(id)value release];
                 [NSException raise:NSInvalidUnarchiveOperationException format:@"data is corrupted?"];
@@ -1660,26 +1590,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     {
         return NULL;
     }
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return _decodeBytes(self, key, len);
-    }
-    if (_helper->_error != nil)
-    {
-        return NULL;
-    }
-    @try
-    {
-        return _decodeBytes(self, key, len);
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return NULL;
-    }
+    return _decodeBytes(self, key, len);
 }
 
 - (double)decodeDoubleForKey:(NSString *)key
@@ -1691,26 +1602,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return 0.0;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return _decodeDouble(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return 0.0;
-    }
-    @try
-    {
-        return _decodeDouble(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return 0.0;
-    }
+    return _decodeDouble(self, unescapeKey(key));
 }
 
 - (float)decodeFloatForKey:(NSString *)key
@@ -1722,26 +1614,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return 0.0f;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return (float)_decodeDouble(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return 0.0f;
-    }
-    @try
-    {
-        return (float)_decodeDouble(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return 0.0f;
-    }
+    return (float)_decodeDouble(self, unescapeKey(key));
 }
 
 - (long long)decodeInt64ForKey:(NSString *)key
@@ -1753,26 +1626,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return 0ll;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return (long long)_decodeInt(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return 0ll;
-    }
-    @try
-    {
-        return (long long)_decodeInt(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return 0ll;
-    }
+    return (long long)_decodeInt(self, unescapeKey(key));
 }
 
 - (int)decodeInt32ForKey:(NSString *)key
@@ -1784,26 +1638,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return 0;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return (int)_decodeInt(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return 0;
-    }
-    @try
-    {
-        return (int)_decodeInt(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return 0;
-    }
+    return (int)_decodeInt(self, unescapeKey(key));
 }
 
 - (int)decodeIntForKey:(NSString *)key
@@ -1815,26 +1650,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return 0;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return _decodeInt(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return 0;
-    }
-    @try
-    {
-        return _decodeInt(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return 0;
-    }
+    return _decodeInt(self, unescapeKey(key));
 }
 
 - (BOOL)decodeBoolForKey:(NSString *)key
@@ -1846,26 +1662,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         return NO;
     }
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return _decodeBool(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return NO;
-    }
-    @try
-    {
-        return _decodeBool(self, unescapeKey(key));
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return NO;
-    }
+    return _decodeBool(self, unescapeKey(key));
 }
 
 - (NSArray *)_decodeArrayOfObjectsForKey:(NSString *)key
@@ -1943,8 +1740,9 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
     if ((encodeKey & 0xf0) != kCFBinaryPlistMarkerArray)
     {
-        [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find array for key %@", key];
+        DEBUG_BREAK();
         return nil;
+        // TODO
     }
     int len = encodeKey & 0xf;
     if (len == 0xf)
@@ -1967,32 +1765,27 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         }
     }
     BOOL error = NO;
-    int errorIndex = 0;
-    const int elementCount = len;   // len is truncated to the failing index below
 
     for (int i = 0; i < len; i++)
     {
         uint64_t offset2;
-        if (!__CFBinaryPlistGetOffsetForValueFromArray2((const uint8_t *)_bytes, _len, voffset, &_offsetData->trailer, i, &offset2, _reservedDictionary))
+        if (!__CFBinaryPlistGetOffsetForValueFromArray2(_bytes, _len, voffset, &_offsetData->trailer, i, &offset2, _reservedDictionary))
         {
             error = YES;
         }
         NSUInteger uid1 = 0;
-        if (!error && !_getUIDFromData((uint8_t *)(_bytes + offset2), &uid1))
+        if (!_getUIDFromData((uint8_t *)(_bytes + offset2), &uid1))
         {
             error = YES;
         }
-        if (!error)
+        elements[i] = _decodeObjectBinary(self, uid1);
+        if (elements[i] == nil)
         {
-            elements[i] = _decodeObjectBinary(self, uid1, key);
-            if (elements[i] == nil)
-            {
-                error = YES;
-            }
+            error = YES;
         }
         if (error)
         {
-            errorIndex = i;
+            RELEASE_LOG("failed to decode array element");
             len = i;
             break;
         }
@@ -2007,14 +1800,6 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     if (elements != &objs[0])
     {
         free(elements);
-    }
-    if (error)
-    {
-        // Callers pair this array with another decoded array by index, so returning a short
-        // one lets a decode failure read as data and surface much later as a range exception.
-        [NSException raise:NSInvalidUnarchiveOperationException
-                    format:@"Failed to decode element %d of %d in array for key %@",
-                           errorIndex, elementCount, key];
     }
     return [array autorelease];
 }
@@ -2044,13 +1829,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     return (_flags & NSSecureCodingFlag) != 0;
 }
 
-- (void)_enableStrictSecureDecodingMode
-{
-    [self setRequiresSecureCoding:YES];
-    _helper->_strictSecureDecoding = YES;
-}
-
-- (NSSet<Class> *)allowedClasses
+- (NSSet *)allowedClasses
 {
     if ([self requiresSecureCoding])
     {
@@ -2062,7 +1841,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     }
 }
 
-- (id)decodeObjectOfClasses:(NSSet<Class> *)classes forKey:(NSString *)key
+- (id)decodeObjectOfClasses:(NSSet *)classes forKey:(NSString *)key
 {
     if ([self requiresSecureCoding])
     {
@@ -2072,17 +1851,10 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         }
         else
         {
-            // The classes apply to this object and, unless they ask for other classes, to the
-            // objects its -initWithCoder: decodes; they stop applying however the decode ends.
             [_helper->_allowedClasses addObject:classes];
-            @try
-            {
-                return [self decodeObjectForKey:key];
-            }
-            @finally
-            {
-                [_helper->_allowedClasses removeLastObject];
-            }
+            id object= [self decodeObjectForKey:key];
+            [_helper->_allowedClasses removeLastObject];
+            return object;
         }
     }
     else
@@ -2114,29 +1886,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 {
     _flags |= NSKeyedArchivingStarted;
 
-    if (!_helper->_setsErrorOnFailure)
-    {
-        return _decodeObject(self, unescapeKey(key));
-    }
-    if (_helper->_error != nil)
-    {
-        return nil; // after a failure every decode returns nil
-    }
-    @try
-    {
-        id object = _decodeObject(self, unescapeKey(key));
-        // A refused member decoded inside this object's initializer returned nil and recorded the
-        // failure; the object built around it is not handed out.
-        return _helper->_error != nil ? nil : object;
-    }
-    @catch (NSException *exception)
-    {
-        if (![self _recordDecodeFailure:exception])
-        {
-            @throw;
-        }
-        return nil;
-    }
+    return _decodeObject(self, unescapeKey(key));
 }
 
 - (BOOL)containsValueForKey:(NSString *)key
@@ -2158,10 +1908,13 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (void)replaceObject:(id)obj withObject:(id)replacement
 {
-    [_delegate unarchiver: self willReplaceObject: obj withObject: replacement];
+    if ([_delegate respondsToSelector: @selector(unarchiver:willReplaceObject:withObject:)])
+    {
+        [_delegate unarchiver: self willReplaceObject: obj withObject: replacement];
+    }
     if (obj != replacement)
     {
-        void *uid = CFDictionaryGetValue(_objRefMap, obj);
+        const void *uid = CFDictionaryGetValue(_objRefMap, obj);
         CFDictionaryRemoveValue(_tmpRefObjMap, (const void *)uid);
         CFDictionarySetValue(_refObjMap, uid, replacement);
         CFDictionarySetValue(_objRefMap, replacement, uid);
@@ -2205,19 +1958,19 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (Class)classForClassName:(NSString *)className
 {
-    return (Class)CFDictionaryGetValue(_nameClassMap, className);
+    Class cls = CFDictionaryGetValue(_nameClassMap, className);
+    
+    if (cls == Nil)
+    {
+        cls = [NSKeyedUnarchiver classForClassName:className];
+    }
+
+    return cls;
 }
 
 - (void)setClass:(Class)cls forClassName:(NSString *)name
 {
-    if (cls != Nil)
-    {
-        CFDictionarySetValue(_nameClassMap, name, cls);
-    }
-    else
-    {
-        CFDictionaryRemoveValue(_nameClassMap, name);
-    }
+    CFDictionarySetValue(_nameClassMap, name, cls);
 }
 
 - (id)delegate
@@ -2248,167 +2001,6 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 #warning TODO
     DEBUG_BREAK();
     return nil;
-}
-
-@end
-
-// Decodes the root object with secure coding, as on macOS: every object decoded, the root
-// included, must be of one of the given classes (no property list classes are added), except
-// values archived as plain property-list scalars, which are not checked (see the QUIRK in
-// _decodeObjectBinary). Observed on macOS 10.14.4 and 26.7.3: an archived string decodes with
-// {NSNumber}, {NSDate} or an empty set of classes, and an array of dates with {NSArray} fails
-// with NSCoderReadCorruptError. Tests: tests/nskeyedunarchiver-strict-decoding.m in Darling's
-// main repository, tests/keyed-archive-decode.m.
-@implementation NSKeyedUnarchiver (NSUnarchivingOfClasses)
-
-static NSError *unarchivingError(NSInteger code, NSString *description)
-{
-    return [NSError errorWithDomain: NSCocoaErrorDomain
-                               code: code
-                           userInfo: [NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
-}
-
-static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError **error)
-{
-    if (error)
-        *error = nil;
-    if (data == nil || classes == nil || (strict && [classes count] == 0)) {
-        if (error)
-            *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
-        return nil;
-    }
-
-    id object = nil;
-    NSKeyedUnarchiver *unarchiver = nil;
-    @try {
-        unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData: data];
-        if (unarchiver == nil) {
-            // Data that is not a keyed archive is corrupt, not merely lacking a root object.
-            if (error)
-                *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
-            return nil;
-        }
-        if (strict)
-            [unarchiver _enableStrictSecureDecodingMode];
-        else
-            [unarchiver setRequiresSecureCoding: YES];
-        object = [[unarchiver decodeObjectOfClasses: classes forKey: NSKeyedArchiveRootObjectKey] retain];
-        [unarchiver finishDecoding];
-    } @catch (NSException *exception) {
-        [object release];
-        object = nil;
-        if (error)
-            *error = [NSError errorWithDomain: NSCocoaErrorDomain
-                                         code: NSCoderReadCorruptError
-                                     userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
-    }
-    [unarchiver release];
-
-    if (object == nil) {
-        if (error && *error == nil)
-            *error = unarchivingError(NSCoderValueNotFoundError, @"The data doesn't contain a root object.");
-        return nil;
-    }
-
-    return [object autorelease];
-}
-
-+ (id)unarchivedObjectOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
-{
-    return unarchiveRootObject(classes, data, NO, error);
-}
-
-// As +unarchivedObjectOfClasses:fromData:error:, in strict secure decoding mode: every object in
-// the archive must be of one of the classes the decoding asks for, not a subclass, and the property
-// list classes are not allowed unless asked for. Observed on macOS 26.7.3: a dictionary of strings
-// with {NSDictionary} alone fails with NSCoderReadCorruptError, as do nil data and an empty set.
-// Test: tests/nskeyedunarchiver-strict-decoding.m in Darling's main repository.
-+ (id)_strictlyUnarchivedObjectOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
-{
-    return unarchiveRootObject(classes, data, YES, error);
-}
-
-+ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
-{
-    return [self unarchivedObjectOfClasses: cls ? [NSSet setWithObject: cls] : nil
-                                  fromData: data
-                                     error: error];
-}
-
-@end
-
-// Top-level and collection decoding, from the public header documentation.
-//
-// -unarchiveTopLevelObjectWithData:error: (deprecated since macOS 10.13) decodes the root object without requiring
-// secure coding. The collection methods decode securely (+unarchivedObjectOfClasses:fromData:error:) with the container
-// class and the element classes (for a dictionary, the key and the value classes) allowed together, and nothing else is
-// checked.
-// QUIRK: the documentation names the classes but not the mechanism. A black-box probe of macOS 26.7.3 (evidence tier
-// 2, the only OS that has these methods) showed no per-position check and no strict class matching: an array of a
-// string and a number decoded with only the string class succeeds, so do a dictionary with numbers for strings, swapped
-// key and value classes, a mutable string for the string class, and an archive whose root is a string; data whose root
-// class is not among the allowed ones (a dictionary for the array method), and nil data, fail with
-// NSCoderReadCorruptError. Not reproduced: macOS also refuses an array nested in an array although the array class is
-// allowed. Test: tests/nskeyedunarchiver-collections.m
-@implementation NSKeyedUnarchiver (NSUnarchivingOfCollections)
-
-+ (id)unarchiveTopLevelObjectWithData:(NSData *)data error:(NSError **)error
-{
-    // QUIRK: macOS 26.7.3 answers nil without an error for nil, empty and unreadable data (black-box probe, evidence
-    // tier 2), so the error argument is only cleared. Test: tests/nskeyedunarchiver-collections.m
-    if (error)
-        *error = nil;
-    if (data == nil)
-        return nil;
-    id object = nil;
-    NSKeyedUnarchiver *unarchiver = nil;
-    @try {
-        unarchiver = [[NSKeyedUnarchiver alloc] initForReadingWithData:data];
-        if (unarchiver == nil)
-            return nil;
-        [unarchiver setRequiresSecureCoding:NO];
-        // The object must outlive the unarchiver that owns it.
-        object = [[unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey] retain];
-        [unarchiver finishDecoding];
-    } @catch (NSException *exception) {
-        [object release];
-        object = nil;
-    }
-    [unarchiver release];
-    return [object autorelease];
-}
-
-static id unarchiveCollection(Class container, NSSet *keyClasses, NSSet *valueClasses, NSData *data, NSError **error)
-{
-    NSMutableSet *allowed = [NSMutableSet setWithObject:container];
-    [allowed unionSet:keyClasses ?: [NSSet set]];
-    [allowed unionSet:valueClasses ?: [NSSet set]];
-    // QUIRK: macOS 26.7.3 accepts numbers and (mutable) strings in these archives whatever classes are named (black-box
-    // probe, evidence tier 2), while this decoder asks for them to be listed; they are always allowed here.
-    [allowed addObject:[NSNumber class]];
-    [allowed addObject:[NSString class]];
-    [allowed addObject:[NSMutableString class]];
-    return [NSKeyedUnarchiver unarchivedObjectOfClasses:allowed fromData:data error:error];
-}
-
-+ (NSArray *)unarchivedArrayOfObjectsOfClasses:(NSSet *)classes fromData:(NSData *)data error:(NSError **)error
-{
-    return unarchiveCollection([NSArray class], nil, classes, data, error);
-}
-
-+ (NSArray *)unarchivedArrayOfObjectsOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error
-{
-    return [self unarchivedArrayOfObjectsOfClasses:(cls ? [NSSet setWithObject:cls] : nil) fromData:data error:error];
-}
-
-+ (NSDictionary *)unarchivedDictionaryWithKeysOfClasses:(NSSet *)keyClasses objectsOfClasses:(NSSet *)valueClasses fromData:(NSData *)data error:(NSError **)error
-{
-    return unarchiveCollection([NSDictionary class], keyClasses, valueClasses, data, error);
-}
-
-+ (NSDictionary *)unarchivedDictionaryWithKeysOfClass:(Class)keyClass objectsOfClass:(Class)valueClass fromData:(NSData *)data error:(NSError **)error
-{
-    return [self unarchivedDictionaryWithKeysOfClasses:(keyClass ? [NSSet setWithObject:keyClass] : nil) objectsOfClasses:(valueClass ? [NSSet setWithObject:valueClass] : nil) fromData:data error:error];
 }
 
 @end

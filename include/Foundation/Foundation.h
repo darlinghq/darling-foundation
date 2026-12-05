@@ -3,7 +3,6 @@
 #import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSAutoreleasePool.h>
-#import <Foundation/NSBackgroundActivityScheduler.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSByteOrder.h>
 #import <Foundation/NSCalendar.h>
@@ -23,9 +22,6 @@
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSFormatter.h>
-#import <Foundation/NSEnergyFormatter.h>
-#import <Foundation/NSLengthFormatter.h>
-#import <Foundation/NSMassFormatter.h>
 #import <Foundation/NSHashTable.h>
 #import <Foundation/NSHTTPCookie.h>
 #import <Foundation/NSHTTPCookieStorage.h>
@@ -39,7 +35,6 @@
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSLock.h>
 #import <Foundation/NSMapTable.h>
-#import <Foundation/NSMeasurement.h>
 #import <Foundation/NSMeasurementFormatter.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNotification.h>
@@ -49,18 +44,12 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSOperation.h>
 #import <Foundation/NSOrderedSet.h>
-#import <Foundation/NSOrderedCollectionChange.h>
-#import <Foundation/NSOrderedCollectionDifference.h>
-#import <Foundation/NSMorphology.h>
-#import <Foundation/NSInflectionRule.h>
-#import <Foundation/NSTermOfAddress.h>
 #import <Foundation/NSOrthography.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSPointerArray.h>
 #import <Foundation/NSPointerFunctions.h>
 #import <Foundation/NSPort.h>
 #import <Foundation/NSProcessInfo.h>
-#import <Foundation/NSProgress.h>
 #import <Foundation/NSPropertyList.h>
 #import <Foundation/NSProxy.h>
 #import <Foundation/NSRange.h>
@@ -87,23 +76,16 @@
 #import <Foundation/NSURLProtocol.h>
 #import <Foundation/NSURLRequest.h>
 #import <Foundation/NSURLResponse.h>
-#import <Foundation/NSUnit.h>
 #import <Foundation/NSUserDefaults.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSValueTransformer.h>
 #import <Foundation/NSXMLParser.h>
 #import <Foundation/NSZone.h>
+#import <Foundation/NSAppleScript.h>
 #import <Foundation/NSExtensionContext.h>
-#import <Foundation/NSExtensionItem.h>
-#import <Foundation/NSItemProvider.h>
 #import <Foundation/NSISO8601DateFormatter.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSDateInterval.h>
-#import <Foundation/NSDateIntervalFormatter.h>
-#import <Foundation/NSPersonNameComponents.h>
-#import <Foundation/NSListFormatter.h>
-#import <Foundation/NSRelativeDateTimeFormatter.h>
-#import <Foundation/NSPersonNameComponentsFormatter.h>
 
 #import <Foundation/FoundationErrors.h>
 
@@ -184,8 +166,36 @@
 
 #endif
 
-// Apple's Foundation.h does not include it; Darling's own macOS sources may rely on it here. Not
-// for iOS code, where its lowercase check()/verify() macros break C++ such as OpenCV's.
-#if !TARGET_OS_IPHONE
 #include <AssertMacros.h>
-#endif
+#import <Foundation/NSArray+XcodeAdditions.h>
+#import <Foundation/NSBackgroundActivityScheduler.h>
+#import <Foundation/NSBundleResourceRequest.h>
+#import <Foundation/NSCalendar+XcodeAdditions.h>
+#import <Foundation/NSCharacterSet+XcodeAdditions.h>
+#import <Foundation/NSData+XcodeAdditions.h>
+#import <Foundation/NSDate+XcodeAdditions.h>
+#import <Foundation/NSDateComponents+XcodeAdditions.h>
+#import <Foundation/NSDictionary+XcodeAdditions.h>
+#import <Foundation/NSError+XcodeAdditions.h>
+#import <Foundation/NSExtensionItem.h>
+#import <Foundation/NSFileProviderService.h>
+#import <Foundation/NSLocale+XcodeAdditions.h>
+#import <Foundation/NSMessagePortNameServer.h>
+#import <Foundation/NSMutableOrderedSet+XcodeAdditions.h>
+#import <Foundation/NSOrderedSet+XcodeAdditions.h>
+#import <Foundation/NSPersonNameComponents.h>
+#import <Foundation/NSPersonNameComponentsFormatter.h>
+#import <Foundation/NSRunLoop+XcodeAdditions.h>
+#import <Foundation/NSScriptWhoseTest.h>
+#import <Foundation/NSSpecifierTest.h>
+#import <Foundation/NSTimeZone+XcodeAdditions.h>
+#import <Foundation/NSURLProtocol+XcodeAdditions.h>
+#import <Foundation/NSURLRequest+XcodeAdditions.h>
+#import <Foundation/NSURLSession+XcodeAdditions.h>
+#import <Foundation/NSURLSessionConfiguration+XcodeAdditions.h>
+#import <Foundation/NSURLSessionTask+XcodeAdditions.h>
+#import <Foundation/NSURLSessionTaskTransactionMetrics.h>
+#import <Foundation/NSUnitAcceleration.h>
+#import <Foundation/NSUnitPressure.h>
+#import <Foundation/NSUserAutomatorTask.h>
+#import <Foundation/NSUserUnixTask.h>

@@ -2,9 +2,7 @@
 #import <Foundation/NSCache.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSPathUtilities.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 #import <alloca.h>
 
 #define BUG_COMPLIANT_PATH_MAX 1024
@@ -103,10 +101,10 @@ static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)
     NSString *result = nil;
     if (useCache)
     {
-        static __CFOnceToken once = 0L;
-        CF_ONCE_BEGIN(once)
+        static dispatch_once_t once = 0L;
+        dispatch_once(&once, ^{
             standardizedPathCache = [[NSCache alloc] init]; // used soley for it's auto evitction concepts
-        CF_ONCE_END(once);
+        });
         result = [standardizedPathCache objectForKey:self];
         if (result != nil)
         {

@@ -1,7 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
 
-@class NSString, NSArray, NSDictionary, NSPredicate, NSMetadataQuery;
+@class NSString, NSArray, NSDictionary, NSPredicate, NSMetadataQuery, NSOperationQueue, NSURL;
 @class NSMetadataItem, NSMetadataQueryAttributeValueTuple, NSMetadataQueryResultGroup;
 
 FOUNDATION_EXPORT NSString * const NSMetadataQueryDidStartGatheringNotification;
@@ -26,14 +26,7 @@ FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemIsUploadedKey;
 FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemIsUploadingKey;
 FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemPercentDownloadedKey;
 FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemPercentUploadedKey;
-FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusKey;
-FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusNotDownloaded;
-FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusDownloaded;
-FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusCurrent;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryLocalComputerScope;
-FOUNDATION_EXPORT NSString * const NSMetadataQueryNetworkScope;
-FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedLocalComputerScope;
-FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedNetworkScope;
 
 @protocol NSMetadataQueryDelegate <NSObject>
 @optional
@@ -44,8 +37,14 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedNetworkScope;
 @end
 
 @interface NSMetadataQuery : NSObject
+{
+@private
+    NSOperationQueue *_operationQueue;
+}
 
 - (id)init;
+- (NSOperationQueue *)operationQueue;
+- (void)setOperationQueue:(NSOperationQueue *)operationQueue;
 - (id <NSMetadataQueryDelegate>)delegate;
 - (void)setDelegate:(id <NSMetadataQueryDelegate>)delegate;
 - (NSPredicate *)predicate;
@@ -78,7 +77,12 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedNetworkScope;
 @end
 
 @interface NSMetadataItem : NSObject
+{
+@private
+    NSURL *_url;
+}
 
+- (id)initWithURL:(NSURL *)url;
 - (id)valueForAttribute:(NSString *)key;
 - (NSDictionary *)valuesForAttributes:(NSArray *)keys;
 - (NSArray *)attributes;

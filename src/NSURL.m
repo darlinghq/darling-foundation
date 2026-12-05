@@ -17,8 +17,6 @@
 #import <CoreFoundation/CFURL.h>
 #import <objc/runtime.h>
 
-NSString *const NSURLFileScheme = @"file";
-
 // Private classes
 @interface NSURLFileTypeMappings : NSObject
 @end
@@ -81,13 +79,6 @@ OBJC_PROTOCOL_IMPL_PUSH
         [NSException raise:NSInvalidArgumentException format:@"path cannot be nil"];
         return nil;
     }
-    // macOS returns nil for an empty path, as -initFileURLWithPath:isDirectory: does, rather than raising from
-    // the file system check below (tests/file-url-empty-path.m).
-    if ([path length] == 0)
-    {
-        [self release];
-        return nil;
-    }
     BOOL isDir = NO;
     [[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir];
     
@@ -97,61 +88,6 @@ OBJC_PROTOCOL_IMPL_PUSH
     return self;
 }
 OBJC_PROTOCOL_IMPL_POP
-
-- (id)initFileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL
-{
-    if (path == nil)
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"path cannot be nil"];
-        return nil;
-    }
-
-    CFURLRef url = CFURLCreateWithFileSystemPathRelativeToBase(kCFAllocatorDefault, (CFStringRef)path, kCFURLPOSIXPathStyle, isDir, (CFURLRef)baseURL);
-
-    if ([self class] == [NSURL class])
-    {
-        [self release];
-        return (NSURL *)url;
-    }
-
-    self = [super init];
-    if (self)
-    {
-        _reserved = (void *)url;
-    }
-    else if (url)
-    {
-        CFRelease(url);
-    }
-    return self;
-}
-
-- (id)initFileURLWithPath:(NSString *)path relativeToURL:(NSURL *)baseURL
-{
-    if (path == nil)
-    {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"path cannot be nil"];
-        return nil;
-    }
-
-    // Whether the path names a directory is decided by the file system, after
-    // resolving a relative path against the base URL (not the current directory).
-    NSString *fullPath = path;
-    if (![path isAbsolutePath] && baseURL != nil)
-    {
-        NSString *basePath = [baseURL path];
-        if (basePath != nil)
-        {
-            fullPath = [basePath stringByAppendingPathComponent:path];
-        }
-    }
-
-    BOOL isDir = NO;
-    [[NSFileManager defaultManager] fileExistsAtPath:fullPath isDirectory:&isDir];
-    return [self initFileURLWithPath:path isDirectory:isDir relativeToURL:baseURL];
-}
 
 - (id)initFileURLWithFileSystemRepresentation:(const char *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL
 {
@@ -166,7 +102,7 @@ OBJC_PROTOCOL_IMPL_POP
 
         if (self)
         {
-            _reserved = (void *)CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, (CFURLRef)baseURL);
+            _reserved = (void *)CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, path, strlen(path), isDir, (CFURLRef)baseURL);
         }
     }
     return self;
@@ -200,16 +136,6 @@ OBJC_PROTOCOL_IMPL_PUSH
     return [[[self alloc] initFileURLWithPath:path] autorelease];
 }
 
-+ (id)fileURLWithPath:(NSString *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL
-{
-    return [[[self alloc] initFileURLWithPath:path isDirectory:isDir relativeToURL:baseURL] autorelease];
-}
-
-+ (id)fileURLWithPath:(NSString *)path relativeToURL:(NSURL *)baseURL
-{
-    return [[[self alloc] initFileURLWithPath:path relativeToURL:baseURL] autorelease];
-}
-
 + (id)URLWithString:(NSString *)str relativeToURL:(NSURL *)url
 {
     if (str == nil)
@@ -229,11 +155,6 @@ OBJC_PROTOCOL_IMPL_PUSH
 - (BOOL)isFileURL
 {
     return _CFURLIsFileURL([self _cfurl]);
-}
-
-- (BOOL)hasDirectoryPath
-{
-    return CFURLHasDirectoryPath([self _cfurl]);
 }
 
 - (NSString *)fragment
@@ -422,8 +343,8 @@ OBJC_PROTOCOL_IMPL_PUSH
     NSString *relative = nil;
     if ([coder allowsKeyedCoding])
     {
-        base = [coder decodeObjectOfClass:[NSURL class] forKey:@"NS.base"];
-        relative = [coder decodeObjectOfClass:[NSString class] forKey:@"NS.relative"];
+        base = [coder decodeObjectForKey:@"NS.base"];
+        relative = [coder decodeObjectForKey:@"NS.relative"];
     }
     else
     {
@@ -434,11 +355,6 @@ OBJC_PROTOCOL_IMPL_PUSH
             base = [coder decodeObject];
         }
         relative = [coder decodeObject];
-    }
-    if (![relative isKindOfClass:[NSString class]] || (base != nil && ![base isKindOfClass:[NSURL class]]))
-    {
-        [self release];
-        return nil;
     }
     return [self initWithString:relative relativeToURL:base];
 }
@@ -672,74 +588,6 @@ OBJC_PROTOCOL_IMPL_PUSH
 }
 OBJC_PROTOCOL_IMPL_POP
 
-OBJC_PROTOCOL_IMPL_PUSH
-- (id)initWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)url
-{
-    return [self _initWithDataRepresentation:data relativeToURL:url absolute:NO];
-}
-
-- (id)initAbsoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)url
-{
-    return [self _initWithDataRepresentation:data relativeToURL:url absolute:YES];
-}
-OBJC_PROTOCOL_IMPL_POP
-
-// The data is the URL string in UTF-8. The absolute form resolves it against the base
-// and keeps no base URL.
-- (id)_initWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)url absolute:(BOOL)absolute
-{
-    CFURLRef created = NULL;
-    if (data != nil)
-    {
-        CFURLRef base = url != nil ? [url _cfurl] : NULL;
-        if (absolute)
-        {
-            created = CFURLCreateAbsoluteURLWithBytes(kCFAllocatorDefault, (const UInt8 *)[data bytes], [data length], kCFStringEncodingUTF8, base, false);
-        }
-        else
-        {
-            created = CFURLCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)[data bytes], [data length], kCFStringEncodingUTF8, base);
-        }
-    }
-    if ([self class] == [NSURL class])
-    {
-        [self release];
-        return (NSURL *)created;
-    }
-    if (created == NULL)
-    {
-        [self release];
-        return nil;
-    }
-    self = [super init];
-    if (self)
-    {
-        _reserved = (void *)created;
-    }
-    else
-    {
-        CFRelease(created);
-    }
-    return self;
-}
-
-OBJC_PROTOCOL_IMPL_PUSH
-+ (id)URLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)url
-{
-    return [[[self alloc] initWithDataRepresentation:data relativeToURL:url] autorelease];
-}
-
-+ (id)absoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)url
-{
-    return [[[self alloc] initAbsoluteURLWithDataRepresentation:data relativeToURL:url] autorelease];
-}
-OBJC_PROTOCOL_IMPL_POP
-
-- (NSData *)dataRepresentation
-{
-    return [(NSData *)CFURLCreateData(kCFAllocatorDefault, [self _cfurl], kCFStringEncodingUTF8, NO) autorelease];
-}
-
 // What is this for?
 #if 0
 - (id)_initWithMinimalBookmarkData:(id)minimalBookmarkData
@@ -821,17 +669,23 @@ OBJC_PROTOCOL_IMPL_POP
         return nil;
     }
 
-    NSURL *result = [self URLByAppendingPathComponent:pathComponent isDirectory:NO];
-    if (![pathComponent hasSuffix:@"/"] && [self isFileURL])
+    BOOL isDirectory = NO;
+    if (![pathComponent hasSuffix:@"/"])
     {
-        // As on macOS, a result naming an existing directory gets a trailing slash.
-        NSNumber *isDirectory = nil;
-        if ([result getResourceValue:&isDirectory forKey:NSURLIsDirectoryKey error:NULL] && [isDirectory boolValue])
+        if ([self isFileURL])
         {
-            return [self URLByAppendingPathComponent:pathComponent isDirectory:YES];
+            NSNumber *val = nil;
+            if ([self getResourceValue:&val forKey:NSURLIsDirectoryKey error:NULL])
+            {
+                if (![val boolValue])
+                {
+                    return nil;
+                }
+            }
         }
     }
-    return result;
+
+    return [self URLByAppendingPathComponent:pathComponent isDirectory:isDirectory];
 }
 
 - (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent isDirectory:(BOOL)isDirectory
@@ -895,7 +749,7 @@ OBJC_PROTOCOL_IMPL_POP
 OBJC_PROTOCOL_IMPL_PUSH
 - (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength
 {
-    return CFURLGetFileSystemRepresentation([self _cfurl], true, (UInt8 *)buffer, maxBufferLength);
+    return CFURLGetFileSystemRepresentation([self _cfurl], true, buffer, maxBufferLength);
 }
 
 - (const char *)fileSystemRepresentation NS_RETURNS_INNER_POINTER
@@ -950,25 +804,25 @@ OBJC_PROTOCOL_IMPL_POP
 
 @implementation NSURLQueryItem
 
-+ (instancetype)queryItemWithName:(NSString *)name value:(NSString *)value
-{
-    return [[[self alloc] initWithName:name value:value] autorelease];
-}
-
 - (instancetype)initWithName:(NSString *)name value:(NSString *)value
 {
+    if (name == nil) {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"NSURLQueryItem name must not be nil"];
+        return nil;
+    }
+
     self = [super init];
     if (self) {
-        if (![name isKindOfClass:[NSString class]] ||
-            (value != nil && ![value isKindOfClass:[NSString class]])) {
-            [self release];
-            [NSException raise:NSInvalidArgumentException format:@"query item requires a string name and optional string value"];
-            return nil;
-        }
         _name = [name copy];
         _value = [value copy];
     }
     return self;
+}
+
++ (instancetype)queryItemWithName:(NSString *)name value:(NSString *)value
+{
+    return [[[self alloc] initWithName:name value:value] autorelease];
 }
 
 - (NSString *)name
@@ -984,46 +838,6 @@ OBJC_PROTOCOL_IMPL_POP
 - (id)copyWithZone:(NSZone *)zone
 {
     return [self retain];
-}
-
-+ (BOOL)supportsSecureCoding
-{
-    return YES;
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding]) {
-        [self release];
-        [NSException raise:NSInvalidArgumentException format:@"query item requires keyed coding"];
-        return nil;
-    }
-    NSString *name = [coder decodeObjectOfClass:[NSString class] forKey:@"NS.name"];
-    NSString *value = [coder decodeObjectOfClass:[NSString class] forKey:@"NS.value"];
-    return [self initWithName:name value:value];
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-    if (![coder allowsKeyedCoding]) {
-        [NSException raise:NSInvalidArgumentException format:@"query item requires keyed coding"];
-        return;
-    }
-    [coder encodeObject:_name forKey:@"NS.name"];
-    [coder encodeObject:_value forKey:@"NS.value"];
-}
-
-- (BOOL)isEqual:(id)object
-{
-    if (object == self) return YES;
-    if (![object isKindOfClass:[NSURLQueryItem class]]) return NO;
-    return [_name isEqual:[object name]] &&
-        (_value == [object value] || [_value isEqual:[object value]]);
-}
-
-- (NSUInteger)hash
-{
-    return [_name hash] ^ [_value hash];
 }
 
 - (void)dealloc

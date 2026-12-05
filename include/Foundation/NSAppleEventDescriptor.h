@@ -1,18 +1,13 @@
 #ifndef NSAPPLEEVENTDESCRIPTOR_H
 #define NSAPPLEEVENTDESCRIPTOR_H
-#include <TargetConditionals.h>
-// Apple Events are macOS-only: iOS has no AE framework and no NSAppleEvent* classes.
-#if TARGET_OS_OSX
 #include <Foundation/NSObject.h>
 #include <Foundation/NSData.h>
 #include <Foundation/NSString.h>
-#include <Foundation/NSDate.h>
+#include <Foundation/NSArray.h>
+#include <Foundation/NSDictionary.h>
 #include <MacTypes.h>
-#include <sys/types.h>
 
 #include <AE/AE.h>
-
-@class NSURL, NSError;
 
 // We have proper headers for AppleEvents now
 /*
@@ -26,9 +21,19 @@ typedef int DescType;
 struct AEDesc;
 */
 
-@interface NSAppleEventDescriptor : NSObject <NSCopying>
-{
-    AEDesc _desc;
+@class NSDate;
+
+@interface NSAppleEventDescriptor : NSObject {
+    DescType _aedType;
+    NSData *_aedData;
+    NSMutableArray *_aedItems;
+    NSMutableArray *_aedKeys;
+    NSMutableDictionary *_aedAttributes;
+    AEEventClass _aedEventClass;
+    AEEventID _aedEventID;
+    AEReturnID _aedReturnID;
+    AETransactionID _aedTransactionID;
+    struct AEDesc _aedStruct;
 }
 
 + (NSAppleEventDescriptor *)appleEventWithEventClass:(AEEventClass)eventClass
@@ -47,6 +52,8 @@ struct AEDesc;
 
 + (NSAppleEventDescriptor *)descriptorWithEnumCode:(OSType)enumerator;
 + (NSAppleEventDescriptor *)descriptorWithInt32:(SInt32)signedInt;
++ (NSAppleEventDescriptor *)descriptorWithDouble:(double)doubleValue;
++ (NSAppleEventDescriptor *)descriptorWithDate:(NSDate *)date;
 + (NSAppleEventDescriptor *)descriptorWithString:(NSString *)string;
 + (NSAppleEventDescriptor *)descriptorWithTypeCode:(OSType)typeCode;
 + (NSAppleEventDescriptor *)listDescriptor;
@@ -72,6 +79,8 @@ struct AEDesc;
 
 - (Boolean)booleanValue;
 - (SInt32)int32Value;
+- (double)doubleValue;
+- (NSDate *)dateValue;
 - (NSString *)stringValue;
 
 - (DescType)descriptorType;
@@ -106,34 +115,4 @@ struct AEDesc;
 
 @end
 
-typedef NS_OPTIONS(NSUInteger, NSAppleEventSendOptions) {
-    NSAppleEventSendNoReply = 0x00000001,
-    NSAppleEventSendQueueReply = 0x00000002,
-    NSAppleEventSendWaitForReply = 0x00000003,
-    NSAppleEventSendNeverInteract = 0x00000010,
-    NSAppleEventSendCanInteract = 0x00000020,
-    NSAppleEventSendAlwaysInteract = 0x00000030,
-    NSAppleEventSendCanSwitchLayer = 0x00000040,
-    NSAppleEventSendDontRecord = 0x00001000,
-    NSAppleEventSendDontExecute = 0x00002000,
-    NSAppleEventSendDontAnnotate = 0x00010000,
-    NSAppleEventSendDefaultOptions = NSAppleEventSendWaitForReply | NSAppleEventSendCanInteract
-};
-
-@interface NSAppleEventDescriptor (NSAppleEventDescriptorValues)
-+ (NSAppleEventDescriptor *)descriptorWithDouble:(double)doubleValue;
-+ (NSAppleEventDescriptor *)descriptorWithDate:(NSDate *)date;
-+ (NSAppleEventDescriptor *)descriptorWithFileURL:(NSURL *)fileURL;
-+ (NSAppleEventDescriptor *)descriptorWithApplicationURL:(NSURL *)applicationURL;
-+ (NSAppleEventDescriptor *)descriptorWithBundleIdentifier:(NSString *)bundleIdentifier;
-+ (NSAppleEventDescriptor *)descriptorWithProcessIdentifier:(pid_t)processIdentifier;
-+ (NSAppleEventDescriptor *)currentProcessDescriptor;
-- (double)doubleValue;
-- (NSDate *)dateValue;
-- (NSURL *)fileURLValue;
-- (BOOL)isRecordDescriptor;
-- (NSAppleEventDescriptor *)sendEventWithOptions:(NSAppleEventSendOptions)sendOptions timeout:(NSTimeInterval)timeoutInSeconds error:(NSError **)error;
-@end
-
-#endif /* TARGET_OS_OSX */
 #endif

@@ -60,10 +60,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) removeInvocationsWithTarget: (id) target {
-    NSInteger i;
+    int i;
 
-    // From the end: removing an item must not skip the one that moves into its place.
-    for (i = [_invocations count] - 1; i >= 0; --i)
+    for (i = 0; i < [_invocations count]; ++i)
         if ([[_invocations objectAtIndex: i] target] == target)
             [_invocations removeObjectAtIndex: i];
 }
@@ -78,9 +77,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (NSString *) description {
     return [NSString
-            stringWithFormat: @"<%@[0x%lx] parentGroup: %@, %lu invocations>",
-                              [self class], (unsigned long)self, _parentGroup,
-                              (unsigned long)[_invocations count]];
+            stringWithFormat: @"<%@[0x%lx] parentGroup: %@, %d invocations>",
+                              [self class], self, _parentGroup,
+                              [_invocations count]];
 }
 
 @end

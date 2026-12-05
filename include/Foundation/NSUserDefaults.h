@@ -1,7 +1,5 @@
 #import <Foundation/NSObject.h>
-#if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
-#endif
 
 @class NSArray, NSData, NSDictionary, NSMutableDictionary, NSString, NSURL;
 
@@ -17,9 +15,7 @@ FOUNDATION_EXPORT NSString * const NSUserDefaultsDidChangeNotification;
     NSString *_suiteName;
     NSMutableDictionary *_volatileDomains;
 
-#if !DARLING_NO_LIBDISPATCH
     dispatch_source_t _synchronizeTimer;
-#endif /* !DARLING_NO_LIBDISPATCH */
 }
 
 #undef PREFS_TYPE
@@ -31,7 +27,7 @@ FOUNDATION_EXPORT NSString * const NSUserDefaultsDidChangeNotification;
 
 @interface NSUserDefaults (NSUserDefaults)
 
-@property (class, readonly, retain) NSUserDefaults * _Nonnull standardUserDefaults;
++ (NSUserDefaults *)standardUserDefaults;
 + (void)resetStandardUserDefaults;
 
 - (id)init;
