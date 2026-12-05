@@ -1598,8 +1598,10 @@ static NSUInteger __NSEnumerateIndexSingleIndexRange(NSRange range, NSEnumeratio
     else if (options & NSEnumerationReverse)
     {
         BOOL stop = NO;
-        for (NSInteger i = range.location + range.length - 1 ; i >= range.location; i--)
+        // Count the remaining indexes instead of comparing a signed index with range.location, which never ends at 0.
+        for (NSUInteger remaining = range.length; remaining > 0; remaining--)
         {
+            NSUInteger i = range.location + remaining - 1;
             if (block(i, &stop))
             {
                 return i;
@@ -1799,8 +1801,9 @@ static NSIndexSet *__NSEnumerateIndexesSingleIndexRange(NSRange range, NSEnumera
     else if (options & NSEnumerationReverse)
     {
         BOOL stop = NO;
-        for (NSInteger i = range.location + range.length - 1 ; i >= range.location; i--)
+        for (NSUInteger remaining = range.length; remaining > 0; remaining--)
         {
+            NSUInteger i = range.location + remaining - 1;
             if (block(i, &stop))
             {
                 [indexSet addIndex:i];
