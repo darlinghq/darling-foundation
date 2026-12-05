@@ -984,8 +984,7 @@ GSIMapCountByEnumeratingWithStateObjectsCount(GSIMapTable map,
                                               id *stackbuf,
                                               NSUInteger len)
 {
-  NSInteger count;
-  NSInteger i;
+  NSUInteger i;
 
   /* We can store a GSIMapEnumerator inside the extra buffer in state on all
    * platforms that don't suck beyond belief (i.e. everything except win64),
@@ -999,8 +998,6 @@ GSIMapCountByEnumeratingWithStateObjectsCount(GSIMapTable map,
     };
   GSIMapEnumerator_t enumerator;
 
-  count = MIN(len, map->nodeCount - state->state);
-
   /* Construct the real enumerator */
   if (0 == state->state)
     {
@@ -1012,26 +1009,31 @@ GSIMapCountByEnumeratingWithStateObjectsCount(GSIMapTable map,
       enumerator.node = ((struct GSPartMapEnumerator*)(state->extra))->node; 
       enumerator.bucket = ((struct GSPartMapEnumerator*)(state->extra))->bucket;
     }
-  /* Get the next count objects and put them in the stack buffer. */
-  for (i = 0; i < count; i++)
+  /* Get the next objects and put them in the stack buffer.  The map may hold
+   * nodes of weak members that are gone: the enumerator skips them, so the
+   * number of nodes left is not known in advance, and the enumeration ends
+   * when the enumerator has no node left.
+   */
+  for (i = 0; i < len; i++)
     {
       GSIMapNode node = GSIMapEnumeratorNextNode(&enumerator);
-      if (0 != node)
+      if (0 == node)
         {
-          /* UGLY HACK: Lets this compile with any key type.  Fast enumeration
-           * will only work with things that are id-sized, however, so don't
-           * try using it with non-object collections.
-           */
-          stackbuf[i] = (id)GSI_MAP_READ_KEY(map, &node->key).addr;
+          break;
         }
+      /* UGLY HACK: Lets this compile with any key type.  Fast enumeration
+       * will only work with things that are id-sized, however, so don't
+       * try using it with non-object collections.
+       */
+      stackbuf[i] = (id)GSI_MAP_READ_KEY(map, &node->key).addr;
     }
   /* Store the important bits of the enumerator in the caller. */
   ((struct GSPartMapEnumerator*)(state->extra))->node = enumerator.node;
   ((struct GSPartMapEnumerator*)(state->extra))->bucket = enumerator.bucket;
   /* Update the rest of the state. */
-  state->state += count;
+  state->state += i;
   state->itemsPtr = stackbuf;
-  return count;
+  return i;
 }
 
 #if	GSI_MAP_HAS_VALUE
