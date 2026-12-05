@@ -39,7 +39,9 @@ int main(void) {
         Owner *tracked = [[Owner alloc] init];
         __weak id weak = tracked;
         int before = heldReleases;
-        objc_setAssociatedObject(tracked, &failures, [[Held alloc] init], OBJC_ASSOCIATION_RETAIN);
+        Held *associated = [[Held alloc] init];
+        objc_setAssociatedObject(tracked, &failures, associated, OBJC_ASSOCIATION_RETAIN);
+        [associated release];
         [tracked release];
         CHECK(weak == nil, "weak references to the object are cleared");
         CHECK(heldReleases == before + 1, "associated objects of the object are released");
