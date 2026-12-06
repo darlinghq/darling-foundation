@@ -1150,6 +1150,10 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 {
     @synchronized(_exported) {
         os_log_debug(nsxpc_get_log(), "releasing proxy #%lu", (long unsigned)proxyNumber);
+        if (proxyNumber == 1) {
+            // the root proxy stands for the connection's own exportedObject and exportedInterface; a peer cannot release it
+            return;
+        }
         NS_AUTORELEASEPOOL_BEGIN
             NSNumber* key = [NSNumber numberWithUnsignedInteger: proxyNumber];
             _NSXPCConnectionExportInfo* info = _exported[key];
