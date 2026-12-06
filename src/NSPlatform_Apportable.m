@@ -32,8 +32,11 @@ static void _NSToDoAtProcessStart() {
     class_setSuperclass(objc_getClass("__NSCFBoolean"), objc_getClass("NSNumber"));
     class_setSuperclass(objc_getClass("__NSCFNumber"), objc_getClass("NSNumber"));
     // A dispatch_data_t object is an NSData on macOS (it can be copied, compared and sliced like one);
-    // libdispatch roots its class at NSObject, as NSData is not loaded yet, so the link is made here.
-    class_setSuperclass(objc_getClass("OS_dispatch_data"), objc_getClass("NSData"));
+    // libdispatch roots its class at NSObject, as NSData is not loaded yet, so the link is made here. (A process
+    // without libdispatch, as on ppc, has no such class.)
+    Class dispatchData = objc_getClass("OS_dispatch_data");
+    if (dispatchData != Nil)
+        class_setSuperclass(dispatchData, objc_getClass("NSData"));
 };
 
 static void NSPlatformInitialize() __attribute__((constructor));
