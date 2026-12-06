@@ -1290,7 +1290,7 @@ static void NSKVOForwardInvocation(id self, SEL _cmd, NSInvocation *invocation)
             .super_class = class_getSuperclass(object_getClass(self))
 #endif
         };
-        ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&super, _cmd);
+        ((void (*)(struct objc_super *, SEL, NSInvocation *))objc_msgSendSuper)(&super, _cmd, invocation);
     }
 }
 
