@@ -20,15 +20,41 @@
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSThread.h>
+#import <Foundation/NSDictionary.h>
 
 @implementation NSScriptCommand
 
+static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptCommand.current";
+
 + (NSScriptCommand *)currentCommand {
-    // The documented value is the command being executed on this thread by Apple event dispatch, nil otherwise.
-    // Nothing in this Foundation executes an NSScriptCommand (no -executeCommand, no event-to-command dispatch), so
-    // no command is ever being executed and nil is the correct answer. Track a per-thread command here when
-    // execution is implemented.
+    // Documented: the command being executed on this thread, nil when none is. -executeCommand below maintains it.
+    return [[[NSThread currentThread] threadDictionary] objectForKey:kCurrentCommandKey];
+}
+
+- (id)performDefaultImplementation {
+    // Documented: the default implementation does nothing and returns nil; command subclasses override it.
     return nil;
+}
+
+- (id)executeCommand {
+    // Documented: executes the command and returns its result. Receiver specifiers are not evaluated here (this class
+    // keeps none), so the command always runs its default implementation. While it runs it is the thread's current command;
+    // the previous one (a command executing another) is restored afterwards, also when the implementation raises.
+    NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
+    NSScriptCommand *previous = [[threadDictionary objectForKey:kCurrentCommandKey] retain];
+    [threadDictionary setObject:self forKey:kCurrentCommandKey];
+    @try {
+        return [self performDefaultImplementation];
+    }
+    @finally {
+        if (previous != nil) {
+            [threadDictionary setObject:previous forKey:kCurrentCommandKey];
+        } else {
+            [threadDictionary removeObjectForKey:kCurrentCommandKey];
+        }
+        [previous release];
+    }
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
