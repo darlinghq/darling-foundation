@@ -78,7 +78,7 @@ static void setDocString(const xmlChar **field, NSString *value)
         doc->version = xmlStrdup(BAD_CAST "1.0");
     [self release];
     self = [[NSXMLDocument alloc] _initWithXMLNode: (xmlNodePtr)doc];
-    _options = options;
+    _options = options & NSXML_PUBLIC_OPTIONS;
     _contentKind = NSXMLDocumentXMLKind;
     return self;
 }
