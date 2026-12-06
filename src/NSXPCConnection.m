@@ -350,7 +350,7 @@ os_log_t nsxpc_get_log(void) {
 
 - (NSXPCInterface*)exportedInterface {
     @synchronized (_exported) {
-        return [_exported[[NSNumber numberWithInt:1]] exportedObject];
+        return [_exported[[NSNumber numberWithInt:1]] exportedInterface];
     }
 }
 
