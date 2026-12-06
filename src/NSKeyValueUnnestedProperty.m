@@ -169,14 +169,16 @@
                 {
                     if (forwardingValues->_field1 != nil)
                     {
+                        // Keyed by the affecting property, valued by the related object it saw before the change, so didChange
+                        // can hand each property its own object back (it used to message the stored object itself).
+                        NSValue *propertyKey = [NSValue valueWithPointer:affectingProperty];
                         if (dict == nil)
                         {
-                            dict = [NSMutableDictionary dictionaryWithObject:forwardingValues->_field1 forKey:relevantKeyPath];
+                            dict = [NSMutableDictionary dictionaryWithObject:forwardingValues->_field1 forKey:propertyKey];
                         }
                         else
                         {
-                            [dict setObject:forwardingValues->_field1 forKey:relevantKeyPath]; //This in particular looks a bit suspicious. TODO: cross-check it with the nested version.
-                            // In the only case we've ever seen of this being used, _field1 is an observance, and the key is the nested observable. 
+                            [dict setObject:forwardingValues->_field1 forKey:propertyKey];
                         }
                     }
                     if (forwardingValues->recursedMutableDictionary != nil)
@@ -203,12 +205,12 @@
 - (void)object:(NSObject *)object withObservance:(NSKeyValueObservance *)observance didChangeValueForKeyOrKeys:(id)keyOrKeys recurse:(BOOL)shouldRecurse forwardingValues:(NSKeyValueForwardingValues)forwardingValues
 {
 
-    for (NSString *key in forwardingValues.recursedMutableDictionary)
+    // The stash written by willChange: affecting property (an NSValue pointer) -> the related object (or NSNull) it saw before the change.
+    for (NSValue *propertyKey in forwardingValues.recursedMutableDictionary)
     {
-        NSKeyValueProperty *value = [forwardingValues.recursedMutableDictionary objectForKey:key];
-        NSKeyValueForwardingValues newValues = { ._field1 = value, .recursedMutableDictionary = nil}; // this makes no sense except in the context of the leaf of a nested key path depended on by an unnested key. Yeesh. 
-                                                                                                      // there has GOT to be a more elegant way to do this. 
-        [value object:object withObservance:observance didChangeValueForKeyOrKeys:keyOrKeys recurse:NO forwardingValues:newValues];
+        NSKeyValueProperty *affectingProperty = [propertyKey pointerValue];
+        NSKeyValueForwardingValues newValues = { ._field1 = [forwardingValues.recursedMutableDictionary objectForKey:propertyKey], .recursedMutableDictionary = nil };
+        [affectingProperty object:object withObservance:observance didChangeValueForKeyOrKeys:keyOrKeys recurse:NO forwardingValues:newValues];
     }
 }
 
