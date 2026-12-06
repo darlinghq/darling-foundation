@@ -110,6 +110,12 @@ static os_log_t nstask_get_log(void) {
 
 @end
 
+// WEXITSTATUS reads 0 for a child that a signal ended, so such a task reports the signal number instead.
+static int NSTaskStatusFromWaitStatus(int status)
+{
+	return WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status);
+}
+
 @implementation NSConcreteTask
 
 #if !__BLOCKS__
@@ -122,7 +128,7 @@ static os_log_t nstask_get_log(void) {
 		waitpid(_pid, &status, 0);
 
 		@synchronized(self) {
-			_code = WEXITSTATUS(status);
+			_code = NSTaskStatusFromWaitStatus(status);
 			_reason = WIFSIGNALED(status) ? NSTaskTerminationReasonUncaughtSignal : NSTaskTerminationReasonExit;
 
 			[[NSNotificationCenter defaultCenter] postNotificationName: NSTaskDidTerminateNotification object: self];
@@ -689,7 +695,7 @@ static void waiterCallback(void* info) {
 			waitpid(_pid, &status, 0);
 
 			@synchronized(self) {
-				_code = WEXITSTATUS(status);
+				_code = NSTaskStatusFromWaitStatus(status);
 				_reason = WIFSIGNALED(status) ? NSTaskTerminationReasonUncaughtSignal : NSTaskTerminationReasonExit;
 
 				// if we have a termination handler, call it
