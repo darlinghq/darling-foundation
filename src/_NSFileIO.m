@@ -217,10 +217,13 @@ BOOL _NSWriteBytesToFile(NSData *data, id pathOrURL, NSDataWritingOptions option
     {
         // The auxiliary file gets an unpredictable name next to the destination and is created exclusively,
         // so it can neither be an existing file or link (another process's auxiliary file included) nor be
-        // guessed by a process that wants to plant one (the way mkstemp() creates its files).
+        // guessed by a process that wants to plant one (the way mkstemp() creates its files). Its name has a
+        // fixed length, not derived from the destination's, so every destination name up to NAME_MAX can be
+        // written atomically.
+        NSString *directory = [dest stringByDeletingLastPathComponent];
         for (int attempt = 0; attempt < 16; attempt++)
         {
-            pathOrURL = [dest stringByAppendingFormat:@".tmp%08x", arc4random()];
+            pathOrURL = [directory stringByAppendingPathComponent:[NSString stringWithFormat:@".dat%08x.tmp", arc4random()]];
             path = [pathOrURL fileSystemRepresentation];
             fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
             if (fd != -1 || errno != EEXIST)
