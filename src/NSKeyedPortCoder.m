@@ -339,6 +339,7 @@ static void endObject(NSKeyedPortCoder *self) {
         break;
     case _C_SHT:
         object = [NSNumber numberWithShort:*(short *) addr];
+        break;
     case _C_USHT:
         object = [NSNumber numberWithUnsignedShort:*(unsigned short *) addr];
         break;
@@ -518,6 +519,7 @@ static void endObject(NSKeyedPortCoder *self) {
         break;
     case _C_SHT:
         *(short *) addr = [object shortValue];
+        break;
     case _C_USHT:
         *(unsigned short *) addr = [object unsignedShortValue];
         break;
