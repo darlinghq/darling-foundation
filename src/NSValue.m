@@ -592,12 +592,16 @@ static id newDecodedValue(NSCoder *aCoder)
     if (self != value)
     {
         const char *type = [self objCType];
+        if (value == nil || strcmp(type, [value objCType]) != 0)
+        {
+            return NO;
+        }
         NSUInteger sz = 0;
         NSGetSizeAndAlignment(type, &sz, NULL);
-        void *v1 = malloc(sz);
-        void *v2 = malloc(sz);
+        void *v1 = calloc(1, sz);
+        void *v2 = calloc(1, sz);
         [self getValue:v1];
-        [self getValue:v2];
+        [value getValue:v2];
         equal = memcmp(v1, v2, sz) == 0;
         free(v1);
         free(v2);
