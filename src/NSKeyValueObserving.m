@@ -1223,6 +1223,9 @@ void _NSKVONotifyingEnableForInfoAndKey(NSKVONotifyingInfo *notifyingInfo, NSStr
                     IMP originalIMP = method_getImplementation(m);
                     const char *originalTypeEncoding = method_getTypeEncoding(m);
                     class_addMethod(otherClass, newForwardingSelector, originalIMP, originalTypeEncoding);
+                    // The setter itself must be forwarded too, or calling it runs the original and notifies nobody.
+                    // NSKVOForwardInvocation finds the key by the selector it was called for.
+                    NSKVONotifyingSetMethodImplementation(notifyingInfo, selector, (IMP)&_objc_msgForward, key);
                 }
 				else
 	                NSKVONotifyingSetMethodImplementation(notifyingInfo, selector, replacementSetter, key);
