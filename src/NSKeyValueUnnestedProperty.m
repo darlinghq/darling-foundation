@@ -40,7 +40,7 @@
         [temp removeObject:self];
         if ([temp count] > 0)
         {
-            self.affectingProperties = [temp copy];
+            _affectingProperties = [temp copy];
         }
         [temp release];
         for (NSKeyValueProperty *dependentProperty in self.affectingProperties)
