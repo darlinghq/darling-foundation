@@ -22,7 +22,7 @@
 // field. Objects are made on demand; the topmost object of a tree keeps a
 // registry that retains the objects of the tree, and an object retains the
 // topmost one only while it is referenced from outside the registry (see
-// NSXMLNode.m; on a 32-bit build every object retains the topmost one instead).
+// NSXMLNode.m).
 // The topmost object frees the libxml2 tree when it goes away. A node that
 // leaves a tree becomes the topmost node of its own.
 
@@ -33,7 +33,8 @@
 
 CF_PRIVATE void _NSXMLInitialize(void);
 
-// The bits of NSXMLNode's _options that hold node options; NSXMLNode.m keeps its own bookkeeping above them (64-bit only).
+// The bits of NSXMLNode's _options that hold node options; on 64-bit builds NSXMLNode.m keeps its own bookkeeping above them
+// (32-bit builds keep it in a word associated with the object).
 #if __LP64__
 #define NSXML_PUBLIC_OPTIONS (((NSUInteger)1 << 40) - 1)
 #else

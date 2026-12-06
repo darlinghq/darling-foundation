@@ -47,7 +47,7 @@ typedef enum {
     // NSXMLNode.m); nil when this node is the topmost one and owns the tree
     NSXMLNode *_treeOwner;
     NSXMLNodeKind _kind;
-    // the node options in the low 40 bits; the object bookkeeping of NSXMLNode.m in the high bits
+    // the node options; on 64-bit builds only the low 40 bits, the object bookkeeping of NSXMLNode.m in the high bits
     NSUInteger _options;
 }
 

@@ -884,27 +884,63 @@ xmlNodePtr _NSXMLNodeGetXMLNode(NSXMLNode *node)
     return node ? (xmlNodePtr)node->_xmlNode : NULL;
 }
 
-// The bits of _options that are node options (NSXML_PUBLIC_OPTIONS, NSXMLNodeInternal.h). The registry bookkeeping below needs the
-// bits above them, which a 32-bit NSUInteger does not have: there the tree behaves as it did before (each object retains its top,
-// objects are not retained by the tree).
+// The bits of _options that are node options (NSXML_PUBLIC_OPTIONS, NSXMLNodeInternal.h). On 64-bit builds the registry
+// bookkeeping below lives in the bits above them; a 32-bit NSUInteger has no spare bits, so there it lives in a word of its own.
 static const NSUInteger kPublicOptions = NSXML_PUBLIC_OPTIONS;
 
-#if __LP64__
 // A tree owns the objects made for its nodes: the topmost object keeps a registry that retains each of them, so a node
 // handed out by an accessor (children, elementsForName:, rootElement, ...) stays valid while its tree lives, and the same node
 // gives the same object each time. An object of a registered node retains the topmost object of its tree for as long as it is
 // referenced from outside the registry (so an element or attribute can outlive its document), not otherwise: that keeps the
 // registry (top -> objects) and the owner link (object -> top) from forming a cycle. The count of outside references (23 bits)
-// and the "registered" mark are kept in the high bits of _options, which the node options never use; the count is updated
+// and the "registered" mark are kept in the bookkeeping word of the object (see bookkeepingWord); the count is updated
 // atomically because retain and release may race. Invariant: an object holds its owner only while the owner is a top, so a node
 // that joins another tree (which registers it and counts its outside references) first has all its objects re-owned.
 static const char kRegistryKey;
+#if __LP64__
+// the high bits of _options, which the node options never use
 static const NSUInteger kRegisteredBit = (NSUInteger)1 << 63;
 static const unsigned kExternalShift = 40;
-static const NSUInteger kExternalUnit = (NSUInteger)1 << 40;
-static const NSUInteger kExternalMask = (NSUInteger)0x7FFFFF << 40;
+#else
+// a word associated with the object, holding nothing else
+static const char kBookkeepingKey;
+static const NSUInteger kRegisteredBit = (NSUInteger)1 << 31;
+static const unsigned kExternalShift = 0;
+#endif
+static const NSUInteger kExternalUnit = (NSUInteger)1 << kExternalShift;
+static const NSUInteger kExternalMask = (NSUInteger)0x7FFFFF << kExternalShift;
 // set while this file retains or releases an object for its own bookkeeping: these are not outside references
 static __thread int bookkeeping;
+
+// The word holding the registered mark and the count of outside references of object. On 32-bit builds it is made on first
+// registration; before that (create NO) there is none, which reads as "not registered".
+static NSUInteger *bookkeepingWord(NSXMLNode *object, BOOL create)
+{
+#if __LP64__
+    return &object->_options;
+#else
+    NSMutableData *word = objc_getAssociatedObject(object, &kBookkeepingKey);
+    if (word == nil && create) {
+        word = [[NSMutableData alloc] initWithLength: sizeof(NSUInteger)];
+        objc_setAssociatedObject(object, &kBookkeepingKey, word, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [word release];
+    }
+    return word != nil ? (NSUInteger *)[word mutableBytes] : NULL;
+#endif
+}
+
+static NSUInteger loadBookkeeping(NSXMLNode *object)
+{
+    NSUInteger *word = bookkeepingWord(object, NO);
+    return word != NULL ? __atomic_load_n(word, __ATOMIC_RELAXED) : 0;
+}
+
+static void clearBookkeeping(NSXMLNode *object)
+{
+    NSUInteger *word = bookkeepingWord(object, NO);
+    if (word != NULL)
+        __atomic_fetch_and(word, ~(kRegisteredBit | kExternalMask), __ATOMIC_RELAXED);
+}
 
 static const void *registryRetain(CFAllocatorRef allocator, const void *value)
 {
@@ -931,13 +967,14 @@ static CFMutableSetRef registryOf(NSXMLNode *top, BOOL create)
 
 static NSUInteger externalRefs(NSXMLNode *object)
 {
-    return (__atomic_load_n(&object->_options, __ATOMIC_RELAXED) & kExternalMask) >> kExternalShift;
+    return (loadBookkeeping(object) & kExternalMask) >> kExternalShift;
 }
 
 static void setExternalRefs(NSXMLNode *object, NSUInteger count)
 {
-    NSUInteger old = __atomic_load_n(&object->_options, __ATOMIC_RELAXED);
-    while (!__atomic_compare_exchange_n(&object->_options, &old, (old & ~kExternalMask) | ((count << kExternalShift) & kExternalMask),
+    NSUInteger *word = bookkeepingWord(object, YES);
+    NSUInteger old = __atomic_load_n(word, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(word, &old, (old & ~kExternalMask) | ((count << kExternalShift) & kExternalMask),
                                         0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
         ;
 }
@@ -945,8 +982,8 @@ static void setExternalRefs(NSXMLNode *object, NSUInteger count)
 // Takes object out of its owner's registry. Returns the owner if the caller has to release it (object held it).
 static NSXMLNode *unregisterFromOwner(NSXMLNode *object, NSXMLNode *owner)
 {
-    BOOL holding = (__atomic_load_n(&object->_options, __ATOMIC_RELAXED) & kRegisteredBit) && externalRefs(object) > 0;
-    __atomic_fetch_and(&object->_options, ~(kRegisteredBit | kExternalMask), __ATOMIC_RELAXED);
+    BOOL holding = (loadBookkeeping(object) & kRegisteredBit) && externalRefs(object) > 0;
+    clearBookkeeping(object);
     CFMutableSetRef registry = registryOf(owner, NO);
     if (registry != NULL) {
         bookkeeping++;
@@ -963,7 +1000,7 @@ static void registerWithOwner(NSXMLNode *object, NSXMLNode *owner)
     bookkeeping++;
     CFSetAddValue(registryOf(owner, YES), object);
     bookkeeping--;
-    __atomic_fetch_or(&object->_options, kRegisteredBit, __ATOMIC_RELAXED);
+    __atomic_fetch_or(bookkeepingWord(object, YES), kRegisteredBit, __ATOMIC_RELAXED);
     setExternalRefs(object, outside);
     if (outside > 0)
         [owner retain];
@@ -1004,7 +1041,7 @@ static void releaseRegistry(NSXMLNode *top)
             setPrivateObject(member->_xmlNode, nil);
         member->_xmlNode = NULL;
         member->_treeOwner = nil;
-        __atomic_fetch_and(&member->_options, ~(kRegisteredBit | kExternalMask), __ATOMIC_RELAXED);
+        clearBookkeeping(member);
     }
     free(members);
     bookkeeping++;
@@ -1015,14 +1052,17 @@ static void releaseRegistry(NSXMLNode *top)
 // An outside reference was added or removed; the first one makes the object hold its owner, the last one lets it go.
 static void noteRetain(NSXMLNode *object)
 {
-    if (bookkeeping || !(__atomic_load_n(&object->_options, __ATOMIC_RELAXED) & kRegisteredBit))
+    if (bookkeeping)
         return;
-    NSUInteger old = __atomic_load_n(&object->_options, __ATOMIC_RELAXED);
+    NSUInteger *word = bookkeepingWord(object, NO);
+    if (word == NULL || !(__atomic_load_n(word, __ATOMIC_RELAXED) & kRegisteredBit))
+        return;
+    NSUInteger old = __atomic_load_n(word, __ATOMIC_RELAXED);
     do {
         // the count would carry into the registered bit: fail loudly instead of corrupting the bookkeeping
         if ((old & kExternalMask) == kExternalMask)
             __builtin_trap();
-    } while (!__atomic_compare_exchange_n(&object->_options, &old, old + kExternalUnit, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    } while (!__atomic_compare_exchange_n(word, &old, old + kExternalUnit, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     if ((old & kExternalMask) == 0 && object->_treeOwner != nil)
         [object->_treeOwner retain];
 }
@@ -1032,9 +1072,12 @@ static NSXMLNode *noteRelease(NSXMLNode *object)
 {
     if (bookkeeping)
         return nil;
-    NSUInteger old = __atomic_load_n(&object->_options, __ATOMIC_RELAXED);
+    NSUInteger *word = bookkeepingWord(object, NO);
+    if (word == NULL)
+        return nil;
+    NSUInteger old = __atomic_load_n(word, __ATOMIC_RELAXED);
     while ((old & kRegisteredBit) && (old & kExternalMask) != 0) {
-        if (__atomic_compare_exchange_n(&object->_options, &old, old - kExternalUnit, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        if (__atomic_compare_exchange_n(word, &old, old - kExternalUnit, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
             return (old & kExternalMask) == kExternalUnit ? object->_treeOwner : nil;
     }
     return nil;
@@ -1045,36 +1088,22 @@ static NSXMLNode *noteRelease(NSXMLNode *object)
     return [super retain];
 }
 
-// A load of a weak reference retains without -retain (objc_loadWeakRetained -> -retainWeakReference -> -_tryRetain)
+#if __LP64__
+// A load of a weak reference retains without -retain (objc_loadWeakRetained -> -retainWeakReference -> -_tryRetain).
+// The 32-bit runtime has no weak references.
 - (BOOL) _tryRetain {
     BOOL retained = [super _tryRetain];
     if (retained)
         noteRetain(self);
     return retained;
 }
+#endif
 
 - (oneway void) release {
     NSXMLNode *owner = noteRelease(self);
     [super release];
     [owner release];
 }
-#else
-static void setOwner(NSXMLNode *object, NSXMLNode *owner)
-{
-    if (object == owner)
-        owner = nil;
-    if (object->_treeOwner == owner)
-        return;
-    [owner retain];
-    NSXMLNode *old = object->_treeOwner;
-    object->_treeOwner = owner;
-    [old release];
-}
-
-static void releaseRegistry(NSXMLNode *top)
-{
-}
-#endif
 
 + document {
     return [[[NSXMLDocument alloc] init] autorelease];
@@ -1250,9 +1279,6 @@ static void releaseRegistry(NSXMLNode *top)
             freeTree(node);
         }
     }
-#if !__LP64__
-    [_treeOwner release];
-#endif
     [super dealloc];
 }
 
