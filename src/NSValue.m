@@ -569,6 +569,28 @@ static id newDecodedValue(NSCoder *aCoder)
     return ptr;
 }
 
+// Equal values must hash alike whichever class holds them, so the hash is a function of the value's bytes only.
+static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
+{
+    NSUInteger ret = 0;
+    for (NSUInteger i = 0; i < size; i++)
+    {
+        ret = (ret << 8) + bytes[i] + ret;
+    }
+    return ret;
+}
+
+- (NSUInteger)hash
+{
+    NSUInteger size = 0;
+    NSGetSizeAndAlignment([self objCType], &size, NULL);
+    void *buffer = calloc(1, size);
+    [self getValue:buffer];
+    NSUInteger ret = _NSValueHashBytes(buffer, size);
+    free(buffer);
+    return ret;
+}
+
 - (BOOL)isEqual:(id)value
 {
     if (self == value)
@@ -796,19 +818,12 @@ static uint8_t charHalfToAscii(uint8_t in)
 
 - (NSUInteger)hash
 {
-    const char *valPtr = [self _value];
-    int size = typeInfo->size;
-    NSUInteger ret = 0;
-    for (int i = 0; i < size; i++)
-    {
-        ret = (ret << 8) + valPtr[i] + ret;
-    }
-    return ret;
+    return _NSValueHashBytes([self _value], typeInfo->size);
 }
 
 - (BOOL)isEqualToValue:(NSValue *)other
 {
-    if (strcmp([self objCType], [other objCType]) != 0)
+    if (other == nil || strcmp([self objCType], [other objCType]) != 0)
     {
         return NO;
     }
