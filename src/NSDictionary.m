@@ -11,6 +11,8 @@
 #else
 #define NSXPCCoderClass() [NSXPCCoder class]
 #endif
+#import <Foundation/FoundationErrors.h>
+#import <Foundation/NSError.h>
 
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
@@ -35,50 +37,57 @@
 
 + (id)newWithContentsOf:(id)source immutable:(BOOL)immutable
 {
-    CFDataRef data = NULL;
+    return [self newWithContentsOf:source immutable:immutable error:NULL];
+}
 
+// A file path or URL read as a property list whose root must be a dictionary. On failure the result is nil and, when
+// errorPtr is given, it holds the reason: the read error of the file (a missing file is NSFileReadNoSuchFileError), or
+// NSFileReadCorruptFileError for a file that is not a property list with a dictionary root (the error a reference run of
+// the documented API gives for both cases).
++ (id)newWithContentsOf:(id)source immutable:(BOOL)immutable error:(NSError **)errorPtr
+{
+    NSData *data = nil;
+
+    if (source == nil)
+    {
+        return nil;
+    }
     if ([source isNSString__])
     {
-        data = (CFDataRef)[[NSData alloc] initWithContentsOfFile:source];
+        data = [[NSData alloc] initWithContentsOfFile:source options:0 error:errorPtr];
     }
     else
     {
-        data = (CFDataRef)[[NSData alloc] initWithContentsOfURL:source];
+        data = [[NSData alloc] initWithContentsOfURL:source options:0 error:errorPtr];
     }
 
     if (data == nil)
     {
         return nil;
     }
-    else
+
+    CFDictionaryRef plist = (CFDictionaryRef)CFPropertyListCreateWithData(kCFAllocatorDefault, (CFDataRef)data, immutable ? kCFPropertyListImmutable : kCFPropertyListMutableContainers, NULL, NULL);
+    [data release];
+    // A file that is not a property list, or whose root is not a dictionary, is not a representation of a dictionary: nil
+    if (plist != NULL && CFGetTypeID(plist) != CFDictionaryGetTypeID())
     {
-        CFDictionaryRef plist = (CFDictionaryRef)CFPropertyListCreateWithData(kCFAllocatorDefault, data, immutable ? kCFPropertyListImmutable : kCFPropertyListMutableContainers, NULL, NULL);
-        CFRelease(data);
-        id dict = nil;
-        // A file whose root is not a dictionary is not a representation of one: nil, as for an unreadable file
-        if (plist != NULL && CFGetTypeID(plist) != CFDictionaryGetTypeID())
-        {
-            CFRelease(plist);
-            return nil;
-        }
-        if (plist == NULL)
-        {
-            return nil;
-        }
-        if (immutable)
-        {
-            dict = [[NSDictionary alloc] initWithDictionary:(NSDictionary *)plist];
-        }
-        else
-        {
-            dict = [[NSMutableDictionary alloc] initWithDictionary:(NSMutableDictionary *)plist];
-        }
-        if (plist != nil)
-        {
-            CFRelease(plist);
-        }
-        return dict;
+        CFRelease(plist);
+        plist = NULL;
     }
+    if (plist == NULL)
+    {
+        if (errorPtr != NULL)
+        {
+            NSString *where = [source isNSString__] ? source : [source absoluteString];
+            NSString *reason = [NSString stringWithFormat:@"%@ did not contain a top-level dictionary value", where];
+            *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{@"NSDebugDescription": reason}];
+        }
+        return nil;
+    }
+    id dict = immutable ? [[NSDictionary alloc] initWithDictionary:(NSDictionary *)plist]
+                        : [[NSMutableDictionary alloc] initWithDictionary:(NSMutableDictionary *)plist];
+    CFRelease(plist);
+    return dict;
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
