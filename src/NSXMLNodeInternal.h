@@ -19,9 +19,12 @@
 
 // The XML tree classes keep their tree in libxml2 nodes. Each NSXMLNode object
 // stands for one libxml2 node and is found again through the node's _private
-// field. Objects are made on demand; every object retains the object of the
-// topmost node of its tree, and that topmost object frees the libxml2 tree when
-// it goes away. A node that leaves a tree becomes the topmost node of its own.
+// field. Objects are made on demand; the topmost object of a tree keeps a
+// registry that retains the objects of the tree, and an object retains the
+// topmost one only while it is referenced from outside the registry (see
+// NSXMLNode.m).
+// The topmost object frees the libxml2 tree when it goes away. A node that
+// leaves a tree becomes the topmost node of its own.
 
 #import <Foundation/NSXMLNode.h>
 #import <Foundation/NSXMLElement.h>
@@ -29,6 +32,14 @@
 #include <libxml/tree.h>
 
 CF_PRIVATE void _NSXMLInitialize(void);
+
+// The bits of NSXMLNode's _options that hold node options; on 64-bit builds NSXMLNode.m keeps its own bookkeeping above them
+// (32-bit builds keep it in a word associated with the object).
+#if __LP64__
+#define NSXML_PUBLIC_OPTIONS (((NSUInteger)1 << 40) - 1)
+#else
+#define NSXML_PUBLIC_OPTIONS ((NSUInteger)-1)
+#endif
 
 // The object for a libxml2 node, made if there is none yet (autoreleased then).
 CF_PRIVATE NSXMLNode *_NSXMLNodeForXMLNode(xmlNodePtr node);

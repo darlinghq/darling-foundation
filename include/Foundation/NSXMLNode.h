@@ -42,10 +42,12 @@ typedef enum {
 @interface NSXMLNode : NSObject <NSCopying> {
     // the libxml2 node this object stands for
     void *_xmlNode;
-    // the object of the topmost node of the tree this node is in, retained;
-    // nil when this node is the topmost one and owns the tree
+    // the object of the topmost node of the tree this node is in; retained only
+    // while this object is referenced from outside the tree's registry (see
+    // NSXMLNode.m); nil when this node is the topmost one and owns the tree
     NSXMLNode *_treeOwner;
     NSXMLNodeKind _kind;
+    // the node options; on 64-bit builds only the low 40 bits, the object bookkeeping of NSXMLNode.m in the high bits
     NSUInteger _options;
 }
 
