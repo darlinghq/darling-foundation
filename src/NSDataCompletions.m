@@ -82,6 +82,13 @@
 // missing file with NSFileReadNoSuchFileError (the error of the read).
 - (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)error
 {
+    // A nil URL gives nil and leaves the error alone; it does not raise as the NSData read of it does (Mac OS X
+    // 10.14.4 and macOS 26.7.3, black-box observation; test: tests/dictionary-contents-of-url-error.m).
+    if (url == nil)
+    {
+        [self release];
+        return nil;
+    }
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
     id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL] : nil;
     if (![plist isKindOfClass:[NSArray class]])
