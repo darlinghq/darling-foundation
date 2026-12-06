@@ -122,7 +122,8 @@ static BOOL namespaceIsUsed(xmlNodePtr node, xmlNsPtr ns)
     NSMutableArray *attributes = [NSMutableArray array];
     for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next)
         [attributes addObject: _NSXMLNodeForXMLNode((xmlNodePtr)attr)];
-    return attributes;
+    // Documented: nil, not an empty array, when the element has no attributes.
+    return [attributes count] > 0 ? attributes : nil;
 }
 
 static xmlAttrPtr attributeNamed(xmlNodePtr node, NSString *name)

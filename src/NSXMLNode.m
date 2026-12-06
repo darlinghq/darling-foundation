@@ -1256,7 +1256,8 @@ static void setOwner(NSXMLNode *object, NSXMLNode *owner)
     for (xmlNodePtr c = node->children; c != NULL; c = c->next)
         if (isListedChild(c))
             [children addObject: _NSXMLNodeForXMLNode(c)];
-    return children;
+    // Documented: nil, not an empty array, when the receiver has no children.
+    return [children count] > 0 ? children : nil;
 }
 
 - (NSXMLNode *) childAtIndex: (NSUInteger) index {
