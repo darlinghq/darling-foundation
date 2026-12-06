@@ -179,6 +179,26 @@ void *_NSReadBytesFromFile(NSString *path, NSDataReadingOptions readOptionsMask,
     return bytes;
 }
 
+// rename() that fails with EEXIST instead of replacing the destination, as one step.
+static int _NSRenameWithoutReplacing(const char *from, const char *to)
+{
+    if (renamex_np(from, to, RENAME_EXCL) != -1)
+    {
+        return 0;
+    }
+    if (errno != ENOTSUP && errno != ENOSYS)
+    {
+        return -1;
+    }
+    // No RENAME_EXCL here (a volume without it, or a libsystem_kernel without renamex_np); link() refuses an existing name just as atomically.
+    if (link(from, to) == -1)
+    {
+        return -1;
+    }
+    unlink(from);
+    return 0;
+}
+
 BOOL _NSWriteBytesToFile(NSData *data, id pathOrURL, NSDataWritingOptions options, NSError **errorPtr)
 {
     if (![pathOrURL isNSString__])
@@ -293,7 +313,11 @@ BOOL _NSWriteBytesToFile(NSData *data, id pathOrURL, NSDataWritingOptions option
     close(fd);
     if (remaining == 0 && atomic)
     {
-        if (rename([pathOrURL fileSystemRepresentation], [dest fileSystemRepresentation]) != -1)
+        const char *destPath = [dest fileSystemRepresentation];
+        // The check at the top is only an early exit: another writer can create the destination before this
+        // one is done, so the move itself must refuse to replace anything.
+        int moved = withoutOverwriting ? _NSRenameWithoutReplacing(path, destPath) : rename(path, destPath);
+        if (moved != -1)
         {
             return YES;
         }
