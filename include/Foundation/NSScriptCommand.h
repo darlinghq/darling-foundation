@@ -23,5 +23,7 @@
 
 // Documented as returning nil when no command is being executed; not marked nullable because this header has no nullability annotations at all.
 + (NSScriptCommand *)currentCommand;
+- (id)performDefaultImplementation;
+- (id)executeCommand;
 
 @end
