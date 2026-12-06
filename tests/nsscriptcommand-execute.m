@@ -9,13 +9,18 @@
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-@interface B13Cmd : NSScriptCommand
+// Explicit instance variables and @synthesize: the 32-bit (fragile) runtime has no default property synthesis.
+@interface B13Cmd : NSScriptCommand {
+    NSScriptCommand *_seenInside, *_inner, *_seenAfterInner;
+    BOOL _raises;
+}
 @property (assign) NSScriptCommand *seenInside;
 @property (assign) NSScriptCommand *inner;
 @property (assign) NSScriptCommand *seenAfterInner;
 @property (assign) BOOL raises;
 @end
 @implementation B13Cmd
+@synthesize seenInside = _seenInside, inner = _inner, seenAfterInner = _seenAfterInner, raises = _raises;
 - (id)performDefaultImplementation {
     self.seenInside = [NSScriptCommand currentCommand];
     if (self.inner) {
