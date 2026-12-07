@@ -554,8 +554,15 @@ static void endObject(NSKeyedPortCoder *self) {
         *(double *) addr = [object doubleValue];
         break;
     case _C_CHARPTR:
-        *(const char **) addr = strdup([object bytes]);
-        break;
+        {
+            // The data holds the characters without a terminator (see encodeValueOfObjCType:at:).
+            NSUInteger length = [object length];
+            char *str = malloc(length + 1);
+            [object getBytes: str length: length];
+            str[length] = '\0';
+            *(char **) addr = str;
+            break;
+        }
     case _C_SEL:
         *(SEL *) addr = NSSelectorFromString(object);
         break;
