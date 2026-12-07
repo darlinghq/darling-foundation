@@ -1434,16 +1434,14 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     [weakSelf storeWeak:self];
 
     dispatch_source_set_event_handler(source, ^{
-        if (dispatch_source_get_data(source) != 0)
-        {
-            NS_AUTORELEASEPOOL_BEGIN
-                NSConcreteFileHandle *myself = [weakSelf loadWeak];
-                if (myself != nil)
-                {
-                    handler(myself);
-                }
-            NS_AUTORELEASEPOOL_END
-        }
+        // Also called at end of file and hangup, where the source reports no data: the handler reads empty data.
+        NS_AUTORELEASEPOOL_BEGIN
+            NSConcreteFileHandle *myself = [weakSelf loadWeak];
+            if (myself != nil)
+            {
+                handler(myself);
+            }
+        NS_AUTORELEASEPOOL_END
     });
 
     [weakSelf release];

@@ -108,20 +108,24 @@ static NSFileHandle* startChild(int lines, NSTask** taskOut)
 		perror("openpty");
 		return nil;
 	}
-	NSFileHandle* slaveHandle = [[NSFileHandle alloc] initWithFileDescriptor:slave closeOnDealloc:YES];
+	NSFileHandle* slaveHandle = [[NSFileHandle alloc] initWithFileDescriptor:slave closeOnDealloc:NO];
 	NSTask* task = [[NSTask alloc] init];
 	task.launchPath = @"/bin/sh";
 	task.arguments = @[@"-c", [NSString stringWithFormat:@"seq 1 %d", lines]];
 	task.standardOutput = slaveHandle;
 	task.standardError = slaveHandle;
 	[task launch];
-	[slaveHandle release]; // the parent's copy of the slave must go, or the master never reaches end of file
+	// NSTask keeps the handle it was given until it is released; the parent's copy of the slave must be closed
+	// now, or the master never reaches end of file.
+	close(slave);
+	[slaveHandle release];
 	*taskOut = task;
 	return [[NSFileHandle alloc] initWithFileDescriptor:master closeOnDealloc:YES];
 }
 
 int main(void)
 {
+	setvbuf(stdout, NULL, _IONBF, 0);
 	@autoreleasepool {
 		/* a pipe read to the end of file keeps everything past the first 4096 bytes */
 		{
@@ -190,8 +194,17 @@ int main(void)
 				       (unsigned long)[c->data length], (unsigned long)c->notifications, elapsed, c->errorNumber);
 				expect(c->done, "pty master reports end of file after the child exits");
 				expect([text hasSuffix:[NSString stringWithFormat:@"%d\r\n", lines]], "pty output ends with the last line");
-				NSUInteger count = [[text componentsSeparatedByString:@"\r\n"] count] - 1;
-				expect(count == (NSUInteger)lines, "pty output has all 20000 lines");
+				// The child's stderr shares the terminal, so lines that are not numbers may be mixed in.
+				NSUInteger next = 1, numbers = 0;
+				BOOL inOrder = YES;
+				for (NSString* l in [text componentsSeparatedByString:@"\r\n"]) {
+					if ([l length] == 0 || [l rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location != NSNotFound)
+						continue;
+					numbers++;
+					if ((NSUInteger)[l integerValue] != next++)
+						inOrder = NO;
+				}
+				expect(numbers == (NSUInteger)lines && inOrder, "pty output has the numbers 1 to 20000 in order");
 				[[NSNotificationCenter defaultCenter] removeObserver:c];
 				[c release];
 				[master release];
@@ -213,6 +226,7 @@ int main(void)
 					@try {
 						chunk = [h availableData];
 					} @catch (NSException* e) {
+						printf("INFO: availableData raised %s\n", [[e name] UTF8String]);
 						chunk = nil;
 					}
 					if ([chunk length] == 0) {
