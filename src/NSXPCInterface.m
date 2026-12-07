@@ -196,14 +196,22 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
         _methods = [NSMutableDictionary new];
         [self _populateMethodInfo];
 
-        _distantObjectClass = NSClassFromString(className);
-        if (_distantObjectClass == nil) {
-            _distantObjectClass = objc_allocateClassPair(
-                [_NSXPCDistantObject class],
-                [className UTF8String],
-                0
-            );
-            objc_registerClassPair(_distantObjectClass);
+        // The class is shared by every interface of this protocol, so the find-or-create step is serialized across
+        // interfaces: two threads creating interfaces for the same protocol must not both try to register the class.
+        @synchronized([NSXPCInterface class]) {
+            _distantObjectClass = NSClassFromString(className);
+            if (_distantObjectClass == nil) {
+                _distantObjectClass = objc_allocateClassPair(
+                    [_NSXPCDistantObject class],
+                    [className UTF8String],
+                    0
+                );
+                if (_distantObjectClass == nil) {
+                    _protocol = nil;   // leave the interface unset so a later -setProtocol: with the same protocol retries
+                    [NSException raise: NSInternalInconsistencyException format: @"Failed to create the proxy class %@", className];
+                }
+                objc_registerClassPair(_distantObjectClass);
+            }
         }
     }
 }
