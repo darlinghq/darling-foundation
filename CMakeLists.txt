@@ -155,6 +155,7 @@ set(foundation_sources
 	src/NSObject+NSComparisonMethods.m
 	src/NSObject+NSScriptClassDescription.m
 	src/NSOperation.m
+	src/NSOpaqueStringConstants.m
 	src/NSOrthographyCheckingResult.m
 	src/NSOrthography.m
 	src/NSPathStore.m
