@@ -313,6 +313,20 @@ os_log_t nsxpc_get_log(void) {
     return self;
 }
 
+// QUIRK (name evidence from two sources, return type and ownership inferred): -_xpcConnection is not in any public or
+// open-source declaration. Evidence: (1) the run-time exception "unrecognized selector sent to instance" for
+// -[NSXPCConnection _xpcConnection], raised under an application whose source-control XPC client calls it from its
+// connection setup right after creating the connection (call stack read from our own exception log); (2) a public Apple
+// Developer Forums thread (716635) where a poster suggests "maybe the private method _xpcConnection" as the way to reach
+// the xpc_object_t of an NSXPCConnection (a suggestion, not a confirmation). Read from the name as: the underlying
+// xpc_connection_t. That is what the class already holds in its _xpcConnection instance variable, so the accessor
+// returns it, unretained as a getter does (the ownership is inferred as well). Nothing beyond that is assumed.
+// Test: tests/nsxpc-xpc-connection-accessor.m
+- (xpc_connection_t)_xpcConnection
+{
+    return _xpcConnection;
+}
+
 - (pid_t) processIdentifier {
     return xpc_connection_get_pid(_xpcConnection);
 }
