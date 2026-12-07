@@ -146,6 +146,8 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (BOOL)createSymbolicLinkAtPath:(NSString *)path pathContent:(NSString *)otherpath;
 - (BOOL)createDirectoryAtPath:(NSString *)path attributes:(NSDictionary *)attributes;
 - (BOOL)copyPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
+- (BOOL)movePath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
+- (BOOL)removeFileAtPath:(NSString *)path handler:(id)handler;
 - (NSString *)currentDirectoryPath;
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path;
 - (BOOL)fileExistsAtPath:(NSString *)path;
