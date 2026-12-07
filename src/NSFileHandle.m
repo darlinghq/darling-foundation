@@ -792,39 +792,48 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     }
     else
     {
-        const size_t READ_SIZE = MIN(4096, length);
+        // A pipe, socket or terminal has no size: read until EOF or until `length` bytes have arrived.
+        if (length == 0)
+        {
+            return [NSData data];
+        }
+        const size_t CHUNK = 4096;
         size_t totalReadSize = 0;
-        size_t bufSize = READ_SIZE;
+        size_t bufSize = MIN(CHUNK, length);
         char *buf = malloc(bufSize);
         if (buf == NULL)
         {
             FAIL();
             return nil;
         }
-        ssize_t readSize;
-        do {
-            size_t maxReadSize = MIN(READ_SIZE, bufSize) - totalReadSize;
-            readSize = _NSReadFromFileDescriptor(_fd, buf + totalReadSize, maxReadSize);
+        while (totalReadSize < length)
+        {
+            if (totalReadSize == bufSize)
+            {
+                size_t newSize = MIN(bufSize * 2, length);
+                char *grown = realloc(buf, newSize);
+                if (grown == NULL)
+                {
+                    free(buf);
+                    FAIL();
+                    return nil;
+                }
+                buf = grown;
+                bufSize = newSize;
+            }
+            ssize_t readSize = _NSReadFromFileDescriptor(_fd, buf + totalReadSize, bufSize - totalReadSize);
             if (readSize < 0)
             {
                 free(buf);
                 FAIL();
                 return nil;
             }
-            totalReadSize += readSize;
-            if (totalReadSize + READ_SIZE > bufSize)
+            if (readSize == 0)
             {
-                char *oldBuf = buf;
-                bufSize *= 2;
-                buf = realloc(buf, bufSize);
-                if (buf == NULL)
-                {
-                    free(oldBuf);
-                    FAIL();
-                    return nil;
-                }
+                break;
             }
-        } while (readSize > 0);
+            totalReadSize += readSize;
+        }
         return [NSData dataWithBytesNoCopy:buf length:totalReadSize];
     }
 }
@@ -1619,12 +1628,18 @@ dispatch_sync(_fhQueue, block);
         {
             return nil;
         }
-        NSUInteger length = _NSReadFromFileDescriptor(_fd, buf, PAGE_SIZE);
-        if (length == 0)
+        ssize_t length = _NSReadFromFileDescriptor(_fd, buf, PAGE_SIZE);
+        if (length < 0)
         {
             free(buf);
             FAIL();
             return nil;
+        }
+        if (length == 0)
+        {
+            // End of file on a pipe or socket is an empty NSData, not an error.
+            free(buf);
+            return [NSData data];
         }
         return [NSData dataWithBytesNoCopy:buf length:length];
     }
