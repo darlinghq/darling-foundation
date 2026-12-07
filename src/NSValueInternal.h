@@ -34,9 +34,21 @@ typedef NS_ENUM(NSUInteger, NSConcreteValueSpecialType) {
     NSEdgeInsetsType = 10,
     NSEdgeType = 11,
     NSOffsetType = 12,
+    // QUIRK: macOS archives an NSEdgeInsets value with NS.special 12 (and the NS.edgeval keys), the value
+    // that stands for UIOffset on iOS. Not documented. Evidence: black-box observation, NSKeyedArchiver
+    // output on macOS 10.14.4 and 26.7.3, x86_64 (tier 2).
+    // Test: tests/nsvalue-edge-insets-archive.m
+    NSMacEdgeInsetsType = 12,
 
     NSCGRectType = 0x2603
 };
+
+// The NS.special value an NSEdgeInsets value is archived with.
+#ifdef __arm__
+#define NSEDGEINSETS_SPECIAL NSEdgeInsetsType
+#else
+#define NSEDGEINSETS_SPECIAL NSMacEdgeInsetsType
+#endif
 
 @interface NSConcreteValue : NSValue {
 @public
