@@ -122,7 +122,9 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
 {
     if (_url && [_url absoluteString]) {
         [registryLock lock];
-        if ([handleCache objectForKey:[_url absoluteString]] == self) [handleCache removeObjectForKey:[_url absoluteString]];
+        // The cache holds handles weakly, so a lookup answers nil for this handle, which is being deallocated.
+        id cached = [handleCache objectForKey:[_url absoluteString]];
+        if (cached == nil || cached == self) [handleCache removeObjectForKey:[_url absoluteString]];
         [registryLock unlock];
     }
     [_url release];
