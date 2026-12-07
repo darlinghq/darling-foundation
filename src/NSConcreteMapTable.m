@@ -151,6 +151,31 @@ typedef GSIMapNode_t *GSIMapNode;
 
 #include "GSIMap.h"
 
+/* Replaces the value of node n, which is already in table t, by value.
+ * A weakly held value is unregistered on the slot itself: the weak barrier
+ * records the slot address, so releasing it on a copy leaves the slot
+ * registered.  Any other value is retained before the old one is released,
+ * so that a new value kept alive only by the old one survives.
+ */
+static void
+replaceNodeValue(GSIMapTable t, GSIMapNode n, GSIMapVal value)
+{
+  if (t->legacy == NO && isWeakMemory(t->cb.pf.v.options))
+    {
+      GSI_MAP_RELEASE_VAL(t, n->value);
+      n->value = value;
+      GSI_MAP_RETAIN_VAL(t, n->value);
+    }
+  else
+    {
+      GSIMapVal	tmp = n->value;
+
+      n->value = value;
+      GSI_MAP_RETAIN_VAL(t, n->value);
+      GSI_MAP_RELEASE_VAL(t, tmp);
+    }
+}
+
 /**** Function Implementations ****/
 
 /**
@@ -655,22 +680,7 @@ NSMapInsert(NSMapTable *table, const void *key, const void *value)
 	}
       else if (n->value.ptr != value)
 	{
-	  if (t->legacy == NO && isWeakMemory(t->cb.pf.v.options))
-	    {
-	      /* The weak barrier registers the slot address: unregister the old
-	       * value on the slot itself, not on a copy. */
-	      GSI_MAP_RELEASE_VAL(t, n->value);
-	      n->value = (GSIMapVal)value;
-	      GSI_MAP_RETAIN_VAL(t, n->value);
-	    }
-	  else
-	    {
-	      GSIMapVal	tmp = n->value;
-
-	      n->value = (GSIMapVal)value;
-	      GSI_MAP_RETAIN_VAL(t, n->value);
-	      GSI_MAP_RELEASE_VAL(t, tmp);
-	    }
+	  replaceNodeValue(t, n, (GSIMapVal)value);
 	  t->version++;
 	}
     }
@@ -1500,9 +1510,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
     {
       if (node->value.obj != anObject)
 	{
-          GSI_MAP_RELEASE_VAL(self, node->value);
-          node->value.obj = anObject;
-          GSI_MAP_RETAIN_VAL(self, node->value);
+	  replaceNodeValue(self, node, (GSIMapVal)anObject);
 	  version++;
 	}
     }
