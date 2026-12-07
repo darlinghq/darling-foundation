@@ -586,9 +586,6 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
                     break;
             }
             break;
-        case NSPointerFunctionsZeroingWeakMemory:
-            aSlice->wantsWeak = YES;
-            break;
         case NSPointerFunctionsOpaqueMemory:
             break;
         case NSPointerFunctionsMallocMemory:
@@ -599,6 +596,9 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
             aSlice->acquireFunction = &NSMachAcquire;
             aSlice->relinquishFunction = &NSMachRelinquish;
             break;
+        // ZeroingWeakMemory is the older name of WeakMemory: both use weak read and write barriers, and the
+        // pointer turns to NULL when the referent is deallocated (NSPointerFunctionsOptions documentation).
+        case NSPointerFunctionsZeroingWeakMemory:
         case NSPointerFunctionsWeakMemory:
             aSlice->wantsWeak = YES;
             aSlice->wantsARC = YES;

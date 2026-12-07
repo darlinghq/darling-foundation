@@ -80,6 +80,15 @@ inline static BOOL memoryType(int options, int flag)
   return (options & 0xff) == flag;
 }
 
+/* NSPointerFunctionsZeroingWeakMemory is the older name of
+ * NSPointerFunctionsWeakMemory: both use the ARC weak read and write barriers.
+ */
+inline static BOOL isWeakMemory(int options)
+{
+  return memoryType(options, NSPointerFunctionsWeakMemory)
+    || memoryType(options, NSPointerFunctionsZeroingWeakMemory);
+}
+
 /* Wrapper functions to make use of the pointer functions.
  */
 
@@ -89,13 +98,9 @@ inline static BOOL memoryType(int options, int flag)
  */
 static inline void *pointerFunctionsRead(PFInfo *PF, void **addr)
 {
-  if (memoryType(PF->options, NSPointerFunctionsWeakMemory))
+  if (isWeakMemory(PF->options))
     {
       return ARC_WEAK_READ((id*)addr);
-    }
-  if (memoryType(PF->options, NSPointerFunctionsZeroingWeakMemory))
-    {
-      return WEAK_READ((id*)addr);
     }
   return *addr;
 }
@@ -107,13 +112,9 @@ static inline void *pointerFunctionsRead(PFInfo *PF, void **addr)
  */
 static inline void pointerFunctionsAssign(PFInfo *PF, void **addr, void *value)
 {
-  if (memoryType(PF->options, NSPointerFunctionsWeakMemory))
+  if (isWeakMemory(PF->options))
     {
       ARC_WEAK_WRITE(addr, value);
-    }
-  else if (memoryType(PF->options, NSPointerFunctionsZeroingWeakMemory))
-    {
-      WEAK_WRITE(addr, value);
     }
   else
     {
@@ -191,10 +192,8 @@ pointerFunctionsRelinquish(PFInfo *PF, void **itemptr)
   
   if (PF->relinquishFunction != 0)
     (*PF->relinquishFunction)(*itemptr, PF->sizeFunction);
-  if (memoryType(PF->options, NSPointerFunctionsWeakMemory))
+  if (isWeakMemory(PF->options))
     ARC_WEAK_WRITE(itemptr, 0);
-  else if (memoryType(PF->options, NSPointerFunctionsZeroingWeakMemory))
-    WEAK_WRITE(itemptr, (void*)0);
   else
     *itemptr = 0;
 }
