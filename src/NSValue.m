@@ -195,6 +195,66 @@ SINGLETON_RR()
     return (id)_NSNewValue((uint8_t *)value, type);
 }
 
+// Copies the bytes that the members of a value of `type` occupy from src to dst and leaves the padding bytes of dst as
+// they are. NSValue compares and hashes the stored bytes, so a value must not keep whatever the padding of the caller's
+// struct held. A union or any other type is copied as a whole, and so is every type on a 32-bit slice, where
+// NSGetSizeAndAlignment gives double and long long the alignment of a variable (8) instead of the one inside a struct (4).
+static void _NSValueCopyMembers(const char *type, const uint8_t *src, uint8_t *dst)
+{
+    while (*type != '\0' && (strchr("rnNoORV", *type) != NULL || *type == '"'))
+    {
+        if (*type == '"')
+        {
+            // A quoted member name.
+            const char *end = strchr(type + 1, '"');
+            type = end != NULL ? end : type + strlen(type) - 1;
+        }
+        type++;
+    }
+    NSUInteger size = 0;
+    NSGetSizeAndAlignment(type, &size, NULL);
+#if __LP64__
+    if (*type == _C_STRUCT_B)
+    {
+        const char *member = type + 1;
+        while (*member != '\0' && *member != '=' && *member != _C_STRUCT_E)
+        {
+            member++;
+        }
+        if (*member == '=')
+        {
+            NSUInteger offset = 0;
+            for (member++; *member != _C_STRUCT_E; )
+            {
+                NSUInteger memberSize = 0, memberAlignment = 0;
+                const char *next = NSGetSizeAndAlignment(member, &memberSize, &memberAlignment);
+                if (memberSize > 0)
+                {
+                    offset = (offset + memberAlignment - 1) / memberAlignment * memberAlignment;
+                    _NSValueCopyMembers(member, src + offset, dst + offset);
+                    offset += memberSize;
+                }
+                member = next;
+            }
+            return;
+        }
+    }
+    else if (*type == _C_ARY_B)
+    {
+        char *elementType = NULL;
+        unsigned long count = strtoul(type + 1, &elementType, 10);
+        NSUInteger elementSize = 0;
+        NSGetSizeAndAlignment(elementType, &elementSize, NULL);
+        for (unsigned long i = 0; i < count; i++)
+        {
+            _NSValueCopyMembers(elementType, src + i * elementSize, dst + i * elementSize);
+        }
+        return;
+    }
+#endif
+    memcpy(dst, src, size);
+}
+
 static inline NSValue *createValue(void *value, const char *type, NSUInteger size, NSConcreteValueSpecialType flags)
 {
     NSConcreteValue *obj = NSAllocateObject([NSConcreteValue class], size, NULL);
@@ -232,7 +292,9 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
     }
     OSSpinLockUnlock(&lock);
 
-    memcpy(object_getIndexedIvars(obj), value, size);
+    uint8_t *stored = object_getIndexedIvars(obj);
+    memset(stored, 0, size);
+    _NSValueCopyMembers(type, value, stored);
 
     return obj;
 }
@@ -837,8 +899,11 @@ static uint8_t charHalfToAscii(uint8_t in)
     {
         return NO;
     }
+    // The stored padding is zero, so the other value's buffer starts zeroed: a value that fills only the members
+    // must not leave stack bytes in the padding.
     int size = typeInfo->size;
     char otherVal[size];
+    memset(otherVal, 0, size);
     [other getValue:&otherVal];
     return memcmp([self _value], &otherVal, typeInfo->size) == 0;
 }
