@@ -621,16 +621,17 @@ NSMapGet(NSMapTable *table, const void *key)
     }
   if (object_getClass(table) == concreteClass)
     {
+      GSIMapTable	t = (GSIMapTable)table;
       GSIMapNode	n;
 
-      n = GSIMapNodeForKey((GSIMapTable)table, (GSIMapKey)key);
+      n = GSIMapNodeForKey(t, (GSIMapKey)key);
       if (n == 0)
 	{
 	  return 0;
 	}
       else
 	{
-	  return n->value.ptr;
+	  return GSI_MAP_READ_VALUE(t, &n->value).ptr;
 	}
     }
   else
@@ -1457,7 +1458,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
       if (node)
 	{
-	  return node->value.obj;
+	  return GSI_MAP_READ_VALUE(self, &node->value).obj;
 	}
     }
   return nil;
