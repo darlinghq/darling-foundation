@@ -156,7 +156,14 @@ static NSArray *_NSKeyValueNestedObservables(NSObject *nextObject)
     forwardingValues->recursedMutableDictionary = nil;
     if (self.isAllowedToResultInForwarding)
     {
-        forwardingValues->_field1 = [object valueForKey:self.relationshipKey] ?: [NSNull null];
+        id related = [object valueForKey:self.relationshipKey];
+        if ([related isKindOfClass:[NSArray class]] || [related isKindOfClass:[NSSet class]] || [related isKindOfClass:[NSOrderedSet class]])
+        {
+            // A to-many relationship mutated in place is the same object before and after the change; keep the members
+            // it has now so that the ones that leave can still have their observers removed in didChange.
+            related = [[related copy] autorelease];
+        }
+        forwardingValues->_field1 = related ?: [NSNull null];
     }
     NSKeyValueForwardingValues tempValues = {0};
     if ([self.relationshipProperty object:object withObservance:observance willChangeValueForKeyOrKeys:keyOrKeys recurse:shouldRecurse forwardingValues:&tempValues])
