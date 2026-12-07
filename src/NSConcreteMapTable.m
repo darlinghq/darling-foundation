@@ -655,11 +655,22 @@ NSMapInsert(NSMapTable *table, const void *key, const void *value)
 	}
       else if (n->value.ptr != value)
 	{
-	  GSIMapVal	tmp = n->value;
+	  if (t->legacy == NO && isWeakMemory(t->cb.pf.v.options))
+	    {
+	      /* The weak barrier registers the slot address: unregister the old
+	       * value on the slot itself, not on a copy. */
+	      GSI_MAP_RELEASE_VAL(t, n->value);
+	      n->value = (GSIMapVal)value;
+	      GSI_MAP_RETAIN_VAL(t, n->value);
+	    }
+	  else
+	    {
+	      GSIMapVal	tmp = n->value;
 
-	  n->value = (GSIMapVal)value;
-	  GSI_MAP_RETAIN_VAL(t, n->value);
-	  GSI_MAP_RELEASE_VAL(t, tmp);
+	      n->value = (GSIMapVal)value;
+	      GSI_MAP_RETAIN_VAL(t, n->value);
+	      GSI_MAP_RELEASE_VAL(t, tmp);
+	    }
 	  t->version++;
 	}
     }
