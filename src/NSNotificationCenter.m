@@ -29,6 +29,7 @@ typedef void *_NSNotificationBlock;
 	id _observer;
 	const void *_observerIdentity;
 	BOOL _observerIsUnsafe;
+	BOOL _removed;
 	SEL _selector;
 	NSString* _name;
 	id _object;
@@ -44,6 +45,7 @@ typedef void *_NSNotificationBlock;
 
 - (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(_NSNotificationBlock)block;
 - (BOOL)matchesObserver:(id)observer;
+- (void)markRemoved;
 @end
 
 @implementation _NSNotificationObserver
@@ -88,6 +90,16 @@ typedef void *_NSNotificationBlock;
     return _observerIdentity == observer;
 }
 
+// Set when a remove path drops the observer. A delivery that was queued before that (a block observer with an operation
+// queue) is not run afterwards, so an observer that removes itself in its block (the one-shot pattern) runs once on a
+// serial queue however many posts were queued before the first delivery ran. A concurrent queue can still start two
+// deliveries before either one removes the observer. The queued deliveries of an observer that another thread removes
+// are dropped too.
+- (void)markRemoved
+{
+    __atomic_store_n(&_removed, YES, __ATOMIC_SEQ_CST);
+}
+
 - (void)dealloc
 {
     if (!_observerIsUnsafe)
@@ -109,7 +121,8 @@ typedef void *_NSNotificationBlock;
         // make a copy for now, as recycling needs a bit of reworking
         NSConcreteNotification *notifCopy = [NSConcreteNotification newTempNotificationWithName:notif.name object:notif.object userInfo:notif.userInfo];
         [_queue addOperationWithBlock:^{
-            _block(notifCopy);
+            if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST))
+                _block(notifCopy);
             [notifCopy recycle];
         }];
     }
@@ -220,13 +233,17 @@ typedef void *_NSNotificationBlock;
         // addObserverForName was used
         return notifObserver == observer || [notifObserver matchesObserver:observer];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
 #else
     for (NSUInteger idx = [_observers count]; idx > 0; idx--)
     {
         _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
         if (notifObserver == observer || [notifObserver matchesObserver:observer])
+        {
+            [notifObserver markRemoved];
             [_observers removeObjectAtIndex:idx - 1];
+        }
     }
 #endif
     pthread_mutex_unlock(&_observersLock);
@@ -244,6 +261,7 @@ typedef void *_NSNotificationBlock;
         }
         return [notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
 #else
     for (NSUInteger idx = [_observers count]; idx > 0; idx--)
@@ -255,7 +273,10 @@ typedef void *_NSNotificationBlock;
             matchesObject = notifObserver.object == anObject;
         }
         if ([notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName])
+        {
+            [notifObserver markRemoved];
             [_observers removeObjectAtIndex:idx - 1];
+        }
     }
 #endif
     pthread_mutex_unlock(&_observersLock);
