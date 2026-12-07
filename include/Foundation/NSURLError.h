@@ -9,6 +9,21 @@ FOUNDATION_EXPORT NSString * const NSURLErrorFailingURLErrorKey;
 FOUNDATION_EXPORT NSString * const NSURLErrorFailingURLStringErrorKey;
 FOUNDATION_EXPORT NSString * const NSErrorFailingURLStringKey;
 FOUNDATION_EXPORT NSString * const NSURLErrorFailingURLPeerTrustErrorKey;
+FOUNDATION_EXPORT NSString * const NSURLErrorBackgroundTaskCancelledReasonKey;
+FOUNDATION_EXPORT NSString * const NSURLErrorNetworkUnavailableReasonKey;
+
+enum {
+    NSURLErrorCancelledReasonUserForceQuitApplication    = 0,
+    NSURLErrorCancelledReasonBackgroundUpdatesDisabled   = 1,
+    NSURLErrorCancelledReasonInsufficientSystemResources = 2,
+};
+
+typedef NS_ENUM(NSInteger, NSURLErrorNetworkUnavailableReason) {
+    NSURLErrorNetworkUnavailableReasonCellular         = 0,
+    NSURLErrorNetworkUnavailableReasonExpensive        = 1,
+    NSURLErrorNetworkUnavailableReasonConstrained      = 2,
+    NSURLErrorNetworkUnavailableReasonUltraConstrained = 3,
+};
 
 enum {
     NSURLErrorUnknown                          = -1,
