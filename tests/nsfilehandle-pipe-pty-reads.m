@@ -59,6 +59,22 @@ static BOOL patternOK(NSData* data, size_t offset)
 	return YES;
 }
 
+// The numbers 1..count on lines of their own, in order; other lines (the child's stderr shares the terminal) are skipped.
+static BOOL numbersInOrder(NSData* data, NSUInteger count)
+{
+	NSString* text = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+	NSUInteger next = 1, numbers = 0;
+	BOOL inOrder = YES;
+	for (NSString* l in [text componentsSeparatedByString:@"\r\n"]) {
+		if ([l length] == 0 || [l rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location != NSNotFound)
+			continue;
+		numbers++;
+		if ((NSUInteger)[l integerValue] != next++)
+			inOrder = NO;
+	}
+	return numbers == count && inOrder;
+}
+
 @interface Collector : NSObject {
 @public
 	NSMutableData* data;
@@ -131,7 +147,7 @@ int main(void)
 		{
 			const size_t total = 100000;
 			int fds[2];
-			pipe(fds);
+			if (pipe(fds) != 0) { perror("pipe"); return 2; }
 			NSFileHandle* reader = [[NSFileHandle alloc] initWithFileDescriptor:fds[0] closeOnDealloc:YES];
 			writeAndClose(fds[1], total);
 			NSData* all = [reader readDataToEndOfFile];
@@ -143,7 +159,7 @@ int main(void)
 		/* readDataOfLength: stops at its length and leaves the rest */
 		{
 			int fds[2];
-			pipe(fds);
+			if (pipe(fds) != 0) { perror("pipe"); return 2; }
 			NSFileHandle* reader = [[NSFileHandle alloc] initWithFileDescriptor:fds[0] closeOnDealloc:YES];
 			writeAndClose(fds[1], 20000);
 			NSData* first = [reader readDataOfLength:5000];
@@ -158,7 +174,7 @@ int main(void)
 		/* availableData at end of file is empty data, not an exception */
 		{
 			int fds[2];
-			pipe(fds);
+			if (pipe(fds) != 0) { perror("pipe"); return 2; }
 			NSFileHandle* reader = [[NSFileHandle alloc] initWithFileDescriptor:fds[0] closeOnDealloc:YES];
 			close(fds[1]);
 			BOOL threw = NO;
@@ -194,17 +210,7 @@ int main(void)
 				       (unsigned long)[c->data length], (unsigned long)c->notifications, elapsed, c->errorNumber);
 				expect(c->done, "pty master reports end of file after the child exits");
 				expect([text hasSuffix:[NSString stringWithFormat:@"%d\r\n", lines]], "pty output ends with the last line");
-				// The child's stderr shares the terminal, so lines that are not numbers may be mixed in.
-				NSUInteger next = 1, numbers = 0;
-				BOOL inOrder = YES;
-				for (NSString* l in [text componentsSeparatedByString:@"\r\n"]) {
-					if ([l length] == 0 || [l rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location != NSNotFound)
-						continue;
-					numbers++;
-					if ((NSUInteger)[l integerValue] != next++)
-						inOrder = NO;
-				}
-				expect(numbers == (NSUInteger)lines && inOrder, "pty output has the numbers 1 to 20000 in order");
+				expect(numbersInOrder(c->data, lines), "pty output has the numbers 1 to 20000 in order");
 				[[NSNotificationCenter defaultCenter] removeObserver:c];
 				[c release];
 				[master release];
@@ -219,7 +225,7 @@ int main(void)
 			NSFileHandle* master = startChild(lines, &task);
 			if (master != nil) {
 				__block NSMutableData* got = [[NSMutableData alloc] init];
-				__block BOOL eof = NO;
+				__block BOOL eof = NO, raised = NO;
 				dispatch_queue_t q = dispatch_queue_create("collect", NULL);
 				master.readabilityHandler = ^(NSFileHandle* h) {
 					NSData* chunk = nil;
@@ -227,6 +233,7 @@ int main(void)
 						chunk = [h availableData];
 					} @catch (NSException* e) {
 						printf("INFO: availableData raised %s\n", [[e name] UTF8String]);
+						raised = YES;
 						chunk = nil;
 					}
 					if ([chunk length] == 0) {
@@ -239,17 +246,21 @@ int main(void)
 				runUntil(^{ __block BOOL e; dispatch_sync(q, ^{ e = eof; }); return e; }, 30);
 				BOOL sawEOF;
 				NSUInteger bytes;
+				__block NSData* gotCopy = nil;
 				{
 					__block BOOL e;
 					__block NSUInteger n;
-					dispatch_sync(q, ^{ e = eof; n = [got length]; });
+					dispatch_sync(q, ^{ e = eof; n = [got length]; gotCopy = [[got copy] autorelease]; });
 					sawEOF = e;
 					bytes = n;
 				}
 				[task waitUntilExit];
 				printf("INFO: pty readabilityHandler: %lu bytes, eof %d\n", (unsigned long)bytes, sawEOF);
 				expect(sawEOF, "readabilityHandler sees end of file on the pty master");
+				expect(!raised, "availableData at the end of the pty master does not raise");
+				expect(numbersInOrder(gotCopy, lines), "readabilityHandler delivered the numbers 1 to 20000 in order");
 				master.readabilityHandler = nil;
+				dispatch_release(q);
 				[master release];
 			}
 			[task release];

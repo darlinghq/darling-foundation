@@ -810,7 +810,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         {
             if (totalReadSize == bufSize)
             {
-                size_t newSize = MIN(bufSize * 2, length);
+                size_t newSize = bufSize > length / 2 ? length : bufSize * 2;
                 char *grown = realloc(buf, newSize);
                 if (grown == NULL)
                 {
