@@ -80,7 +80,7 @@
         {
             NSString *where = [source isNSString__] ? source : [source absoluteString];
             NSString *reason = [NSString stringWithFormat:@"%@ did not contain a top-level dictionary value", where];
-            *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:@{@"NSDebugDescription": reason}];
+            *errorPtr = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:[NSDictionary dictionaryWithObject:reason forKey:@"NSDebugDescription"]];
         }
         return nil;
     }
