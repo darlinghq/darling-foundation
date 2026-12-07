@@ -742,7 +742,7 @@ NSMapInsertIfAbsent(NSMapTable *table, const void *key, const void *value)
 
       if (v == 0)
 	{
-	  [table setObject: (id)value forKey: (id)v];
+	  [table setObject: (id)value forKey: (id)key];
 	  return 0;
 	}
       return v;
@@ -799,7 +799,7 @@ NSMapInsertKnownAbsent(NSMapTable *table, const void *key, const void *value)
 
       if (v == 0)
 	{
-	  [table setObject: (id)value forKey: (id)v];
+	  [table setObject: (id)value forKey: (id)key];
 	}
       else
 	{
