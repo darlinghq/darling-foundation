@@ -19,8 +19,8 @@
 #define CGAFFINETRANSFORM_64 "{CGAffineTransform=dddddd}"
 #define UIEDGEINSETS_32 "{UIEdgeInsets=ffff}"
 #define UIEDGEINSETS_64 "{UIEdgeInsets=dddd}"
-#define NSEDGEINSETS_64 "{NSEdgeInsets=ffff}"
-#define NSEDGEINSETS_32 "{NSEdgeInsets=dddd}"
+#define NSEDGEINSETS_32 "{NSEdgeInsets=ffff}"
+#define NSEDGEINSETS_64 "{NSEdgeInsets=dddd}"
 #define UIOFFSET_32 "{UIOffset=ff}"
 #define UIOFFSET_64 "{UIOffset=dd}"
 

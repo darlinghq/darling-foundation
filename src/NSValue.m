@@ -317,13 +317,13 @@ static NSValue *_NSNewValue(void *value, const char *type)
     else if (strcmp(type, NSEDGEINSETS_64) == 0)
     {
 #if __LP64__
-        flags = NSEdgeInsetsType;
+        flags = NSEDGEINSETS_SPECIAL;
 #endif
     }
     else if (strcmp(type, NSEDGEINSETS_32) == 0)
     {
 #if !__LP64__
-        flags = NSEdgeInsetsType;
+        flags = NSEDGEINSETS_SPECIAL;
 #endif
     }
     else if (strcmp(type, UIOFFSET_32) == 0)
@@ -402,6 +402,9 @@ static id newDecodedValue(NSCoder *aCoder)
 #endif
                 return createValue((uint8_t *)&transform, @encode(CGAffineTransform), sizeof(CGAffineTransform), flags);
             }
+#ifndef __arm__
+            case NSMacEdgeInsetsType:
+#endif
             case NSEdgeInsetsType:
             case NSEdgeType: { // probably good enough
 #ifdef __arm__
@@ -752,6 +755,9 @@ static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
 #endif
                 break;
             }
+#ifndef __arm__
+            case NSMacEdgeInsetsType:
+#endif
             case NSEdgeInsetsType:
             case NSEdgeType: {
 #ifdef __arm__
