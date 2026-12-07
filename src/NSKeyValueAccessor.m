@@ -124,6 +124,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
             break; \
         case _C_CHR: \
             imp = (IMP)&PREFIX ## Char ## SUFFIX; \
+            break; \
         case _C_UCHR: \
             imp = (IMP)&PREFIX ## UnsignedChar ## SUFFIX; \
             break; \
