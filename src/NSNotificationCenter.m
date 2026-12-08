@@ -91,10 +91,10 @@ typedef void *_NSNotificationBlock;
 }
 
 // Set when a remove path drops the observer. A delivery that was queued before that (a block observer with an operation
-// queue) is not run afterwards, so an observer that removes itself in its block (the one-shot pattern) runs once on a
-// serial queue however many posts were queued before the first delivery ran. A concurrent queue can still start two
-// deliveries before either one removes the observer. The queued deliveries of an observer that another thread removes
-// are dropped too.
+// queue, posted from several threads at once) is not run afterwards, so an observer that removes itself in its block (the
+// one-shot pattern) runs once on a serial queue however many posts were waiting for the first delivery to run. A concurrent
+// queue can still start two deliveries before either one removes the observer. The waiting deliveries of an observer that
+// another thread removes are dropped too.
 - (void)markRemoved
 {
     __atomic_store_n(&_removed, YES, __ATOMIC_SEQ_CST);
@@ -117,14 +117,22 @@ typedef void *_NSNotificationBlock;
 #if __BLOCKS__
     if (_queue != nil && _block != NULL)
     {
-        #warning TODO: Should not copy. If you post an NSNotification, you should get the same object on all listeners, regardless of thread
-        // make a copy for now, as recycling needs a bit of reworking
-        NSConcreteNotification *notifCopy = [NSConcreteNotification newTempNotificationWithName:notif.name object:notif.object userInfo:notif.userInfo];
-        [_queue addOperationWithBlock:^{
-            if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST))
-                _block(notifCopy);
-            [notifCopy recycle];
-        }];
+        // The poster waits until the block has run, as on macOS, also when the block runs on another operation queue.
+        // A poster that is already running on the observer's queue runs the block in place: the queue could not start
+        // the delivery while the poster occupies it. The same notification object is handed to every observer.
+        if ([NSOperationQueue currentQueue] == _queue)
+        {
+            _block(notif);
+        }
+        else
+        {
+            NSBlockOperation *delivery = [NSBlockOperation blockOperationWithBlock:^{
+                if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST))
+                    _block(notif);
+            }];
+            [_queue addOperation:delivery];
+            [delivery waitUntilFinished];
+        }
     }
     else if (_block != NULL)
     {
