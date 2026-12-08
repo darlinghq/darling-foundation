@@ -27,6 +27,8 @@ CF_PRIVATE
 @package
     struct NSSlice slice;
     NSPointerFunctionsOptions _options;
+    BOOL _weakBarriers;
+    BOOL _strongBarrier;
 }
 
 @property NSUInteger (*hashFunction)(const void *item, NSUInteger (*size)(const void *item));
@@ -41,6 +43,7 @@ CF_PRIVATE
 + (BOOL)initializeSlice:(struct NSSlice *)aSlice withOptions:(NSPointerFunctionsOptions)options;
 + (void)initializeBackingStore:(struct NSSlice *)aSlice sentinel:(BOOL)sentinel compactable:(BOOL)compactable;
 - (id)initWithOptions:(NSPointerFunctionsOptions)options;
+- (void)_setBarriersFromSlice;
 - (BOOL)isEqual:(id)other;
 - (NSUInteger)hash;
 - (id)copyWithZone:(NSZone *)zone;

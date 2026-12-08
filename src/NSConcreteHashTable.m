@@ -1099,7 +1099,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSPointerFunctions*) pointerFunctions
 {
-  NSPointerFunctions	*p = [NSPointerFunctions new];
+  NSPointerFunctions	*p = [[NSPointerFunctions alloc] initWithOptions: self->cb.pf.options];
 
   p.acquireFunction = self->cb.pf.acquireFunction;
   p.descriptionFunction = self->cb.pf.descriptionFunction;
