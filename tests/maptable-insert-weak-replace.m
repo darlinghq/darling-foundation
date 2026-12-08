@@ -6,6 +6,11 @@
 // stderr (an unknown referrer at replace time, a slot that "holds ... instead of ..." when the old value dies). The
 // test captures stderr and requires no such message, and checks that the replaced and the replacing values behave
 // as weak members: not retained, readable while alive, NULL after they die. No ARC.
+//
+// Darling only: the runtime complaints belong to its objc runtime, and the liveObjects checks assume that a weak value
+// dies at its last release. On macOS 26.7.3 a weak value that NSMapRemove or the table's dealloc loads stays alive
+// until the autorelease pool drains, so those two checks fail there; the other map table tests of this change pass
+// on macOS 26.7.3 and 10.14.4.
 #import <Foundation/Foundation.h>
 #include <fcntl.h>
 #include <stdio.h>
