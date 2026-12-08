@@ -65,7 +65,11 @@ static BOOL numbersInOrder(NSData* data, NSUInteger count)
 	NSString* text = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
 	NSUInteger next = 1, numbers = 0;
 	BOOL inOrder = YES;
-	for (NSString* l in [text componentsSeparatedByString:@"\r\n"]) {
+	for (NSString* raw in [text componentsSeparatedByString:@"\n"]) {
+		// A terminal may put more than one CR before the LF (observed on macOS), so every trailing CR is dropped.
+		NSString* l = raw;
+		while ([l hasSuffix:@"\r"])
+			l = [l substringToIndex:[l length] - 1];
 		if ([l length] == 0 || [l rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location != NSNotFound)
 			continue;
 		numbers++;
