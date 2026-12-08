@@ -1096,8 +1096,26 @@ static void NSConcreteFileHandlePerform(void *info)
                 else
                 {
 #if __BLOCKS__
-                    NSData *data = (NSData *)fh->_resultData;
-                    if (fh->_resultData == nil)
+                    NSData *data = nil;
+                    if (fh->_resultData != nil)
+                    {
+                        // dispatch_data_t is not an NSData on every architecture (on i386 sending -length to it raises),
+                        // so the bytes are mapped and the NSData keeps the mapping alive.
+                        const void *bytes = NULL;
+                        size_t size = 0;
+                        dispatch_data_t mapped = dispatch_data_create_map(fh->_resultData, &bytes, &size);
+                        if (mapped != NULL && size == 0)
+                        {
+                            dispatch_release(mapped);
+                        }
+                        else if (mapped != NULL)
+                        {
+                            data = [NSData dataWithBytesNoCopy:(void *)bytes length:size deallocator:^(void *b, NSUInteger l) {
+                                dispatch_release(mapped);
+                            }];
+                        }
+                    }
+                    if (data == nil)
                     {
                         data = [NSData data];
                     }
@@ -1402,6 +1420,7 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     if (source != nil)
     {
         dispatch_source_cancel(source);
+        dispatch_release(source);
     }
 
     void (^handler)(NSFileHandle *) = *handlerPtr;
@@ -1446,9 +1465,9 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
 
     [weakSelf release];
 
+    // The source keeps its target queue alive; the handle releases the queue it created once, in dealloc.
     dispatch_source_set_cancel_handler(source, ^{
         close(dupFd);
-        dispatch_release(_monitoringQueue);
     });
 
     dispatch_resume(source);
