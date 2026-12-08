@@ -2,8 +2,8 @@
 // File presenters through the public API. Only -presentedItemURL and -presentedItemOperationQueue are required; the
 // coordinator must not send a presenter a message it does not implement, so a presenter with just the two required methods
 // survives coordinated reads and writes of its file. The first presenter added for a path is registered like every later
-// one: it gets -presentedItemDidChange after a coordinated write. A presenter without an item URL is ignored by
-// +addFilePresenter: instead of throwing.
+// one: it gets -presentedItemDidChange after a coordinated write. A presenter without an item URL is accepted by
+// +addFilePresenter: and +removeFilePresenter: instead of throwing (nsfilecoordinator-presenter-registry.m covers the list).
 #import <Foundation/Foundation.h>
 #include <stdlib.h>
 
@@ -120,7 +120,7 @@ int main(void)
 		coordinatedWrite(otherURL, @"alone");
 		coordinatedRead(otherURL, @"alone");
 
-		// no item URL: nothing to register, nothing thrown
+		// no item URL: nothing to notify it on, nothing thrown
 		MinimalPresenter* noURL = [[[MinimalPresenter alloc] initWithURL: nil] autorelease];
 		@try {
 			[NSFileCoordinator addFilePresenter: noURL];
@@ -134,7 +134,7 @@ int main(void)
 		[NSFileCoordinator removeFilePresenter: only];
 		[[NSFileManager defaultManager] removeItemAtPath: path error: NULL];
 		[[NSFileManager defaultManager] removeItemAtPath: otherPath error: NULL];
-		NSLog(@"PASS: presenters with only the required methods survive coordination; the first presenter for a path is registered; a nil URL is ignored");
+		NSLog(@"PASS: presenters with only the required methods survive coordination; the first presenter for a path is registered; a nil URL is accepted");
 	}
 	return 0;
 }

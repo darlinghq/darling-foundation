@@ -93,6 +93,9 @@ static NSString* xpc_nsdescription(xpc_object_t object) {
 static const char kFilePresenterAssociatedPurposeIdentifierKey = 0;
 static const char kFilePresenterAssociatedCompletionHandlerKey = 0;
 static NSMutableDictionary<NSString*, NSMutableSet<id<NSFilePresenter>>*>* filePresentersByPath = nil;
+// presenters whose item URL is nil: they are registered (and listed by +filePresenters) but have no path to be notified on;
+// guarded by @synchronized(filePresentersByPath)
+static NSMutableSet<id<NSFilePresenter>>* filePresentersWithoutPath = nil;
 static xpc_connection_t daemonConnection = NULL;
 static dispatch_queue_t notificationQueue = NULL;
 static dispatch_queue_t replyQueue = NULL;
@@ -519,6 +522,7 @@ xpc_connection_send_message(daemonConnection, message);
 + (void)initialize
 {
 	filePresentersByPath = [[NSMutableDictionary alloc] init];
+	filePresentersWithoutPath = [[NSMutableSet alloc] init];
 	daemonConnection = xpc_connection_create_mach_service(DAEMON_SERVICE_NAME, NULL, 0);
 	notificationQueue = dispatch_queue_create("org.darlinghq.Foundation.NSFileCoordinator.notification-queue", DISPATCH_QUEUE_CONCURRENT);
 	replyQueue = dispatch_queue_create("org.darlinghq.Foundation.NSFileCoordinator.reply-queue", DISPATCH_QUEUE_CONCURRENT);
@@ -542,7 +546,10 @@ xpc_connection_send_message(daemonConnection, message);
 {
 	NSString* path = filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path;
 	if (path == nil) {
-		// a path-keyed registry cannot hold a presenter whose item does not exist yet; it is not registered
+		// no path to notify it on, but it is still a registered presenter
+		@synchronized(filePresentersByPath) {
+			[filePresentersWithoutPath addObject: filePresenter];
+		}
 		return;
 	}
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
@@ -563,12 +570,12 @@ xpc_connection_send_message(daemonConnection, message);
 + (void)removeFilePresenter: (id<NSFilePresenter>)filePresenter
 {
 	NSString* path = filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path;
-	if (path == nil) {
-		return;
-	}
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
 	@synchronized(filePresentersByPath) {
-		presentersForPath = [filePresentersByPath objectForKey: path];
+		[filePresentersWithoutPath removeObject: filePresenter];
+		if (path != nil) {
+			presentersForPath = [filePresentersByPath objectForKey: path];
+		}
 	}
 	if (presentersForPath != nil) {
 		@synchronized(presentersForPath) {
@@ -582,11 +589,12 @@ xpc_connection_send_message(daemonConnection, message);
 {
 	NSMutableArray<id<NSFilePresenter>>* presenters = [NSMutableArray array];
 	@synchronized(filePresentersByPath) {
-		for (NSMutableSet<id<NSFilePresenter>>* presentersForPath in filePresentersByPath) {
+		for (NSMutableSet<id<NSFilePresenter>>* presentersForPath in [filePresentersByPath allValues]) {
 			@synchronized(presentersForPath) {
 				[presenters addObjectsFromArray: presentersForPath.allObjects];
 			}
 		}
+		[presenters addObjectsFromArray: filePresentersWithoutPath.allObjects];
 	}
 	return [NSArray arrayWithArray: presenters];
 }
