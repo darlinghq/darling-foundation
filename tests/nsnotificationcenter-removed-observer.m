@@ -1,8 +1,12 @@
 // A block observer with an operation queue that removes itself in its block (the one-shot pattern, for example a
-// notification awaited by a continuation) runs once on a serial queue, however many posts were queued before the first delivery ran:
-// removing an observer drops the deliveries that are still pending for it.
+// notification awaited by a continuation) runs once on a serial queue, however many posts were waiting for the first delivery to
+// run: removing an observer drops the deliveries that are still pending for it. A post waits for the delivery, so several
+// pending deliveries need several posting threads.
+// Two threads posting while the queue is busy: macOS 26.7.3 runs the observer once, Mac OS X 10.14.4 twice; Darling follows the
+// newer behaviour here (the sequential cases below are the same on both).
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -29,11 +33,14 @@ int main(void)
             [center removeObserver:token];
             __sync_fetch_and_add(&count, 1);
         }];
-        [center postNotificationName:@"Once" object:nil];
-        [center postNotificationName:@"Once" object:nil];
+        dispatch_group_t posters = dispatch_group_create();
+        for (int i = 0; i < 2; i++)
+            dispatch_group_async(posters, dispatch_get_global_queue(0, 0), ^{ [center postNotificationName:@"Once" object:nil]; });
+        usleep(300000);
         dispatch_semaphore_signal(gate);
+        dispatch_group_wait(posters, DISPATCH_TIME_FOREVER);
         [queue waitUntilAllOperationsAreFinished];
-        expect("a one-shot observer runs once for two posts queued before the first delivery", count == 1);
+        expect("a one-shot observer runs once for two posts waiting for the first delivery", count == 1);
 
         // the same without the gate: two posts back to back, the observer removes itself in its block
         __block int plain = 0;
