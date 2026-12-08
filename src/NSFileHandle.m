@@ -731,8 +731,21 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
             n += r;
         }
     }];
+#else
+    // without Blocks: the bytes of the data in one range
+    uint8_t *bytes = (uint8_t *)[data bytes];
+    NSUInteger length = [data length];
+    NSUInteger n = 0;
+    while (n < length)
+    {
+        ssize_t r = _NSWriteToFileDescriptor(_fd, bytes + n, length - n);
+        if (r < 0)
+        {
+            FAIL();
+        }
+        n += r;
+    }
 #endif /* __BLOCKS__ */
-
 }
 
 - (NSData *)readDataToEndOfFile
@@ -792,39 +805,48 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     }
     else
     {
-        const size_t READ_SIZE = MIN(4096, length);
+        // A pipe, socket or terminal has no size: read until EOF or until `length` bytes have arrived.
+        if (length == 0)
+        {
+            return [NSData data];
+        }
+        const size_t CHUNK = 4096;
         size_t totalReadSize = 0;
-        size_t bufSize = READ_SIZE;
+        size_t bufSize = MIN(CHUNK, length);
         char *buf = malloc(bufSize);
         if (buf == NULL)
         {
             FAIL();
             return nil;
         }
-        ssize_t readSize;
-        do {
-            size_t maxReadSize = MIN(READ_SIZE, bufSize) - totalReadSize;
-            readSize = _NSReadFromFileDescriptor(_fd, buf + totalReadSize, maxReadSize);
+        while (totalReadSize < length)
+        {
+            if (totalReadSize == bufSize)
+            {
+                size_t newSize = bufSize > length / 2 ? length : bufSize * 2;
+                char *grown = realloc(buf, newSize);
+                if (grown == NULL)
+                {
+                    free(buf);
+                    FAIL();
+                    return nil;
+                }
+                buf = grown;
+                bufSize = newSize;
+            }
+            ssize_t readSize = _NSReadFromFileDescriptor(_fd, buf + totalReadSize, bufSize - totalReadSize);
             if (readSize < 0)
             {
                 free(buf);
                 FAIL();
                 return nil;
             }
-            totalReadSize += readSize;
-            if (totalReadSize + READ_SIZE > bufSize)
+            if (readSize == 0)
             {
-                char *oldBuf = buf;
-                bufSize *= 2;
-                buf = realloc(buf, bufSize);
-                if (buf == NULL)
-                {
-                    free(oldBuf);
-                    FAIL();
-                    return nil;
-                }
+                break;
             }
-        } while (readSize > 0);
+            totalReadSize += readSize;
+        }
         return [NSData dataWithBytesNoCopy:buf length:totalReadSize];
     }
 }
@@ -1087,8 +1109,26 @@ static void NSConcreteFileHandlePerform(void *info)
                 else
                 {
 #if __BLOCKS__
-                    NSData *data = (NSData *)fh->_resultData;
-                    if (fh->_resultData == nil)
+                    NSData *data = nil;
+                    if (fh->_resultData != nil)
+                    {
+                        // dispatch_data_t is not an NSData on every architecture (on i386 sending -length to it raises),
+                        // so the bytes are mapped and the NSData keeps the mapping alive.
+                        const void *bytes = NULL;
+                        size_t size = 0;
+                        dispatch_data_t mapped = dispatch_data_create_map(fh->_resultData, &bytes, &size);
+                        if (mapped != NULL && size == 0)
+                        {
+                            dispatch_release(mapped);
+                        }
+                        else if (mapped != NULL)
+                        {
+                            data = [[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:size deallocator:^(void *b, NSUInteger l) {
+                                dispatch_release(mapped);
+                            }] autorelease];
+                        }
+                    }
+                    if (data == nil)
                     {
                         data = [NSData data];
                     }
@@ -1393,6 +1433,7 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     if (source != nil)
     {
         dispatch_source_cancel(source);
+        dispatch_release(source);
     }
 
     void (^handler)(NSFileHandle *) = *handlerPtr;
@@ -1425,23 +1466,21 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     [weakSelf storeWeak:self];
 
     dispatch_source_set_event_handler(source, ^{
-        if (dispatch_source_get_data(source) != 0)
-        {
-            NS_AUTORELEASEPOOL_BEGIN
-                NSConcreteFileHandle *myself = [weakSelf loadWeak];
-                if (myself != nil)
-                {
-                    handler(myself);
-                }
-            NS_AUTORELEASEPOOL_END
-        }
+        // Also called at end of file and hangup, where the source reports no data: the handler reads empty data.
+        NS_AUTORELEASEPOOL_BEGIN
+            NSConcreteFileHandle *myself = [weakSelf loadWeak];
+            if (myself != nil)
+            {
+                handler(myself);
+            }
+        NS_AUTORELEASEPOOL_END
     });
 
     [weakSelf release];
 
+    // The source keeps its target queue alive; the handle releases the queue it created once, in dealloc.
     dispatch_source_set_cancel_handler(source, ^{
         close(dupFd);
-        dispatch_release(_monitoringQueue);
     });
 
     dispatch_resume(source);
@@ -1619,12 +1658,18 @@ dispatch_sync(_fhQueue, block);
         {
             return nil;
         }
-        NSUInteger length = _NSReadFromFileDescriptor(_fd, buf, PAGE_SIZE);
-        if (length == 0)
+        ssize_t length = _NSReadFromFileDescriptor(_fd, buf, PAGE_SIZE);
+        if (length < 0)
         {
             free(buf);
             FAIL();
             return nil;
+        }
+        if (length == 0)
+        {
+            // End of file on a pipe or socket is an empty NSData, not an error.
+            free(buf);
+            return [NSData data];
         }
         return [NSData dataWithBytesNoCopy:buf length:length];
     }
