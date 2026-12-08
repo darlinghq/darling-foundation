@@ -1110,9 +1110,9 @@ static void NSConcreteFileHandlePerform(void *info)
                         }
                         else if (mapped != NULL)
                         {
-                            data = [NSData dataWithBytesNoCopy:(void *)bytes length:size deallocator:^(void *b, NSUInteger l) {
+                            data = [[[NSData alloc] initWithBytesNoCopy:(void *)bytes length:size deallocator:^(void *b, NSUInteger l) {
                                 dispatch_release(mapped);
-                            }];
+                            }] autorelease];
                         }
                     }
                     if (data == nil)
