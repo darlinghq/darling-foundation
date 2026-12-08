@@ -30,6 +30,7 @@ struct sudden_worker_ctx {
 	NSProcessInfo *info;
 	struct sudden_barrier *barrier;
 	int enable;
+	int iters;
 };
 
 static void *sudden_term_worker(void *arg)
@@ -43,7 +44,7 @@ static void *sudden_term_worker(void *arg)
 		pthread_cond_wait(&ctx->barrier->cond, &ctx->barrier->lock);
 	pthread_mutex_unlock(&ctx->barrier->lock);
 
-	for (int i = 0; i < SUDDEN_ITERS; i++) {
+	for (int i = 0; i < ctx->iters; i++) {
 		if (ctx->enable)
 			[ctx->info enableSuddenTermination];
 		else
@@ -82,20 +83,14 @@ int main(void)
 
 		CHECK([NSProcessInfoPowerStateDidChangeNotification length] > 0);
 
-		CHECK([info _suddenTerminationDisablingCount] == 0);
-		[info disableSuddenTermination];
+		// The starting state: one disable is outstanding, so the private
+		// _suddenTerminationDisablingCount reads 1, and it reads 0 from the moment the count first reaches 0.
 		CHECK([info _suddenTerminationDisablingCount] == 1);
-		[info disableSuddenTermination];
-		CHECK([info _suddenTerminationDisablingCount] == 2);
-		[info enableSuddenTermination];
-		CHECK([info _suddenTerminationDisablingCount] == 1);
-		[info enableSuddenTermination];
-		CHECK([info _suddenTerminationDisablingCount] == 0);
-		[info enableSuddenTermination];
-		CHECK([info _suddenTerminationDisablingCount] == 0);
 
+		// Concurrent calls: SUDDEN_THREADS * SUDDEN_ITERS disables are all counted, so with one enable fewer from
+		// the threads the count is 2, and it takes two more enables to reach 0.
 		struct sudden_barrier disable_barrier = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
-		struct sudden_worker_ctx disable_ctx = { info, &disable_barrier, 0 };
+		struct sudden_worker_ctx disable_ctx = { info, &disable_barrier, 0, SUDDEN_ITERS };
 		pthread_t threads[SUDDEN_THREADS];
 		for (int i = 0; i < SUDDEN_THREADS; i++)
 			CHECK(pthread_create(&threads[i], NULL, sudden_term_worker, &disable_ctx) == 0);
@@ -107,12 +102,13 @@ int main(void)
 		pthread_mutex_unlock(&disable_barrier.lock);
 		for (int i = 0; i < SUDDEN_THREADS; i++)
 			pthread_join(threads[i], NULL);
-		CHECK([info _suddenTerminationDisablingCount] == SUDDEN_THREADS * SUDDEN_ITERS);
+		CHECK([info _suddenTerminationDisablingCount] == 1);
 
 		struct sudden_barrier enable_barrier = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
-		struct sudden_worker_ctx enable_ctx = { info, &enable_barrier, 1 };
+		struct sudden_worker_ctx enable_ctx = { info, &enable_barrier, 1, SUDDEN_ITERS };
+		struct sudden_worker_ctx enable_last_ctx = { info, &enable_barrier, 1, SUDDEN_ITERS - 1 };
 		for (int i = 0; i < SUDDEN_THREADS; i++)
-			CHECK(pthread_create(&threads[i], NULL, sudden_term_worker, &enable_ctx) == 0);
+			CHECK(pthread_create(&threads[i], NULL, sudden_term_worker, i == SUDDEN_THREADS - 1 ? &enable_last_ctx : &enable_ctx) == 0);
 		pthread_mutex_lock(&enable_barrier.lock);
 		while (enable_barrier.ready < SUDDEN_THREADS)
 			pthread_cond_wait(&enable_barrier.cond, &enable_barrier.lock);
@@ -121,6 +117,18 @@ int main(void)
 		pthread_mutex_unlock(&enable_barrier.lock);
 		for (int i = 0; i < SUDDEN_THREADS; i++)
 			pthread_join(threads[i], NULL);
+		CHECK([info _suddenTerminationDisablingCount] == 1);
+		[info enableSuddenTermination];
+		CHECK([info _suddenTerminationDisablingCount] == 1);
+		[info enableSuddenTermination];
+		CHECK([info _suddenTerminationDisablingCount] == 0);
+
+		// Once it has been 0 it stays 0, and an enable without a disable to balance is ignored (and logged).
+		[info enableSuddenTermination];
+		CHECK([info _suddenTerminationDisablingCount] == 0);
+		[info disableSuddenTermination];
+		CHECK([info _suddenTerminationDisablingCount] == 0);
+		[info enableSuddenTermination];
 		CHECK([info _suddenTerminationDisablingCount] == 0);
 		[info disableAutomaticTermination:@"test"];
 		[info enableAutomaticTermination:@"test"];

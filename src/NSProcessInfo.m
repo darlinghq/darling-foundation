@@ -372,8 +372,12 @@ SINGLETON_RR()
 
 @end
 
-// Darling has no sudden-termination mechanism, so track the balance in a process-wide atomic counter.
-static volatile NSInteger _suddenTerminationDisablingCount;
+// Darling has no sudden-termination mechanism, so track the balance in a process-wide atomic counter. A process
+// starts with one disable outstanding: it is not suddenly terminable until it says so (AppKit enables it at launch
+// for an application whose Info.plist sets NSSupportsSuddenTermination to YES).
+static volatile NSInteger _suddenTerminationDisablingCount = 1;
+// Set once the count has been 0, for -_suddenTerminationDisablingCount.
+static volatile int _suddenTerminationWasEnabled;
 
 @implementation NSProcessInfo (NSSuddenTermination)
 
@@ -384,6 +388,12 @@ static volatile NSInteger _suddenTerminationDisablingCount;
             &_suddenTerminationDisablingCount, &cur, cur - 1,
             1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
     }
+    if (cur <= 0) {
+        NSLog(@"-[NSProcessInfo enableSuddenTermination] has been invoked more times than necessary to balance "
+              @"invocations of -[NSProcessInfo disableSuddenTermination]. Ignoring.");
+    } else if (cur == 1) {
+        __atomic_store_n(&_suddenTerminationWasEnabled, 1, __ATOMIC_RELEASE);
+    }
 }
 
 - (void)disableSuddenTermination
@@ -391,16 +401,21 @@ static volatile NSInteger _suddenTerminationDisablingCount;
     __atomic_fetch_add(&_suddenTerminationDisablingCount, 1, __ATOMIC_ACQ_REL);
 }
 
-// QUIRK: undocumented -[NSProcessInfo _suddenTerminationDisablingCount] returns the
-// sudden-termination disabling counter as NSInteger.
-// Evidence: Tier-1 public documentation (Apple Energy Efficiency Guide for Mac Apps,
-// _suddenTerminationDisablingCount diagnostic example) and Darling guest exception
-// telemetry (NSInvalidArgumentException, unrecognized selector).
-// Affected OS versions: macOS 10.6+.
+// QUIRK: the private -[NSProcessInfo _suddenTerminationDisablingCount] reads 1 from the start of the
+// process until the disabling count first reaches 0, and 0 from then on, whatever later
+// -disableSuddenTermination calls do. It does not follow the count. Not documented.
+// Evidence: black-box observation (tier 2) on macOS 10.14.4 (x86_64) with a tool (also with an
+// embedded Info.plist that sets NSSupportsSuddenTermination: that key is AppKit's): it reads 1; after five -disableSuddenTermination calls it still reads 1;
+// the first five balancing -enableSuddenTermination calls leave it at 1 and the sixth makes it 0; in another
+// run the first -enableSuddenTermination makes it 0, and later disable and enable calls keep it 0. An enable
+// without a disable to balance is logged and ignored. macOS 26.7.3 reads 1 through every such sequence
+// (an unbounded run of enables never changes it), so this follows the older system.
 // Test: tests/process-info-activities.m
 - (NSInteger)_suddenTerminationDisablingCount
 {
-    return __atomic_load_n(&_suddenTerminationDisablingCount, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&_suddenTerminationWasEnabled, __ATOMIC_ACQUIRE))
+        return 0;
+    return __atomic_load_n(&_suddenTerminationDisablingCount, __ATOMIC_ACQUIRE) > 0 ? 1 : 0;
 }
 
 @end
