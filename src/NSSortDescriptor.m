@@ -365,3 +365,12 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
 }
 
 @end
+
+@implementation NSOrderedSet (NSSortDescriptorSorting)
+
+- (NSArray *)sortedArrayUsingDescriptors:(NSArray *)sortDescriptors
+{
+    return [[self array] sortedArrayUsingDescriptors:sortDescriptors];
+}
+
+@end

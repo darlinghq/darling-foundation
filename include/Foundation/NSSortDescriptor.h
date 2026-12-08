@@ -1,4 +1,5 @@
 #import <Foundation/NSArray.h>
+#import <Foundation/NSOrderedSet.h>
 #import <Foundation/NSSet.h>
 
 @interface NSSortDescriptor : NSObject <NSSecureCoding, NSCopying>
@@ -49,6 +50,12 @@
 @interface NSMutableArray (NSSortDescriptorSorting)
 
 - (void)sortUsingDescriptors:(NSArray *)sortDescriptors;
+
+@end
+
+@interface NSOrderedSet (NSSortDescriptorSorting)
+
+- (NSArray *)sortedArrayUsingDescriptors:(NSArray *)sortDescriptors;
 
 @end
 
