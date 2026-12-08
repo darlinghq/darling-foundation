@@ -160,7 +160,7 @@ typedef GSIMapNode_t *GSIMapNode;
 static void
 replaceNodeValue(GSIMapTable t, GSIMapNode n, GSIMapVal value)
 {
-  if (t->legacy == NO && isWeakMemory(t->cb.pf.v.options))
+  if (t->legacy == NO && memoryType(t->cb.pf.v.options, NSPointerFunctionsWeakMemory))
     {
       GSI_MAP_RELEASE_VAL(t, n->value);
       n->value = value;

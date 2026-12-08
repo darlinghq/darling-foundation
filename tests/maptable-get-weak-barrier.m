@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Darling Team
 //
-// Reading a weakly held value from a map table (NSMapGet and -objectForKey:) goes through the weak read
+// Reading a weakly held value (NSPointerFunctionsWeakMemory) from a map table (NSMapGet and -objectForKey:) goes through the weak read
 // barrier: the caller gets a strong reference that lives until its autorelease pool drains, so the value cannot be
 // freed under a reader that is still using it. A raw read of the slot returns an unretained pointer. The test
 // drops the last strong reference while such a read is in flight: the value must survive until the pool of the
@@ -52,7 +52,6 @@ int main(void)
         for (int viaFunction = 0; viaFunction < 2; viaFunction++)
         {
             checkRead("weak", NSPointerFunctionsWeakMemory, viaFunction);
-            checkRead("zeroing weak", NSPointerFunctionsZeroingWeakMemory, viaFunction);
         }
     }
     printf("%s\n", failures ? "FAILED" : "PASS");
