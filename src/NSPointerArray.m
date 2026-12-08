@@ -368,19 +368,20 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 {
     if (num > capacity)
     {
-        NSUInteger oldCount = count;
-        bzero(&slice.items[oldCount], num - count);
-        count = num;
+        [self arrayGrow:num];
+    }
+
+    // Slots at or above count are always clear, so growing only moves count.
+    for (NSUInteger index = num; index < count; index++)
+    {
+        emptyAtIndex(&slice, index);
+    }
+
+    if (num > count)
+    {
         needsCompaction = YES;
     }
-    else
-    {
-        for (NSUInteger index = count; index < num; index++)
-        {
-            emptyAtIndex(&slice, index);
-        }
-        count = num;
-    }
+    count = num;
     mutations++;
 }
 
