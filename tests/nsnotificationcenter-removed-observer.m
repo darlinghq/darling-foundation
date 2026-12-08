@@ -2,13 +2,22 @@
 // notification awaited by a continuation) runs once on a serial queue, however many posts were waiting for the first delivery to
 // run: removing an observer drops the deliveries that are still pending for it. A post waits for the delivery, so several
 // pending deliveries need several posting threads.
-// Two threads posting while the queue is busy: macOS 26.7.3 runs the observer once, Mac OS X 10.14.4 twice; Darling follows the
-// newer behaviour here (the sequential cases below are the same on both).
+// Two threads posting while the queue is busy: Mac OS X 10.14.4 runs the observer twice, macOS 26.7.3 once, whatever SDK the
+// program is linked against (x86_64 builds against SDK 10.6 to 26.0 probed on both; 10.14.4 cannot load programs linked against
+// SDK 13 and later). Darling serves both, switched on the linked SDK (QUIRK at _NSNotificationDeliveryRunsAfterRemoval in
+// NSNotificationCenter.m; the 10.14 cutoff is a guess): SDK 10.14 and earlier get the Mojave behaviour (twice), later SDKs the
+// newer one (once). This test checks the side it is linked against, so build it twice for x86_64 and i386:
+//   old side (twice):  -Wl,-platform_version,macos,10.13,10.14   (10.6 gives the same)
+//   new side (once):   -Wl,-platform_version,macos,10.13,26.0    (10.15 gives the same)
+// An optional argument, "old" or "new", makes the test fail when it is linked against the other side. The sequential cases
+// below are the same on both.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static int failures;
+extern uint32_t dyld_get_program_sdk_version(void);
 
 static void expect(const char *name, BOOL ok)
 {
@@ -16,9 +25,14 @@ static void expect(const char *name, BOOL ok)
     failures += !ok;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
+    // the same cutoff as the helper in NSNotificationCenter.m
+    BOOL oldSide = dyld_get_program_sdk_version() <= 0x000a0e00;
+    printf("linked SDK 0x%x: %s side\n", dyld_get_program_sdk_version(), oldSide ? "old" : "new");
+    if (argc > 1)
+        expect("the program is linked against the expected side", strcmp(argv[1], oldSide ? "old" : "new") == 0);
     @autoreleasepool {
         NSNotificationCenter *center = [[NSNotificationCenter alloc] init];
         NSOperationQueue *queue = [[NSOperationQueue alloc] init];
@@ -40,7 +54,10 @@ int main(void)
         dispatch_semaphore_signal(gate);
         dispatch_group_wait(posters, DISPATCH_TIME_FOREVER);
         [queue waitUntilAllOperationsAreFinished];
-        expect("a one-shot observer runs once for two posts waiting for the first delivery", count == 1);
+        if (oldSide)
+            expect("old SDK: a one-shot observer runs twice for two posts waiting for the first delivery (Mojave)", count == 2);
+        else
+            expect("new SDK: a one-shot observer runs once for two posts waiting for the first delivery (macOS 26)", count == 1);
 
         // the same without the gate: two posts back to back, the observer removes itself in its block
         __block int plain = 0;
