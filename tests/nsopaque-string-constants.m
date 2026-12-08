@@ -22,7 +22,10 @@ static const struct constant constants[] = {
     { "NSDateFormatterPatternLiteralKey", "kCFDateFormatterPatternLiteralKey", "CoreFoundation" },
     { "NSDateFormatterPatternRangeKey", "kCFDateFormatterPatternRangeKey", "CoreFoundation" },
     { "NSDateFormatterPatternStringKey", "kCFDateFormatterPatternStringKey", "CoreFoundation" },
-    { "NSDetailedErrorsKey", "NSDetailedErrorsKey", "Foundation" },
+    // Mac OS X 10.14.4 exports NSDetailedErrorsKey from CoreData with the value "NSDetailedErrors"; macOS 26.7.3 exports it from
+    // Foundation with the value "NSDetailedErrorsKey". Where the versions differ Darling follows the older one, so Foundation
+    // and the CoreData stand-ins all read "NSDetailedErrors".
+    { "NSDetailedErrorsKey", "NSDetailedErrors", "Foundation" },
     { "NSExtensionErrorDomain", "NSExtensionErrorDomain", "Foundation" },
     { "NSExtensionHostDidBecomeActiveNotification", "NSExtensionHostDidBecomeActiveNotification", "Foundation" },
     { "NSExtensionHostDidEnterBackgroundNotification", "NSExtensionHostDidEnterBackgroundNotification", "Foundation" },

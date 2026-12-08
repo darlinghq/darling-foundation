@@ -25,8 +25,9 @@
 // constant's own name unless the table below says otherwise (the name differs from the value for a handful of them).
 // Evidence (tier 2, black-box observation): the symbol is exported, and its value read through dlsym(), on macOS 26.7.3
 // for every name in this file, and on Mac OS X 10.14.4 for the 46 that exist there, with the same values (on 10.14.4
-// NSDetailedErrorsKey lives in CoreData and reads "NSDetailedErrors"; here it keeps the value of the CoreData stand-in
-// of this tree, which is the one of macOS 26.7.3). The meaning of the private ones (a leading underscore) is not
+// NSDetailedErrorsKey lives in CoreData and reads "NSDetailedErrors"; macOS 26.7.3 exports it from Foundation with the
+// value "NSDetailedErrorsKey". Where the two systems differ the older value is followed, so it reads "NSDetailedErrors"
+// here, the same as in the CoreData stand-ins of this tree). The meaning of the private ones (a leading underscore) is not
 // known and none carries any behavior here; the public ones are defined by value only. The constants that macOS
 // exports from CoreFoundation (NSLocaleCalendarIdentifier, NSDateFormatterPattern*Key,
 // NSURLUbiquitousSharedItemOwnerNameKey) are defined in darling-corefoundation, not here.
@@ -37,7 +38,7 @@
 
 DARLING_OPAQUE_STRING_VALUE(NSAssertionHandlerKey, @"NSAssertionHandler")
 DARLING_OPAQUE_STRING(NSBundleResourceRequestLowDiskSpaceNotification)
-DARLING_OPAQUE_STRING(NSDetailedErrorsKey)
+DARLING_OPAQUE_STRING_VALUE(NSDetailedErrorsKey, @"NSDetailedErrors")
 DARLING_OPAQUE_STRING(NSExtensionErrorDomain)
 DARLING_OPAQUE_STRING(NSExtensionHostDidBecomeActiveNotification)
 DARLING_OPAQUE_STRING(NSExtensionHostDidEnterBackgroundNotification)
