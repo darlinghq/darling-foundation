@@ -2399,14 +2399,19 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
     else
     {
         CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), (CFStringCompareFlags)options);
-        NSUInteger diff = [target length] - [replacement length];
-        NSUInteger offset = 0;
-        NSUInteger count = CFArrayGetCount(found);
+        // each replacement moves the occurrences after it by the difference of the lengths
+        NSInteger diff = (NSInteger)[replacement length] - (NSInteger)[target length];
+        NSInteger offset = 0;
+        NSUInteger count = found != NULL ? CFArrayGetCount(found) : 0;
         for (CFIndex idx = 0; idx < count; idx++)
         {
             CFRange *range = (CFRange *)CFArrayGetValueAtIndex(found, idx);
             [self replaceCharactersInRange:NSMakeRange(range->location + offset, range->length) withString:replacement];
             offset += diff;
+        }
+        if (found != NULL)
+        {
+            CFRelease(found);
         }
         return count;
     }
