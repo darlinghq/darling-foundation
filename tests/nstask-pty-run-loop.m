@@ -42,7 +42,15 @@ static void expect(BOOL ok, const char *what)
 
 typedef enum { ReadNotify, ReadHandler } ReadStyle;
 
-@interface Probe : NSObject
+// The instance variables are declared because the i386 slice (the legacy Objective-C runtime) does not synthesize them.
+@interface Probe : NSObject {
+	NSMutableData *_received;
+	int _ticks;
+	BOOL _exited;
+	BOOL _eof;
+	BOOL _wrote;
+	NSFileHandle *_master;
+}
 @property (retain) NSMutableData *received;
 @property (assign) int ticks;
 @property (assign) BOOL exited;
@@ -53,6 +61,12 @@ typedef enum { ReadNotify, ReadHandler } ReadStyle;
 @end
 
 @implementation Probe
+@synthesize received = _received;
+@synthesize ticks = _ticks;
+@synthesize exited = _exited;
+@synthesize eof = _eof;
+@synthesize wrote = _wrote;
+@synthesize master = _master;
 - (void)didRead:(NSNotification *)note
 {
 	NSData *data = [[note userInfo] objectForKey:NSFileHandleNotificationDataItem];
