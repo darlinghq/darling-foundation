@@ -372,15 +372,35 @@ SINGLETON_RR()
 
 @end
 
-// Darling has no sudden-termination mechanism, so there is no state to track.
+// Darling has no sudden-termination mechanism, so track the balance in a process-wide atomic counter.
+static volatile NSInteger _suddenTerminationDisablingCount;
+
 @implementation NSProcessInfo (NSSuddenTermination)
 
 - (void)enableSuddenTermination
 {
+    NSInteger cur = __atomic_load_n(&_suddenTerminationDisablingCount, __ATOMIC_RELAXED);
+    while (cur > 0 && !__atomic_compare_exchange_n(
+            &_suddenTerminationDisablingCount, &cur, cur - 1,
+            1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+    }
 }
 
 - (void)disableSuddenTermination
 {
+    __atomic_fetch_add(&_suddenTerminationDisablingCount, 1, __ATOMIC_ACQ_REL);
+}
+
+// QUIRK: undocumented -[NSProcessInfo _suddenTerminationDisablingCount] returns the
+// sudden-termination disabling counter as NSInteger.
+// Evidence: Tier-1 public documentation (Apple Energy Efficiency Guide for Mac Apps,
+// _suddenTerminationDisablingCount diagnostic example) and Darling guest exception
+// telemetry (NSInvalidArgumentException, unrecognized selector).
+// Affected OS versions: macOS 10.6+.
+// Test: tests/process-info-activities.m
+- (NSInteger)_suddenTerminationDisablingCount
+{
+    return __atomic_load_n(&_suddenTerminationDisablingCount, __ATOMIC_ACQUIRE);
 }
 
 @end
