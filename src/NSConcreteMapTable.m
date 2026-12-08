@@ -151,6 +151,31 @@ typedef GSIMapNode_t *GSIMapNode;
 
 #include "GSIMap.h"
 
+/* Replaces the value of node n, which is already in table t, by value.
+ * A weakly held value is unregistered on the slot itself: the weak barrier
+ * records the slot address, so releasing it on a copy leaves the slot
+ * registered.  Any other value is retained before the old one is released,
+ * so that a new value kept alive only by the old one survives.
+ */
+static void
+replaceNodeValue(GSIMapTable t, GSIMapNode n, GSIMapVal value)
+{
+  if (t->legacy == NO && memoryType(t->cb.pf.v.options, NSPointerFunctionsWeakMemory))
+    {
+      GSI_MAP_RELEASE_VAL(t, n->value);
+      n->value = value;
+      GSI_MAP_RETAIN_VAL(t, n->value);
+    }
+  else
+    {
+      GSIMapVal	tmp = n->value;
+
+      n->value = value;
+      GSI_MAP_RETAIN_VAL(t, n->value);
+      GSI_MAP_RELEASE_VAL(t, tmp);
+    }
+}
+
 /**** Function Implementations ****/
 
 /**
@@ -596,16 +621,17 @@ NSMapGet(NSMapTable *table, const void *key)
     }
   if (object_getClass(table) == concreteClass)
     {
+      GSIMapTable	t = (GSIMapTable)table;
       GSIMapNode	n;
 
-      n = GSIMapNodeForKey((GSIMapTable)table, (GSIMapKey)key);
+      n = GSIMapNodeForKey(t, (GSIMapKey)key);
       if (n == 0)
 	{
 	  return 0;
 	}
       else
 	{
-	  return n->value.ptr;
+	  return GSI_MAP_READ_VALUE(t, &n->value).ptr;
 	}
     }
   else
@@ -655,11 +681,7 @@ NSMapInsert(NSMapTable *table, const void *key, const void *value)
 	}
       else if (n->value.ptr != value)
 	{
-	  GSIMapVal	tmp = n->value;
-
-	  n->value = (GSIMapVal)value;
-	  GSI_MAP_RETAIN_VAL(t, n->value);
-	  GSI_MAP_RELEASE_VAL(t, tmp);
+	  replaceNodeValue(t, n, (GSIMapVal)value);
 	  t->version++;
 	}
     }
@@ -720,7 +742,7 @@ NSMapInsertIfAbsent(NSMapTable *table, const void *key, const void *value)
 
       if (v == 0)
 	{
-	  [table setObject: (id)value forKey: (id)v];
+	  [table setObject: (id)value forKey: (id)key];
 	  return 0;
 	}
       return v;
@@ -777,7 +799,7 @@ NSMapInsertKnownAbsent(NSMapTable *table, const void *key, const void *value)
 
       if (v == 0)
 	{
-	  [table setObject: (id)value forKey: (id)v];
+	  [table setObject: (id)value forKey: (id)key];
 	}
       else
 	{
@@ -1436,7 +1458,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
       if (node)
 	{
-	  return node->value.obj;
+	  return GSI_MAP_READ_VALUE(self, &node->value).obj;
 	}
     }
   return nil;
@@ -1489,9 +1511,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
     {
       if (node->value.obj != anObject)
 	{
-          GSI_MAP_RELEASE_VAL(self, node->value);
-          node->value.obj = anObject;
-          GSI_MAP_RETAIN_VAL(self, node->value);
+	  replaceNodeValue(self, node, (GSIMapVal)anObject);
 	  version++;
 	}
     }

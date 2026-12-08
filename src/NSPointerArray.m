@@ -522,6 +522,7 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 {
     NSConcretePointerFunctions *funcs = [NSConcretePointerFunctions alloc];
     memcpy(&funcs->slice, &slice, sizeof(struct NSSlice));
+    [funcs _setBarriersFromSlice];
     return [funcs autorelease];
 }
 

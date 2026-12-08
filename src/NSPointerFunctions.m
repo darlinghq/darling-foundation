@@ -138,24 +138,40 @@ void * const _NSPointerFunctionsSentinel = (void *)1;
 
 @implementation NSConcretePointerFunctions
 
+/* The two barrier flags describe the configuration the object was made with and are what a client reads
+   back. They are kept apart from slice.usesWeak/usesStrong, which describe how a collection's backing store
+   really works (a ZeroingWeakMemory store, for one, is not zeroed). The two flags are one state: either setter
+   replaces it, so YES selects that flag and NO leaves both off. */
 - (BOOL)usesWeakReadAndWriteBarriers
 {
-    return slice.usesWeak;
+    return _weakBarriers;
 }
 
 - (void)setUsesWeakReadAndWriteBarriers:(BOOL)flag
 {
-    slice.usesWeak = flag;
+    _weakBarriers = flag;
+    _strongBarrier = NO;
 }
 
 - (BOOL)usesStrongWriteBarrier
 {
-    return slice.usesStrong;
+    return _strongBarrier;
 }
 
 - (void)setUsesStrongWriteBarrier:(BOOL)flag
 {
-    slice.usesStrong = flag;
+    _strongBarrier = flag;
+    _weakBarriers = NO;
+}
+
+- (void)_setBarriersFromSlice
+{
+    /* QUIRK: strong memory reports the strong write barrier as YES, weak (both options) the weak barrier as YES,
+       and opaque, malloc and Mach virtual memory neither. Not documented; observed on macOS 10.14.4 (x86_64 and
+       i386, tier 2) and, for weak, also on 26.7.3, which answers NO for the strong flag of strong memory (the
+       older answer is followed). Test: pointer-functions-weak-barriers.m */
+    _weakBarriers = slice.wantsWeak;
+    _strongBarrier = slice.wantsStrong && !slice.wantsWeak;
 }
 
 - (void (*)(const void *item, NSUInteger (*size)(const void *item)))relinquishFunction
@@ -695,6 +711,7 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
             return nil;
         }
         _options = options;
+        [self _setBarriersFromSlice];
     }
     return self;
 }
@@ -719,6 +736,11 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
             return NO;
         }
         if (s1->shouldCopyIn != s2->shouldCopyIn)
+        {
+            return NO;
+        }
+        if (self->_weakBarriers != ((NSConcretePointerFunctions *)other)->_weakBarriers ||
+            self->_strongBarrier != ((NSConcretePointerFunctions *)other)->_strongBarrier)
         {
             return NO;
         }
@@ -851,6 +873,8 @@ static inline void sliceInitializeError(NSPointerFunctionsOptions options)
     obj->slice.clearAt = slice.clearAt;
     obj->slice.storeAt = slice.storeAt;
     obj->_options = _options;
+    obj->_weakBarriers = _weakBarriers;
+    obj->_strongBarrier = _strongBarrier;
 
     return obj;
 }
