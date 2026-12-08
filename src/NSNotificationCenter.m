@@ -24,6 +24,22 @@ typedef void (^_NSNotificationBlock)(NSNotification *note);
 typedef void *_NSNotificationBlock;
 #endif
 
+extern uint32_t dyld_get_program_sdk_version(void);
+
+// QUIRK: whether a delivery that is still waiting on the observer's operation queue when the observer is removed runs anyway.
+// Not documented. Mac OS X 10.14.4 runs it (a one-shot observer posted to from two threads while its queue is busy runs twice);
+// macOS 26.7.3 drops it (the observer runs once). Evidence: black-box observation through the public API on both systems
+// (tier 2), x86_64 programs linked against SDK 10.6 to 26.0 (26.7.3; 10.6 to 11.0 on 10.14.4, which cannot load newer ones):
+// the result depends on the system, not on the linked SDK, so neither system gates on it. Darling serves both, switched on
+// the main executable's linked SDK: programs linked against SDK 10.14 or earlier get the Mojave behaviour, later ones the newer
+// one. The 10.14 cutoff is a guess, not an observed boundary.
+// Test: nsnotificationcenter-removed-observer (the old and the new side, built against different SDKs).
+static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
+{
+	// 0 (no SDK recorded) counts as the oldest
+	return dyld_get_program_sdk_version() <= 0x000a0e00;
+}
+
 @interface _NSNotificationObserver : NSObject
 {
 	id _observer;
@@ -90,11 +106,12 @@ typedef void *_NSNotificationBlock;
     return _observerIdentity == observer;
 }
 
-// Set when a remove path drops the observer. A delivery that was queued before that (a block observer with an operation
-// queue, posted from several threads at once) is not run afterwards, so an observer that removes itself in its block (the
-// one-shot pattern) runs once on a serial queue however many posts were waiting for the first delivery to run. A concurrent
-// queue can still start two deliveries before either one removes the observer. The waiting deliveries of an observer that
-// another thread removes are dropped too.
+// Set when a remove path drops the observer. For programs linked against a recent SDK a delivery that was queued before that
+// (a block observer with an operation queue, posted from several threads at once) is not run afterwards, so an observer that
+// removes itself in its block (the one-shot pattern) runs once on a serial queue however many posts were waiting for the first
+// delivery to run (see _NSNotificationDeliveryRunsAfterRemoval for the older programs). A concurrent queue can still start two
+// deliveries before either one removes the observer. The waiting deliveries of an observer that another thread removes are
+// dropped too.
 - (void)markRemoved
 {
     __atomic_store_n(&_removed, YES, __ATOMIC_SEQ_CST);
@@ -127,7 +144,7 @@ typedef void *_NSNotificationBlock;
         else
         {
             NSBlockOperation *delivery = [NSBlockOperation blockOperationWithBlock:^{
-                if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST))
+                if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST) || _NSNotificationDeliveryRunsAfterRemoval())
                     _block(notif);
             }];
             [_queue addOperation:delivery];
