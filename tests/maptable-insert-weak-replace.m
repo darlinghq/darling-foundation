@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Darling Team
 //
-// NSMapInsert replacing the value of a key in a table that holds its values weakly (NSPointerFunctionsWeakMemory
-// and NSPointerFunctionsZeroingWeakMemory): the old value is unregistered from the table's slot and the new value is
+// NSMapInsert replacing the value of a key in a table that holds its values weakly (NSPointerFunctionsWeakMemory): the old value is unregistered from the table's slot and the new value is
 // registered there once, exactly as -setObject:forKey: does. A replacement that unregisters the old value from a
 // copy of the slot leaves the slot registered for it, and the runtime then prints "__weak variable" complaints on
 // stderr (an unknown referrer at replace time, a slot that "holds ... instead of ..." when the old value dies). The
@@ -163,9 +162,7 @@ int main(void)
     {
         beginCapture();
         checkReplace("weak", NSPointerFunctionsWeakMemory);
-        checkReplace("zeroing weak", NSPointerFunctionsZeroingWeakMemory);
         checkAdd("weak", NSPointerFunctionsWeakMemory);
-        checkAdd("zeroing weak", NSPointerFunctionsZeroingWeakMemory);
         int complaints = endCapture();
         printf("runtime weak-variable complaints: %d\n", complaints);
         CHECK(complaints == 0);

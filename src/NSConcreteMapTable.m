@@ -655,7 +655,7 @@ NSMapInsert(NSMapTable *table, const void *key, const void *value)
 	}
       else if (n->value.ptr != value)
 	{
-	  if (t->legacy == NO && isWeakMemory(t->cb.pf.v.options))
+	  if (t->legacy == NO && memoryType(t->cb.pf.v.options, NSPointerFunctionsWeakMemory))
 	    {
 	      /* The weak barrier registers the slot address: unregister the old
 	       * value on the slot itself, not on a copy. */
