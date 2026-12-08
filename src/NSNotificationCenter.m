@@ -24,11 +24,28 @@ typedef void (^_NSNotificationBlock)(NSNotification *note);
 typedef void *_NSNotificationBlock;
 #endif
 
+extern uint32_t dyld_get_program_sdk_version(void);
+
+// QUIRK: whether a delivery that is still waiting on the observer's operation queue when the observer is removed runs anyway.
+// Not documented. Mac OS X 10.14.4 runs it (a one-shot observer posted to from two threads while its queue is busy runs twice);
+// macOS 26.7.3 drops it (the observer runs once). Evidence: black-box observation through the public API on both systems
+// (tier 2), x86_64 programs linked against SDK 10.6 to 26.0 (26.7.3; 10.6 to 11.0 on 10.14.4, which cannot load newer ones):
+// the result depends on the system, not on the linked SDK, so neither system gates on it. Darling serves both, switched on
+// the main executable's linked SDK: programs linked against SDK 10.14 or earlier get the Mojave behaviour, later ones the newer
+// one. The 10.14 cutoff is a guess, not an observed boundary.
+// Test: nsnotificationcenter-removed-observer (the old and the new side, built against different SDKs).
+static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
+{
+	// 0 (no SDK recorded) counts as the oldest
+	return dyld_get_program_sdk_version() <= 0x000a0e00;
+}
+
 @interface _NSNotificationObserver : NSObject
 {
 	id _observer;
 	const void *_observerIdentity;
 	BOOL _observerIsUnsafe;
+	BOOL _removed;
 	SEL _selector;
 	NSString* _name;
 	id _object;
@@ -44,6 +61,7 @@ typedef void *_NSNotificationBlock;
 
 - (id)initWithObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object queue:(NSOperationQueue *)queue block:(_NSNotificationBlock)block;
 - (BOOL)matchesObserver:(id)observer;
+- (void)markRemoved;
 @end
 
 @implementation _NSNotificationObserver
@@ -88,6 +106,17 @@ typedef void *_NSNotificationBlock;
     return _observerIdentity == observer;
 }
 
+// Set when a remove path drops the observer. For programs linked against a recent SDK a delivery that was queued before that
+// (a block observer with an operation queue, posted from several threads at once) is not run afterwards, so an observer that
+// removes itself in its block (the one-shot pattern) runs once on a serial queue however many posts were waiting for the first
+// delivery to run (see _NSNotificationDeliveryRunsAfterRemoval for the older programs). A concurrent queue can still start two
+// deliveries before either one removes the observer. The waiting deliveries of an observer that another thread removes are
+// dropped too.
+- (void)markRemoved
+{
+    __atomic_store_n(&_removed, YES, __ATOMIC_SEQ_CST);
+}
+
 - (void)dealloc
 {
     if (!_observerIsUnsafe)
@@ -105,13 +134,22 @@ typedef void *_NSNotificationBlock;
 #if __BLOCKS__
     if (_queue != nil && _block != NULL)
     {
-        #warning TODO: Should not copy. If you post an NSNotification, you should get the same object on all listeners, regardless of thread
-        // make a copy for now, as recycling needs a bit of reworking
-        NSConcreteNotification *notifCopy = [NSConcreteNotification newTempNotificationWithName:notif.name object:notif.object userInfo:notif.userInfo];
-        [_queue addOperationWithBlock:^{
-            _block(notifCopy);
-            [notifCopy recycle];
-        }];
+        // The poster waits until the block has run, as on macOS, also when the block runs on another operation queue.
+        // A poster that is already running on the observer's queue runs the block in place: the queue could not start
+        // the delivery while the poster occupies it. The same notification object is handed to every observer.
+        if ([NSOperationQueue currentQueue] == _queue)
+        {
+            _block(notif);
+        }
+        else
+        {
+            NSBlockOperation *delivery = [NSBlockOperation blockOperationWithBlock:^{
+                if (!__atomic_load_n(&_removed, __ATOMIC_SEQ_CST) || _NSNotificationDeliveryRunsAfterRemoval())
+                    _block(notif);
+            }];
+            [_queue addOperation:delivery];
+            [delivery waitUntilFinished];
+        }
     }
     else if (_block != NULL)
     {
@@ -220,13 +258,17 @@ typedef void *_NSNotificationBlock;
         // addObserverForName was used
         return notifObserver == observer || [notifObserver matchesObserver:observer];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
 #else
     for (NSUInteger idx = [_observers count]; idx > 0; idx--)
     {
         _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
         if (notifObserver == observer || [notifObserver matchesObserver:observer])
+        {
+            [notifObserver markRemoved];
             [_observers removeObjectAtIndex:idx - 1];
+        }
     }
 #endif
     pthread_mutex_unlock(&_observersLock);
@@ -244,6 +286,7 @@ typedef void *_NSNotificationBlock;
         }
         return [notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName];
     }];
+    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
     [_observers removeObjectsAtIndexes:indicies];
 #else
     for (NSUInteger idx = [_observers count]; idx > 0; idx--)
@@ -255,7 +298,10 @@ typedef void *_NSNotificationBlock;
             matchesObject = notifObserver.object == anObject;
         }
         if ([notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName])
+        {
+            [notifObserver markRemoved];
             [_observers removeObjectAtIndex:idx - 1];
+        }
     }
 #endif
     pthread_mutex_unlock(&_observersLock);

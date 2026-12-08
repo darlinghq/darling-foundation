@@ -93,6 +93,9 @@ static NSString* xpc_nsdescription(xpc_object_t object) {
 static const char kFilePresenterAssociatedPurposeIdentifierKey = 0;
 static const char kFilePresenterAssociatedCompletionHandlerKey = 0;
 static NSMutableDictionary<NSString*, NSMutableSet<id<NSFilePresenter>>*>* filePresentersByPath = nil;
+// presenters whose item URL is nil: they are registered (and listed by +filePresenters) but have no path to be notified on;
+// guarded by @synchronized(filePresentersByPath)
+static NSMutableSet<id<NSFilePresenter>>* filePresentersWithoutPath = nil;
 static xpc_connection_t daemonConnection = NULL;
 static dispatch_queue_t notificationQueue = NULL;
 static dispatch_queue_t replyQueue = NULL;
@@ -231,12 +234,17 @@ static void handle_xpc_notification(xpc_object_t message) {
 						}
 						singlePresenterFinished();
 					} copy] autorelease];
-					operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: relinquished] autorelease];
+					// both relinquish methods are optional: a presenter without one has nothing to give up
+					if ([presenter respondsToSelector: notificationSelector]) {
+						operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: relinquished] autorelease];
+					}
 				} break;
 
 				case DaemonPresenterNotificationItemTypeReacquireAccess: {
 					void (^reacquirer)(void) = objc_getAssociatedObject(presenter, &kFilePresenterAssociatedCompletionHandlerKey);
 					if (reacquirer != nil) {
+						// it reacquires once: later accesses on the path must not run it again
+						objc_setAssociatedObject(presenter, &kFilePresenterAssociatedCompletionHandlerKey, nil, OBJC_ASSOCIATION_COPY);
 						FCDebug(@"invoking reacquirer block %p for presenter %p", (void*)reacquirer, (void*)presenter);
 						operation = [NSBlockOperation blockOperationWithBlock: reacquirer];
 						operation.completionBlock = singlePresenterFinished;
@@ -253,7 +261,10 @@ static void handle_xpc_notification(xpc_object_t message) {
 						}
 						singlePresenterFinished();
 					} copy] autorelease];
-					operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: completed] autorelease];
+					// both are optional: a presenter without one has no unsaved changes and does not object to the deletion
+					if ([presenter respondsToSelector: notificationSelector]) {
+						operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: completed] autorelease];
+					}
 				} break;
 
 				case DaemonPresenterNotificationItemTypeDidMove: /* fallthrough */
@@ -264,8 +275,10 @@ static void handle_xpc_notification(xpc_object_t message) {
 				case DaemonPresenterNotificationItemTypeDidChangeUbiquity: {
 					id arg = nil;
 					// TODO: arguments for these notifications
-					operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: arg] autorelease];
-					operation.completionBlock = singlePresenterFinished;
+					if ([presenter respondsToSelector: notificationSelector]) {
+						operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: arg] autorelease];
+						operation.completionBlock = singlePresenterFinished;
+					}
 				} break;
 			}
 
@@ -509,6 +522,7 @@ xpc_connection_send_message(daemonConnection, message);
 + (void)initialize
 {
 	filePresentersByPath = [[NSMutableDictionary alloc] init];
+	filePresentersWithoutPath = [[NSMutableSet alloc] init];
 	daemonConnection = xpc_connection_create_mach_service(DAEMON_SERVICE_NAME, NULL, 0);
 	notificationQueue = dispatch_queue_create("org.darlinghq.Foundation.NSFileCoordinator.notification-queue", DISPATCH_QUEUE_CONCURRENT);
 	replyQueue = dispatch_queue_create("org.darlinghq.Foundation.NSFileCoordinator.reply-queue", DISPATCH_QUEUE_CONCURRENT);
@@ -530,29 +544,42 @@ xpc_connection_send_message(daemonConnection, message);
 
 + (void)addFilePresenter: (id<NSFilePresenter>)filePresenter
 {
+	NSString* path = filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path;
+	if (path == nil) {
+		// no path to notify it on, but it is still a registered presenter
+		@synchronized(filePresentersByPath) {
+			[filePresentersWithoutPath addObject: filePresenter];
+		}
+		return;
+	}
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
 	@synchronized(filePresentersByPath) {
-		presentersForPath = [filePresentersByPath objectForKey:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+		presentersForPath = [filePresentersByPath objectForKey: path];
 		if (presentersForPath == nil) {
-			FCDebug(@"no existing set for path %@; creating...", filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path);
-			[filePresentersByPath setObject:[NSMutableSet set] forKeyedSubscript:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+			FCDebug(@"no existing set for path %@; creating...", path);
+			presentersForPath = [NSMutableSet set];
+			[filePresentersByPath setObject: presentersForPath forKey: path];
 		}
 	}
 	@synchronized(presentersForPath) {
-		FCDebug(@"adding presenter %@ for path %@", filePresenter, filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path);
+		FCDebug(@"adding presenter %@ for path %@", filePresenter, path);
 		[presentersForPath addObject: filePresenter];
 	}
 }
 
 + (void)removeFilePresenter: (id<NSFilePresenter>)filePresenter
 {
+	NSString* path = filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path;
 	NSMutableSet<id<NSFilePresenter>>* presentersForPath = nil;
 	@synchronized(filePresentersByPath) {
-		presentersForPath = [filePresentersByPath objectForKey:filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path];
+		[filePresentersWithoutPath removeObject: filePresenter];
+		if (path != nil) {
+			presentersForPath = [filePresentersByPath objectForKey: path];
+		}
 	}
 	if (presentersForPath != nil) {
 		@synchronized(presentersForPath) {
-			FCDebug(@"removing presenter %@ for path %@", filePresenter, filePresenter.presentedItemURL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path);
+			FCDebug(@"removing presenter %@ for path %@", filePresenter, path);
 			[presentersForPath removeObject: filePresenter];
 		}
 	}
@@ -562,11 +589,12 @@ xpc_connection_send_message(daemonConnection, message);
 {
 	NSMutableArray<id<NSFilePresenter>>* presenters = [NSMutableArray array];
 	@synchronized(filePresentersByPath) {
-		for (NSMutableSet<id<NSFilePresenter>>* presentersForPath in filePresentersByPath) {
+		for (NSMutableSet<id<NSFilePresenter>>* presentersForPath in [filePresentersByPath allValues]) {
 			@synchronized(presentersForPath) {
 				[presenters addObjectsFromArray: presentersForPath.allObjects];
 			}
 		}
+		[presenters addObjectsFromArray: filePresentersWithoutPath.allObjects];
 	}
 	return [NSArray arrayWithArray: presenters];
 }

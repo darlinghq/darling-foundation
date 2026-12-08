@@ -193,8 +193,27 @@ typedef struct { unsigned long state; id *itemsPtr; unsigned long *mutationsPtr;
 @end
 
 @class NSDictionary;
+// Operation queues are not exercised here (every observer in this test is a selector observer); these only satisfy the
+// references of the delivery path of queue-based block observers.
+@interface NSOperation : NSObject
+- (void)waitUntilFinished;
+@end
+@implementation NSOperation
+- (void)waitUntilFinished {}
+@end
+@interface NSBlockOperation : NSOperation
++ (id)blockOperationWithBlock:(void (^)(void))block;
+@end
+@implementation NSBlockOperation
++ (id)blockOperationWithBlock:(void (^)(void))block { (void)block; return [self alloc]; }
+@end
 @interface NSOperationQueue : NSObject
-- (void)addOperationWithBlock:(void (^)(void))block;
++ (NSOperationQueue *)currentQueue;
+- (void)addOperation:(NSOperation *)operation;
+@end
+@implementation NSOperationQueue
++ (NSOperationQueue *)currentQueue { return nil; }
+- (void)addOperation:(NSOperation *)operation { (void)operation; }
 @end
 
 @interface NSNotification : NSObject
