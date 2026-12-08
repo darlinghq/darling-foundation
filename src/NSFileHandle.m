@@ -731,8 +731,21 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
             n += r;
         }
     }];
+#else
+    // without Blocks: the bytes of the data in one range
+    uint8_t *bytes = (uint8_t *)[data bytes];
+    NSUInteger length = [data length];
+    NSUInteger n = 0;
+    while (n < length)
+    {
+        ssize_t r = _NSWriteToFileDescriptor(_fd, bytes + n, length - n);
+        if (r < 0)
+        {
+            FAIL();
+        }
+        n += r;
+    }
 #endif /* __BLOCKS__ */
-
 }
 
 - (NSData *)readDataToEndOfFile
