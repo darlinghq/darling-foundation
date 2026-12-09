@@ -73,11 +73,12 @@ int main(void) {
     CHECK(deallocCount == 1, "initWithString subclass deallocated on final release");
 
     // Failing CFURL creation on subclasses must release self and return nil.
+    // (A nil string is not a failed creation: both macOS 10.14 and 26 raise
+    // NSInvalidArgumentException for it, so it is not part of this check.)
     deallocCount = 0;
-    CHECK([[CustomURL alloc] initWithString:nil] == nil, "initWithString:nil returns nil");
     CHECK([[CustomURL alloc] initWithString:@"bad url"] == nil, "invalid string returns nil");
     CHECK([[CustomURL alloc] initFileURLWithPath:@"" isDirectory:NO] == nil, "empty file path returns nil");
-    CHECK(deallocCount == 3, "failed subclass initializers deallocate self");
+    CHECK(deallocCount == 2, "failed subclass initializers deallocate self");
 
     // Plain NSURL non-regression.
     NSURL *plain = [[NSURL alloc] initFileURLWithPath:@"/tmp/plain.txt"];
