@@ -384,11 +384,12 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		# what the other slices link, so that it is loaded with Foundation (not CFNetwork: SystemConfiguration has no ppc build)
-		LIBRARIES system xml2
+		# what the other slices link; CFNetwork is circular with Foundation (it links the finished Foundation), so Foundation
+		# links its first pass, as the other slices do (NSNetServices.m calls CFNetServiceBrowserCreate)
+		LIBRARIES system xml2 icucore
+		FIRSTPASS_SIBLINGS CFNetwork
 		REEXPORT CoreFoundation objc
-		STATIC_LIBGCC
-		ALLOW_UNDEFINED)
+		STATIC_LIBGCC)
 	add_dependencies(Foundation_ppc foundation_ppc_mirror_target cf_ppc_mirror)
 	# the ppc slice goes into the framework's fat file once the other slices have been joined
 	darling_ppc_merge(Foundation Foundation)
