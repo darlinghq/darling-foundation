@@ -6,12 +6,14 @@
 //
 
 #import <stdlib.h>
+#include <pthread.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSMutableData.h>
 #import <CoreFoundation/CFArray.h>
+#import "NSObjectInternal.h"
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #endif
@@ -83,6 +85,56 @@ SET_CACHE(set, NULL)
     __valid; \
 })
 
+
+@interface _NSImmortalEmptyIndexSet : NSIndexSet
+@end
+
+@implementation _NSImmortalEmptyIndexSet
+
++ (id)allocWithZone:(NSZone *)zone
+{
+    return (id)[NSIndexSet allocWithZone:zone];
+}
+
+SINGLETON_RR()
+
+- (BOOL)_tryRetain
+{
+    return YES;
+}
+
+- (BOOL)_isDeallocating
+{
+    return NO;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    (void)zone;
+    return self;
+}
+
+- (Class)classForCoder
+{
+    return [NSIndexSet class];
+}
+
+@end
+
+static NSIndexSet *sEmptyIndexSet = nil;
+static pthread_once_t sEmptyIndexSetOnce = PTHREAD_ONCE_INIT;
+
+static void initEmptyIndexSet(void)
+{
+    _NSImmortalEmptyIndexSet *instance = NSAllocateObject([_NSImmortalEmptyIndexSet class], 0, NULL);
+    sEmptyIndexSet = [instance initWithIndexesInRange:NSMakeRange(0, 0)];
+}
+
+static NSIndexSet *emptyIndexSetSingleton(void)
+{
+    pthread_once(&sEmptyIndexSetOnce, initEmptyIndexSet);
+    return sEmptyIndexSet;
+}
 
 @implementation NSIndexSet
 
@@ -320,6 +372,10 @@ static inline CFComparisonResult NSIndexSetCompareEntry(RangeList *r1, RangeList
 
 + (id)indexSet
 {
+    if (self == [NSIndexSet class])
+    {
+        return emptyIndexSetSingleton();
+    }
     return [[[self alloc] init] autorelease];
 }
 
@@ -1205,6 +1261,10 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (id)copyWithZone:(NSZone*)zone
 {
+    if ([self count] == 0)
+    {
+        return emptyIndexSetSingleton();
+    }
     NSIndexSet *copy = [NSIndexSet allocWithZone:zone];
     return [copy initWithIndexSet:self];
 }
