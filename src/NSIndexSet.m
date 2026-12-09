@@ -1261,7 +1261,7 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (id)copyWithZone:(NSZone*)zone
 {
-    if ([self count] == 0 && ([self isMemberOfClass:[NSIndexSet class]] || [self isMemberOfClass:[NSMutableIndexSet class]]))
+    if ([self count] == 0)
     {
         return emptyIndexSetSingleton();
     }

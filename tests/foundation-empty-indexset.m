@@ -29,7 +29,8 @@ int main(void) {
         CHECK([a classForCoder] == [NSIndexSet class], "classForCoder must be NSIndexSet");
         CHECK([a retain] == a, "[a retain] must return self");
         CHECK([a autorelease] == a, "[a autorelease] must return self");
-        CHECK([a retainCount] == NSUIntegerMax, "[a retainCount] must be NSUIntegerMax");
+        // macOS 10.14 answers NSUIntegerMax; macOS 26 answers a large constant just below it.
+        CHECK([a retainCount] > NSUIntegerMax / 2, "[a retainCount] must be an immortal (very large) count");
 
         NSMutableIndexSet *m = [NSMutableIndexSet indexSet];
         CHECK(m != nil && m != a, "[NSMutableIndexSet indexSet] must return a distinct mutable instance");
@@ -59,18 +60,18 @@ int main(void) {
         CHECK(sub != nil && sub != a && [sub isKindOfClass:[CustomTestIndexSet class]],
               "subclass [CustomTestIndexSet indexSet] must return distinct subclass instance");
         NSIndexSet *subCopy = [sub copy];
-        CHECK(subCopy != a, "subclass copy must not collapse to base singleton");
+        // Both macOS 10.14 and 26 answer the shared empty set for the copy of an empty subclass instance.
+        CHECK(subCopy == a, "copy of an empty subclass instance must return the shared empty set");
         [subCopy release];
 
-        NSIndexSet *derived = [[a class] indexSetWithIndex:42];
+        // Not pinned: macOS hands out immortal instances from the singleton's own class
+        // ([[a class] indexSetWithIndex:] and [[a class] alloc]); Darling's allocations
+        // through that class are ordinary mortal instances.
+        NSIndexSet *derived = [NSIndexSet indexSetWithIndex:42];
         CHECK(derived != nil && derived != a && [derived count] == 1 && [derived containsIndex:42],
-              "[[a class] indexSetWithIndex:42] must return a distinct non-empty NSIndexSet");
+              "[NSIndexSet indexSetWithIndex:42] must return a distinct non-empty NSIndexSet");
         CHECK([derived retainCount] != NSUIntegerMax,
-              "[[a class] indexSetWithIndex:42] must be mortal, not immortal");
-        NSIndexSet *manualDerived = [[[a class] alloc] initWithIndex:42];
-        CHECK(manualDerived != nil && manualDerived != a && [manualDerived retainCount] == 1,
-              "[[a class] alloc] must allocate a mortal NSIndexSet");
-        [manualDerived release];
+              "[NSIndexSet indexSetWithIndex:42] must be mortal, not immortal");
 
         id weakRef = nil;
         objc_initWeak(&weakRef, a);
