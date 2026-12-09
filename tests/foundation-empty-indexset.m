@@ -29,8 +29,9 @@ int main(void) {
         CHECK([a classForCoder] == [NSIndexSet class], "classForCoder must be NSIndexSet");
         CHECK([a retain] == a, "[a retain] must return self");
         CHECK([a autorelease] == a, "[a autorelease] must return self");
-        // macOS 10.14 answers NSUIntegerMax; macOS 26 answers a large constant just below it.
-        CHECK([a retainCount] > NSUIntegerMax / 2, "[a retainCount] must be an immortal (very large) count");
+        // macOS 10.14 answers NSUIntegerMax; macOS 26 answers a different very large number
+        // (it varies from run to run), so only "not an ordinary small count" is checked.
+        CHECK([a retainCount] > 1000000, "[a retainCount] must be an immortal (very large) count");
 
         NSMutableIndexSet *m = [NSMutableIndexSet indexSet];
         CHECK(m != nil && m != a, "[NSMutableIndexSet indexSet] must return a distinct mutable instance");
