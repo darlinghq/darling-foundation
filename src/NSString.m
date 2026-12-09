@@ -1542,7 +1542,7 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
     NSUInteger len = [self length];
     unichar ch;
 
-    if (range.location > len || NSMaxRange(range) > len)
+    if (range.location > len || range.length > len - range.location)
     {
         [NSException raise:NSRangeException format:@"specified range is out of bounds of string"];
         return;
@@ -1551,36 +1551,37 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
 
     if (startPtr)
     {
-        NSUInteger start;
-        if (range.location == 0)
+        NSUInteger start = 0;
+        if (range.location > 0)
         {
-            start = 0;
-        }
-        else
-        {
-            NSInteger idx = range.location;
-            ch = [self characterAtIndex:idx];
-            idx--;
-            if (ch == NewLine && [self characterAtIndex:idx] == CarriageReturn)
+            NSUInteger idx = range.location - 1;
+            BOOL hitStart = NO;
+            if (range.location < len &&
+                [self characterAtIndex:range.location] == NewLine &&
+                [self characterAtIndex:idx] == CarriageReturn)
             {
-                idx--;
-            }
-            while (true)
-            {
-                if (idx < 0)
+                if (idx == 0)
                 {
-                    start = 0;
-                    break;
-                }
-                else if (isALineSeparatorTypeCharacter([self characterAtIndex:idx], stopOnLines))
-                {
-                    start = idx + 1;
-                    break;
+                    hitStart = YES;
                 }
                 else
                 {
                     idx--;
                 }
+            }
+            while (!hitStart)
+            {
+                if (isALineSeparatorTypeCharacter([self characterAtIndex:idx], stopOnLines))
+                {
+                    start = idx + 1;
+                    break;
+                }
+                if (idx == 0)
+                {
+                    start = 0;
+                    break;
+                }
+                idx--;
             }
         }
         *startPtr = start;
@@ -1590,7 +1591,7 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
     {
         NSUInteger endOfContents, lineSeparatorLength = 1;    /* 1 by default */
 
-        NSInteger idx = range.location + range.length - (range.length ? 1 : 0);
+        NSUInteger idx = range.location + (range.length ? range.length - 1 : 0);
 
         if (idx >= len)
         {
@@ -1600,8 +1601,7 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
         else if ((ch = [self characterAtIndex:idx]) == NewLine)
         {
             endOfContents = idx;
-            idx--;
-            if ((idx >= 0) && ([self characterAtIndex:idx] == CarriageReturn))
+            if ((idx > 0) && ([self characterAtIndex:idx - 1] == CarriageReturn))
             {
                 lineSeparatorLength = 2;
                 endOfContents--;
@@ -1621,17 +1621,14 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
                     }
                     break;
                 }
-                else if (idx >= len)
+                idx++;
+                if (idx >= len)
                 {
                     endOfContents = len;
                     lineSeparatorLength = 0;
                     break;
                 }
-                else
-                {
-                    idx++;
-                    ch = [self characterAtIndex:idx];
-                }
+                ch = [self characterAtIndex:idx];
             }
         }
         if (contentsEndPtr) *contentsEndPtr = endOfContents;
