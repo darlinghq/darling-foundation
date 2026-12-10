@@ -242,7 +242,15 @@ return ((findProgressBlock)context)(matchIndex);
         return;
     }
 
-    URegularExpression *regexp = (URegularExpression *)_internal;
+    // a copy of the compiled expression for this call: the text, region and match state are the matcher's, and an
+    // expression is used from several threads at once (SwiftLint's rules share theirs), which macOS allows
+    UErrorCode cloneError = U_ZERO_ERROR;
+    URegularExpression *regexp = uregex_clone((const URegularExpression *)_internal, &cloneError);
+    if (U_FAILURE(cloneError))
+    {
+        DEBUG_LOG("ICU failure %s (%d)", u_errorName(cloneError), (int)cloneError);
+        return;
+    }
     const UChar *text = CFStringGetCharactersPtr((CFStringRef)string);
     NSUInteger captureGroups = [self numberOfCaptureGroups];
     int32_t len = (int32_t)[string length];
@@ -256,18 +264,15 @@ return ((findProgressBlock)context)(matchIndex);
 
     UErrorCode error = U_ZERO_ERROR;
     uregex_setText(regexp, text, len, &error);
-    matchBlock match = ^UBool(int32_t matchIndex) {
-        BOOL shouldStop = FALSE;
-        NSTextCheckingResult *result = nil;
-        NSMatchingFlags flags = 0;
-        block(result, flags, &shouldStop);
+    // NSMatchingReportProgress: ICU's progress callbacks (while a long match runs, and each time the search moves
+    // on) call the block with no result and NSMatchingProgress
+    __block BOOL shouldStop = NO;
+    matchBlock match = ^UBool(int32_t steps) {
+        block(nil, NSMatchingProgress, &shouldStop);
         return (UBool)!shouldStop;
     };
     findProgressBlock findProgress = ^UBool(int64_t matchIndex) {
-        BOOL shouldStop = TRUE;
-        NSMatchingFlags flags = NSMatchingProgress;
-        NSTextCheckingResult *result = nil;
-        block(result, flags, &shouldStop);
+        block(nil, NSMatchingProgress, &shouldStop);
         return (UBool)!shouldStop;
     };
 
@@ -295,20 +300,16 @@ return ((findProgressBlock)context)(matchIndex);
         }
     }
 
+    // set (or clear) both every time: the regex keeps them, and the blocks live only during this call
+    BOOL progress = (options & NSMatchingReportProgress) != 0;
     if (U_SUCCESS(error))
     {
-        if ((options & NSMatchingReportProgress) != 0)
-        {
-            uregex_setFindProgressCallback(regexp, &enumerateFindProgressCallback, findProgress, &error);
-        }
+        uregex_setFindProgressCallback(regexp, progress ? &enumerateFindProgressCallback : NULL, progress ? findProgress : NULL, &error);
     }
 
     if (U_SUCCESS(error))
     {
-        if ((options & NSMatchingReportCompletion) != 0)
-        {
-            uregex_setMatchCallback(regexp, &enumerateMatchCallback, match, &error);
-        }
+        uregex_setMatchCallback(regexp, progress ? &enumerateMatchCallback : NULL, progress ? match : NULL, &error);
     }
 
     if (U_SUCCESS(error))
@@ -316,7 +317,6 @@ return ((findProgressBlock)context)(matchIndex);
         uregex_setRegion64(regexp, range.location, range.length, &error);
     }
 
-    BOOL shouldStop = NO;
     while (U_SUCCESS(error) && !shouldStop && uregex_findNext(regexp, &error))
     {
         NSUInteger rangeCount = captureGroups + 1;
@@ -354,7 +354,8 @@ return ((findProgressBlock)context)(matchIndex);
         }
     }
 
-    if (options & NSMatchingReportCompletion)
+    // once more after the last match, unless the block stopped the enumeration
+    if ((options & NSMatchingReportCompletion) != 0 && !shouldStop)
     {
         NSMatchingFlags flags = 0;
         if (U_SUCCESS(error) && uregex_hitEnd(regexp, &error))
@@ -373,6 +374,7 @@ return ((findProgressBlock)context)(matchIndex);
         }
     }
     
+    uregex_close(regexp);
     if (needsFree)
     {
         free((UChar *)text);
@@ -391,6 +393,10 @@ return ((findProgressBlock)context)(matchIndex);
     
 #if __BLOCKS__
 [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+        if (result == nil)
+        {
+            return;
+        }
         [matches addObject:result];
     }];
 #endif /* __BLOCKS__ */
@@ -404,6 +410,10 @@ return ((findProgressBlock)context)(matchIndex);
     
 #if __BLOCKS__
 [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+        if (result == nil)
+        {
+            return;
+        }
         count++;
     }];
 #endif /* __BLOCKS__ */
@@ -417,6 +427,10 @@ return ((findProgressBlock)context)(matchIndex);
     
 #if __BLOCKS__
 [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+        if (result == nil)
+        {
+            return;
+        }
         first = result;
         *stop = YES;
     }];
@@ -431,6 +445,10 @@ return ((findProgressBlock)context)(matchIndex);
     
 #if __BLOCKS__
 [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+        if (result == nil)
+        {
+            return;
+        }
         found = result.range;
         *stop = YES;
     }];

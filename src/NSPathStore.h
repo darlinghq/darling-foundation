@@ -119,35 +119,29 @@ static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)
     length = _NSExpandTildeInPath(buffer, length);
 
     NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
-    NSMutableArray *components = [[str pathComponents] mutableCopy];
-    
-    NSUInteger lastCount, currentCount;
-    do {
-        BOOL foundUpDir = NO;
-        BOOL foundCurrentDir = NO;
-        currentCount = [components count];
-        NSUInteger idx = [components indexOfObject:NSPathDotDot];
-        if (idx != NSNotFound)
+    // as macOS: "." components go (a lone "." stays), and ".." takes the component before it in absolute paths only
+    // ("/.." is "/"); a relative path keeps its ".." ("../a" names a file in the parent, not "a")
+    NSArray *parts = [str pathComponents];
+    NSUInteger count = [parts count];
+    BOOL absolute = count > 0 && [[parts objectAtIndex:0] isEqualToString:@"/"];
+    NSMutableArray *components = [[NSMutableArray alloc] initWithCapacity:count];
+    for (NSUInteger idx = 0; idx < count; idx++)
+    {
+        NSString *part = [parts objectAtIndex:idx];
+        if ([part isEqualToString:NSPathDot] && count > 1)
         {
-            foundUpDir = YES;
-            [components removeObjectAtIndex:idx];
-            if (idx > 0)
+            continue;
+        }
+        if (absolute && [part isEqualToString:NSPathDotDot])
+        {
+            if ([components count] > 1)
             {
-                [components removeObjectAtIndex:idx - 1];
+                [components removeLastObject];
             }
+            continue;
         }
-        idx = [components indexOfObject:NSPathDot];
-        if (idx != NSNotFound)
-        {
-            foundCurrentDir = YES;
-            [components removeObjectAtIndex:idx];
-        }
-        if (!foundUpDir && !foundCurrentDir)
-        {
-            break;
-        }
-        lastCount = [components count];
-    } while (lastCount != currentCount);
+        [components addObject:part];
+    }
 
     result = [NSPathStore2 pathWithComponents:components];
     [components release];

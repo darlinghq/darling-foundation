@@ -88,6 +88,18 @@ static os_log_t nstask_get_log(void) {
 	return logger;
 };
 
+// Where a task's exit is handled: a serial queue of its own, so that it runs while the global queues' threads are all
+// busy (a program's workers blocked on the task's output, as SwiftLint's are on SourceKitten's `xcrun -find swift`):
+// a work item on a global queue waits for one of those threads, and the task's waiters wait for it
+static dispatch_queue_t nstask_monitor_queue(void) {
+	static dispatch_queue_t queue = NULL;
+	static dispatch_once_t token;
+	dispatch_once(&token, ^{
+		queue = dispatch_queue_create("org.darlinghq.Foundation.NSTask.monitor", DISPATCH_QUEUE_SERIAL);
+	});
+	return queue;
+}
+
 @interface NSConcreteTask : NSTask {
 	NSMutableDictionary* _launchInfo;
 	pid_t _pid;
@@ -685,7 +697,7 @@ static void waiterCallback(void* info) {
 
 		// the monitor is used to actually monitor the state of the process and get notified by the system when it exits
 #if __BLOCKS__
-		_monitor = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, _pid, DISPATCH_PROC_EXIT, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0));
+		_monitor = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, _pid, DISPATCH_PROC_EXIT, nstask_monitor_queue());
 
 		dispatch_source_set_event_handler(_monitor, ^{
 			int status = 0;
