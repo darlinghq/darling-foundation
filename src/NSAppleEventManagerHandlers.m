@@ -171,6 +171,21 @@ static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCo
     ae.removeHandler(eventClass, eventID, handleAppleEvent, false);
 }
 
+// Dispatches an Apple event to the handler registered with this manager for its class and ID, in the calling
+// thread, and answers the handler's reply in `reply`. Documented: NSAppleEventManager Class Reference,
+// dispatchRawAppleEvent:withRawReply:handlerRefCon:. Only handlers registered with the manager are reached;
+// the reference constant is not used, as the manager's handlers take none.
+- (OSErr) dispatchRawAppleEvent: (const AppleEvent *) theAppleEvent
+                   withRawReply: (AppleEvent *) theReply
+                  handlerRefCon: (UInt32) handlerRefcon
+{
+    if (theAppleEvent == NULL)
+        return errAENotAppleEvent;
+    if (!loadAE())
+        return errAEEventNotHandled;
+    return handleAppleEvent(theAppleEvent, theReply, (SRefCon) handlerRefcon);
+}
+
 - (NSAppleEventDescriptor *) currentAppleEvent {
     return [[[NSThread currentThread] threadDictionary] objectForKey: kCurrentEventKey];
 }
