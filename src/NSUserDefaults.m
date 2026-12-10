@@ -26,6 +26,33 @@ NSString * const NSArgumentDomain = @"NSArgumentDomain";
 NSString * const NSRegistrationDomain = @"NSRegistrationDomain";
 NSString * const NSUserDefaultsDidChangeNotification = @"NSUserDefaultsDidChangeNotification";
 
+NSString * const NSTimeDateFormatString = @"NSTimeDateFormatString";
+NSString * const NSShortTimeDateFormatString = @"NSShortTimeDateFormatString";
+NSString * const NSTimeFormatString = @"NSTimeFormatString";
+NSString * const NSDateFormatString = @"NSDateFormatString";
+NSString * const NSShortDateFormatString = @"NSShortDateFormatString";
+NSString * const NSMonthNameArray = @"NSMonthNameArray";
+NSString * const NSShortMonthNameArray = @"NSShortMonthNameArray";
+NSString * const NSWeekDayNameArray = @"NSWeekDayNameArray";
+NSString * const NSShortWeekDayNameArray = @"NSShortWeekDayNameArray";
+NSString * const NSAMPMDesignation = @"NSAMPMDesignation";
+NSString * const NSDecimalSeparator = @"NSDecimalSeparator";
+NSString * const NSThousandsSeparator = @"NSThousandsSeparator";
+NSString * const NSDecimalDigits = @"NSDecimalDigits";
+NSString * const NSCurrencySymbol = @"NSCurrencySymbol";
+NSString * const NSEarlierTimeDesignations = @"NSEarlierTimeDesignations";
+NSString * const NSLaterTimeDesignations = @"NSLaterTimeDesignations";
+NSString * const NSThisDayDesignations = @"NSThisDayDesignations";
+NSString * const NSNextDayDesignations = @"NSNextDayDesignations";
+NSString * const NSNextNextDayDesignations = @"NSNextNextDayDesignations";
+NSString * const NSPriorDayDesignations = @"NSPriorDayDesignations";
+NSString * const NSDateTimeOrdering = @"NSDateTimeOrdering";
+NSString * const NSInternationalCurrencyString = @"NSInternationalCurrencyString";
+NSString * const NSNegativeCurrencyFormatString = @"NSNegativeCurrencyFormatString";
+NSString * const NSPositiveCurrencyFormatString = @"NSPositiveCurrencyFormatString";
+NSString * const NSYearMonthWeekDesignations = @"NSYearMonthWeekDesignations";
+NSString * const NSHourNameDesignations = @"NSHourNameDesignations";
+
 static NSUserDefaults *standardDefaults = nil;
 #if __BLOCKS__
 static dispatch_queue_t synchronizeQueue;

@@ -10,6 +10,35 @@ FOUNDATION_EXPORT NSString * const NSArgumentDomain;
 FOUNDATION_EXPORT NSString * const NSRegistrationDomain;
 FOUNDATION_EXPORT NSString * const NSUserDefaultsDidChangeNotification;
 
+// The keys of the locale dictionaries of the early releases of Mac OS X (formats, names of months and days, separators,
+// currency formats). Each constant is a string equal to its own name.
+FOUNDATION_EXPORT NSString * const NSTimeDateFormatString;
+FOUNDATION_EXPORT NSString * const NSShortTimeDateFormatString;
+FOUNDATION_EXPORT NSString * const NSTimeFormatString;
+FOUNDATION_EXPORT NSString * const NSDateFormatString;
+FOUNDATION_EXPORT NSString * const NSShortDateFormatString;
+FOUNDATION_EXPORT NSString * const NSMonthNameArray;
+FOUNDATION_EXPORT NSString * const NSShortMonthNameArray;
+FOUNDATION_EXPORT NSString * const NSWeekDayNameArray;
+FOUNDATION_EXPORT NSString * const NSShortWeekDayNameArray;
+FOUNDATION_EXPORT NSString * const NSAMPMDesignation;
+FOUNDATION_EXPORT NSString * const NSDecimalSeparator;
+FOUNDATION_EXPORT NSString * const NSThousandsSeparator;
+FOUNDATION_EXPORT NSString * const NSDecimalDigits;
+FOUNDATION_EXPORT NSString * const NSCurrencySymbol;
+FOUNDATION_EXPORT NSString * const NSEarlierTimeDesignations;
+FOUNDATION_EXPORT NSString * const NSLaterTimeDesignations;
+FOUNDATION_EXPORT NSString * const NSThisDayDesignations;
+FOUNDATION_EXPORT NSString * const NSNextDayDesignations;
+FOUNDATION_EXPORT NSString * const NSNextNextDayDesignations;
+FOUNDATION_EXPORT NSString * const NSPriorDayDesignations;
+FOUNDATION_EXPORT NSString * const NSDateTimeOrdering;
+FOUNDATION_EXPORT NSString * const NSInternationalCurrencyString;
+FOUNDATION_EXPORT NSString * const NSNegativeCurrencyFormatString;
+FOUNDATION_EXPORT NSString * const NSPositiveCurrencyFormatString;
+FOUNDATION_EXPORT NSString * const NSYearMonthWeekDesignations;
+FOUNDATION_EXPORT NSString * const NSHourNameDesignations;
+
 // The type resides in CF
 
 @interface NSUserDefaults : NSObject
