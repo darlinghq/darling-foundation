@@ -88,6 +88,25 @@ void NSSetUncaughtExceptionHandler(NSUncaughtExceptionHandler *h)
     }
 }
 
+#if !__OBJC2__
+// The handler stack is the one the Objective-C exception functions of CoreFoundation keep: @try blocks and the
+// handlers of the NS_DURING macros are entries of the same per-thread stack, so they nest in either order.
+void _NSAddHandler2(NSHandler2 *handler)
+{
+    _CFDoExceptionOperation(kCFDoExceptionOperationAddHandler, handler);
+}
+
+void _NSRemoveHandler2(NSHandler2 *handler)
+{
+    _CFDoExceptionOperation(kCFDoExceptionOperationRemoveHandler, handler);
+}
+
+NSException *_NSExceptionObjectFromHandler2(NSHandler2 *handler)
+{
+    return (NSException *)_CFDoExceptionOperation(kCFDoExceptionOperationExtractException, handler);
+}
+#endif
+
 NSString *_NSFullMethodName(id object, SEL selector)
 {
     Class c = NSClassFromObject(object);
