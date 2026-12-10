@@ -88,6 +88,7 @@ static os_log_t nstask_get_log(void) {
 	return logger;
 };
 
+#if __BLOCKS__
 // Where a task's exit is handled: a serial queue of its own, so that it runs while the global queues' threads are all
 // busy (a program's workers blocked on the task's output, as SwiftLint's are on SourceKitten's `xcrun -find swift`):
 // a work item on a global queue waits for one of those threads, and the task's waiters wait for it
@@ -99,6 +100,8 @@ static dispatch_queue_t nstask_monitor_queue(void) {
 	});
 	return queue;
 }
+
+#endif
 
 @interface NSConcreteTask : NSTask {
 	NSMutableDictionary* _launchInfo;
