@@ -119,9 +119,9 @@ static NSString * const NSVariableKey = @"NSVariable";
         return nil;
     }
 
-    if (value == [NSNull null] || ![value isKindOfClass:[NSExpression class]])
+    if (![value isKindOfClass:[NSExpression class]])
     {
-        return [NSExpression expressionForConstantValue:nil];
+        return [NSExpression expressionForConstantValue:(value == [NSNull null] ? nil : value)];
     }
 
     return value;
