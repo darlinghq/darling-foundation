@@ -326,6 +326,11 @@ static const char* uniqueString(const char* str);
             if(!*outClass)
             {
                NSUDEBUG(@"NSUnarchiver readClass: classForName %@ failed\n", className);
+                // An archive that names a class the process does not have is an
+                // error that stops decoding, not a value to skip: callers
+                // that decode into variables would otherwise use them unset.
+                [NSException raise:@"NSArchiverArchiveInconsistency"
+                            format:@"*** class error for '%@': class not loaded", className];
                 return NO;
             }
             
