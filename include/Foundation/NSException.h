@@ -11,6 +11,23 @@
 #define NS_VALUERETURN(v,t) return (v)
 #define NS_VOIDRETURN return
 
+#if !__OBJC2__
+// The legacy ABI (32-bit programs): an exception handler is a record on a per-thread stack. A program built with the
+// setjmp based NS_DURING macros of Mac OS X 10.4 and earlier pushes one before its protected code runs, pops it when
+// that code ends, and takes the exception that was raised from it when the saved state was jumped to.
+typedef struct _NSHandler2 {
+    jmp_buf _state;
+    id _exception;
+    void *_others;
+    void *_thread;
+    void *_reserved1;
+} NSHandler2;
+
+FOUNDATION_EXPORT void _NSAddHandler2(NSHandler2 *handler);
+FOUNDATION_EXPORT void _NSRemoveHandler2(NSHandler2 *handler);
+FOUNDATION_EXPORT NSException *_NSExceptionObjectFromHandler2(NSHandler2 *handler);
+#endif
+
 typedef void NSUncaughtExceptionHandler(NSException *exception);
 
 FOUNDATION_EXPORT NSUncaughtExceptionHandler *NSGetUncaughtExceptionHandler(void);
