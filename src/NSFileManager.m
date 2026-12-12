@@ -587,6 +587,11 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
     return urls;
 }
 
+- (NSURL *)homeDirectoryForCurrentUser
+{
+    return [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES];
+}
+
 - (NSURL *)temporaryDirectory
 {
     return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
