@@ -463,6 +463,31 @@ typedef unsigned int NSSearchPathEnumerationState;
 extern NSSearchPathEnumerationState NSStartSearchPathEnumeration(NSSearchPathDirectory dir, NSSearchPathDomainMask domainMask);
 extern NSSearchPathEnumerationState NSGetNextSearchPathEnumeration(NSSearchPathEnumerationState state, char *path);
 
+static void insertAccountSearchPaths(NSMutableArray *paths, NSSearchPathDirectory directory,
+                                     BOOL hasUserPaths, BOOL expandTilde)
+{
+    NSString *accountHome = nil;
+    if (expandTilde) {
+        struct passwd *account = getpwuid(getuid());
+        if (account == NULL || account->pw_dir == NULL)
+            return;
+        accountHome = [NSString stringWithUTF8String:account->pw_dir];
+        if (accountHome == nil)
+            return;
+    }
+
+    NSUInteger index = hasUserPaths && [paths count] != 0 ? 1 : 0;
+    NSSearchPathEnumerationState state = NSStartSearchPathEnumeration(directory, NSUserDomainMask);
+    char path[PATH_MAX];
+    while ((state = NSGetNextSearchPathEnumeration(state, path))) {
+        NSString *entry = (expandTilde && path[0] == PATH_HOME)
+            ? [accountHome stringByAppendingPathComponent:[NSString stringWithUTF8String:&path[1]]]
+            : [NSString stringWithUTF8String:path];
+        if (entry != nil && ![paths containsObject:entry])
+            [paths insertObject:entry atIndex:index];
+    }
+}
+
 NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NSSearchPathDomainMask domainMask, BOOL expandTilde)
 {
     static __CFOnceToken once = 0L;
@@ -491,6 +516,14 @@ NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NS
                     [items addObject:[NSString stringWithUTF8String:(const char *)path]];
                 }
             }
+            // QUIRK: Foundation treats bit 16 as a request for paths under the
+            // account's home directory, even when the ordinary user domain uses
+            // an overridden home. The low-level enumeration ignores this bit.
+            // Observed through both APIs on Intel macOS 26.7.3 (25G342).
+            // Regression: tests/search-path-account-domain.m.
+            if (domainMask & (1U << 16))
+                insertAccountSearchPaths(items, directory, (domainMask & NSUserDomainMask) != 0, expandTilde);
+
             paths = [items copy];
             [items release];
             [searchPaths setObject:paths forKeyedSubscript:[NSNumber numberWithUnsignedInteger:key]];
