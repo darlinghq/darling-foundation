@@ -24,7 +24,7 @@
 // faults on the address the loader keeps for a missing data export. Each constant is an NSString; its value is the
 // constant's own name unless the table below says otherwise (the name differs from the value for a handful of them).
 // Evidence (tier 2, black-box observation): the symbol is exported, and its value read through dlsym(), on macOS 26.7.3
-// for every name in this file, and on Mac OS X 10.14.4 for the 46 that exist there, with the same values (on 10.14.4
+// for every name in this file, and on Mac OS X 10.14.4 for the 46 of the earlier names that exist there (NSItemProviderPreferredImageSizeKey was added later and was observed on 26.7.3 only), with the same values (on 10.14.4
 // NSDetailedErrorsKey lives in CoreData and reads "NSDetailedErrors"; macOS 26.7.3 exports it from Foundation with the
 // value "NSDetailedErrorsKey". Where the two systems differ the older value is followed, so it reads "NSDetailedErrors"
 // here, the same as in the CoreData stand-ins of this tree). The meaning of the private ones (a leading underscore) is not
@@ -47,6 +47,7 @@ DARLING_OPAQUE_STRING(NSExtensionHostWillResignActiveNotification)
 DARLING_OPAQUE_STRING(NSExtensionSubsystemOptionsUIHostContextUIKitKey)
 DARLING_OPAQUE_STRING_VALUE(NSInflectionConceptsKey, @"NSContextInflectionConcepts")
 DARLING_OPAQUE_STRING_VALUE(NSItemProviderOptionsDispatchModeKey, @"NSItemProviderOptionsDispatchMode")
+DARLING_OPAQUE_STRING_VALUE(NSItemProviderPreferredImageSizeKey, @"NSItemProviderPreferredImageSize")
 DARLING_OPAQUE_STRING_VALUE(NSListItemDelimiterAttributeName, @"NSListItemDelimiter")
 DARLING_OPAQUE_STRING(NSMetadataItemContainerIdentifierKey)
 DARLING_OPAQUE_STRING(NSMetadataUbiquitousItemContainerDisplayNameKey)
