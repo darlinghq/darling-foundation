@@ -23,7 +23,16 @@
 #endif
 #endif
 
+#import <Foundation/NSData.h>
+#import <objc/runtime.h>
+#include <darlingserver/launch-requirement.h>
+
+@interface NSObject (DarlingNSTaskLaunchRequirement)
+@property (readonly) NSData* darlingLaunchRequirementData;
+@end
+
 #include <spawn.h>
+extern int posix_spawnattr_setmacpolicyinfo_np(posix_spawnattr_t*, const char*, void*, size_t);
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -651,7 +660,13 @@ static void waiterCallback(void* info) {
 		os_log_debug(nstask_get_log(), "going to spawn process %s", cArgs[0]);
 
 		// alright, it's finally time to start the process
-		int spawn_rc = posix_spawn(&_pid, cArgs[0], &actions, &attrs, cArgs, cEnv);
+		NSObject* requirement = objc_getAssociatedObject(self, sel_getName(sel_registerName("_darlingNSTaskLaunchRequirement")));
+		NSData* policy = requirement.darlingLaunchRequirementData;
+		int spawn_rc = policy ? posix_spawnattr_setmacpolicyinfo_np(&attrs, DSERVER_LAUNCH_REQUIREMENT_POLICY,
+			(void*)policy.bytes, policy.length) : 0;
+		if (spawn_rc == 0) {
+			spawn_rc = posix_spawn(&_pid, cArgs[0], &actions, &attrs, cArgs, cEnv);
+		}
 		spawned = (spawn_rc == 0);
 		savedErrno = spawned ? 0 : spawn_rc;
 

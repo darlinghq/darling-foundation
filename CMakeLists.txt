@@ -15,6 +15,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -nostdinc -mmacosx-version-min=10.10 \
 include(darling_framework)
 
 include_directories(
+	${CMAKE_SOURCE_DIR}/src/external/darlingserver/include # for the launch requirement spawn policy
 	${CMAKE_SOURCE_DIR}/src/external/corefoundation # for `ForFoundationOnly.h`
 	${CMAKE_CURRENT_SOURCE_DIR}/include/Foundation
 	${CMAKE_CURRENT_SOURCE_DIR}/src
