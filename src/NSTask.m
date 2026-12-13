@@ -431,8 +431,12 @@ static int NSTaskStatusFromWaitStatus(int status)
 		os_log_debug(nstask_get_log(), "going to wait for PID %d with runloop %@", _pid, (id)runloop);
 	}
 
-	// the waiter will stop us when ready
-	CFRunLoopRun();
+	// Other sources can stop the run loop while the child is still running.
+	// Check its state after each run, and bound the wait in case it exits
+	// just before we enter the run loop and the wakeup has already occurred.
+	while (self.isRunning) {
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+	}
 }
 
 static void waiterCallback(void* info) {
