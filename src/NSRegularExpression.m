@@ -206,6 +206,30 @@
     return count;
 }
 
+
+- (NSUInteger)_captureGroupIndexWithName:(NSString *)name
+{
+    NSUInteger length = [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (_internal == NULL || length == 0 || length > INT32_MAX)
+    {
+        return NSNotFound;
+    }
+
+    const char *utf8 = [name UTF8String];
+    if (utf8 == NULL)
+    {
+        return NSNotFound;
+    }
+
+    UErrorCode status = U_ZERO_ERROR;
+    int32_t index = uregex_groupNumberFromCName(_internal, utf8, (int32_t)length, &status);
+    if (U_FAILURE(status) || index <= 0)
+    {
+        return NSNotFound;
+    }
+    return (NSUInteger)index;
+}
+
 @end
 
 @implementation NSRegularExpression (NSMatching)

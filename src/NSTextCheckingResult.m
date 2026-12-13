@@ -15,6 +15,11 @@
 #import "NSSpellCheckingResult.h"
 #import "NSOrthographyCheckingResult.h"
 #import "NSAddressCheckingResult.h"
+#import <Foundation/NSRegularExpression.h>
+
+@interface NSRegularExpression (NSNamedCaptureGroupLookup)
+- (NSUInteger)_captureGroupIndexWithName:(NSString *)name;
+@end
 
 NSString * const NSTextCheckingNameKey = @"Name";
 NSString * const NSTextCheckingJobTitleKey = @"JobTitle";
@@ -119,6 +124,23 @@ NSString * const NSTextCheckingFlightKey = @"Flight";
 + (NSTextCheckingResult *)orthographyCheckingResultWithRange:(NSRange)range orthography:(NSOrthography *)orthography
 {
     return [[[NSOrthographyCheckingResult alloc] initWithRange:range orthography:orthography] autorelease];
+}
+
+- (NSRange)rangeWithName:(NSString *)name
+{
+    if (self.resultType == NSTextCheckingTypeRegularExpression)
+    {
+        NSRegularExpression *expression = self.regularExpression;
+        if (expression != nil)
+        {
+            NSUInteger index = [expression _captureGroupIndexWithName:name];
+            if (index < self.numberOfRanges)
+            {
+                return [self rangeAtIndex:index];
+            }
+        }
+    }
+    return NSMakeRange(NSNotFound, 0);
 }
 
 - (id)copyWithZone:(NSZone *)zone
