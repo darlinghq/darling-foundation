@@ -1,0 +1,2 @@
+add_darling_executable(foundation_keyed_unarchiver_optional_delegate KeyedUnarchiverOptionalDelegate.m)
+target_link_libraries(foundation_keyed_unarchiver_optional_delegate Foundation)
