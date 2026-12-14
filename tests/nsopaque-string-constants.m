@@ -3,7 +3,7 @@
 
  Licensed under the MIT license, the same as the rest of this project.
 */
-// The string constants that programs compiled for macOS bind and read (Foundation: src/NSOpaqueStringConstants.m;
+// The string constants that programs compiled for macOS bind and read (Foundation: src/NSOpaqueStringConstants.m and, for NSMetadataItemContentTypeKey, src/NSMetadata.m;
 // the ones macOS exports from CoreFoundation: darling-corefoundation): each name is found in the process by its exported
 // symbol, the symbol comes from the image that macOS 26.7.3 exports it from, and it holds an NSString with the value
 // observed there (read through dlsym on that system; for most of them the value is the name itself). A program that read a
@@ -34,9 +34,11 @@ static const struct constant constants[] = {
     { "NSExtensionSubsystemOptionsUIHostContextUIKitKey", "NSExtensionSubsystemOptionsUIHostContextUIKitKey", "Foundation" },
     { "NSInflectionConceptsKey", "NSContextInflectionConcepts", "Foundation" },
     { "NSItemProviderOptionsDispatchModeKey", "NSItemProviderOptionsDispatchMode", "Foundation" },
+    { "NSItemProviderPreferredImageSizeKey", "NSItemProviderPreferredImageSize", "Foundation" },
     { "NSListItemDelimiterAttributeName", "NSListItemDelimiter", "Foundation" },
     { "NSLocaleCalendarIdentifier", "calendar", "CoreFoundation" },
     { "NSMetadataItemContainerIdentifierKey", "NSMetadataItemContainerIdentifierKey", "Foundation" },
+    { "NSMetadataItemContentTypeKey", "kMDItemContentType", "Foundation" },
     { "NSMetadataUbiquitousItemContainerDisplayNameKey", "NSMetadataUbiquitousItemContainerDisplayNameKey", "Foundation" },
     { "NSMetadataUbiquitousItemDownloadRequestedKey", "NSMetadataUbiquitousItemDownloadRequestedKey", "Foundation" },
     { "NSMetadataUbiquitousItemDownloadingErrorKey", "NSMetadataUbiquitousItemDownloadingErrorKey", "Foundation" },

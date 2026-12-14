@@ -14,6 +14,7 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUbiquitousDataScope;
 FOUNDATION_EXPORT NSString * const NSMetadataItemFSNameKey;
 FOUNDATION_EXPORT NSString * const NSMetadataItemDisplayNameKey;
 FOUNDATION_EXPORT NSString * const NSMetadataItemURLKey;
+FOUNDATION_EXPORT NSString * const NSMetadataItemContentTypeKey;
 FOUNDATION_EXPORT NSString * const NSMetadataItemPathKey;
 FOUNDATION_EXPORT NSString * const NSMetadataItemFSSizeKey;
 FOUNDATION_EXPORT NSString * const NSMetadataItemFSCreationDateKey;

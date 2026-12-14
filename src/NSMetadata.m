@@ -31,6 +31,7 @@ NSString * const NSMetadataQueryUbiquitousDataScope = @"NSMetadataQueryUbiquitou
 NSString * const NSMetadataItemFSNameKey = @"kMDItemFSName";
 NSString * const NSMetadataItemDisplayNameKey = @"kMDItemDisplayName";
 NSString * const NSMetadataItemURLKey = @"kMDItemURL";
+NSString * const NSMetadataItemContentTypeKey = @"kMDItemContentType";
 NSString * const NSMetadataItemPathKey = @"kMDItemPath";
 NSString * const NSMetadataItemFSSizeKey = @"kMDItemFSSize";
 NSString * const NSMetadataItemFSCreationDateKey = @"kMDItemFSCreationDate";
