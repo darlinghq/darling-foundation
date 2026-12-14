@@ -19,6 +19,7 @@ static char slotStorage[256] __attribute__((aligned(16)));
 @property (nonatomic, assign) id watcher;
 @end
 @implementation Slot
+@synthesize value, watcher; // the i386 runtime does not synthesize properties by itself
 + (instancetype)allocWithZone:(NSZone *)zone
 {
     if (class_getInstanceSize(self) > sizeof slotStorage) abort();
@@ -46,6 +47,7 @@ static char slotStorage[256] __attribute__((aligned(16)));
 @property (nonatomic) int calls;
 @end
 @implementation Watcher
+@synthesize calls;
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
     self.calls++;
@@ -55,7 +57,7 @@ static char slotStorage[256] __attribute__((aligned(16)));
 static int failures;
 static NSMutableArray *keptAlive; // old observers outlive every case, so a stale call is counted, not a crash
 
-static void check(BOOL ok, const char *label, const char *what)
+static void expect(BOOL ok, const char *label, const char *what)
 {
     printf("%s %s: %s\n", ok ? "PASS" : "FAIL", label, what);
     fflush(stdout);
@@ -99,18 +101,18 @@ static void runCase(Class cls, const char *label, BOOL removeBeforeRelease, BOOL
             first.watcher = nil;
         }
         BOOL warned = warnedDuring(^{ [first release]; });
-        check(warned == expectWarning, label, expectWarning ? "leak warning logged" : "no leak warning");
+        expect(warned == expectWarning, label, expectWarning ? "leak warning logged" : "no leak warning");
 
         Slot *second = [[cls alloc] init];
-        check((void *)second == addr, label, "second object reuses the first object's address");
-        check([second observationInfo] == NULL, label, "second object has nil observationInfo");
+        expect((void *)second == addr, label, "second object reuses the first object's address");
+        expect([second observationInfo] == NULL, label, "second object has nil observationInfo");
 
         Watcher *fresh = [[Watcher alloc] init];
         int before = old.calls;
         [second addObserver:fresh forKeyPath:@"value" options:0 context:NULL];
         second.value = 1;
-        check(old.calls == before, label, "old observer not called for the second object");
-        check(fresh.calls == 1, label, "new observer called exactly once");
+        expect(old.calls == before, label, "old observer not called for the second object");
+        expect(fresh.calls == 1, label, "new observer called exactly once");
         [second removeObserver:fresh forKeyPath:@"value"];
         [fresh release];
         [second release];
