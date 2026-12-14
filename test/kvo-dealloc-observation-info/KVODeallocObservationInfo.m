@@ -14,12 +14,15 @@
 
 static char slotStorage[256] __attribute__((aligned(16)));
 
-@interface Slot : NSObject
+@interface Slot : NSObject {
+    int _value;
+    id _watcher;
+}
 @property (nonatomic) int value;
 @property (nonatomic, assign) id watcher;
 @end
 @implementation Slot
-@synthesize value, watcher; // the i386 runtime does not synthesize properties by itself
+@synthesize value = _value, watcher = _watcher; // the i386 runtime does not synthesize properties by itself
 + (instancetype)allocWithZone:(NSZone *)zone
 {
     if (class_getInstanceSize(self) > sizeof slotStorage) abort();
@@ -43,11 +46,13 @@ static char slotStorage[256] __attribute__((aligned(16)));
 }
 @end
 
-@interface Watcher : NSObject
+@interface Watcher : NSObject {
+    int _calls;
+}
 @property (nonatomic) int calls;
 @end
 @implementation Watcher
-@synthesize calls;
+@synthesize calls = _calls;
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
     self.calls++;
