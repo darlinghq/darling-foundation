@@ -1682,9 +1682,9 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     }
     else
     {
-        BOOL temp = result->relevantNotification->reserved;
         // A nested pop during the delivery can remove entries below this one, so the remembered index may be stale;
-        // find the entry again instead of trusting it.
+        // find the entry again instead of trusting it. The entry is held (see below), so the pointer is still valid even
+        // if a nested pop already took it out of the array; then there is nothing to remove.
         CFIndex count = CFArrayGetCount(result->pendingNotifications);
         CFIndex foundIndex = CFArrayGetFirstIndexOfValue(result->pendingNotifications, CFRangeMake(0, count), result->relevantNotification);
         if (foundIndex != kCFNotFound)
@@ -1696,14 +1696,11 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
         {
             result->relevantNotificationIndex = count;
         }
-        if (temp)
-        {
-            #warning TODO: This return breaks having multiple observers of the same object & key. Work out what it's meant to do!
-            // AFAICT, _NSKeyValuePushPendingNotificationsPerThread is currently always setting reserved to YES.
-            // The second call to this function within the same _NSKeyValueDidChange call would always return NO.
-            // This seems broken as ultimately all NSKVOPendingNotificationInfo objects should get popped.
-            //return NO;
-        }
+        _NSKVOPendingNotificationRelease(NULL, result->relevantNotification);
+        #warning TODO: Returning NO here (when the removed entry was pushed with reserved set) breaks having multiple observers of the same object & key. Work out what it's meant to do!
+        // AFAICT, _NSKeyValuePushPendingNotificationsPerThread is currently always setting reserved to YES.
+        // The second call to this function within the same _NSKeyValueDidChange call would always return NO.
+        // This seems broken as ultimately all NSKVOPendingNotificationInfo objects should get popped.
         cursor = result->relevantNotificationIndex;
     }
     BOOL success = NO;
@@ -1727,7 +1724,8 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 *outChangeDetails = pendingNotification->changeDetails;
                 *outKeyOrKeys = key;
                 *outForwardingValues = pendingNotification->forwardingValues;
-                result->relevantNotification = pendingNotification; //this seems unlikely. 
+                // Held until the next call: a nested pop can remove and free the entry while its observer runs.
+                result->relevantNotification = _NSKVOPendingNotificationRetain(NULL, pendingNotification);
                 result->relevantNotificationIndex = cursor;
                 success = YES;
                 break;

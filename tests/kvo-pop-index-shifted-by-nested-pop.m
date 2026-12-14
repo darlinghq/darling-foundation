@@ -11,7 +11,11 @@
 // entries of B.q. The entries of B.q move down by one, and the delivery of B.q continues with the array index it
 // remembered before, which is now one past the end.
 // Expected: every observer gets exactly one notification per change (P a prior and a posterior one), and nothing
-// crashes. The case runs in a child process: a crash is reported by the parent as FAIL.
+// crashes. Each case runs in a child process: a crash is reported by the parent as FAIL.
+//
+// Second case: the observer being delivered finishes the same change again, which is a nested pop at a depth that
+// matches the entry under delivery (it was pushed one level deeper than the pop that delivers it). The nested pop
+// delivers and removes that entry, and the delivery that is running must not read it afterwards.
 // Guest test. Built without ARC.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
@@ -106,13 +110,50 @@ static int caseShiftedIndex(void)
     return ok;
 }
 
-int main(void)
+static int caseNestedPopTakesDeliveredEntry(void)
+{
+    int ok = 1;
+    finished = 0;
+    Obj *a = [[Obj alloc] init], *c = [[Obj alloc] init];
+    Watcher *p = [[Watcher alloc] init], *r1 = [[Watcher alloc] init], *r2 = [[Watcher alloc] init];
+    p->startOn = c;
+    r2->finishOn = c; // on its first notification: finish the change of C.y again, inside the delivery
+    [a addObserver:p forKeyPath:@"p" options:NSKeyValueObservingOptionPrior context:NULL];
+    [c addObserver:r1 forKeyPath:@"y" options:0 context:NULL];
+    [c addObserver:r2 forKeyPath:@"y" options:0 context:NULL];
+
+    [a willChangeValueForKey:@"p"]; // the prior notification of P starts the change of C.y one level deep
+    [c didChangeValueForKey:@"y"];
+    [a didChangeValueForKey:@"p"];
+
+    ok &= expect("P prior", p->prior, 1);
+    ok &= expect("P posterior", p->post, 1);
+    ok &= expect("C.y first observer", r1->post, 1);
+    if (r2->post < 1) {
+        printf("  C.y second observer: %d notifications, want at least 1\n", r2->post);
+        ok = 0;
+    }
+
+    Obj *next = [[Obj alloc] init];
+    Watcher *n = [[Watcher alloc] init];
+    [next addObserver:n forKeyPath:@"p" options:0 context:NULL];
+    next.p = 1;
+    next.p = 2;
+    ok &= expect("following changes", n->post, 2);
+    [next removeObserver:n forKeyPath:@"p"];
+    [a removeObserver:p forKeyPath:@"p"];
+    [c removeObserver:r1 forKeyPath:@"y"];
+    [c removeObserver:r2 forKeyPath:@"y"];
+    return ok;
+}
+
+static int runCase(int (*fn)(void), const char *what)
 {
     fflush(stdout);
     pid_t pid = fork();
     if (pid == 0) {
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-        int ok = caseShiftedIndex();
+        int ok = fn();
         [pool drain];
         _exit(ok ? 0 : 1);
     }
@@ -120,8 +161,16 @@ int main(void)
     waitpid(pid, &status, 0);
     int ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     if (WIFSIGNALED(status))
-        printf("%s: a change finished below the running delivery (killed by signal %d)\n", ok ? "PASS" : "FAIL", WTERMSIG(status));
+        printf("%s: %s (killed by signal %d)\n", ok ? "PASS" : "FAIL", what, WTERMSIG(status));
     else
-        printf("%s: a change finished below the running delivery\n", ok ? "PASS" : "FAIL");
+        printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+    return ok;
+}
+
+int main(void)
+{
+    int ok = runCase(caseShiftedIndex, "a change finished below the running delivery");
+    ok &= runCase(caseNestedPopTakesDeliveredEntry, "a nested pop takes the entry under delivery");
+    printf("%s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
