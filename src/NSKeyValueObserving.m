@@ -1683,7 +1683,19 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     else
     {
         BOOL temp = result->relevantNotification->reserved;
-        _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
+        // A nested pop during the delivery can remove entries below this one, so the remembered index may be stale;
+        // find the entry again instead of trusting it.
+        CFIndex count = CFArrayGetCount(result->pendingNotifications);
+        CFIndex foundIndex = CFArrayGetFirstIndexOfValue(result->pendingNotifications, CFRangeMake(0, count), result->relevantNotification);
+        if (foundIndex != kCFNotFound)
+        {
+            result->relevantNotificationIndex = foundIndex;
+            _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, foundIndex);
+        }
+        else if (result->relevantNotificationIndex > count)
+        {
+            result->relevantNotificationIndex = count;
+        }
         if (temp)
         {
             #warning TODO: This return breaks having multiple observers of the same object & key. Work out what it's meant to do!
