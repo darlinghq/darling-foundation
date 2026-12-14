@@ -12,6 +12,8 @@
 // remembered before, which is now one past the end.
 // Expected: every observer gets exactly one notification per change (P a prior and a posterior one), and nothing
 // crashes. Each case runs in a child process: a crash is reported by the parent as FAIL.
+// Run it with MallocScribble=1: the second case reads an entry a nested pop freed, which old code only trips over
+// once the freed memory is scribbled.
 //
 // Second case: the observer being delivered finishes the same change again, which is a nested pop at a depth that
 // matches the entry under delivery (it was pushed one level deeper than the pop that delivers it). The nested pop
