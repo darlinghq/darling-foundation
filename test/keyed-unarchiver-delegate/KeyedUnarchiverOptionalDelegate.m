@@ -13,6 +13,7 @@
 @property (nonatomic) int finishCount;
 @end
 @implementation FinishOnlyDelegate
+@synthesize finishCount; // the i386 runtime does not synthesize properties by itself
 - (void)unarchiverDidFinish:(NSKeyedUnarchiver *)unarchiver
 {
     self.finishCount++;
@@ -21,7 +22,7 @@
 
 static int failures;
 
-static void check(BOOL ok, const char *what)
+static void expect(BOOL ok, const char *what)
 {
     printf("%s %s\n", ok ? "PASS" : "FAIL", what);
     if (!ok) failures++;
@@ -58,16 +59,16 @@ int main(void)
         NSString *error = nil;
 
         id none = decode(data, [NoMethodsDelegate new], &error);
-        check(error == nil, "delegate with no optional methods does not raise");
+        expect(error == nil, "delegate with no optional methods does not raise");
         if (error) printf("  %s\n", error.UTF8String);
-        check([none isEqual:graph], "graph decodes unchanged with a no-method delegate");
+        expect([none isEqual:graph], "graph decodes unchanged with a no-method delegate");
 
         error = nil;
         FinishOnlyDelegate *finish = [FinishOnlyDelegate new];
         id only = decode(data, finish, &error);
-        check(error == nil, "delegate implementing only unarchiverDidFinish: does not raise");
-        check([only isEqual:graph], "graph decodes unchanged with a finish-only delegate");
-        check(finish.finishCount == 1, "unarchiverDidFinish: is called once");
+        expect(error == nil, "delegate implementing only unarchiverDidFinish: does not raise");
+        expect([only isEqual:graph], "graph decodes unchanged with a finish-only delegate");
+        expect(finish.finishCount == 1, "unarchiverDidFinish: is called once");
     }
     return failures != 0;
 }
