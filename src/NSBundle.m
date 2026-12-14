@@ -811,10 +811,11 @@ static void __NSBundleMainBundleDealloc()
     {
         NSString *principalClassName = [[self infoDictionary] objectForKey:@"NSPrincipalClass"];
         Class cls = NSClassFromString(principalClassName);
-        // ensure an initialize is triggered and the class is reasonable
-        if (cls != Nil && class_respondsToSelector(object_getClass(cls), @selector(self)))
+        if (cls != Nil)
         {
-            _principalClass = [cls self];
+            // A designated Objective-C root class can lack +self. Initialize
+            // classes that implement it without discarding other valid classes.
+            _principalClass = class_respondsToSelector(object_getClass(cls), @selector(self)) ? [cls self] : cls;
         }
     }
     return _principalClass;
