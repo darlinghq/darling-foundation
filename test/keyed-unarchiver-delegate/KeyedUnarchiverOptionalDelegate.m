@@ -9,11 +9,13 @@
 @implementation NoMethodsDelegate
 @end
 
-@interface FinishOnlyDelegate : NSObject <NSKeyedUnarchiverDelegate>
+@interface FinishOnlyDelegate : NSObject <NSKeyedUnarchiverDelegate> {
+    int _finishCount;
+}
 @property (nonatomic) int finishCount;
 @end
 @implementation FinishOnlyDelegate
-@synthesize finishCount; // the i386 runtime does not synthesize properties by itself
+@synthesize finishCount = _finishCount; // the i386 runtime does not synthesize properties by itself
 - (void)unarchiverDidFinish:(NSKeyedUnarchiver *)unarchiver
 {
     self.finishCount++;
