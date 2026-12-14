@@ -1,0 +1,2 @@
+add_darling_executable(foundation_kvo_dealloc_observation_info KVODeallocObservationInfo.m)
+target_link_libraries(foundation_kvo_dealloc_observation_info Foundation)

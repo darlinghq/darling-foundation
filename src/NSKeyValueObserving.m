@@ -804,18 +804,22 @@ static void NSKVODeallocateBreak(id self, const char *name)
     NSLog(@"An instance %p of class %s was deallocated while key value observers were still registered with it. Observation Info was leaked and may even become mistakenly attached to some other object.\nSet a breakpoint on NSKVODeallocateBreak to stop here in the debugger.", self, name);
 }
 
+static void NSKVOForgetObservationInfoIfStillSet(id self, NSKeyValueObservationInfo *info);
+
 static void NSKVODeallocate(id self, SEL _cmd)
 {
-    NSKeyValueObservationInfo *observationInfo = [self observationInfo];
+    NSKeyValueObservationInfo *observationInfo = [[self observationInfo] retain];
     NSArray *observances = [[observationInfo observances] retain];
     struct objc_super super = {self, class_getSuperclass(object_getClass(self))};
     const char *name = object_getClassName(self);
     ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&super, _cmd);
+    NSKVOForgetObservationInfoIfStillSet(self, observationInfo);
     if (observances.count > 0)
     {
         NSKVODeallocateBreak(self, name);
     }
     [observances release];
+    [observationInfo release];
 }
 
 @end
@@ -1035,34 +1039,49 @@ static os_unfair_lock kvoLegacyDependentKeysLock = OS_UNFAIR_LOCK_INIT;
 }
 
 static CFMutableDictionaryRef _NSKeyValueGlobalObservationInfo = NULL;
+static os_unfair_lock _NSKeyValueGlobalObservationInfoLock = OS_UNFAIR_LOCK_INIT;
+
+// Drops a dead object's entry (the caller holds a retain on info) so a new object at that address cannot inherit it.
+static void NSKVOForgetObservationInfoIfStillSet(id object, NSKeyValueObservationInfo *info)
+{
+    if (info == nil)
+    {
+        return;
+    }
+    os_unfair_lock_lock(&_NSKeyValueGlobalObservationInfoLock);
+    if (_NSKeyValueGlobalObservationInfo != NULL && CFDictionaryGetValue(_NSKeyValueGlobalObservationInfo, object) == info)
+    {
+        CFDictionaryRemoveValue(_NSKeyValueGlobalObservationInfo, object);
+    }
+    os_unfair_lock_unlock(&_NSKeyValueGlobalObservationInfoLock);
+}
 
 - (void *)observationInfo NS_RETURNS_INNER_POINTER
 {
-    if (_NSKeyValueGlobalObservationInfo == NULL)
-    {
-        return nil;
-    }
-    return (void *)CFDictionaryGetValue(_NSKeyValueGlobalObservationInfo, self);
+    os_unfair_lock_lock(&_NSKeyValueGlobalObservationInfoLock);
+    void *info = _NSKeyValueGlobalObservationInfo ? (void *)CFDictionaryGetValue(_NSKeyValueGlobalObservationInfo, self) : NULL;
+    os_unfair_lock_unlock(&_NSKeyValueGlobalObservationInfoLock);
+    return info;
 }
 
 - (void)setObservationInfo:(void *)observationInfo
 {
-    static __CFOnceToken once;
+    os_unfair_lock_lock(&_NSKeyValueGlobalObservationInfoLock);
     if (_NSKeyValueGlobalObservationInfo == NULL)
     {
-        CF_ONCE_BEGIN(once)
-            _NSKeyValueGlobalObservationInfo = CFDictionaryCreateMutable(NULL, 0, NULL, &sNSCFDictionaryValueCallBacks);
-        CF_ONCE_END(once);        
+        _NSKeyValueGlobalObservationInfo = CFDictionaryCreateMutable(NULL, 0, NULL, &sNSCFDictionaryValueCallBacks);
     }
-    NSKeyValueObservationInfo *realInfoPtr = (NSKeyValueObservationInfo *)observationInfo;
+    id replaced = [(id)CFDictionaryGetValue(_NSKeyValueGlobalObservationInfo, self) retain];
     if (observationInfo == nil)
     {
         CFDictionaryRemoveValue(_NSKeyValueGlobalObservationInfo, self);
     }
     else
     {
-        CFDictionarySetValue(_NSKeyValueGlobalObservationInfo, self, (CFTypeRef)realInfoPtr);
+        CFDictionarySetValue(_NSKeyValueGlobalObservationInfo, self, (CFTypeRef)observationInfo);
     }
+    os_unfair_lock_unlock(&_NSKeyValueGlobalObservationInfoLock);
+    [replaced release];
 }
 
 @end
