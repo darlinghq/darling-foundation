@@ -1,0 +1,2 @@
+add_darling_executable(foundation_standardized_url_uninit StandardizedURLUninit.m)
+target_link_libraries(foundation_standardized_url_uninit Foundation)
