@@ -2,7 +2,11 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <stdio.h>
-#include <string.h>
+
+// Link nsbundle-principal-class-plugin.m as the bundle executable. Use the
+// named class as the second argument for an explicit NSPrincipalClass. For a
+// missing or unresolvable NSPrincipalClass, expect DarlingBundleRootPrincipal,
+// which is the first class in the plug-in.
 
 int main(int argc, char **argv)
 {

@@ -801,6 +801,32 @@ static void __NSBundleMainBundleDealloc()
     return NSClassFromString(className);
 }
 
+- (Class)_firstClassInLoadableBundle
+{
+    UInt32 packageType;
+    CFBundleGetPackageInfo(_cfBundle, &packageType, NULL);
+    if (packageType != 'BNDL' || ![self isLoaded])
+    {
+        return Nil;
+    }
+
+    NSString *executablePath = [self executablePath];
+    unsigned int classCount = 0;
+    const char **classNames = objc_copyClassNamesForImage([executablePath fileSystemRepresentation], &classCount);
+    if (classNames == NULL)
+    {
+        NSString *resolvedPath = [executablePath stringByResolvingSymlinksInPath];
+        if (![resolvedPath isEqualToString:executablePath])
+        {
+            classNames = objc_copyClassNamesForImage([resolvedPath fileSystemRepresentation], &classCount);
+        }
+    }
+
+    Class firstClass = classCount > 0 ? objc_lookUpClass(classNames[0]) : Nil;
+    free(classNames);
+    return firstClass;
+}
+
 - (Class)principalClass
 {
     if (![self isLoaded])
@@ -811,6 +837,11 @@ static void __NSBundleMainBundleDealloc()
     {
         NSString *principalClassName = [[self infoDictionary] objectForKey:@"NSPrincipalClass"];
         Class cls = NSClassFromString(principalClassName);
+        if (cls == Nil)
+        {
+            // A loadable bundle with no resolvable class name uses its first class.
+            cls = [self _firstClassInLoadableBundle];
+        }
         if (cls != Nil)
         {
             // A designated Objective-C root class can lack +self. Initialize
