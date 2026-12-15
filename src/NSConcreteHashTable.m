@@ -1003,7 +1003,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
       [self release];
       return nil;
     }
-  /* The count is only a hint and a small initial capacity makes lookups fail on i386, so it is not used. */
+  /* The count is only a hint; avoid preallocating from an untrusted archive count. */
   self = [self initWithOptions: (NSPointerFunctionsOptions)options capacity: 0];
   if (self == nil)
     {
@@ -1056,10 +1056,26 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
     }
   self->cb.pf.acquireFunction = functions.acquireFunction;
   self->cb.pf.descriptionFunction = functions.descriptionFunction;
+  self->cb.pf.hashFunction = functions.hashFunction;
   self->cb.pf.isEqualFunction = functions.isEqualFunction;
   self->cb.pf.relinquishFunction = functions.relinquishFunction;
   self->cb.pf.sizeFunction = functions.sizeFunction;
-  self->cb.pf.options = ((NSConcretePointerFunctions *)functions)->_options;
+  if ([functions isKindOfClass: [NSConcretePointerFunctions class]])
+    {
+      self->cb.pf.options = ((NSConcretePointerFunctions *)functions)->_options;
+    }
+  else if (functions.usesWeakReadAndWriteBarriers)
+    {
+      self->cb.pf.options = NSPointerFunctionsWeakMemory;
+    }
+  else if (functions.usesStrongWriteBarrier)
+    {
+      self->cb.pf.options = NSPointerFunctionsStrongMemory;
+    }
+  else
+    {
+      self->cb.pf.options = NSPointerFunctionsOpaqueMemory;
+    }
 
 #if	GC_WITH_GC
   if (self->cb.pf.usesWeakReadAndWriteBarriers)
@@ -1099,13 +1115,18 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSPointerFunctions*) pointerFunctions
 {
-  NSPointerFunctions	*p = [[NSPointerFunctions alloc] initWithOptions: self->cb.pf.options];
+  NSPointerFunctions	*p = [[NSPointerFunctions alloc]
+    initWithOptions: self->legacy ? 0 : self->cb.pf.options];
 
-  p.acquireFunction = self->cb.pf.acquireFunction;
-  p.descriptionFunction = self->cb.pf.descriptionFunction;
-  p.isEqualFunction = self->cb.pf.isEqualFunction;
-  p.relinquishFunction = self->cb.pf.relinquishFunction;
-  p.sizeFunction = self->cb.pf.sizeFunction;
+  if (!self->legacy)
+    {
+      p.acquireFunction = self->cb.pf.acquireFunction;
+      p.descriptionFunction = self->cb.pf.descriptionFunction;
+      p.hashFunction = self->cb.pf.hashFunction;
+      p.isEqualFunction = self->cb.pf.isEqualFunction;
+      p.relinquishFunction = self->cb.pf.relinquishFunction;
+      p.sizeFunction = self->cb.pf.sizeFunction;
+    }
   return [p autorelease];
 }
 
