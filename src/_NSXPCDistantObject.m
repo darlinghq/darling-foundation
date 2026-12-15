@@ -25,6 +25,7 @@
 #import <Foundation/NSXPCConnection.h>
 #import "NSXPCConnectionInternal.h"
 #import "NSXPCInterfaceInternal.h"
+#import <objc/runtime.h>
 
 @implementation _NSXPCDistantObject
 
@@ -150,6 +151,14 @@
                                          error: handler] autorelease];
 }
 #endif /* __BLOCKS__ */
+
+- (BOOL) conformsToProtocol: (Protocol *) protocol {
+    Protocol *remoteProtocol = [_remoteInterface protocol];
+    if (remoteProtocol != nil && protocol != nil && protocol_conformsToProtocol(remoteProtocol, protocol)) {
+        return YES;
+    }
+    return [super conformsToProtocol: protocol];
+}
 
 - (BOOL) respondsToSelector: (SEL) selector {
     char response = _remoteInterface ? [_remoteInterface _respondsToRemoteSelector: selector] : 1;

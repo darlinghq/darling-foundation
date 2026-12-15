@@ -210,6 +210,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
                     _protocol = nil;   // leave the interface unset so a later -setProtocol: with the same protocol retries
                     [NSException raise: NSInternalInconsistencyException format: @"Failed to create the proxy class %@", className];
                 }
+                // Attach the protocol before registration so -conformsToProtocol: and Swift `as?` casts succeed.
+                if (protocol != nil) {
+                    class_addProtocol(_distantObjectClass, protocol);
+                }
                 objc_registerClassPair(_distantObjectClass);
             }
         }
