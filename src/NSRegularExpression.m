@@ -236,9 +236,23 @@ return ((findProgressBlock)context)(matchIndex);
 #if __BLOCKS__
 - (void)enumerateMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range usingBlock:(void (^)(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop))block
 {
-    if (string == nil)
+    if (string == nil || block == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"Nil string passed to NSRegularExpression API"];
+        [NSException raise:NSInvalidArgumentException format:@"Nil argument passed to NSRegularExpression API"];
+        return;
+    }
+
+    NSUInteger strLen = [string length];
+    if (range.location > strLen || range.length > strLen - range.location)
+    {
+        [NSException raise:NSRangeException format:@"Range {%lu, %lu} out of bounds; string length %lu",
+            (unsigned long)range.location, (unsigned long)range.length, (unsigned long)strLen];
+        return;
+    }
+    if (strLen > (NSUInteger)INT32_MAX)
+    {
+        [NSException raise:NSRangeException format:@"String length %lu exceeds ICU regex limit",
+            (unsigned long)strLen];
         return;
     }
 
@@ -251,133 +265,156 @@ return ((findProgressBlock)context)(matchIndex);
         DEBUG_LOG("ICU failure %s (%d)", u_errorName(cloneError), (int)cloneError);
         return;
     }
-    const UChar *text = CFStringGetCharactersPtr((CFStringRef)string);
-    NSUInteger captureGroups = [self numberOfCaptureGroups];
-    int32_t len = (int32_t)[string length];
+    static const UChar emptyChar = 0;
+    const UChar *text = NULL;
     BOOL needsFree = NO;
-    if (text == NULL)
-    {
-        text = malloc(sizeof(UChar) * len);
-        [string getCharacters:(unichar *)text range:NSMakeRange(0, len)];
-        needsFree = YES;
-    }
-
     UErrorCode error = U_ZERO_ERROR;
-    uregex_setText(regexp, text, len, &error);
-    // NSMatchingReportProgress: ICU's progress callbacks (while a long match runs, and each time the search moves
-    // on) call the block with no result and NSMatchingProgress
-    __block BOOL shouldStop = NO;
-    matchBlock match = ^UBool(int32_t steps) {
-        block(nil, NSMatchingProgress, &shouldStop);
-        return (UBool)!shouldStop;
-    };
-    findProgressBlock findProgress = ^UBool(int64_t matchIndex) {
-        block(nil, NSMatchingProgress, &shouldStop);
-        return (UBool)!shouldStop;
-    };
-
-    if (U_SUCCESS(error))
+    @try
     {
-        if ((options & NSMatchingWithoutAnchoringBounds) != 0)
+        NSUInteger captureGroups = [self numberOfCaptureGroups];
+        text = CFStringGetCharactersPtr((CFStringRef)string);
+        if (text == NULL)
         {
-            uregex_useAnchoringBounds(regexp, NO, &error);
-        }
-        else if ((options & NSMatchingAnchored) != 0)
-        {
-            uregex_useAnchoringBounds(regexp, YES, &error);
-        }
-    }
-
-    if (U_SUCCESS(error))
-    {
-        if ((options & NSMatchingWithTransparentBounds) != 0)
-        {
-            uregex_useTransparentBounds(regexp, YES, &error);
-        }
-        else
-        {
-            uregex_useTransparentBounds(regexp, NO, &error);
-        }
-    }
-
-    // set (or clear) both every time: the regex keeps them, and the blocks live only during this call
-    BOOL progress = (options & NSMatchingReportProgress) != 0;
-    if (U_SUCCESS(error))
-    {
-        uregex_setFindProgressCallback(regexp, progress ? &enumerateFindProgressCallback : NULL, progress ? findProgress : NULL, &error);
-    }
-
-    if (U_SUCCESS(error))
-    {
-        uregex_setMatchCallback(regexp, progress ? &enumerateMatchCallback : NULL, progress ? match : NULL, &error);
-    }
-
-    if (U_SUCCESS(error))
-    {
-        uregex_setRegion64(regexp, range.location, range.length, &error);
-    }
-
-    while (U_SUCCESS(error) && !shouldStop && uregex_findNext(regexp, &error))
-    {
-        NSUInteger rangeCount = captureGroups + 1;
-        NSRange ranges[rangeCount];
-        for (int i = 0; U_SUCCESS(error) && i < rangeCount; i++)
-        {
-            int64_t location = uregex_start64(regexp, i, &error);
-            if (U_SUCCESS(error))
+            if (strLen == 0)
             {
-                ranges[i].location = location == -1 ? NSNotFound : location;
-                ranges[i].length = uregex_end64(regexp, i, &error) - location;
+                text = &emptyChar;
+            }
+            else
+            {
+                text = malloc(sizeof(UChar) * strLen);
+                if (text == NULL)
+                {
+                    return;
+                }
+                needsFree = YES;
+                [string getCharacters:(unichar *)text range:NSMakeRange(0, strLen)];
             }
         }
 
-        NSTextCheckingResult *result = nil;
-        if (U_SUCCESS(error))
-        {
-            result = [NSTextCheckingResult regularExpressionCheckingResultWithRanges:ranges count:rangeCount regularExpression:self];
-        }
-
-        NSMatchingFlags flags = 0;
-        if (U_SUCCESS(error) && uregex_hitEnd(regexp, &error))
-        {
-            flags |= NSMatchingHitEnd;
-        }
-
-        if (U_SUCCESS(error) && uregex_requireEnd(regexp, &error))
-        {
-            flags |= NSMatchingRequiredEnd;
-        }
+        uregex_setText(regexp, text, (int32_t)strLen, &error);
+        // NSMatchingReportProgress: ICU's progress callbacks (while a long match runs, and each time the search moves
+        // on) call the block with no result and NSMatchingProgress
+        __block BOOL shouldStop = NO;
+        matchBlock match = ^UBool(int32_t steps) {
+            block(nil, NSMatchingProgress, &shouldStop);
+            return (UBool)!shouldStop;
+        };
+        findProgressBlock findProgress = ^UBool(int64_t matchIndex) {
+            block(nil, NSMatchingProgress, &shouldStop);
+            return (UBool)!shouldStop;
+        };
 
         if (U_SUCCESS(error))
         {
-            block(result, flags, &shouldStop);
+            uregex_useAnchoringBounds(regexp, (options & NSMatchingWithoutAnchoringBounds) == 0, &error);
+        }
+
+        if (U_SUCCESS(error))
+        {
+            if ((options & NSMatchingWithTransparentBounds) != 0)
+            {
+                uregex_useTransparentBounds(regexp, YES, &error);
+            }
+            else
+            {
+                uregex_useTransparentBounds(regexp, NO, &error);
+            }
+        }
+
+        // set (or clear) both every time: the regex keeps them, and the blocks live only during this call
+        BOOL progress = (options & NSMatchingReportProgress) != 0;
+        if (U_SUCCESS(error))
+        {
+            uregex_setFindProgressCallback(regexp, progress ? &enumerateFindProgressCallback : NULL, progress ? findProgress : NULL, &error);
+        }
+
+        if (U_SUCCESS(error))
+        {
+            uregex_setMatchCallback(regexp, progress ? &enumerateMatchCallback : NULL, progress ? match : NULL, &error);
+        }
+
+        if (U_SUCCESS(error))
+        {
+            // uregex_setRegion64 takes (regionStart, regionLimit), not (location, length).
+            uregex_setRegion64(regexp, (int64_t)range.location, (int64_t)(range.location + range.length), &error);
+        }
+
+        BOOL anchored = (options & NSMatchingAnchored) != 0;
+        BOOL matched = NO;
+        while (U_SUCCESS(error) && !shouldStop &&
+               (anchored ? (!matched && uregex_lookingAt64(regexp, -1, &error))
+                         : uregex_findNext(regexp, &error)))
+        {
+            matched = YES;
+            NSUInteger rangeCount = captureGroups + 1;
+            NSRange ranges[rangeCount];
+            for (int i = 0; U_SUCCESS(error) && i < rangeCount; i++)
+            {
+                int64_t location = uregex_start64(regexp, i, &error);
+                if (U_SUCCESS(error))
+                {
+                    if (location == -1)
+                    {
+                        ranges[i] = NSMakeRange(NSNotFound, 0);
+                    }
+                    else
+                    {
+                        ranges[i].location = (NSUInteger)location;
+                        ranges[i].length = (NSUInteger)(uregex_end64(regexp, i, &error) - location);
+                    }
+                }
+            }
+
+            NSTextCheckingResult *result = nil;
+            if (U_SUCCESS(error))
+            {
+                result = [NSTextCheckingResult regularExpressionCheckingResultWithRanges:ranges count:rangeCount regularExpression:self];
+            }
+
+            NSMatchingFlags flags = 0;
+            if (U_SUCCESS(error) && uregex_hitEnd(regexp, &error))
+            {
+                flags |= NSMatchingHitEnd;
+            }
+
+            if (U_SUCCESS(error) && uregex_requireEnd(regexp, &error))
+            {
+                flags |= NSMatchingRequiredEnd;
+            }
+
+            if (U_SUCCESS(error))
+            {
+                block(result, flags, &shouldStop);
+            }
+        }
+
+        // once more after the last match, unless the block stopped the enumeration
+        if ((options & NSMatchingReportCompletion) != 0 && !shouldStop)
+        {
+            NSMatchingFlags flags = 0;
+            if (U_SUCCESS(error) && uregex_hitEnd(regexp, &error))
+            {
+                flags |= NSMatchingHitEnd;
+            }
+
+            if (U_SUCCESS(error) && uregex_requireEnd(regexp, &error))
+            {
+                flags |= NSMatchingRequiredEnd;
+            }
+
+            if (U_SUCCESS(error))
+            {
+                block(nil, flags | NSMatchingCompleted, &shouldStop);
+            }
         }
     }
-
-    // once more after the last match, unless the block stopped the enumeration
-    if ((options & NSMatchingReportCompletion) != 0 && !shouldStop)
+    @finally
     {
-        NSMatchingFlags flags = 0;
-        if (U_SUCCESS(error) && uregex_hitEnd(regexp, &error))
+        uregex_close(regexp);
+        if (needsFree)
         {
-            flags |= NSMatchingHitEnd;
+            free((UChar *)text);
         }
-
-        if (U_SUCCESS(error) && uregex_requireEnd(regexp, &error))
-        {
-            flags |= NSMatchingRequiredEnd;
-        }
-
-        if (U_SUCCESS(error))
-        {
-            block(nil, flags | NSMatchingCompleted, &shouldStop);
-        }
-    }
-    
-    uregex_close(regexp);
-    if (needsFree)
-    {
-        free((UChar *)text);
     }
 
     if (U_FAILURE(error))
@@ -389,7 +426,7 @@ return ((findProgressBlock)context)(matchIndex);
 
 - (NSArray *)matchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
 {
-    NSMutableArray *matches = [[NSMutableArray alloc] init];
+    NSMutableArray *matches = [NSMutableArray array];
     
 #if __BLOCKS__
 [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
@@ -401,7 +438,7 @@ return ((findProgressBlock)context)(matchIndex);
     }];
 #endif /* __BLOCKS__ */
 
-    return [matches autorelease];
+    return matches;
 }
 
 - (NSUInteger)numberOfMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range
