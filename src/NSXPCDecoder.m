@@ -379,6 +379,10 @@ static BOOL findObject(
                             [NSException raise: NSInvalidArgumentException format: @"Received proxy object for argument %lu, but interface did not expect one there", (long unsigned)(i - (isReply ? 1 : 2))];
                         }
                         ((_NSXPCDistantObject*)object)._remoteInterface = argumentInterface;
+                        Class proxyClass = [argumentInterface _distantObjectClass];
+                        if (proxyClass != nil && [object class] == [_NSXPCDistantObject class]) {
+                            object_setClass(object, proxyClass);
+                        }
                     }
                 }
             }
