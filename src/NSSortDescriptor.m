@@ -8,6 +8,7 @@
 #import <Foundation/NSSortDescriptor.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSIndexSet.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSKeyedArchiver.h>
@@ -371,6 +372,58 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
 - (NSArray *)sortedArrayUsingDescriptors:(NSArray *)sortDescriptors
 {
     return [[self array] sortedArrayUsingDescriptors:sortDescriptors];
+}
+
+@end
+
+@implementation NSMutableOrderedSet (NSSortDescriptorSorting)
+
+- (void)sortUsingDescriptors:(NSArray *)sortDescriptors
+{
+    NSUInteger count = [self count];
+    if (count <= 1 || [sortDescriptors count] == 0)
+    {
+        return;
+    }
+
+    NSArray *descriptors = [sortDescriptors copy];
+    id *objects = malloc(count * sizeof(id));
+    if (objects == NULL)
+    {
+        [descriptors release];
+        [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
+        return;
+    }
+
+    NSArray *sorted = nil;
+    @try
+    {
+        [self getObjects:objects range:NSMakeRange(0, count)];
+        CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, descriptors);
+        sorted = [[NSArray alloc] initWithObjects:objects count:count];
+    }
+    @finally
+    {
+        free(objects);
+        [descriptors release];
+    }
+
+    @try
+    {
+        NSIndexSet *indexes = [[NSIndexSet alloc] initWithIndexesInRange:NSMakeRange(0, count)];
+        @try
+        {
+            [self replaceObjectsAtIndexes:indexes withObjects:sorted];
+        }
+        @finally
+        {
+            [indexes release];
+        }
+    }
+    @finally
+    {
+        [sorted release];
+    }
 }
 
 @end
