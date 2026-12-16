@@ -54,10 +54,36 @@ static CFStringRef NSDelayedPerformerCopyDescription(const void *info)
     return CFSTR("NSDelayedPerformer");
 }
 
-// Removes the timers in `list` whose performer satisfies `match`, then invalidates them. `match` may call -isEqual: under
+// What the performers to cancel are matched by: the target, and as asked also the selector and the argument, which is
+// compared by pointer or, with matchArgumentByEquality, also with -isEqual:. A function and a record rather than a block: the
+// PowerPC slice of this file is built by a compiler that has no blocks.
+typedef struct {
+    id target;
+    SEL selector;
+    id argument;
+    BOOL matchSelector;
+    BOOL matchArgumentByEquality;
+    BOOL matchArgument;
+} NSDelayedPerformerMatch;
+
+static BOOL NSDelayedPerformerMatches(const NSDelayedPerformerMatch *m, NSDelayedPerformer *performer)
+{
+    if (performer->object != m->target)
+        return NO;
+    if (m->matchSelector && performer->selector != m->selector)
+        return NO;
+    if (m->matchArgument)
+    {
+        if (performer->argument != m->argument && !(m->matchArgumentByEquality && [performer->argument isEqual:m->argument]))
+            return NO;
+    }
+    return YES;
+}
+
+// Removes the timers in `list` whose performer satisfies `match`, then invalidates them. The match may call -isEqual: under
 // the lock; that is fine because the list belongs to one thread's run loop. Invalidation drops the last reference to the
 // performer, whose target may run arbitrary -dealloc code, so it happens outside the lock.
-static void NSDelayedPerformerCancel(NSMutableArray *list, BOOL (^match)(NSDelayedPerformer *))
+static void NSDelayedPerformerCancel(NSMutableArray *list, const NSDelayedPerformerMatch *match)
 {
     NSMutableArray *cancelled = nil;
     @synchronized(list) {
@@ -67,7 +93,7 @@ static void NSDelayedPerformerCancel(NSMutableArray *list, BOOL (^match)(NSDelay
             CFRunLoopTimerContext ctx;
             CFRunLoopTimerGetContext(timer, &ctx);
             NSDelayedPerformer *performer = (NSDelayedPerformer *)ctx.info;
-            if (performer != NULL && match(performer))
+            if (performer != NULL && NSDelayedPerformerMatches(match, performer))
             {
                 if (cancelled == nil)
                     cancelled = [[NSMutableArray alloc] init];
@@ -501,18 +527,15 @@ static void __NSFireDelayedPerform(CFRunLoopTimerRef timer, void *info)
 + (void)cancelPreviousPerformRequestsWithTarget:(id)aTarget selector:(SEL)aSelector object:(id)anArgument
 {
     NSRunLoop *rl = [NSRunLoop currentRunLoop];
-    NSDelayedPerformerCancel(rl->_perft, ^BOOL(NSDelayedPerformer *performer) {
-        return performer->object == aTarget && performer->selector == aSelector &&
-            (performer->argument == anArgument || [performer->argument isEqual:anArgument]);
-    });
+    NSDelayedPerformerMatch match = { aTarget, aSelector, anArgument, YES, YES, YES };
+    NSDelayedPerformerCancel(rl->_perft, &match);
 }
 
 + (void)cancelPreviousPerformRequestsWithTarget:(id)aTarget
 {
     NSRunLoop *rl = [NSRunLoop currentRunLoop];
-    NSDelayedPerformerCancel(rl->_perft, ^BOOL(NSDelayedPerformer *performer) {
-        return performer->object == aTarget;
-    });
+    NSDelayedPerformerMatch match = { aTarget, NULL, nil, NO, NO, NO };
+    NSDelayedPerformerCancel(rl->_perft, &match);
 }
 
 @end
@@ -560,17 +583,15 @@ static void __NSFireDelayedPerform(CFRunLoopTimerRef timer, void *info)
 - (void)cancelPerformSelector:(SEL)aSelector target:(id)target argument:(id)arg
 {
     NSRunLoop *rl = [NSRunLoop currentRunLoop];
-    NSDelayedPerformerCancel(rl->_dperf, ^BOOL(NSDelayedPerformer *performer) {
-        return performer->object == target && performer->selector == aSelector && performer->argument == arg;
-    });
+    NSDelayedPerformerMatch match = { target, aSelector, arg, YES, NO, YES };
+    NSDelayedPerformerCancel(rl->_dperf, &match);
 }
 
 - (void)cancelPerformSelectorsWithTarget:(id)target
 {
     NSRunLoop *rl = [NSRunLoop currentRunLoop];
-    NSDelayedPerformerCancel(rl->_dperf, ^BOOL(NSDelayedPerformer *performer) {
-        return performer->object == target;
-    });
+    NSDelayedPerformerMatch match = { target, NULL, nil, NO, NO, NO };
+    NSDelayedPerformerCancel(rl->_dperf, &match);
 }
 
 #if __BLOCKS__
