@@ -18,6 +18,9 @@
 // NSFileReadUnknownError.
 NSInteger _NSFileErrorCodeForErrno(int err, BOOL reading);
 
+// Foundation SPI for file-operation errors with a path or URL and an optional user string variant.
+NSError *_NSErrorWithFilePathErrnoAndVariant(NSInteger err, id location, BOOL reading, NSString *variant);
+
 // The error for err on path. extraInfo (may be nil) is added to the userInfo.
 NSError *_NSFileErrorWithErrno(int err, NSString *path, BOOL reading, NSDictionary *extraInfo);
 
