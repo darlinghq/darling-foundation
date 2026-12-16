@@ -91,7 +91,7 @@ static NSInteger _NSFileErrorCodeForPathVariant(NSInteger err, BOOL reading)
 
 NSError *_NSErrorWithFilePathErrnoAndVariant(NSInteger err, id location, BOOL reading, NSString *variant)
 {
-    NSDictionary *extra = variant ? @{ @"NSUserStringVariant": @[ variant ] } : nil;
+    NSDictionary *extra = variant ? [NSDictionary dictionaryWithObject: [NSArray arrayWithObject: variant] forKey: @"NSUserStringVariant"] : nil;
     return _NSFileErrorWithLocationAndCode(err, location, _NSFileErrorCodeForPathVariant(err, reading), extra);
 }
 
