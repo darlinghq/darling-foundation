@@ -62,6 +62,8 @@ typedef NS_OPTIONS(NSUInteger, NSStringEnumerationOptions) {
     NSStringEnumerationByComposedCharacterSequences = 2,
     NSStringEnumerationByWords = 3,
     NSStringEnumerationBySentences = 4,
+    NSStringEnumerationByCaretPositions = 5,
+    NSStringEnumerationByDeletionClusters = 6,
     NSStringEnumerationReverse = 1UL << 8,
     NSStringEnumerationSubstringNotRequired = 1UL << 9,
     NSStringEnumerationLocalized = 1UL << 10

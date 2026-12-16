@@ -1994,47 +1994,177 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
 
 
 #if __BLOCKS__
+// One item of -enumerateSubstringsInRange:options:usingBlock:, collected before the block runs so that Reverse is
+// the same walk read backwards.
+typedef struct
+{
+    NSRange substringRange;
+    NSRange enclosingRange;
+} _NSStringEnumerationItem;
+
+static void _NSStringEnumerationAppend(NSMutableData *items, NSRange substringRange, NSRange enclosingRange)
+{
+    _NSStringEnumerationItem item = { substringRange, enclosingRange };
+    [items appendBytes:&item length:sizeof(item)];
+}
+
+// Lines and paragraphs: substringRange is the contents without the terminator, enclosingRange includes it.
+static void _NSStringEnumerationCollectBlocks(NSString *string, NSRange range, BOOL paragraphs, NSMutableData *items)
+{
+    NSUInteger end = NSMaxRange(range);
+    NSUInteger i = range.location;
+    while (i < end)
+    {
+        NSUInteger blockStart = 0;
+        NSUInteger blockEnd = 0;
+        NSUInteger contentsEnd = 0;
+        NSRange probe = NSMakeRange(i, 0);
+        if (paragraphs)
+        {
+            [string getParagraphStart:&blockStart end:&blockEnd contentsEnd:&contentsEnd forRange:probe];
+        }
+        else
+        {
+            [string getLineStart:&blockStart end:&blockEnd contentsEnd:&contentsEnd forRange:probe];
+        }
+        NSRange enclosing = NSIntersectionRange(NSMakeRange(blockStart, blockEnd - blockStart), range);
+        NSRange contents = NSIntersectionRange(NSMakeRange(blockStart, contentsEnd - blockStart), range);
+        if (contents.length == 0)
+        {
+            contents.location = enclosing.location;
+        }
+        _NSStringEnumerationAppend(items, contents, enclosing);
+        i = blockEnd > i ? blockEnd : i + 1;
+    }
+}
+
+// Composed character sequences (also used for caret positions and deletion clusters, which Darling does not
+// distinguish): both ranges are the sequence.
+static void _NSStringEnumerationCollectSequences(NSString *string, NSRange range, NSMutableData *items)
+{
+    NSUInteger end = NSMaxRange(range);
+    NSUInteger i = range.location;
+    while (i < end)
+    {
+        NSRange sequence = NSIntersectionRange([string rangeOfComposedCharacterSequenceAtIndex:i], range);
+        if (sequence.length > 0)
+        {
+            _NSStringEnumerationAppend(items, sequence, sequence);
+        }
+        i = NSMaxRange(sequence) > i ? NSMaxRange(sequence) : i + 1;
+    }
+}
+
+// Words and sentences: one CFStringTokenizer unit over a copy of the range, so every tokenizer implementation
+// reports offsets relative to the copy. The enclosing ranges tile the enumerated range (macOS probe P42): each runs
+// from its token to the start of the next token, or the end of the range for the last one, and the first one also
+// takes the filler before it, starting at the range start.
+static void _NSStringEnumerationCollectTokens(NSString *string, NSRange range, CFOptionFlags unit, BOOL localized, NSMutableData *items)
+{
+    if (range.length == 0)
+    {
+        return;
+    }
+    NSString *text = [string substringWithRange:range];
+    // The pinned CFStringTokenizer uses CFLocaleCopyCurrent itself when given a NULL locale, so Localized changes
+    // nothing today; it is passed explicitly so a tokenizer that treats NULL as locale-independent still honours it.
+    CFLocaleRef locale = localized ? CFLocaleCopyCurrent() : NULL;
+    CFStringTokenizerRef tokenizer = CFStringTokenizerCreate(kCFAllocatorDefault, (CFStringRef)text, CFRangeMake(0, [text length]), unit, locale);
+    if (locale != NULL)
+    {
+        CFRelease(locale);
+    }
+    if (tokenizer == NULL)
+    {
+        [NSException raise:NSInternalInconsistencyException format:@"-enumerateSubstringsInRange:options:usingBlock: could not create a string tokenizer"];
+        return;
+    }
+
+    NSUInteger textLength = [text length];
+    NSUInteger first = [items length] / sizeof(_NSStringEnumerationItem);
+    CFCharacterSetRef alphaNumeric = CFCharacterSetGetPredefined(kCFCharacterSetAlphaNumeric);
+    while (kCFStringTokenizerTokenNone != CFStringTokenizerAdvanceToNextToken(tokenizer))
+    {
+        CFRange token = CFStringTokenizerGetCurrentTokenRange(tokenizer);
+        if (token.location < 0 || token.length <= 0 || (NSUInteger)token.location >= textLength)
+        {
+            continue;
+        }
+        if ((NSUInteger)token.length > textLength - (NSUInteger)token.location)
+        {
+            token.length = textLength - token.location;
+        }
+        // The pinned tokenizer already skips non-word segments; this guards older tokenizer copies whose word unit
+        // also yields the spaces and punctuation between words, which Apple's enumeration does not.
+        if (unit == kCFStringTokenizerUnitWord && !CFStringFindCharacterFromSet((CFStringRef)text, alphaNumeric, token, 0, NULL))
+        {
+            continue;
+        }
+        NSRange tokenRange = NSMakeRange(range.location + token.location, token.length);
+        _NSStringEnumerationAppend(items, tokenRange, tokenRange);
+    }
+    CFRelease(tokenizer);
+
+    NSUInteger count = [items length] / sizeof(_NSStringEnumerationItem);
+    _NSStringEnumerationItem *all = [items mutableBytes];
+    for (NSUInteger n = first; n < count; n++)
+    {
+        NSUInteger enclosingStart = (n == first) ? range.location : all[n].substringRange.location;
+        NSUInteger enclosingEnd = (n + 1 < count) ? all[n + 1].substringRange.location : NSMaxRange(range);
+        all[n].enclosingRange = NSMakeRange(enclosingStart, enclosingEnd - enclosingStart);
+    }
+}
+
+// The low byte of NSStringEnumerationOptions is the unit (an enumeration, not flags); the bits above it are flags.
+// Documented by Apple, see NSString.h. NSStringEnumerationByCaretPositions (5) and ByDeletionClusters (6) enumerate
+// composed character sequences here.
 - (void)enumerateSubstringsInRange:(NSRange)range options:(NSStringEnumerationOptions)opts usingBlock:(void (^)(NSString *substring, NSRange substringRange, NSRange enclosingRange, BOOL *stop))block
 {
     if (block == nil)
     {
+        // macOS crashes on a nil block (probe P42); returning silently is more lenient.
+        return;
+    }
+    if (!NSRangeCheckException(range, [self length]))
+    {
         return;
     }
 
-    CFOptionFlags options = 0;
-    if ((opts & NSStringEnumerationByLines) != 0)
+    NSMutableData *items = [NSMutableData data];
+    switch (opts & 0xFF)
     {
-        options |= kCFStringTokenizerUnitLineBreak;
+        case NSStringEnumerationByLines:
+            _NSStringEnumerationCollectBlocks(self, range, NO, items);
+            break;
+        case NSStringEnumerationByParagraphs:
+            _NSStringEnumerationCollectBlocks(self, range, YES, items);
+            break;
+        case NSStringEnumerationByComposedCharacterSequences:
+        case NSStringEnumerationByCaretPositions:
+        case NSStringEnumerationByDeletionClusters:
+            _NSStringEnumerationCollectSequences(self, range, items);
+            break;
+        case NSStringEnumerationByWords:
+            _NSStringEnumerationCollectTokens(self, range, kCFStringTokenizerUnitWord, (opts & NSStringEnumerationLocalized) != 0, items);
+            break;
+        case NSStringEnumerationBySentences:
+            _NSStringEnumerationCollectTokens(self, range, kCFStringTokenizerUnitSentence, (opts & NSStringEnumerationLocalized) != 0, items);
+            break;
+        default:
+            [NSException raise:NSInvalidArgumentException format:@"-enumerateSubstringsInRange:options:usingBlock: unknown enumeration unit %lu", (unsigned long)(opts & 0xFF)];
+            return;
     }
-    if ((opts & NSStringEnumerationByParagraphs) != 0)
-    {
-        options |= kCFStringTokenizerUnitParagraph;
-    }
-    if ((opts & NSStringEnumerationByWords) != 0)
-    {
-        options |= kCFStringTokenizerUnitWord;
-    }
-    if ((opts & NSStringEnumerationBySentences) != 0)
-    {
-        options |= kCFStringTokenizerUnitSentence;
-    }
-#warning TODO https://code.google.com/p/apportable/issues/detail?id=272
 
-    CFLocaleRef locale = CFLocaleCopyCurrent();
-    CFStringTokenizerRef tokenizer = CFStringTokenizerCreate(kCFAllocatorDefault, (CFStringRef)self, CFRangeMake(range.location, range.length), options, locale);
-
-    CFStringTokenizerTokenType type = kCFStringTokenizerTokenNone;
+    NSUInteger count = [items length] / sizeof(_NSStringEnumerationItem);
+    BOOL reverse = (opts & NSStringEnumerationReverse) != 0;
+    BOOL needsSubstring = (opts & NSStringEnumerationSubstringNotRequired) == 0;
     BOOL stop = NO;
-    while (kCFStringTokenizerTokenNone != (type = CFStringTokenizerAdvanceToNextToken(tokenizer)) && !stop)
+    for (NSUInteger n = 0; n < count && !stop; n++)
     {
-        CFRange tokenRange = CFStringTokenizerGetCurrentTokenRange(tokenizer);
-        NSRange substringRange = NSMakeRange(tokenRange.location, tokenRange.length);
-        NSString *substring = [self substringWithRange:substringRange];
-        block(substring, substringRange, substringRange /* this is incorrect and should be fixed */, &stop);
+        _NSStringEnumerationItem item = ((const _NSStringEnumerationItem *)[items bytes])[reverse ? count - 1 - n : n];
+        NSString *substring = needsSubstring ? [self substringWithRange:item.substringRange] : nil;
+        block(substring, item.substringRange, item.enclosingRange, &stop);
     }
-
-    CFRelease(tokenizer);
-    CFRelease(locale);
 }
 #endif /* __BLOCKS__ */
 
