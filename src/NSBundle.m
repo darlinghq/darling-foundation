@@ -801,6 +801,32 @@ static void __NSBundleMainBundleDealloc()
     return NSClassFromString(className);
 }
 
+- (Class)_firstClassInLoadableBundle
+{
+    UInt32 packageType;
+    CFBundleGetPackageInfo(_cfBundle, &packageType, NULL);
+    if (packageType != 'BNDL' || ![self isLoaded])
+    {
+        return Nil;
+    }
+
+    NSString *executablePath = [self executablePath];
+    unsigned int classCount = 0;
+    const char **classNames = objc_copyClassNamesForImage([executablePath fileSystemRepresentation], &classCount);
+    if (classNames == NULL)
+    {
+        NSString *resolvedPath = [executablePath stringByResolvingSymlinksInPath];
+        if (![resolvedPath isEqualToString:executablePath])
+        {
+            classNames = objc_copyClassNamesForImage([resolvedPath fileSystemRepresentation], &classCount);
+        }
+    }
+
+    Class firstClass = classCount > 0 ? objc_lookUpClass(classNames[0]) : Nil;
+    free(classNames);
+    return firstClass;
+}
+
 - (Class)principalClass
 {
     if (![self isLoaded])
@@ -811,10 +837,16 @@ static void __NSBundleMainBundleDealloc()
     {
         NSString *principalClassName = [[self infoDictionary] objectForKey:@"NSPrincipalClass"];
         Class cls = NSClassFromString(principalClassName);
-        // ensure an initialize is triggered and the class is reasonable
-        if (cls != Nil && class_respondsToSelector(object_getClass(cls), @selector(self)))
+        if (cls == Nil)
         {
-            _principalClass = [cls self];
+            // A loadable bundle with no resolvable class name uses its first class.
+            cls = [self _firstClassInLoadableBundle];
+        }
+        if (cls != Nil)
+        {
+            // A designated Objective-C root class can lack +self. Initialize
+            // classes that implement it without discarding other valid classes.
+            _principalClass = class_respondsToSelector(object_getClass(cls), @selector(self)) ? [cls self] : cls;
         }
     }
     return _principalClass;
