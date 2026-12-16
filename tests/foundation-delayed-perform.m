@@ -27,12 +27,12 @@ static void spin(double seconds)
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
 
-@interface Target : NSObject
-@property (nonatomic) int hits;
-@property (nonatomic) int limit;
+@interface Target : NSObject { int _hits; int _limit; }
+- (int)hits; - (void)setHits:(int)h; - (int)limit; - (void)setLimit:(int)l;
 @end
 
 @implementation Target
+- (int)hits { return _hits; } - (void)setHits:(int)h { _hits = h; } - (int)limit { return _limit; } - (void)setLimit:(int)l { _limit = l; }
 - (void)dealloc
 {
     deallocs++;
