@@ -306,111 +306,110 @@ NSRect NSIntegralRect(NSRect aRect)
 
 void NSDivideRect(NSRect aRect, NSRect *slice, NSRect *remainder, CGFloat amount, NSRectEdge edge)
 {
-	static NSRect sRect;
-	static NSRect	rRect;
-	
+	NSRect sRect, rRect;
+
 	if (!slice)
 		slice = &sRect;
 	if (!remainder)
 		remainder = &rRect;
-	
-	if (NSIsEmptyRect(aRect))
-    {
-		*slice = NSMakeRect(0,0,0,0);
-		*remainder = NSMakeRect(0,0,0,0);
-		return;
-    }
-	
+
+	NSRect s, r;
 	switch (edge)
-    {
+	{
 		case NSMinXEdge:
 			if (amount > aRect.size.width)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(NSMaxX(aRect),
-										aRect.origin.y,
-										0,
-										aRect.size.height);
+				s = aRect;
+				r = NSMakeRect(NSMaxX(aRect),
+				               aRect.origin.y,
+				               0,
+				               aRect.size.height);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									aRect.origin.y,
-									amount,
-									aRect.size.height);
-				*remainder = NSMakeRect(NSMaxX(*slice),
-										aRect.origin.y,
-										NSMaxX(aRect) - NSMaxX(*slice),
-										aRect.size.height);
+				s = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               amount,
+				               aRect.size.height);
+				r = NSMakeRect(NSMaxX(s),
+				               aRect.origin.y,
+				               NSMaxX(aRect) - NSMaxX(s),
+				               aRect.size.height);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		case NSMinYEdge:
 			if (amount > aRect.size.height)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										NSMaxY(aRect),
-										aRect.size.width, 0);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               NSMaxY(aRect),
+				               aRect.size.width, 0);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									aRect.origin.y,
-									aRect.size.width,
-									amount);
-				*remainder = NSMakeRect(aRect.origin.x,
-										NSMaxY(*slice),
-										aRect.size.width,
-										NSMaxY(aRect) - NSMaxY(*slice));
+				s = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               amount);
+				r = NSMakeRect(aRect.origin.x,
+				               NSMaxY(s),
+				               aRect.size.width,
+				               NSMaxY(aRect) - NSMaxY(s));
 			}
+			*slice = s;
+			*remainder = r;
 			break;
-		case (NSMaxXEdge):
+		case NSMaxXEdge:
 			if (amount > aRect.size.width)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										0,
-										aRect.size.height);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               0,
+				               aRect.size.height);
 			}
 			else
 			{
-				*slice = NSMakeRect(NSMaxX(aRect) - amount,
-									aRect.origin.y,
-									amount,
-									aRect.size.height);
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										NSMinX(*slice) - aRect.origin.x,
-										aRect.size.height);
+				s = NSMakeRect(NSMaxX(aRect) - amount,
+				               aRect.origin.y,
+				               amount,
+				               aRect.size.height);
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               NSMinX(s) - aRect.origin.x,
+				               aRect.size.height);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		case NSMaxYEdge:
 			if (amount > aRect.size.height)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										aRect.size.width,
-										0);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               0);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									NSMaxY(aRect) - amount,
-									aRect.size.width,
-									amount);
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										aRect.size.width,
-										NSMinY(*slice) - aRect.origin.y);
+				s = NSMakeRect(aRect.origin.x,
+				               NSMaxY(aRect) - amount,
+				               aRect.size.width,
+				               amount);
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               NSMinY(s) - aRect.origin.y);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		default:
 			break;
-    }
-	
-	return;
+	}
 }
 
 /** Get a String Representation... **/
