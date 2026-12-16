@@ -656,43 +656,39 @@ static id _NSGetObjectValueInIvar(id obj, SEL cmd, Ivar ivar)
 
 static id _NSGetStructValueInIvar(id obj, SEL cmd, Ivar ivar)
 {
-    id val = nil;
+    if (obj == nil || ivar == NULL)
+    {
+        return nil;
+    }
     const char *type = ivar_getTypeEncoding(ivar);
-    NSUInteger size;
-    NSUInteger align;
-    if (NSGetSizeAndAlignment(type, &size, &align))
+    if (type != NULL && NSGetSizeAndAlignment(type, NULL, NULL))
     {
-        void *buffer = (void *)malloc(size);
-        if (buffer == NULL)
-        {
-            // fault?
-        }
-        
-        object_getInstanceVariable(obj, ivar_getName(ivar), (void **)buffer);
-        
-        val = [NSValue value:buffer withObjCType:type];
-        free(buffer);
+        return [NSValue value:(const char *)obj + ivar_getOffset(ivar) withObjCType:type];
     }
-    else
-    {
-        // fault?
-    }
-    return val;
+    return nil;
 }
 
 #define DEFINE_GET_NUMBER_IN_IVAR(INFIX, TYPE) \
 static id _NSGet ## INFIX ##ValueInIvar(id obj, SEL cmd, Ivar ivar) \
 { \
+    if (obj == nil || ivar == NULL) \
+    { \
+        return nil; \
+    } \
     TYPE val; \
-    object_getInstanceVariable(obj, ivar_getName(ivar), (void **)&val); \
+    memcpy(&val, (const char *)obj + ivar_getOffset(ivar), sizeof(TYPE)); \
     return [NSNumber numberWith##INFIX:val]; \
 }
 
 #define DEFINE_GET_VALUE_IN_IVAR(INFIX, TYPE) \
 static id _NSGet ## INFIX ##ValueInIvar(id obj, SEL cmd, Ivar ivar) \
 { \
+    if (obj == nil || ivar == NULL) \
+    { \
+        return nil; \
+    } \
     TYPE val; \
-    object_getInstanceVariable(obj, ivar_getName(ivar), (void**)&val); \
+    memcpy(&val, (const char *)obj + ivar_getOffset(ivar), sizeof(TYPE)); \
     return [NSValue valueWith##INFIX:val]; \
 }
 
