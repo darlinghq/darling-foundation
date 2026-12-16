@@ -15,6 +15,8 @@
 #include <objc/runtime.h>
 #import "NSTypedStream.h"
 
+const NSExceptionName NSInconsistentArchiveException = @"NSArchiverArchiveInconsistency";
+
 static const int TypedStreamVersion = 4;
 static const int ArchiverSystemVersion = 1000;
 
