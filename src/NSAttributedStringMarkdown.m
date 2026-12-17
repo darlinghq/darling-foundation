@@ -1,9 +1,13 @@
 #import <Foundation/NSAttributedString.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSError.h>
+#import <Foundation/NSException.h>
 #import <Foundation/FoundationErrors.h>
 #import <Foundation/NSURL.h>
 #import <objc/runtime.h>
+
+const NSAttributedStringKey NSMarkdownSourcePositionAttributeName = @"NSMarkdownSourcePosition";
 
 @implementation NSAttributedStringMarkdownParsingOptions
 
@@ -49,6 +53,89 @@
   appliesSourcePositionAttributes:(NSInteger)appliesSourcePositionAttributes
                           baseURL:(NSURL *)baseURL
                             error:(NSError **)error;
++ (NSRange)sourceRangeStartingAtLine:(NSInteger)startLine
+                              column:(NSInteger)startColumn
+                        endingAtLine:(NSInteger)endLine
+                              column:(NSInteger)endColumn
+                            inString:(NSString *)string;
+@end
+
+@implementation NSAttributedStringMarkdownSourcePosition
+
+@synthesize startLine = _startLine;
+@synthesize startColumn = _startColumn;
+@synthesize endLine = _endLine;
+@synthesize endColumn = _endColumn;
+
+- (instancetype)initWithStartLine:(NSInteger)startLine
+                      startColumn:(NSInteger)startColumn
+                          endLine:(NSInteger)endLine
+                        endColumn:(NSInteger)endColumn {
+    if ((self = [super init])) {
+        _startLine = startLine;
+        _startColumn = startColumn;
+        _endLine = endLine;
+        _endColumn = endColumn;
+    }
+    return self;
+}
+
+- (NSRange)rangeInString:(NSString *)string {
+    Class<DarlingFoundationMarkdownParser> parser = (Class)objc_lookUpClass("_DarlingFoundationMarkdownParser");
+    if (!parser || !class_getClassMethod(parser, @selector(sourceRangeStartingAtLine:column:endingAtLine:column:inString:))) {
+        return NSMakeRange(NSNotFound, NSNotFound);
+    }
+    return [parser sourceRangeStartingAtLine:_startLine column:_startColumn
+                                endingAtLine:_endLine column:_endColumn inString:string];
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    return [self retain];
+}
+
+- (BOOL)isEqual:(id)object {
+    if (![object isKindOfClass:[NSAttributedStringMarkdownSourcePosition class]]) {
+        return NO;
+    }
+    NSAttributedStringMarkdownSourcePosition *other = object;
+    return self.startLine == other.startLine && self.startColumn == other.startColumn &&
+        self.endLine == other.endLine && self.endColumn == other.endColumn;
+}
+
+- (NSUInteger)hash {
+    NSUInteger hash = (NSUInteger)self.startLine;
+    hash = 31 * hash + (NSUInteger)self.startColumn;
+    hash = 31 * hash + (NSUInteger)self.endLine;
+    return 31 * hash + (NSUInteger)self.endColumn;
+}
+
++ (BOOL)supportsSecureCoding {
+    return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    if (![coder allowsKeyedCoding]) {
+        [NSException raise:NSInvalidArgumentException format:@"Markdown source positions require keyed coding"];
+        return;
+    }
+    [coder encodeInteger:_startLine forKey:@"startLine"];
+    [coder encodeInteger:_startColumn forKey:@"startColumn"];
+    [coder encodeInteger:_endLine forKey:@"endLine"];
+    [coder encodeInteger:_endColumn forKey:@"endColumn"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if (![coder allowsKeyedCoding]) {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Markdown source positions require keyed coding"];
+        return nil;
+    }
+    return [self initWithStartLine:[coder decodeIntegerForKey:@"startLine"]
+                      startColumn:[coder decodeIntegerForKey:@"startColumn"]
+                          endLine:[coder decodeIntegerForKey:@"endLine"]
+                        endColumn:[coder decodeIntegerForKey:@"endColumn"]];
+}
+
 @end
 
 @implementation NSAttributedString (NSAttributedStringMarkdown)

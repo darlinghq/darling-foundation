@@ -98,6 +98,30 @@ typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownParsingFailurePolicy) {
 
 @end
 
+// The bounds identify text in the original Markdown, using 1-based lines
+// and 1-based UTF-8 byte columns.
+@interface NSAttributedStringMarkdownSourcePosition : NSObject <NSCopying, NSSecureCoding> {
+@private
+    NSInteger _startLine;
+    NSInteger _startColumn;
+    NSInteger _endLine;
+    NSInteger _endColumn;
+}
+
+- (instancetype)initWithStartLine:(NSInteger)startLine
+                      startColumn:(NSInteger)startColumn
+                          endLine:(NSInteger)endLine
+                        endColumn:(NSInteger)endColumn;
+@property (readonly) NSInteger startLine;
+@property (readonly) NSInteger startColumn;
+@property (readonly) NSInteger endLine;
+@property (readonly) NSInteger endColumn;
+- (NSRange)rangeInString:(NSString *)string NS_SWIFT_NAME(range(in:));
+
+@end
+
+FOUNDATION_EXPORT const NSAttributedStringKey NSMarkdownSourcePositionAttributeName NS_SWIFT_NAME(markdownSourcePosition);
+
 @interface NSAttributedString (NSAttributedStringMarkdown)
 
 - (nullable instancetype)initWithMarkdownString:(NSString *)markdown
