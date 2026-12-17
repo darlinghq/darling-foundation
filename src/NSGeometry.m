@@ -8,6 +8,7 @@
  *	LGPL'd. See LICENCE.txt for copyright information.
  */
 
+#import <Foundation/NSException.h>
 #import <Foundation/NSGeometry.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
@@ -302,6 +303,67 @@ NSRect NSIntegralRect(NSRect aRect)
 	rect.size.width = ceil(NSMaxX(aRect)) - rect.origin.x;
 	rect.size.height = ceil(NSMaxY(aRect)) - rect.origin.y;
 	return rect;
+}
+
+enum {
+    RectAlignmentInward = 1,
+    RectAlignmentOutward = 2,
+    RectAlignmentNearest = 4,
+};
+
+static unsigned rectAlignmentForField(NSAlignmentOptions options, unsigned field)
+{
+    // Each rounding direction has a separate group of six field bits.
+    options >>= field;
+    return ((options & NSAlignMinXInward) ? RectAlignmentInward : 0)
+         | ((options & NSAlignMinXOutward) ? RectAlignmentOutward : 0)
+         | ((options & NSAlignMinXNearest) ? RectAlignmentNearest : 0);
+}
+
+static CGFloat roundRectField(CGFloat value, unsigned alignment,
+                              BOOL inwardRoundsUp, BOOL nearestRoundsDown)
+{
+    if (alignment == RectAlignmentNearest)
+        return nearestRoundsDown ? ceil(value - 0.5) : floor(value + 0.5);
+
+    BOOL roundUp = (alignment == RectAlignmentInward) == inwardRoundsUp;
+    return roundUp ? ceil(value) : floor(value);
+}
+
+static void alignRectAxis(CGFloat origin, CGFloat extent, NSAlignmentOptions options,
+                          unsigned axis, BOOL flipped, CGFloat *alignedOrigin,
+                          CGFloat *alignedExtent)
+{
+    unsigned minimum = rectAlignmentForField(options, axis);
+    unsigned maximum = rectAlignmentForField(options, axis + 2);
+    unsigned size = rectAlignmentForField(options, axis + 4);
+
+    // Every selected field must have a single direction. Two of the
+    // minimum edge, maximum edge, and size determine each output axis.
+    if ((minimum & (minimum - 1)) || (maximum & (maximum - 1))
+        || (size & (size - 1)) || (!!minimum + !!maximum + !!size != 2)) {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"NSIntegralRectWithOptions needs two unambiguous fields per axis"];
+    }
+
+    CGFloat resultOrigin = minimum ? roundRectField(origin, minimum, YES, flipped) : 0;
+    CGFloat resultMaximum = maximum ? roundRectField(origin + extent, maximum, NO, flipped) : 0;
+    CGFloat resultExtent = size ? roundRectField(extent, size, NO, NO)
+                                : resultMaximum - resultOrigin;
+    // Keep the rounded size signed when it determines the minimum edge.
+    // The returned extent itself cannot be negative.
+    *alignedOrigin = minimum ? resultOrigin : resultMaximum - resultExtent;
+    *alignedExtent = resultExtent <= 0 ? 0 : resultExtent;
+}
+
+NSRect NSIntegralRectWithOptions(NSRect aRect, NSAlignmentOptions options)
+{
+    NSRect rect;
+    alignRectAxis(aRect.origin.x, aRect.size.width, options, 0, NO,
+                  &rect.origin.x, &rect.size.width);
+    alignRectAxis(aRect.origin.y, aRect.size.height, options, 1,
+                  (options & NSAlignRectFlipped) != 0, &rect.origin.y, &rect.size.height);
+    return rect;
 }
 
 void NSDivideRect(NSRect aRect, NSRect *slice, NSRect *remainder, CGFloat amount, NSRectEdge edge)
