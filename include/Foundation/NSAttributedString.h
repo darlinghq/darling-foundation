@@ -65,6 +65,58 @@ FOUNDATION_EXPORT const NSAttributedStringKey NSReplacementIndexAttributeName NS
 
 @end
 
+NS_ASSUME_NONNULL_BEGIN
+
+@class NSData, NSError, NSURL;
+
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownInterpretedSyntax) {
+    NSAttributedStringMarkdownInterpretedSyntaxFull = 0,
+    NSAttributedStringMarkdownInterpretedSyntaxInlineOnly = 1,
+    NSAttributedStringMarkdownInterpretedSyntaxInlineOnlyPreservingWhitespace = 2,
+};
+
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownParsingFailurePolicy) {
+    NSAttributedStringMarkdownParsingFailureThrowError = 0,
+    NSAttributedStringMarkdownParsingFailureReturnPartiallyParsedIfPossible = 1,
+};
+
+@interface NSAttributedStringMarkdownParsingOptions : NSObject <NSCopying> {
+@private
+    BOOL _allowsExtendedAttributes;
+    NSAttributedStringMarkdownInterpretedSyntax _interpretedSyntax;
+    NSAttributedStringMarkdownParsingFailurePolicy _failurePolicy;
+    NSString *_languageCode;
+    BOOL _appliesSourcePositionAttributes;
+}
+
+- (instancetype)init;
+@property BOOL allowsExtendedAttributes;
+@property NSAttributedStringMarkdownInterpretedSyntax interpretedSyntax;
+@property NSAttributedStringMarkdownParsingFailurePolicy failurePolicy;
+@property (nullable, copy) NSString *languageCode;
+@property BOOL appliesSourcePositionAttributes;
+
+@end
+
+@interface NSAttributedString (NSAttributedStringMarkdown)
+
+- (nullable instancetype)initWithMarkdownString:(NSString *)markdown
+                                         options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                         baseURL:(nullable NSURL *)baseURL
+                                           error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+- (nullable instancetype)initWithMarkdown:(NSData *)markdown
+                                   options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                   baseURL:(nullable NSURL *)baseURL
+                                     error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+- (nullable instancetype)initWithContentsOfMarkdownFileAtURL:(NSURL *)url
+                                                       options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                                       baseURL:(nullable NSURL *)baseURL
+                                                         error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+
+@end
+
+NS_ASSUME_NONNULL_END
+
 @interface NSMutableAttributedString : NSAttributedString
 
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)str;
