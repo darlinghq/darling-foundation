@@ -16,7 +16,7 @@
 - (instancetype)init {
     if ((self = [super init])) {
         _interpretedSyntax = NSAttributedStringMarkdownInterpretedSyntaxFull;
-        _failurePolicy = NSAttributedStringMarkdownParsingFailureThrowError;
+        _failurePolicy = NSAttributedStringMarkdownParsingFailureReturnError;
     }
     return self;
 }

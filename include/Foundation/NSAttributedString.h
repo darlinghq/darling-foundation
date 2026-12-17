@@ -76,7 +76,7 @@ typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownInterpretedSyntax) {
 };
 
 typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownParsingFailurePolicy) {
-    NSAttributedStringMarkdownParsingFailureThrowError = 0,
+    NSAttributedStringMarkdownParsingFailureReturnError = 0,
     NSAttributedStringMarkdownParsingFailureReturnPartiallyParsedIfPossible = 1,
 };
 
