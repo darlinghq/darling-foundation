@@ -65,6 +65,82 @@ FOUNDATION_EXPORT const NSAttributedStringKey NSReplacementIndexAttributeName NS
 
 @end
 
+NS_ASSUME_NONNULL_BEGIN
+
+@class NSData, NSError, NSURL;
+
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownInterpretedSyntax) {
+    NSAttributedStringMarkdownInterpretedSyntaxFull = 0,
+    NSAttributedStringMarkdownInterpretedSyntaxInlineOnly = 1,
+    NSAttributedStringMarkdownInterpretedSyntaxInlineOnlyPreservingWhitespace = 2,
+};
+
+typedef NS_ENUM(NSInteger, NSAttributedStringMarkdownParsingFailurePolicy) {
+    NSAttributedStringMarkdownParsingFailureReturnError = 0,
+    NSAttributedStringMarkdownParsingFailureReturnPartiallyParsedIfPossible = 1,
+};
+
+@interface NSAttributedStringMarkdownParsingOptions : NSObject <NSCopying> {
+@private
+    BOOL _allowsExtendedAttributes;
+    NSAttributedStringMarkdownInterpretedSyntax _interpretedSyntax;
+    NSAttributedStringMarkdownParsingFailurePolicy _failurePolicy;
+    NSString *_languageCode;
+    BOOL _appliesSourcePositionAttributes;
+}
+
+- (instancetype)init;
+@property BOOL allowsExtendedAttributes;
+@property NSAttributedStringMarkdownInterpretedSyntax interpretedSyntax;
+@property NSAttributedStringMarkdownParsingFailurePolicy failurePolicy;
+@property (nullable, copy) NSString *languageCode;
+@property BOOL appliesSourcePositionAttributes;
+
+@end
+
+// The bounds identify text in the original Markdown, using 1-based lines
+// and 1-based UTF-8 byte columns.
+@interface NSAttributedStringMarkdownSourcePosition : NSObject <NSCopying, NSSecureCoding> {
+@private
+    NSInteger _startLine;
+    NSInteger _startColumn;
+    NSInteger _endLine;
+    NSInteger _endColumn;
+}
+
+- (instancetype)initWithStartLine:(NSInteger)startLine
+                      startColumn:(NSInteger)startColumn
+                          endLine:(NSInteger)endLine
+                        endColumn:(NSInteger)endColumn;
+@property (readonly) NSInteger startLine;
+@property (readonly) NSInteger startColumn;
+@property (readonly) NSInteger endLine;
+@property (readonly) NSInteger endColumn;
+- (NSRange)rangeInString:(NSString *)string NS_SWIFT_NAME(range(in:));
+
+@end
+
+FOUNDATION_EXPORT const NSAttributedStringKey NSMarkdownSourcePositionAttributeName NS_SWIFT_NAME(markdownSourcePosition);
+
+@interface NSAttributedString (NSAttributedStringMarkdown)
+
+- (nullable instancetype)initWithMarkdownString:(NSString *)markdown
+                                         options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                         baseURL:(nullable NSURL *)baseURL
+                                           error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+- (nullable instancetype)initWithMarkdown:(NSData *)markdown
+                                   options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                   baseURL:(nullable NSURL *)baseURL
+                                     error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+- (nullable instancetype)initWithContentsOfMarkdownFileAtURL:(NSURL *)url
+                                                       options:(nullable NSAttributedStringMarkdownParsingOptions *)options
+                                                       baseURL:(nullable NSURL *)baseURL
+                                                         error:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
+
+@end
+
+NS_ASSUME_NONNULL_END
+
 @interface NSMutableAttributedString : NSAttributedString
 
 - (void)replaceCharactersInRange:(NSRange)range withString:(NSString *)str;
