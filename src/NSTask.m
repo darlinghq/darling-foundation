@@ -363,6 +363,7 @@ static int NSTaskStatusFromWaitStatus(int status)
 	if (self = [super init]) {
 		_pid = -1;
 		_code = -1;
+		_qos = NSQualityOfServiceDefault;
 		_launchInfo = [NSMutableDictionary new];
 		_waitingLoops = [NSMutableArray new];
 	}
