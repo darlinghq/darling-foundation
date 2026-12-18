@@ -143,16 +143,13 @@ static void initQueues() {
 
 - (void)dealloc
 {
-    
 #if __BLOCKS__
-dispatch_source_cancel(_synchronizeTimer);
-
-#if __BLOCKS__
+    // An instance that is released before it was initialised has no timer.
+    if (_synchronizeTimer) {
+        dispatch_source_cancel(_synchronizeTimer);
+        dispatch_release(_synchronizeTimer);
+    }
 #endif /* __BLOCKS__ */
-
-    dispatch_release(_synchronizeTimer);
-#endif /* __BLOCKS__ */
-
 
     [_suiteName release];
     [_volatileDomains release];
