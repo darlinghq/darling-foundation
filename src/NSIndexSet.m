@@ -2304,7 +2304,9 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
                 second->range.location = end + 1;
                 second->range.length = rangeEnd - end;
                 
-                DL_INSERT(MULTIPLE_RANGE_DATA(self), ptr, second);
+                // DL_INSERT puts the new node in front of the given one; the higher piece follows ptr.
+                RangeList *following = ptr->next;
+                DL_INSERT(MULTIPLE_RANGE_DATA(self), following, second);
                 break;
             }
         }
