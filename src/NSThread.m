@@ -85,7 +85,7 @@ CF_PRIVATE
 
 @implementation NSThread
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 static void NSThreadEnd(void *context)
@@ -210,6 +210,7 @@ static void NSThreadEnd(void *context)
         _performers = [[NSMutableArray alloc] init];
         _threadDictionary = [[NSMutableDictionary alloc] init];
         _state = NSThreadCreated;
+        _qualityOfService = NSQualityOfServiceDefault;
         pthread_attr_init(&_attr);
         // this is what iOS/Mac OS X seem to do, is this right for other operating systems?
         pthread_attr_setscope(&_attr, PTHREAD_SCOPE_SYSTEM);

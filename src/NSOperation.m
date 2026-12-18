@@ -174,7 +174,7 @@ static void NSOperationRemoveFinishedOperation(void *info)
 
 @synthesize dependencies=_dependencies;
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 - (id)initWithOperation:(NSOperation *)operation
@@ -203,6 +203,7 @@ _completionBlock = NULL;
 
         _threadPriority = 0.5;
         _queuePriority = NSOperationQueuePriorityNormal;
+        _qualityOfService = NSQualityOfServiceDefault;
         _waiting_deps = 0;
         _effectivePriorityValue = 0;
         _queue = nil;
@@ -848,7 +849,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 @implementation NSOperationQueue
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
@@ -879,6 +880,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
             //main queue is special. it runs it's ops on the main thread
             [threadDictionary setObject:queue forKey:NSOperationQueueKey];
             queue->_isMainQueue = YES;
+            queue->_qualityOfService = NSQualityOfServiceUserInteractive;
             [queue setMaxConcurrentOperationCount:1];
             [queue setName:@"Main Operation Queue"];
         }
@@ -914,6 +916,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         _operations = [[NSMutableArray alloc] initWithCapacity:5];
         _maxConcurrentOperationCount = NSOperationQueueDefaultMaxConcurrentOperationCount;
         _isMainQueue = NO;
+        _qualityOfService = NSQualityOfServiceDefault;
     }
     return self;
 }
