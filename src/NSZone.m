@@ -147,3 +147,15 @@ NSUInteger NSRealMemoryAvailable(void)
         return 0;
     }
 }
+
+// Stub: private functions that programs import by name. Their parameters are not established; they return NULL.
+// Test: tests/foundation-private-symbols.c
+void *NSMallocZone(void)
+{
+    return NULL;
+}
+
+void *NSRequestConcreteImplementation(void)
+{
+    return NULL;
+}
