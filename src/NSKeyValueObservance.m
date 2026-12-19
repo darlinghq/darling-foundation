@@ -7,8 +7,22 @@
 
 #import "NSKeyValueObservance.h"
 #import "NSKeyValueAccessor.h"
+#import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
 #import "NSKeyValueProperty.h"
+#import <libkern/OSAtomic.h>
+#import <objc/objc-internal.h>
+#include <stdlib.h>
+
+// Individual heap nodes keep &node->target at a fixed address for objc_storeWeakOrNil.
+struct NSKeyValueNestedObservedNode {
+    NSKeyValueProperty *property;
+    id target;
+    BOOL isUnsafe;
+    struct NSKeyValueNestedObservedNode *next;
+};
+
+static OSSpinLock _NSKeyValueNestedObservedLock = OS_SPINLOCK_INIT;
 
 @implementation NSKeyValueObservance
 @synthesize observer = _observer;
@@ -109,8 +123,112 @@
     }
 }
 
+- (void)_addNestedObservable:(NSObject *)observable forProperty:(NSKeyValueProperty *)property
+{
+    if (observable == nil)
+    {
+        return;
+    }
+
+    struct NSKeyValueNestedObservedNode *node = calloc(1, sizeof(*node));
+    if (node == NULL)
+    {
+        return;
+    }
+
+    node->property = property;
+    node->isUnsafe = objc_storeWeakOrNil(&node->target, observable) == nil;
+    if (node->isUnsafe)
+    {
+        if (_objc_rootIsDeallocating(observable))
+        {
+            free(node);
+            return;
+        }
+        node->target = observable;
+    }
+
+    OSSpinLockLock(&_NSKeyValueNestedObservedLock);
+    node->next = _nestedObserved;
+    _nestedObserved = node;
+    OSSpinLockUnlock(&_NSKeyValueNestedObservedLock);
+}
+
+- (NSArray *)_takeNestedObservablesForProperty:(NSKeyValueProperty *)property
+{
+    struct NSKeyValueNestedObservedNode *taken = NULL;
+    struct NSKeyValueNestedObservedNode **takenTail = &taken;
+
+    OSSpinLockLock(&_NSKeyValueNestedObservedLock);
+    struct NSKeyValueNestedObservedNode **link = &_nestedObserved;
+    while (*link != NULL)
+    {
+        struct NSKeyValueNestedObservedNode *node = *link;
+        if (node->property == property)
+        {
+            *link = node->next;
+            node->next = NULL;
+            *takenTail = node;
+            takenTail = &node->next;
+        }
+        else
+        {
+            link = &node->next;
+        }
+    }
+    OSSpinLockUnlock(&_NSKeyValueNestedObservedLock);
+
+    if (taken == NULL)
+    {
+        return nil;
+    }
+
+    NSMutableArray *result = [NSMutableArray array];
+    struct NSKeyValueNestedObservedNode *node = taken;
+    while (node != NULL)
+    {
+        struct NSKeyValueNestedObservedNode *next = node->next;
+        if (node->isUnsafe)
+        {
+            if (node->target != nil)
+            {
+                [result addObject:node->target];
+            }
+        }
+        else
+        {
+            id target = objc_loadWeakRetained(&node->target);
+            objc_storeWeak(&node->target, nil);
+            if (target != nil)
+            {
+                [result addObject:target];
+                [target release];
+            }
+        }
+        free(node);
+        node = next;
+    }
+    return result;
+}
+
 - (void)dealloc
 {
+    OSSpinLockLock(&_NSKeyValueNestedObservedLock);
+    struct NSKeyValueNestedObservedNode *node = _nestedObserved;
+    _nestedObserved = NULL;
+    OSSpinLockUnlock(&_NSKeyValueNestedObservedLock);
+
+    while (node != NULL)
+    {
+        struct NSKeyValueNestedObservedNode *next = node->next;
+        if (!node->isUnsafe)
+        {
+            objc_storeWeak(&node->target, nil);
+        }
+        free(node);
+        node = next;
+    }
+
     [_setter release];
     [_keyPath release];
     [_property release];
