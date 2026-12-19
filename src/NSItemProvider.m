@@ -122,8 +122,11 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 - (instancetype)initWithItem:(id<NSSecureCoding>)item typeIdentifier:(NSString *)typeIdentifier
 {
-    self = [self init];
-    if (self && typeIdentifier)
+    self = [super init];
+    if (!self)
+        return nil;
+    _registrations = [[NSMutableArray alloc] init];
+    if (typeIdentifier)
     {
         [self registerItemForTypeIdentifier:typeIdentifier loadHandler:^(NSItemProviderCompletionHandler completionHandler, Class expectedClass, NSDictionary *options) {
             completionHandler(item, nil);
@@ -249,7 +252,7 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
     }
 }
 
-- (void)registerObjectOfClass:(Class<NSItemProviderWriting>)aClass visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress *(^)(void (^)(id<NSItemProviderWriting>, NSError *)))loadHandler
+- (void)registerObjectOfClass:(Class<NSItemProviderWriting>)aClass visibility:(NSItemProviderRepresentationVisibility)visibility loadHandler:(NSProgress * _Nullable (^)(void (^completionHandler)(__kindof id<NSItemProviderWriting> _Nullable object, NSError * _Nullable error)))loadHandler
 {
     for (NSString *type in [(Class)aClass writableTypeIdentifiersForItemProvider])
     {
@@ -423,7 +426,7 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
     return NO;
 }
 
-- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(id<NSItemProviderReading>, NSError *))completionHandler
+- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(__kindof id<NSItemProviderReading> _Nullable object, NSError * _Nullable error))completionHandler
 {
     // GUESS: the documentation does not say how a load that matches no readable type fails; the unexpected-value-class
     // error code is chosen here, not observed. The provider's own registration order decides which type is used
