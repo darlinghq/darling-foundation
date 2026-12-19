@@ -183,6 +183,8 @@ static void handle_xpc_notification(xpc_object_t message) {
 	xpc_array_apply(notifications, ^bool (size_t index, xpc_object_t notification) {
 		DaemonPresenterNotificationItemType itemType = xpc_dictionary_get_uint64(notification, DaemonPresenterNotificationItemTypeKey);
 		NSString* path = [NSString stringWithUTF8String: xpc_dictionary_get_string(notification, DaemonPresenterNotificationItemPathKey)];
+		const char* requestPurposeUTF8 = xpc_dictionary_get_string(notification, DaemonPresenterNotificationPurposeIdentifierKey);
+		NSString* requestPurpose = requestPurposeUTF8 ? [NSString stringWithUTF8String: requestPurposeUTF8] : nil;
 		xpc_object_t response = xpc_dictionary_create(NULL, NULL, 0);
 		NSMutableSet<id<NSFilePresenter>>* mutablePresentersForPath = nil;
 		NSSet<id<NSFilePresenter>>* presentersForPath = nil;
@@ -223,6 +225,15 @@ static void handle_xpc_notification(xpc_object_t message) {
 
 		for (id<NSFilePresenter> presenter in presentersForPath) {
 			NSOperation* operation = nil;
+
+			// a coordinator never messages the presenter it was created with (nor others sharing its purpose): that
+			// presenter's queue may be the one blocked in the coordination, so the notification could never run
+			NSString* presenterPurpose = objc_getAssociatedObject(presenter, &kFilePresenterAssociatedPurposeIdentifierKey);
+			if (requestPurpose != nil && [requestPurpose isEqualToString: presenterPurpose]) {
+				FCDebug(@"presenter %p belongs to the requesting coordinator; not notifying it", (void*)presenter);
+				singlePresenterFinished();
+				continue;
+			}
 
 			switch (itemType) {
 				case DaemonPresenterNotificationItemTypeRelinquishToReader: /* fallthrough */
