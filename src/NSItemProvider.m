@@ -66,6 +66,37 @@ static BOOL DarlingTypeConforms(NSString *type, NSString *to)
     return [type isEqualToString:to];
 }
 
+// The documented contract is that completion handlers run asynchronously on a background queue, whichever path
+// produced the result (including "no such representation" and handlers that complete inline). Each wrapper copies the
+// caller's handler and the result values (MRC: the dispatched block retains them) and hops to a global queue.
+// Evidence tier: Apple documentation. Test: tests/nsitemprovider.m
+static void DarlingAsync(void (^work)(void))
+{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), work);
+}
+
+typedef void (^DarlingDataDone)(NSData *, NSError *);
+typedef void (^DarlingInPlaceDone)(NSURL *, BOOL, NSError *);
+
+static DarlingDataDone DarlingAsyncData(DarlingDataDone handler)
+{
+    DarlingDataDone h = [[handler copy] autorelease];
+    return [[^(NSData *data, NSError *error) { DarlingAsync(^{ h(data, error); }); } copy] autorelease];
+}
+
+static DarlingInPlaceDone DarlingAsyncInPlace(DarlingInPlaceDone handler)
+{
+    DarlingInPlaceDone h = [[handler copy] autorelease];
+    return [[^(NSURL *url, BOOL inPlace, NSError *error) { DarlingAsync(^{ h(url, inPlace, error); }); } copy] autorelease];
+}
+
+// A nil handler stays nil-safe: the wrapper does nothing.
+static NSItemProviderCompletionHandler DarlingAsyncItem(NSItemProviderCompletionHandler handler)
+{
+    NSItemProviderCompletionHandler h = [[handler copy] autorelease];
+    return [[^(id<NSSecureCoding> item, NSError *error) { if (h) DarlingAsync(^{ h(item, error); }); } copy] autorelease];
+}
+
 static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *description)
 {
     return [NSError errorWithDomain:NSItemProviderErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: description}];
@@ -280,6 +311,173 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
                 return e;
     }
     return nil;
+}
+
+#pragma mark Loading
+
+static NSProgress *DarlingFinishedProgress(NSProgress *given)
+{
+    if (given)
+        return given;
+    NSProgress *p = [NSProgress progressWithTotalUnitCount:1];
+    [p setCompletedUnitCount:1];
+    return p;
+}
+
+// Data: from a data registration, a file registration (the file's contents), or an item registration that yields data
+// or a file URL.
+- (NSProgress *)loadDataRepresentationForTypeIdentifier:(NSString *)typeIdentifier completionHandler:(void (^)(NSData *, NSError *))completionHandler
+{
+    completionHandler = DarlingAsyncData(completionHandler);
+    _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:-1];
+    if (!e)
+    {
+        completionHandler(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"No representation is registered for the type."));
+        return DarlingFinishedProgress(nil);
+    }
+    switch (e->kind)
+    {
+        case DarlingProviderData:
+            return DarlingFinishedProgress(e->dataHandler(completionHandler));
+        case DarlingProviderFile:
+            return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
+                NSData *data = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
+                completionHandler(data, data ? nil : error);
+            }));
+        default:
+            e->itemHandler(^(id item, NSError *error) {
+                NSData *data = [item isKindOfClass:[NSData class]] ? item : ([item isKindOfClass:[NSURL class]] ? [NSData dataWithContentsOfURL:item] : nil);
+                completionHandler(data, data ? nil : (error ?: DarlingProviderError(NSItemProviderUnavailableCoercionError, @"The item cannot be coerced to data.")));
+            }, Nil, nil);
+            return DarlingFinishedProgress(nil);
+    }
+}
+
+// The URL handed to the handler is a file that exists for the duration of the call: the registered file itself when it
+// can be opened in place, otherwise a temporary copy that is removed afterwards.
+- (NSProgress *)_loadFileForType:(NSString *)typeIdentifier inPlace:(BOOL)wantInPlace handler:(void (^)(NSURL *, BOOL, NSError *))handler
+{
+    _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:DarlingProviderFile];
+    if (e && wantInPlace && (e->fileOptions & NSItemProviderFileOptionOpenInPlace))
+    {
+        DarlingInPlaceDone asyncHandler = DarlingAsyncInPlace(handler);
+        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), error); }));
+    }
+    return [self loadDataRepresentationForTypeIdentifier:typeIdentifier completionHandler:^(NSData *data, NSError *error) {
+        if (!data)
+        {
+            handler(nil, NO, error);
+            return;
+        }
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+        [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSURL *url = [NSURL fileURLWithPath:[path stringByAppendingPathComponent:[self suggestedName] ?: @"item"]];
+        NSError *writeError = nil;
+        if ([data writeToURL:url options:0 error:&writeError])
+            handler(url, NO, nil);
+        else
+            handler(nil, NO, writeError);
+        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    }];
+}
+
+- (NSProgress *)loadFileRepresentationForTypeIdentifier:(NSString *)typeIdentifier completionHandler:(void (^)(NSURL *, NSError *))completionHandler
+{
+    return [self _loadFileForType:typeIdentifier inPlace:NO handler:^(NSURL *url, BOOL inPlace, NSError *error) { completionHandler(url, error); }];
+}
+
+- (NSProgress *)loadInPlaceFileRepresentationForTypeIdentifier:(NSString *)typeIdentifier completionHandler:(void (^)(NSURL *, BOOL, NSError *))completionHandler
+{
+    return [self _loadFileForType:typeIdentifier inPlace:YES handler:completionHandler];
+}
+
+- (void)loadItemForTypeIdentifier:(NSString *)typeIdentifier options:(NSDictionary *)options completionHandler:(NSItemProviderCompletionHandler)completionHandler
+{
+    NSItemProviderCompletionHandler done = DarlingAsyncItem(completionHandler);
+    _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:-1];
+    if (!e)
+    {
+        done(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"No item is registered for the type."));
+        return;
+    }
+    switch (e->kind)
+    {
+        case DarlingProviderItem:
+            e->itemHandler(done, Nil, options);
+            break;
+        case DarlingProviderData:
+            e->dataHandler(^(NSData *data, NSError *error) { done((id<NSSecureCoding>)data, error); });
+            break;
+        default:
+            e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { done((id<NSSecureCoding>)url, error); });
+    }
+}
+
+#pragma mark Objects
+
+- (BOOL)canLoadObjectOfClass:(Class<NSItemProviderReading>)aClass
+{
+    for (NSString *type in [(Class)aClass readableTypeIdentifiersForItemProvider])
+        if ([self hasItemConformingToTypeIdentifier:type])
+            return YES;
+    return NO;
+}
+
+- (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(id<NSItemProviderReading>, NSError *))completionHandler
+{
+    // GUESS: the documentation does not say how a load that matches no readable type fails; the unexpected-value-class
+    // error code is chosen here, not observed. The provider's own registration order decides which type is used
+    // (providers list the highest-fidelity representation first), not the class's order.
+    NSArray *readable = [(Class)aClass readableTypeIdentifiersForItemProvider];
+    for (NSString *type in [self registeredTypeIdentifiers])
+    {
+        if (![readable containsObject:type])
+            continue;
+        return [self loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
+            if (!data)
+            {
+                completionHandler(nil, error);
+                return;
+            }
+            NSError *decodeError = nil;
+            id object = [(Class)aClass objectWithItemProviderData:data typeIdentifier:type error:&decodeError];
+            completionHandler(object, object ? nil : (decodeError ?: DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"The data could not be turned into an object.")));
+        }];
+    }
+    void (^handler)(id<NSItemProviderReading>, NSError *) = [[completionHandler copy] autorelease];
+    NSError *missing = DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"No registered type can be read as the class.");
+    DarlingAsync(^{ handler(nil, missing); });
+    return DarlingFinishedProgress(nil);
+}
+
+#pragma mark Preview
+
+- (NSItemProviderLoadHandler)previewImageHandler
+{
+    @synchronized(self)
+    {
+        return [[_previewImageHandler retain] autorelease];
+    }
+}
+
+- (void)setPreviewImageHandler:(NSItemProviderLoadHandler)handler
+{
+    NSItemProviderLoadHandler copied = [handler copy];
+    @synchronized(self)
+    {
+        [_previewImageHandler release];
+        _previewImageHandler = copied;
+    }
+}
+
+- (void)loadPreviewImageWithOptions:(NSDictionary *)options completionHandler:(NSItemProviderCompletionHandler)completionHandler
+{
+    NSItemProviderCompletionHandler done = DarlingAsyncItem(completionHandler);
+    NSItemProviderLoadHandler preview = [self previewImageHandler];
+    if (preview)
+        preview(done, Nil, options);
+    else
+        done(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"There is no preview image."));
 }
 
 @end
