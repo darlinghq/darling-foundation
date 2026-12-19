@@ -60,7 +60,7 @@ typedef NS_ENUM(NSInteger, DarlingProviderKind) { DarlingProviderData, DarlingPr
 
 // Exact type identifier equality. QUIRK: conformance (public.png conforms to public.image) is not evaluated: the
 // system's UTTypeConformsTo needs the LaunchServices daemon, which a guest does not reliably have. Evidence tier:
-// inference. Test: tests/nsitemprovider.m
+// inference. Test: tests/nsitemprovider-load-object.m
 static BOOL DarlingTypeConforms(NSString *type, NSString *to)
 {
     return [type isEqualToString:to];
@@ -69,7 +69,7 @@ static BOOL DarlingTypeConforms(NSString *type, NSString *to)
 // The documented contract is that completion handlers run asynchronously on a background queue, whichever path
 // produced the result (including "no such representation" and handlers that complete inline). Each wrapper copies the
 // caller's handler and the result values (MRC: the dispatched block retains them) and hops to a global queue.
-// Evidence tier: Apple documentation. Test: tests/nsitemprovider.m
+// Evidence tier: Apple documentation. Test: tests/nsitemprovider-load-object.m
 static void DarlingAsync(void (^work)(void))
 {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), work);
