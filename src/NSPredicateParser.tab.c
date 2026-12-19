@@ -234,7 +234,7 @@
 
     static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpression *rhs);
     static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs);
-    static SEL selectorFromIdentifier(NSString *name);
+    static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount);
     static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatType);
     static NSComparisonPredicateOptions parseComparisonOptions(NSString *optionString);
 
@@ -1800,12 +1800,12 @@ yyreduce:
 
   case 34:
 #line 225 "NSPredicateParser.ym"
-    { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[(1) - (3)].string)) argumentArray:[NSArray array]] autorelease]; ;}
+    { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[(1) - (3)].string), 0) argumentArray:[NSArray array]] autorelease]; ;}
     break;
 
   case 35:
 #line 226 "NSPredicateParser.ym"
-    { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[(1) - (4)].string)) argumentArray:(yyvsp[(3) - (4)].mutableArray)] autorelease]; ;}
+    { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[(1) - (4)].string), [(yyvsp[(3) - (4)].mutableArray) count]) argumentArray:(yyvsp[(3) - (4)].mutableArray)] autorelease]; ;}
     break;
 
   case 36:
@@ -2215,17 +2215,20 @@ static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *r
     return [NSExpression expressionForKeyPath:keyPath];
 }
 
-static SEL selectorFromIdentifier(NSString *name)
+static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
 {
     static NSSet *legalNames;
     static __CFOnceToken once;
     CF_ONCE_BEGIN(once)
+        // Bare names usable in a format string: the functions of +[_NSPredicateUtilities]
+        // that take one argument (written with the trailing colon) or none.
         legalNames = [[NSSet alloc] initWithObjects: @"abs:", @"average:", @"ceiling:", @"count:",
-                      @"exp:", @"floor:", @"ln:", @"log:", @"max:", @"median:", @"min:", @"mode:",
-                      @"now:", @"random:", @"randomn:", @"sqrt:", @"stddev:", @"sum:", @"trunc:", nil];
+                      @"exp:", @"floor:", @"ln:", @"log:", @"lowercase:", @"max:", @"median:",
+                      @"min:", @"mode:", @"noindex:", @"now", @"onesComplement:", @"random",
+                      @"randomn:", @"sqrt:", @"stddev:", @"sum:", @"trunc:", @"uppercase:", nil];
     CF_ONCE_END(once);
 
-    if (![name hasSuffix:@":"])
+    if (argumentCount > 0 && ![name hasSuffix:@":"])
     {
         name = [name stringByAppendingString:@":"];
     }
