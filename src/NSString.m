@@ -1216,13 +1216,17 @@ SINGLETON_RR()
 
     if (mask & NSRegularExpressionSearch)
     {
+        // The regular expression search honours the search range, and (as documented) the case-insensitive and
+        // anchored options; the match is reported in the coordinates of the whole string.
         NSError  *error  = NULL;
-        NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:str options:0 error:&error];
+        NSRegularExpressionOptions regexOpts = (mask & NSCaseInsensitiveSearch) ? NSRegularExpressionCaseInsensitive : 0;
+        NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:str options:regexOpts error:&error];
         if (error)
         {
             return NSMakeRange(NSNotFound, 0);
         }
-        return [regex rangeOfFirstMatchInString:self options:0 range:NSMakeRange(0, [self length])];
+        NSMatchingOptions matchOpts = (mask & NSAnchoredSearch) ? NSMatchingAnchored : 0;
+        return [regex rangeOfFirstMatchInString:self options:matchOpts range:searchRange];
     }
 
     CFRange found;
