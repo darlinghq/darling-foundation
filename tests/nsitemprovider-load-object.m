@@ -7,6 +7,7 @@
 // NSItemProvider.h; there is no macOS probe for the thread hop beyond the documentation.
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
+#import <unistd.h>
 
 static int fails, checks;
 #define CK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -115,7 +116,11 @@ static void test_file_copy(void)
     }];
     CK(waitFor(sem), "the file handler is called");
     CK(got != nil && ![got isEqual:source] && [body isEqualToString:@"file body"], "the file handed out is a copy with the same contents");
-    CK(![[NSFileManager defaultManager] fileExistsAtPath:[got path]], "the copy is removed after the handler returns");
+    // The handler signals before it returns, and the copy is removed after that, so give the removal time.
+    BOOL gone = NO;
+    for (int i = 0; i < 200 && !(gone = ![[NSFileManager defaultManager] fileExistsAtPath:[got path]]); i++)
+        usleep(10000);
+    CK(gone, "the copy is removed after the handler returns");
     CK([[NSFileManager defaultManager] fileExistsAtPath:[source path]], "the registered file is untouched");
     [[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
 }
