@@ -4,6 +4,7 @@
 // defines the classes, and the string constants have the values observed on macOS 26.7.3.
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <malloc/malloc.h>
 #include <objc/runtime.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +49,12 @@ int main(void)
             fprintf(stderr, "FAIL: %s is missing or has the wrong value (%s)\n", strings[i][0], buffer);
             failures++;
         }
+    }
+    // NSMallocZone takes no arguments and returns the default malloc zone (macOS 26.1).
+    void *(*mallocZone)(void) = (void *(*)(void))dlsym(library, "NSMallocZone");
+    if (mallocZone && mallocZone() != (void *)malloc_default_zone()) {
+        fprintf(stderr, "FAIL: NSMallocZone() is not the default malloc zone\n");
+        failures++;
     }
     if (failures == 0) {
         puts("PASS");
