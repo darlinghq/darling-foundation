@@ -18,13 +18,18 @@
 
 // A key path that crosses a to-many relationship (enabledEncodings.localizedName) has to be observed on the
 // members: -[NSArray addObserver:forKeyPath:options:context:] and its removal counterpart always raise.
+static BOOL _NSKeyValueNestedIsCollection(NSObject *nextObject)
+{
+    return [nextObject isKindOfClass:[NSArray class]] || [nextObject isKindOfClass:[NSSet class]] || [nextObject isKindOfClass:[NSOrderedSet class]];
+}
+
 static NSArray *_NSKeyValueNestedObservables(NSObject *nextObject)
 {
     if (nextObject == nil)
     {
         return nil;
     }
-    if ([nextObject isKindOfClass:[NSArray class]] || [nextObject isKindOfClass:[NSSet class]] || [nextObject isKindOfClass:[NSOrderedSet class]])
+    if (_NSKeyValueNestedIsCollection(nextObject))
     {
         NSMutableArray *observables = [NSMutableArray array];
         for (id member in (id<NSFastEnumeration>)nextObject)
@@ -37,6 +42,18 @@ static NSArray *_NSKeyValueNestedObservables(NSObject *nextObject)
         return observables;
     }
     return [NSArray arrayWithObject:nextObject];
+}
+
+// Collection members are removed from the targets recorded when they were added, because computed collections
+// hand out fresh members on every read (and the recorded ones may be gone). A to-one value is removed from the
+// value given, as before the PR, so a computed to-one value raises on removal.
+static NSArray *_NSKeyValueNestedRemovalTargets(NSArray *tracked, NSObject *candidate)
+{
+    if (tracked.count > 0 || _NSKeyValueNestedIsCollection(candidate))
+    {
+        return tracked;
+    }
+    return _NSKeyValueNestedObservables(candidate);
 }
 
 static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, NSKeyValueObservance *observance)
@@ -84,7 +101,8 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         {
             newOptions = NSKeyValueObservingOptionNestedChain | NSKeyValueObservingOptionPrior;
         }
-        NSArray *prevObservables = [observance _takeNestedObservablesForProperty:self];
+        NSObject *prevValue = forwardingValues._field1 == [NSNull null] ? nil : forwardingValues._field1;
+        NSArray *prevObservables = _NSKeyValueNestedRemovalTargets([observance _takeNestedObservablesForProperty:self], prevValue);
         NSKeyValueImplicitObservanceRemovalInfo *lastImplicitRemovalInfo = _NSKeyValueGetImplicitObservanceRemovalInfo();
         NSKeyValueImplicitObservanceRemovalInfo saved = *lastImplicitRemovalInfo;
         lastImplicitRemovalInfo->observingObservance = observance;
@@ -106,7 +124,10 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         for (NSObject *observable in _NSKeyValueNestedObservables(firstLevel))
         {
             [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext]; //this is the scariest line of code I think I've written yet
-            [observance _addNestedObservable:observable forProperty:self];
+            if (_NSKeyValueNestedIsCollection(firstLevel))
+            {
+                [observance _addNestedObservable:observable forProperty:self];
+            }
         }
         *additionInfoPtr = savedAddtionInfo;
     }
@@ -127,9 +148,9 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
     forwardingValues->recursedMutableDictionary = nil;
     if (self.isAllowedToResultInForwarding)
     {
-        // Keep _field1 non-nil so NSKeyValueUnnestedProperty schedules didChange for this property;
-        // the previously observed targets are tracked on the observance itself.
-        forwardingValues->_field1 = [NSNull null];
+        // _field1 stays non-nil so NSKeyValueUnnestedProperty schedules didChange; collection members are tracked on the observance.
+        NSObject *related = [object valueForKey:self.relationshipKey];
+        forwardingValues->_field1 = _NSKeyValueNestedIsCollection(related) ? [NSNull null] : (related ?: [NSNull null]);
     }
     NSKeyValueForwardingValues tempValues = {0};
     if ([self.relationshipProperty object:object withObservance:observance willChangeValueForKeyOrKeys:keyOrKeys recurse:shouldRecurse forwardingValues:&tempValues])
@@ -144,7 +165,7 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
     if (self.isAllowedToResultInForwarding)
     {
         void *childContext = _NSKeyValueNestedChildContext(self, observance);
-        NSArray *prevObservables = [observance _takeNestedObservablesForProperty:self];
+        NSArray *prevObservables = _NSKeyValueNestedRemovalTargets([observance _takeNestedObservablesForProperty:self], [object valueForKey:self.relationshipKey]);
         NSKeyValueImplicitObservanceRemovalInfo* lastImplicitRemovalInfo = _NSKeyValueGetImplicitObservanceRemovalInfo(); // load it.
         NSKeyValueImplicitObservanceRemovalInfo saved = *lastImplicitRemovalInfo; // save it.
         lastImplicitRemovalInfo->observingObservance = observance;
@@ -185,7 +206,10 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         for (NSObject *observable in _NSKeyValueNestedObservables(nextObject))
         {
             [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext];
-            [observance _addNestedObservable:observable forProperty:self];
+            if (_NSKeyValueNestedIsCollection(nextObject))
+            {
+                [observance _addNestedObservable:observable forProperty:self];
+            }
         }
         *additionInfoPtr = saved;
     }

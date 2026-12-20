@@ -200,6 +200,56 @@ static void testComputedCollectionAfterPoolDrain(void)
     }
 }
 
+@interface ComputedToOne : NSObject {
+    NSString *_label;
+}
+@property (copy) NSString *label;
+@end
+
+@implementation ComputedToOne
+@synthesize label = _label;
+- (void)dealloc
+{
+    [_label release];
+    [super dealloc];
+}
+- (NSDictionary *)child
+{
+    // A new dictionary on every read, as macOS sees for a computed to-one value.
+    return [NSDictionary dictionaryWithObject:(_label ?: @"A") forKey:@"title"];
+}
+@end
+
+// A to-one value (not a collection) keeps raising when its getter returns fresh objects. macOS 26.1 raises
+// NSInternalInconsistencyException ("Cannot update/remove ... most likely because"); Darling raises NSRangeException
+// from its unregistered-observer check, a known difference outside this PR, so any NSException is accepted.
+static void testComputedToOneStillRaises(void)
+{
+    @autoreleasepool {
+        ComputedToOne *s = [[ComputedToOne new] autorelease];
+        KVOTraceObserver *obs = [[KVOTraceObserver new] autorelease];
+        [s addObserver:obs forKeyPath:@"child.title" options:0 context:NULL];
+
+        BOOL changeRaised = NO;
+        @try {
+            [s willChangeValueForKey:@"child"];
+            s.label = @"B";
+            [s didChangeValueForKey:@"child"];
+        } @catch (NSException *e) {
+            changeRaised = YES;
+        }
+        CHECK(changeRaised, "to-one change did not raise");
+
+        BOOL removeRaised = NO;
+        @try {
+            [s removeObserver:obs forKeyPath:@"child.title"];
+        } @catch (NSException *e) {
+            removeRaised = YES;
+        }
+        CHECK(removeRaised, "to-one removeObserver did not raise");
+    }
+}
+
 static void testOverlappingWillDidChange(void)
 {
     @autoreleasepool {
@@ -335,6 +385,8 @@ int main(void)
     testComputedCollectionAfterPoolDrain();
     testOverlappingWillDidChange();
     testRetainedAndDuplicatePaths();
+    // Last: a raise mid-notification leaves stale recursion/observationInfo state that could disturb later tests.
+    testComputedToOneStillRaises();
 
     if (failures) return 1;
     printf("PASS: kvo_nested_computed_collection_change\n");
