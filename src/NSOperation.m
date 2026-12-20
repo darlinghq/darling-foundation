@@ -174,7 +174,7 @@ static void NSOperationRemoveFinishedOperation(void *info)
 
 @synthesize dependencies=_dependencies;
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 - (id)initWithOperation:(NSOperation *)operation
@@ -203,6 +203,7 @@ _completionBlock = NULL;
 
         _threadPriority = 0.5;
         _queuePriority = NSOperationQueuePriorityNormal;
+        _qualityOfService = NSQualityOfServiceDefault;
         _waiting_deps = 0;
         _effectivePriorityValue = 0;
         _queue = nil;
@@ -848,7 +849,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 @implementation NSOperationQueue
 
-// TODO: do something with the value
+// The value is stored and reported but not yet applied to scheduling.
 @synthesize qualityOfService = _qualityOfService;
 
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
@@ -879,6 +880,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
             //main queue is special. it runs it's ops on the main thread
             [threadDictionary setObject:queue forKey:NSOperationQueueKey];
             queue->_isMainQueue = YES;
+            queue->_qualityOfService = NSQualityOfServiceUserInteractive;
             [queue setMaxConcurrentOperationCount:1];
             [queue setName:@"Main Operation Queue"];
         }
@@ -914,6 +916,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         _operations = [[NSMutableArray alloc] initWithCapacity:5];
         _maxConcurrentOperationCount = NSOperationQueueDefaultMaxConcurrentOperationCount;
         _isMainQueue = NO;
+        _qualityOfService = NSQualityOfServiceDefault;
     }
     return self;
 }
@@ -987,11 +990,14 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         [otherQueue willChangeValueForKey:@"operationCount"];
         [otherQueue willChangeValueForKey:@"operations"];
         pthread_mutex_lock(&(otherQueue->_queuelock));
+        BOOL wasInFlight = ([otherQueue->_operations indexOfObjectIdenticalTo:op] != NSNotFound);
         [otherQueue->_operations removeObjectIdenticalTo:op];
         [otherQueue->_pendingOperations removeObjectIdenticalTo:op];
         pthread_mutex_unlock(&(otherQueue->_queuelock));
         [otherQueue didChangeValueForKey:@"operations"];
         [otherQueue didChangeValueForKey:@"operationCount"];
+        if (wasInFlight)
+            [otherQueue release]; // balances the retain taken when the scheduler moved op into _operations
     }
 
     pthread_mutex_lock(&_queuelock);
@@ -1183,6 +1189,8 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         [self _darlingProgressOperationFinished];
     [op release];
     [self _queueSchedulerRun];
+    if (removed)
+        [self release]; // balances the in-flight retain from _schedulerRun; may deallocate the queue
 }
 
 //called when things need to happen.
@@ -1323,6 +1331,9 @@ CFSortIndexes(indexes, count, 0, ^(CFIndex i1, CFIndex i2) {
         {
             [_pendingOperations removeObjectIdenticalTo:op];
             [_operations addObject:op];
+            // In-flight work keeps the queue (and, through _operations, the operation) alive until
+            // _removeFinishedOperation: drops it; op->_queue is unretained.
+            [self retain];
             
 #if __BLOCKS__
 void (^start)(void) = ^{

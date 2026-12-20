@@ -18,6 +18,11 @@ Class NSClassFromObject(id object)
     return [object class];
 }
 
+NSString *NSStringFromBOOL(BOOL value)
+{
+    return value ? @"YES" : @"NO";
+}
+
 NSString *NSStringFromSelector(SEL aSelector)
 {
     if (aSelector == NULL)

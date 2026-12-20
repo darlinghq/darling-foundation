@@ -10,11 +10,19 @@
 
 @implementation NSAutoreleasePool
 
-+ (id)allocWithZone:(NSZone *)zone
+// The pool is pushed when it is initialized, not when it is allocated, and releasing a pool that was never
+// initialized does nothing.
+// QUIRK: -release or -drain of an allocated but not yet initialized pool leaves it usable: a later -init still pushes
+// the pool, and objects autoreleased before that belong to the enclosing pool. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2); the Python/Objective-C bridge relies on it, releasing the result of +alloc
+// before it sends -init.
+// Test: tests/autorelease-pool-release-before-init.m
+- (id)init
 {
-    NSAutoreleasePool *pool = [super allocWithZone:zone];
-    pool->context = _objc_autoreleasePoolPush();
-    return pool;
+    self = [super init];
+    if (self != nil && context == NULL)
+        context = _objc_autoreleasePoolPush();
+    return self;
 }
 
 + (void)addObject:(id)anObject
@@ -39,7 +47,11 @@
 
 - (void)drain
 {
-    _objc_autoreleasePoolPop(context);
+    if (context == NULL)
+        return;
+    void *token = context;
+    context = NULL;
+    _objc_autoreleasePoolPop(token);
     [self dealloc];
 }
 
@@ -50,7 +62,8 @@
 
 - (void)emptyPool
 {
-    _objc_autoreleasePoolPop(context);
+    if (context != NULL)
+        _objc_autoreleasePoolPop(context);
 }
 
 @end

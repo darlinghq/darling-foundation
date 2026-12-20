@@ -53,6 +53,7 @@ set(foundation_sources
 	src/NSArchiver.m
 	src/NSArray.m
 	src/NSAttributedString.m
+	src/NSAttributedStringMarkdown.m
 	src/NSAutoreleasePool.m
 	src/NSBackgroundActivityScheduler.m
 	src/NSBetweenPredicateOperator.m

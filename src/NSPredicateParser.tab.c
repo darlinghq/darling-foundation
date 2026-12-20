@@ -120,7 +120,7 @@
 
     static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpression *rhs);
     static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs);
-    static SEL selectorFromIdentifier(NSString *name);
+    static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount);
     static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatType);
     static NSComparisonPredicateOptions parseComparisonOptions(NSString *optionString);
     static NSPredicate *comparisonPredicate(NSExpression *lhs, NSExpression *rhs, NSComparisonPredicateModifier modifier, NSPredicateOperatorType type, NSComparisonPredicateOptions options, SEL customSelector);
@@ -1496,13 +1496,13 @@ yyreduce:
 
   case 35: /* Expression: IDENTIFIER LPAREN RPAREN  */
 // #line 257 "NSPredicateParser.ym"
-                                          { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-2].string)) argumentArray:[NSArray array]] autorelease]; }
+                                          { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-2].string), 0) argumentArray:[NSArray array]] autorelease]; }
 // #line 1501 "NSPredicateParser.tab.c"
     break;
 
   case 36: /* Expression: IDENTIFIER LPAREN ExpressionList RPAREN  */
 // #line 258 "NSPredicateParser.ym"
-                                          { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-3].string)) argumentArray:(yyvsp[-1].mutableArray)] autorelease]; }
+                                          { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-3].string), [(yyvsp[-1].mutableArray) count]) argumentArray:(yyvsp[-1].mutableArray)] autorelease]; }
 // #line 1507 "NSPredicateParser.tab.c"
     break;
 
@@ -1935,17 +1935,20 @@ static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *r
     return [NSExpression expressionForKeyPath:keyPath];
 }
 
-static SEL selectorFromIdentifier(NSString *name)
+static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
 {
     static NSSet *legalNames;
     static __CFOnceToken once;
     CF_ONCE_BEGIN(once)
+        // Bare names usable in a format string: the functions of +[_NSPredicateUtilities]
+        // that take one argument (written with the trailing colon) or none.
         legalNames = [[NSSet alloc] initWithObjects: @"abs:", @"average:", @"ceiling:", @"count:",
-                      @"exp:", @"floor:", @"ln:", @"log:", @"max:", @"median:", @"min:", @"mode:",
-                      @"now:", @"random:", @"randomn:", @"sqrt:", @"stddev:", @"sum:", @"trunc:", nil];
+                      @"exp:", @"floor:", @"ln:", @"log:", @"lowercase:", @"max:", @"median:",
+                      @"min:", @"mode:", @"noindex:", @"now", @"onesComplement:", @"random",
+                      @"randomn:", @"sqrt:", @"stddev:", @"sum:", @"trunc:", @"uppercase:", nil];
     CF_ONCE_END(once);
 
-    if (![name hasSuffix:@":"])
+    if (argumentCount > 0 && ![name hasSuffix:@":"])
     {
         name = [name stringByAppendingString:@":"];
     }

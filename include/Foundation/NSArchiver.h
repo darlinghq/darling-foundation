@@ -2,10 +2,13 @@
 #import <Foundation/NSData.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSHashTable.h>
 #import <Foundation/NSMapTable.h>
 #import <CoreFoundation/CFDictionary.h>
 #import <CoreFoundation/CFSet.h>
+
+FOUNDATION_EXPORT const NSExceptionName NSInconsistentArchiveException;
 
 @interface NSArchiver : NSCoder
 {

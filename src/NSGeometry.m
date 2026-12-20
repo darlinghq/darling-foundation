@@ -8,6 +8,7 @@
  *	LGPL'd. See LICENCE.txt for copyright information.
  */
 
+#import <Foundation/NSException.h>
 #import <Foundation/NSGeometry.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
@@ -304,113 +305,173 @@ NSRect NSIntegralRect(NSRect aRect)
 	return rect;
 }
 
+enum {
+    RectAlignmentInward = 1,
+    RectAlignmentOutward = 2,
+    RectAlignmentNearest = 4,
+};
+
+static unsigned rectAlignmentForField(NSAlignmentOptions options, unsigned field)
+{
+    // Each rounding direction has a separate group of six field bits.
+    options >>= field;
+    return ((options & NSAlignMinXInward) ? RectAlignmentInward : 0)
+         | ((options & NSAlignMinXOutward) ? RectAlignmentOutward : 0)
+         | ((options & NSAlignMinXNearest) ? RectAlignmentNearest : 0);
+}
+
+static CGFloat roundRectField(CGFloat value, unsigned alignment,
+                              BOOL inwardRoundsUp, BOOL nearestRoundsDown)
+{
+    if (alignment == RectAlignmentNearest)
+        return nearestRoundsDown ? ceil(value - 0.5) : floor(value + 0.5);
+
+    BOOL roundUp = (alignment == RectAlignmentInward) == inwardRoundsUp;
+    return roundUp ? ceil(value) : floor(value);
+}
+
+static void alignRectAxis(CGFloat origin, CGFloat extent, NSAlignmentOptions options,
+                          unsigned axis, BOOL flipped, CGFloat *alignedOrigin,
+                          CGFloat *alignedExtent)
+{
+    unsigned minimum = rectAlignmentForField(options, axis);
+    unsigned maximum = rectAlignmentForField(options, axis + 2);
+    unsigned size = rectAlignmentForField(options, axis + 4);
+
+    // Every selected field must have a single direction. Two of the
+    // minimum edge, maximum edge, and size determine each output axis.
+    if ((minimum & (minimum - 1)) || (maximum & (maximum - 1))
+        || (size & (size - 1)) || (!!minimum + !!maximum + !!size != 2)) {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"NSIntegralRectWithOptions needs two unambiguous fields per axis"];
+    }
+
+    CGFloat resultOrigin = minimum ? roundRectField(origin, minimum, YES, flipped) : 0;
+    CGFloat resultMaximum = maximum ? roundRectField(origin + extent, maximum, NO, flipped) : 0;
+    CGFloat resultExtent = size ? roundRectField(extent, size, NO, NO)
+                                : resultMaximum - resultOrigin;
+    // Keep the rounded size signed when it determines the minimum edge.
+    // The returned extent itself cannot be negative.
+    *alignedOrigin = minimum ? resultOrigin : resultMaximum - resultExtent;
+    *alignedExtent = resultExtent <= 0 ? 0 : resultExtent;
+}
+
+NSRect NSIntegralRectWithOptions(NSRect aRect, NSAlignmentOptions options)
+{
+    NSRect rect;
+    alignRectAxis(aRect.origin.x, aRect.size.width, options, 0, NO,
+                  &rect.origin.x, &rect.size.width);
+    alignRectAxis(aRect.origin.y, aRect.size.height, options, 1,
+                  (options & NSAlignRectFlipped) != 0, &rect.origin.y, &rect.size.height);
+    return rect;
+}
+
 void NSDivideRect(NSRect aRect, NSRect *slice, NSRect *remainder, CGFloat amount, NSRectEdge edge)
 {
-	static NSRect sRect;
-	static NSRect	rRect;
-	
+	NSRect sRect, rRect;
+
 	if (!slice)
 		slice = &sRect;
 	if (!remainder)
 		remainder = &rRect;
-	
-	if (NSIsEmptyRect(aRect))
-    {
-		*slice = NSMakeRect(0,0,0,0);
-		*remainder = NSMakeRect(0,0,0,0);
-		return;
-    }
-	
+
+	NSRect s, r;
 	switch (edge)
-    {
+	{
 		case NSMinXEdge:
 			if (amount > aRect.size.width)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(NSMaxX(aRect),
-										aRect.origin.y,
-										0,
-										aRect.size.height);
+				s = aRect;
+				r = NSMakeRect(NSMaxX(aRect),
+				               aRect.origin.y,
+				               0,
+				               aRect.size.height);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									aRect.origin.y,
-									amount,
-									aRect.size.height);
-				*remainder = NSMakeRect(NSMaxX(*slice),
-										aRect.origin.y,
-										NSMaxX(aRect) - NSMaxX(*slice),
-										aRect.size.height);
+				s = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               amount,
+				               aRect.size.height);
+				r = NSMakeRect(NSMaxX(s),
+				               aRect.origin.y,
+				               NSMaxX(aRect) - NSMaxX(s),
+				               aRect.size.height);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		case NSMinYEdge:
 			if (amount > aRect.size.height)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										NSMaxY(aRect),
-										aRect.size.width, 0);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               NSMaxY(aRect),
+				               aRect.size.width, 0);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									aRect.origin.y,
-									aRect.size.width,
-									amount);
-				*remainder = NSMakeRect(aRect.origin.x,
-										NSMaxY(*slice),
-										aRect.size.width,
-										NSMaxY(aRect) - NSMaxY(*slice));
+				s = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               amount);
+				r = NSMakeRect(aRect.origin.x,
+				               NSMaxY(s),
+				               aRect.size.width,
+				               NSMaxY(aRect) - NSMaxY(s));
 			}
+			*slice = s;
+			*remainder = r;
 			break;
-		case (NSMaxXEdge):
+		case NSMaxXEdge:
 			if (amount > aRect.size.width)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										0,
-										aRect.size.height);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               0,
+				               aRect.size.height);
 			}
 			else
 			{
-				*slice = NSMakeRect(NSMaxX(aRect) - amount,
-									aRect.origin.y,
-									amount,
-									aRect.size.height);
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										NSMinX(*slice) - aRect.origin.x,
-										aRect.size.height);
+				s = NSMakeRect(NSMaxX(aRect) - amount,
+				               aRect.origin.y,
+				               amount,
+				               aRect.size.height);
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               NSMinX(s) - aRect.origin.x,
+				               aRect.size.height);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		case NSMaxYEdge:
 			if (amount > aRect.size.height)
 			{
-				*slice = aRect;
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										aRect.size.width,
-										0);
+				s = aRect;
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               0);
 			}
 			else
 			{
-				*slice = NSMakeRect(aRect.origin.x,
-									NSMaxY(aRect) - amount,
-									aRect.size.width,
-									amount);
-				*remainder = NSMakeRect(aRect.origin.x,
-										aRect.origin.y,
-										aRect.size.width,
-										NSMinY(*slice) - aRect.origin.y);
+				s = NSMakeRect(aRect.origin.x,
+				               NSMaxY(aRect) - amount,
+				               aRect.size.width,
+				               amount);
+				r = NSMakeRect(aRect.origin.x,
+				               aRect.origin.y,
+				               aRect.size.width,
+				               NSMinY(s) - aRect.origin.y);
 			}
+			*slice = s;
+			*remainder = r;
 			break;
 		default:
 			break;
-    }
-	
-	return;
+	}
 }
 
 /** Get a String Representation... **/

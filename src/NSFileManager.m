@@ -1539,6 +1539,19 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
         return YES;
     }
 
+    if (errno == EXDEV) {
+        // The destination is on another volume: a move is a copy followed by the removal of the source.
+        NSError *copyError = nil;
+        if (![self copyItemAtPath:srcPath toPath:dstPath error:&copyError]) {
+            [self removeItemAtPath:dstPath error:NULL];
+            if (error != NULL) {
+                *error = copyError;
+            }
+            return NO;
+        }
+        return [self removeItemAtPath:srcPath error:error];
+    }
+
     if (error != NULL) {
         *error = _NSFileTransferErrorWithErrno(errno, srcPath, dstPath, @"Move", NO);
     }
