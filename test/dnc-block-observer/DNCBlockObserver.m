@@ -13,6 +13,15 @@ static BOOL witnessDied;
 - (void)dealloc { witnessDied = YES; [super dealloc]; }
 @end
 
+// Darling and Apple deliver distributed notifications on the main run loop, so the main thread must spin it.
+static BOOL spin(double seconds, BOOL (^done)(void))
+{
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while (!done() && [end timeIntervalSinceNow] > 0)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    return done();
+}
+
 static void post(NSDistributedNotificationCenter *c, NSString *name, NSString *object)
 {
     [c postNotificationName:name object:object userInfo:nil deliverImmediately:YES];
@@ -28,7 +37,6 @@ int main(void)
         __block NSString *seenObject = nil;
         __block BOOL queuedOnQ = NO, queuedOffPostingThread = NO;
         pthread_t poster = pthread_self();
-        dispatch_semaphore_t delivered = dispatch_semaphore_create(0);
         NSOperationQueue *q = [[NSOperationQueue alloc] init];
 
         id tokenA = [c addObserverForName:name object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately
@@ -44,11 +52,10 @@ int main(void)
                 queued_calls++;
                 queuedOnQ = [NSOperationQueue currentQueue] == q;
                 queuedOffPostingThread = !pthread_equal(pthread_self(), poster);
-                dispatch_semaphore_signal(delivered);
             }];
 
         post(c, name, @"obj");
-        expect(dispatch_semaphore_wait(delivered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0, "queued block delivered");
+        expect(spin(10, ^BOOL{ return queued_calls >= 1 && inline_calls >= 1; }), "queued block delivered");
         expect(inline_calls == 1, "nil-queue block runs once");
         expect(pthread_equal(inline_thread, pthread_self()), "nil-queue block runs on the posting thread");
         expect([seenObject isEqual:@"obj"], "notification object delivered");
@@ -58,12 +65,13 @@ int main(void)
 
         [c removeObserver:tokenA];
         post(c, name, @"obj");
-        expect(dispatch_semaphore_wait(delivered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0, "queued block delivered again");
+        expect(spin(10, ^BOOL{ return queued_calls >= 2; }), "queued block delivered again");
         expect(inline_calls == 1, "removed token no longer called");
         expect(queued_calls == 2, "other token still called");
 
         [c removeObserver:tokenB name:name object:nil];
         post(c, name, @"obj");
+        spin(0.5, ^BOOL{ return NO; });
         [q waitUntilAllOperationsAreFinished];
         expect(queued_calls == 2, "removeObserver:name:object: removes token");
 
@@ -86,9 +94,11 @@ int main(void)
             [witness release]; // the block now holds the only reference
         }
         post(c, selfName, nil);
+        spin(10, ^BOOL{ return after >= 1; });
         expect(selfCalls == 1 && after == 1, "self-removing block ran to completion");
         expect(!diedEarly, "captured object alive while the block ran");
         post(c, selfName, nil);
+        spin(0.5, ^BOOL{ return NO; });
         expect(selfCalls == 1, "self-removed token not called again");
 
         [q release];
