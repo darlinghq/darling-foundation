@@ -59,6 +59,8 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 - (NSArray *)arguments;
 - (id)collection;
 - (NSPredicate *)predicate;
+- (NSExpression *)trueExpression;
+- (NSExpression *)falseExpression;
 - (NSExpression *)leftExpression;
 - (NSExpression *)rightExpression;
 #if NS_BLOCKS_AVAILABLE
