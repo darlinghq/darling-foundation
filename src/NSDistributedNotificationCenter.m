@@ -24,6 +24,7 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSIndexSet.h>
+#import <Foundation/NSOperation.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreFoundation/CFPriv.h>
 
@@ -37,12 +38,20 @@ NSDistributedNotificationCenterType const NSLocalNotificationCenterType = @"_NSL
 	SEL selector;
 	NSString *name;
 	NSString *object;
+#if __BLOCKS__
+	void (^block)(NSNotification *);
+	NSOperationQueue *queue;
+#endif
 }
 @end
 
 @implementation _NSDistributedNotificationRegistration
 - (void)dealloc
 {
+#if __BLOCKS__
+	[block release];
+	[queue release];
+#endif
 	[name release];
 	[object release];
 	[super dealloc];
@@ -53,6 +62,16 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 {
 	_NSDistributedNotificationRegistration *registration = observer;
 	NSNotification *notification = [NSNotification notificationWithName:(NSString *) name object:(id) object userInfo:(NSDictionary *) userInfo];
+#if __BLOCKS__
+	if (registration->block != nil) {
+		void (^block)(NSNotification *) = registration->block;
+		if (registration->queue != nil)
+			[registration->queue addOperationWithBlock:^{ block(notification); }];
+		else
+			block(notification);
+		return;
+	}
+#endif
 	[registration->observer performSelector:registration->selector withObject:notification];
 }
 
@@ -117,6 +136,31 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 		(CFNotificationSuspensionBehavior) suspensionBehavior);
 	[registration release];
 }
+
+#if __BLOCKS__
+- (id <NSObject>)addObserverForName:(NSNotificationName)name
+	object:(NSString *)object
+	suspensionBehavior:(NSNotificationSuspensionBehavior)suspensionBehavior
+	queue:(NSOperationQueue *)queue
+	usingBlock:(void (^)(NSNotification *))block
+{
+	if (block == nil)
+		return nil;
+	_NSDistributedNotificationRegistration *registration = [[_NSDistributedNotificationRegistration alloc] init];
+	// The token is its own observer, so removeObserver: with the token removes exactly this registration.
+	registration->observer = registration;
+	registration->block = [block copy];
+	registration->queue = [queue retain];
+	registration->name = [name copy];
+	registration->object = [object copy];
+	@synchronized (self) {
+		[_registrations addObject:registration];
+	}
+	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
+		(CFNotificationSuspensionBehavior) suspensionBehavior);
+	return [registration autorelease];
+}
+#endif
 
 - (void)addObserver:(id)observer selector:(SEL)aSelector name:(NSNotificationName)aName object:(NSString *)anObject
 {
