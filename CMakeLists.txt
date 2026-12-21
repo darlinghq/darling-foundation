@@ -268,6 +268,7 @@ set(foundation_sources
 	src/NSFileWrapper.m
 	src/NSFileWrapperSerialization.m
 	src/NSAppleEventDescriptor.m
+	src/NSAEDescriptorTranslator.m
 
 	src/NSXPCConnection.m
 	src/NSAppleEventManager.m
