@@ -292,18 +292,34 @@ static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpre
 
 static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs)
 {
-    NSString *keyPath;
+    NSExpression *operand = lhs;
+    NSString *keyPath = [rhs keyPath];
 
     if ([lhs isKindOfClass:[NSSelfExpression class]])
     {
-        keyPath = [rhs keyPath];
+        operand = nil;
     }
-    else
+    else if ([lhs isKindOfClass:[NSKeyPathExpression class]])
     {
-        keyPath = [NSString stringWithFormat:@"%@.%@", [lhs keyPath], [rhs keyPath]];
+        // Extend an existing key path; it keeps its own operand (self, or e.g. a variable).
+        operand = [lhs operand];
+        keyPath = [NSString stringWithFormat:@"%@.%@", [[(NSKeyPathExpression *)lhs pathExpression] keyPath], keyPath];
+        if ([operand isKindOfClass:[NSSelfExpression class]])
+        {
+            operand = nil;
+        }
     }
 
-    return [NSExpression expressionForKeyPath:keyPath];
+    if (operand == nil)
+    {
+        return [NSExpression expressionForKeyPath:keyPath];
+    }
+
+    // Any other left side (variable, function, constant, ...) is the operand the key path applies to.
+    NSExpression *pathExpression = [NSExpression _newKeyPathExpressionForString:keyPath];
+    NSExpression *result = [[[NSKeyPathExpression alloc] initWithOperand:operand andKeyPath:pathExpression] autorelease];
+    [pathExpression release];
+    return result;
 }
 
 static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)

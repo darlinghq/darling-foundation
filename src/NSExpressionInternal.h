@@ -69,6 +69,8 @@ CF_PRIVATE
 
 @interface NSKeyPathExpression : NSFunctionExpression
 - (id)initWithKeyPath:(NSExpression *)keyPath;
+- (id)initWithOperand:(NSExpression *)operand andKeyPath:(NSExpression *)keyPath;
+- (NSExpression *)pathExpression;
 @end
 
 @interface NSKeyPathSpecifierExpression : NSExpression
