@@ -275,6 +275,17 @@ Classes:
   - Selector: 'expressionForEvaluatedObject'
     MethodKind: Class
     SwiftName: 'expressionForEvaluatedObject()'
+- Name: NSCompoundPredicate
+  Methods:
+  - Selector: 'andPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(andPredicateWithSubpredicates:)'
+  - Selector: 'orPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(orPredicateWithSubpredicates:)'
+  - Selector: 'notPredicateWithSubpredicate:'
+    MethodKind: Class
+    SwiftName: 'init(notPredicateWithSubpredicate:)'
 Typedefs:
 # Like the macOS SDK (NS_TYPED_EXTENSIBLE_ENUM): NSURLResourceKey imports as the struct URLResourceKey, which Swift
 # mangles as `So16NSURLResourceKeya`.
@@ -347,6 +358,8 @@ Tags:
   SwiftName: NSComparisonPredicate.Modifier
 - Name: NSPredicateOperatorType
   SwiftName: NSComparisonPredicate.Operator
+- Name: NSCompoundPredicateType
+  SwiftName: NSCompoundPredicate.LogicalType
 - Name: NSExpressionType
   SwiftName: NSExpression.ExpressionType
 Enumerators:
@@ -476,6 +489,13 @@ Enumerators:
   SwiftName: contains
 - Name: NSBetweenPredicateOperatorType
   SwiftName: between
+# NSCompoundPredicate.LogicalType: the importer would keep the trailing PredicateType.
+- Name: NSNotPredicateType
+  SwiftName: not
+- Name: NSAndPredicateType
+  SwiftName: and
+- Name: NSOrPredicateType
+  SwiftName: or
 # NSExpression.ExpressionType: the importer would keep the trailing ExpressionType (.keyPathExpressionType).
 - Name: NSConstantValueExpressionType
   SwiftName: constantValue

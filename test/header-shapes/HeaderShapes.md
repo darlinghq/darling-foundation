@@ -27,6 +27,10 @@ syntax on zero-arg methods already worked before).
   what makes them non-failable (`options` defaults to `[]`), and
   the accessors are properties. The `make` line binds the initializer to
   a non-optional function type, which fails for `init?`/`init!`.
+- CompoundPredicate.swift: the `and`/`or`/`not` factories import as
+  `NSCompoundPredicate(andPredicateWithSubpredicates:)` etc. (they return
+  `NSCompoundPredicate *`, with SwiftNames in the apinotes) and
+  `NSCompoundPredicateType` nests as `NSCompoundPredicate.LogicalType`.
 - PredicateConversion.swift: one client for every shape the NSPredicate
   conversion uses (NSExpression, NSComparisonPredicate,
   NSCompoundPredicate); empty diagnostics once all three headers are done.

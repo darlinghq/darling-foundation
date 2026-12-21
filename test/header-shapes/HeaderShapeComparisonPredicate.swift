@@ -1,5 +1,6 @@
 // swiftc -typecheck against the built Darling SDK; must pass after the header change.
 import Foundation
+import ObjectiveC
 
 func comparisonShapes(_ l: NSExpression, _ r: NSExpression) {
     // nested Modifier, Operator and Options with Apple's case names
