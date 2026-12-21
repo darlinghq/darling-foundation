@@ -2,7 +2,8 @@
 //
 // Guest test (manual; tests/ is not wired into the build) for -[NSXPCConnection _setQueue:] (see the QUIRK note in
 // src/NSXPCConnection.m): replies run on the given queue, also when it is set after -resume; the connection's events
-// (the invalidation handler) run on it too; a NULL queue is ignored and the connection keeps working.
+// (the invalidation handler) run on it too; a NULL queue raises NSInvalidArgumentException and the connection keeps
+// working. The same test passes on macOS 26.7.3.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
@@ -49,7 +50,10 @@ int main(void) {
         c.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(NSXPCSetQueueSvc)];
 
         if (![c respondsToSelector:@selector(_setQueue:)]) { printf("FAIL _setQueue: missing\n"); return 1; }
-        [c _setQueue:NULL];                                    // ignored
+        BOOL nullRaised = NO;
+        @try { [c _setQueue:NULL]; }
+        @catch (NSException *e) { nullRaised = [[e name] isEqualToString:NSInvalidArgumentException]; }
+        if (!nullRaised) { printf("FAIL a NULL queue does not raise NSInvalidArgumentException\n"); return 1; }
         dispatch_queue_t q1 = makeQueue("nsxpc.set-queue.1", &key1);
         [c _setQueue:q1];
         [c resume];

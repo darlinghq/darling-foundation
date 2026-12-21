@@ -207,13 +207,13 @@ os_log_t nsxpc_get_log(void) {
     _queue = dispatch_queue_create([@"org.darlinghq.Foundation.NSXPCConnection." stringByAppendingString: serviceName].UTF8String, dispatch_queue_attr_make_with_autorelease_frequency(NULL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
 }
 
-// QUIRK (inference tier): -_setQueue: is not in any public or open-source declaration. The only evidence is the
-// selector name, from the run-time exception "unrecognized selector -[NSXPCConnection _setQueue:]" that Apple's
-// IconServices (shared cache, -[ISIconManager _init]) raised against this class under Xcode. Read from the name as:
-// use this dispatch queue for the connection's work. _queue is where replies and release cleanup run; with this call it
-// also becomes the target queue of an existing xpc connection (xpc_connection_set_target_queue), so the connection's
-// events run on it. NULL is ignored. It may be called after -resume: _queue is swapped under @synchronized(self) and
-// readers take a retained copy with -_copyQueue. Nothing beyond that is assumed.
+// QUIRK: -_setQueue: is not in any public or open-source declaration; the selector name comes from the run-time
+// exception "unrecognized selector -[NSXPCConnection _setQueue:]" that Apple's IconServices (-[ISIconManager _init])
+// raised against this class under Xcode. Behaviour from black-box observation on macOS 26.7.3 (tier 2; the test below
+// passes there): replies arrive on the given queue, also when it is set after -resume, and the connection's events (the
+// invalidation handler) run on it too; a NULL queue raises NSInvalidArgumentException. _queue is where replies and
+// release cleanup run; an existing xpc connection is retargeted with xpc_connection_set_target_queue. _queue is swapped
+// under @synchronized(self) and readers take a retained copy with -_copyQueue.
 // Test: tests/nsxpc-set-queue.m
 - (dispatch_queue_t)_copyQueue
 {
@@ -226,7 +226,7 @@ os_log_t nsxpc_get_log(void) {
 - (void)_setQueue: (dispatch_queue_t)queue
 {
     if (queue == NULL)
-        return;
+        [NSException raise: NSInvalidArgumentException format: @"*** -[NSXPCConnection _setQueue:]: The queue parameter is NULL, which is invalid"];
     dispatch_queue_t old;
     @synchronized(self) {
         if (queue == _queue)
