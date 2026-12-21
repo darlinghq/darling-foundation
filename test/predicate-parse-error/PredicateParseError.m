@@ -17,7 +17,7 @@ static void expectParseFailure(NSString *format)
         NSString *expected = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", format];
         CHECK([e.name isEqualToString:NSInvalidArgumentException]);
         CHECK([e.reason isEqualToString:expected]);
-        CHECK([e.userInfo[@"NSPredicateParseError"] length] > 0);
+        CHECK([e.userInfo[@"_NSPredicateParserErrorDescription"] length] > 0);
     }
     CHECK(raised);
 }
