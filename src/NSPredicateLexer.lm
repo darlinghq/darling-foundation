@@ -89,6 +89,7 @@ YES                { return TRUE_TOK; }
 FALSE              |
 NO                 { return FALSE_TOK; }
 SELF               { return SELF; }
+SUBQUERY           { return SUBQUERY; }
 
 FIRST              { return FIRST; }
 LAST               { return LAST; }
