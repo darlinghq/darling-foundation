@@ -72,16 +72,19 @@ int main(void)
         __block id selfToken = nil;
         __block int selfCalls = 0, after = 0;
         __block BOOL diedEarly = YES;
-        Witness *witness = [[Witness alloc] init];
-        selfToken = [c addObserverForName:selfName object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately
-            queue:nil usingBlock:^(NSNotification *n) {
-                selfCalls++;
-                [c removeObserver:selfToken];
-                [witness retain]; [witness release];
-                after++;
-                diedEarly = witnessDied;
-            }];
-        [witness release]; // the block now holds the only reference
+        // Drain the pool before posting, so that only the center holds the registration.
+        @autoreleasepool {
+            Witness *witness = [[Witness alloc] init];
+            selfToken = [c addObserverForName:selfName object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately
+                queue:nil usingBlock:^(NSNotification *n) {
+                    selfCalls++;
+                    [c removeObserver:selfToken];
+                    [witness retain]; [witness release];
+                    after++;
+                    diedEarly = witnessDied;
+                }];
+            [witness release]; // the block now holds the only reference
+        }
         post(c, selfName, nil);
         expect(selfCalls == 1 && after == 1, "self-removing block ran to completion");
         expect(!diedEarly, "captured object alive while the block ran");
