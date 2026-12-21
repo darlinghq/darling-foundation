@@ -47,6 +47,14 @@ int main(void)
             }];
         expect(tokenA != nil, "token returned");
 
+        // Delivery is FIFO, so once the sentinel (observed by a registration that is never removed) has
+        // been delivered, any earlier wrong delivery has already run.
+        NSString *sentinelName = @"org.darlinghq.test.dnc-block-observer.sentinel";
+        __block int sentinels = 0;
+        id tokenS = [c addObserverForName:sentinelName object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately
+            queue:nil usingBlock:^(NSNotification *n) { sentinels++; }];
+        int sentinelsPosted = 0;
+
         id tokenB = [c addObserverForName:name object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately
             queue:q usingBlock:^(NSNotification *n) {
                 queued_calls++;
@@ -55,9 +63,9 @@ int main(void)
             }];
 
         post(c, name, @"obj");
-        expect(spin(10, ^BOOL{ return queued_calls >= 1 && inline_calls >= 1; }), "queued block delivered");
+        expect(spin(10, ^BOOL{ return queued_calls >= 1 && inline_calls >= 1; }), "both blocks delivered");
         expect(inline_calls == 1, "nil-queue block runs once");
-        expect(pthread_equal(inline_thread, pthread_self()), "nil-queue block runs on the posting thread");
+        expect(pthread_equal(inline_thread, pthread_self()), "nil-queue block runs on the main thread");
         expect([seenObject isEqual:@"obj"], "notification object delivered");
         expect(queued_calls == 1, "queued block runs once");
         expect(queuedOnQ, "queued block runs on the given queue");
@@ -71,7 +79,9 @@ int main(void)
 
         [c removeObserver:tokenB name:name object:nil];
         post(c, name, @"obj");
-        spin(0.5, ^BOOL{ return NO; });
+        post(c, sentinelName, nil);
+        sentinelsPosted++;
+        expect(spin(10, ^BOOL{ return sentinels >= sentinelsPosted; }), "sentinel delivered after removal");
         [q waitUntilAllOperationsAreFinished];
         expect(queued_calls == 2, "removeObserver:name:object: removes token");
 
@@ -98,9 +108,12 @@ int main(void)
         expect(selfCalls == 1 && after == 1, "self-removing block ran to completion");
         expect(!diedEarly, "captured object alive while the block ran");
         post(c, selfName, nil);
-        spin(0.5, ^BOOL{ return NO; });
+        post(c, sentinelName, nil);
+        sentinelsPosted++;
+        expect(spin(10, ^BOOL{ return sentinels >= sentinelsPosted; }), "sentinel delivered after self-removal");
         expect(selfCalls == 1, "self-removed token not called again");
 
+        [c removeObserver:tokenS];
         [q release];
         [seenObject release];
     }
