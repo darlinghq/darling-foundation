@@ -27,7 +27,7 @@
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator;
 #endif /* __BLOCKS__ */
 #if __BLOCKS__
-@property(nullable, readonly) NSComparator comparator;
+@property(readonly) NSComparator comparator;
 #endif /* __BLOCKS__ */
 #endif
 - (NSComparisonResult)compareObject:(id)obj1 toObject:(id)obj2;

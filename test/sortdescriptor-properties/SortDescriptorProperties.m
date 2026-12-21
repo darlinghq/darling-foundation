@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <objc/runtime.h>
 #include <stdio.h>
 
 static int failures;
@@ -7,6 +8,9 @@ static int failures;
 int main(void)
 {
     @autoreleasepool {
+        expect(class_getProperty([NSSortDescriptor class], "key") != NULL, "key is declared as a property");
+        expect(class_getProperty([NSSortDescriptor class], "ascending") != NULL, "ascending is declared as a property");
+        expect(class_getProperty([NSSortDescriptor class], "selector") != NULL, "selector is declared as a property");
         NSSortDescriptor *sd = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:NO selector:@selector(caseInsensitiveCompare:)];
         expect([sd.key isEqualToString:@"name"], "key property");
         expect(sd.ascending == NO, "ascending property");
