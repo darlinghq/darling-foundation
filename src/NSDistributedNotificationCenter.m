@@ -67,8 +67,12 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 		void (^block)(NSNotification *) = registration->block;
 		if (registration->queue != nil)
 			[registration->queue addOperationWithBlock:^{ block(notification); }];
-		else
+		else {
+			// The block may remove its own token, which would free the block while it runs.
+			[registration retain];
 			block(notification);
+			[registration release];
+		}
 		return;
 	}
 #endif
@@ -116,6 +120,20 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	CFNotificationCenterSetSuspended([self _center], suspended);
 }
 
+- (void)_register:(_NSDistributedNotificationRegistration *)registration
+	name:(NSNotificationName)name
+	object:(NSString *)object
+	suspensionBehavior:(NSNotificationSuspensionBehavior)suspensionBehavior
+{
+	registration->name = [name copy];
+	registration->object = [object copy];
+	@synchronized (self) {
+		[_registrations addObject:registration];
+	}
+	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
+		(CFNotificationSuspensionBehavior) suspensionBehavior);
+}
+
 - (void)addObserver:(id)observer
 	selector:(SEL)selector
 	name:(NSNotificationName)name
@@ -127,13 +145,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	_NSDistributedNotificationRegistration *registration = [[_NSDistributedNotificationRegistration alloc] init];
 	registration->observer = observer;
 	registration->selector = selector;
-	registration->name = [name copy];
-	registration->object = [object copy];
-	@synchronized (self) {
-		[_registrations addObject:registration];
-	}
-	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
-		(CFNotificationSuspensionBehavior) suspensionBehavior);
+	[self _register:registration name:name object:object suspensionBehavior:suspensionBehavior];
 	[registration release];
 }
 
@@ -151,13 +163,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	registration->observer = registration;
 	registration->block = [block copy];
 	registration->queue = [queue retain];
-	registration->name = [name copy];
-	registration->object = [object copy];
-	@synchronized (self) {
-		[_registrations addObject:registration];
-	}
-	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
-		(CFNotificationSuspensionBehavior) suspensionBehavior);
+	[self _register:registration name:name object:object suspensionBehavior:suspensionBehavior];
 	return [registration autorelease];
 }
 #endif
