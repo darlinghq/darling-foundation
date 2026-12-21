@@ -23,7 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate;
 - (instancetype)initWithType:(NSCompoundPredicateType)type subpredicates:(NSArray<NSPredicate *> *)subpredicates;
 @property (readonly) NSCompoundPredicateType compoundPredicateType;
-@property (readonly, copy) NSArray<NSPredicate *> *subpredicates;
+@property (readonly, copy) NSArray *subpredicates;
 
 @end
 

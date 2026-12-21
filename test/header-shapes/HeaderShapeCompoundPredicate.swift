@@ -9,6 +9,6 @@ func compoundShapes(_ p: NSPredicate, _ q: NSPredicate) {
     // nested LogicalType, derived initializer and properties
     let typed = NSCompoundPredicate(type: .or, subpredicates: [p])
     let type: NSCompoundPredicate.LogicalType = typed.compoundPredicateType
-    let subs: [NSPredicate] = typed.subpredicates
+    let subs: [Any] = typed.subpredicates
     _ = (and, or, not, NSCompoundPredicate.LogicalType.and, NSCompoundPredicate.LogicalType.not, type, subs)
 }
