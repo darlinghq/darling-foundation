@@ -30,6 +30,10 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
+// NSItemProvider.h declares the class only for the 64-bit Objective-C runtime, as on macOS; the i386 and ppc slices
+// keep the empty class they had.
+#if __OBJC2__
+
 NSString * const NSExtensionJavaScriptPreprocessingResultsKey = @"NSExtensionJavaScriptPreprocessingResultsKey";
 NSString * const NSItemProviderErrorDomain = @"NSItemProviderErrorDomain";
 
@@ -428,9 +432,10 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 
 - (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(__kindof id<NSItemProviderReading> _Nullable object, NSError * _Nullable error))completionHandler
 {
-    // GUESS: the documentation does not say how a load that matches no readable type fails; the unexpected-value-class
-    // error code is chosen here, not observed. The provider's own registration order decides which type is used
-    // (providers list the highest-fidelity representation first), not the class's order.
+    // A load that matches no readable type fails with NSItemProviderUnavailableCoercionError (black-box observation on
+    // macOS 26.7.3: "Could not coerce an item to class ..."; tests/nsitemprovider-load-object.m passes there). The
+    // provider's own registration order decides which type is used (providers list the highest-fidelity
+    // representation first), not the class's order.
     NSArray *readable = [(Class)aClass readableTypeIdentifiersForItemProvider];
     for (NSString *type in [self registeredTypeIdentifiers])
     {
@@ -448,7 +453,7 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
         }];
     }
     void (^handler)(id<NSItemProviderReading>, NSError *) = [[completionHandler copy] autorelease];
-    NSError *missing = DarlingProviderError(NSItemProviderUnexpectedValueClassError, @"No registered type can be read as the class.");
+    NSError *missing = DarlingProviderError(NSItemProviderUnavailableCoercionError, [NSString stringWithFormat:@"Could not coerce an item to class %@", NSStringFromClass((Class)aClass)]);
     DarlingAsync(^{ handler(nil, missing); });
     return DarlingFinishedProgress(nil);
 }
@@ -484,3 +489,10 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 }
 
 @end
+
+#else
+
+@implementation NSItemProvider
+@end
+
+#endif

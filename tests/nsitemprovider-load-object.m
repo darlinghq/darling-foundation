@@ -4,7 +4,7 @@
 // This test registers a UTF-8 text representation, loads a text object (the ProviderText reader below) through -loadObjectOfClass:completionHandler:,
 // and checks that the handler runs off the calling thread and delivers the string; a missing type must deliver an
 // NSItemProviderErrorDomain error, also asynchronously. Expected values come from the public documentation and
-// NSItemProvider.h; there is no macOS probe for the thread hop beyond the documentation.
+// NSItemProvider.h; the test passes unchanged on macOS 26.7.3.
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #import <unistd.h>
@@ -85,7 +85,7 @@ static void test_missing_type(void)
     }];
     CK(waitFor(sem), "the handler is eventually called for a missing type");
     CK(!sameThread, "the missing-type handler runs off the calling thread");
-    CK(loaded == nil && [[loadError domain] isEqualToString:NSItemProviderErrorDomain] && [loadError code] == NSItemProviderUnexpectedValueClassError, "missing type delivers an NSItemProviderErrorDomain error with code NSItemProviderUnexpectedValueClassError (a GUESS, not probed), got %s", [[loadError description] UTF8String]);
+    CK(loaded == nil && [[loadError domain] isEqualToString:NSItemProviderErrorDomain] && [loadError code] == NSItemProviderUnavailableCoercionError, "missing type delivers an NSItemProviderErrorDomain error with code NSItemProviderUnavailableCoercionError (as on macOS 26.7.3), got %s", [[loadError description] UTF8String]);
 
     __block NSError *dataError = nil;
     __block BOOL dataSameThread = YES;
