@@ -5,4 +5,4 @@ let sd = NSSortDescriptor(key: "name", ascending: true)
 let k: String? = sd.key
 let s: Selector? = sd.selector
 let a: Bool = sd.ascending
-let c: Comparator = sd.comparator
+let r: ComparisonResult = sd.comparator("a", "b")
