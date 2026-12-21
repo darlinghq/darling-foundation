@@ -348,6 +348,8 @@ static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
     return NSSelectorFromString(name);
 }
 
+static __thread NSString *currentFormat;
+
 void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, const char *error)
 {
     _parsePredicateError(error);
@@ -355,7 +357,9 @@ void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, c
 
 void _parsePredicateError(const char *error)
 {
-    [NSException raise:NSInvalidArgumentException format:@"Error parsing predicate format: %s", error];
+    NSString *reason = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", currentFormat ?: @""];
+    NSDictionary *info = @{ @"NSPredicateParseError": [NSString stringWithUTF8String:error] };
+    [[NSException exceptionWithName:NSInvalidArgumentException reason:reason userInfo:info] raise];
 }
 
 static NSPredicate *parsePredicate(NSString *format, argBlock args)
@@ -391,7 +395,9 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
     _predicate_lexer_create(formatBytes, &lexer, &state);
 
     NSPredicate *predicate = nil;
+    currentFormat = format;
     predicate_parse(lexer, args, &predicate);
+    currentFormat = nil;
 
     _predicate_lexer_destroy(lexer, state);
 
