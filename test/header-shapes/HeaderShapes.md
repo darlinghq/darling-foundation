@@ -15,6 +15,15 @@ syntax on zero-arg methods already worked before).
   `nonnull instancetype` so Swift imports them as non-failable. Baseline
   (`id` / unannotated): inferred type is Optional and the member
   accesses fail to typecheck.
+- Expression.swift: NSExpression's accessors are readonly properties
+  (`e.keyPath`, `e.trueExpression`, not `e.keyPath()`), `expressionType`
+  is `NSExpression.ExpressionType` with Apple's case names, and the
+  factories are non-failable initializers. Baseline: methods,
+  `NSExpressionType`, `.NSEvaluatedObjectExpressionType`. The .m covers
+  message and dot syntax on the properties.
+- PredicateConversion.swift: one client for every shape the NSPredicate
+  conversion uses (NSExpression, NSComparisonPredicate,
+  NSCompoundPredicate); empty diagnostics once all three headers are done.
 
 The NSNumber accessor-as-property change lives on
 fix/foundation-nsnumber-accessor-properties and must land together with

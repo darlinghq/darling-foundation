@@ -269,6 +269,21 @@ Classes:
   - Selector: 'discreteProgressWithTotalUnitCount:'
     MethodKind: Class
     SwiftName: 'discreteProgress(totalUnitCount:)'
+# The importer drops the type-name suffix from these (.true, .left); Apple's Swift keeps the full names.
+- Name: NSExpression
+  Properties:
+  - Name: trueExpression
+    PropertyKind: Instance
+    SwiftName: trueExpression
+  - Name: falseExpression
+    PropertyKind: Instance
+    SwiftName: falseExpression
+  - Name: leftExpression
+    PropertyKind: Instance
+    SwiftName: leftExpression
+  - Name: rightExpression
+    PropertyKind: Instance
+    SwiftName: rightExpression
 Typedefs:
 # Like the macOS SDK (NS_TYPED_EXTENSIBLE_ENUM): NSURLResourceKey imports as the struct URLResourceKey, which Swift
 # mangles as `So16NSURLResourceKeya`.
@@ -335,6 +350,8 @@ Tags:
   SwiftName: DateIntervalFormatter.Style
 - Name: NSDateFormatterBehavior
   SwiftName: DateFormatter.Behavior
+- Name: NSExpressionType
+  SwiftName: NSExpression.ExpressionType
 Enumerators:
 # Nesting an enum does not re-derive its cases: the importer strips the common NSNumberFormatter
 # prefix but not the trailing Style, leaving .decimalStyle rather than macOS's .decimal.
@@ -419,6 +436,31 @@ Enumerators:
   SwiftName: default
 - Name: NSDateFormatterBehavior10_4
   SwiftName: behavior10_4
+# NSExpression.ExpressionType: the importer would keep the trailing ExpressionType (.keyPathExpressionType).
+- Name: NSConstantValueExpressionType
+  SwiftName: constantValue
+- Name: NSEvaluatedObjectExpressionType
+  SwiftName: evaluatedObject
+- Name: NSVariableExpressionType
+  SwiftName: variable
+- Name: NSKeyPathExpressionType
+  SwiftName: keyPath
+- Name: NSFunctionExpressionType
+  SwiftName: function
+- Name: NSUnionSetExpressionType
+  SwiftName: unionSet
+- Name: NSIntersectSetExpressionType
+  SwiftName: intersectSet
+- Name: NSMinusSetExpressionType
+  SwiftName: minusSet
+- Name: NSSubqueryExpressionType
+  SwiftName: subquery
+- Name: NSAggregateExpressionType
+  SwiftName: aggregate
+- Name: NSBlockExpressionType
+  SwiftName: block
+- Name: NSConditionalExpressionType
+  SwiftName: conditional
 Globals:
 - Name: NSDefaultRunLoopMode
   SwiftName: RunLoop.Mode.default
