@@ -21,6 +21,11 @@ syntax on zero-arg methods already worked before).
   factories are non-failable initializers. Baseline: methods,
   `NSExpressionType`, `.NSEvaluatedObjectExpressionType`. The .m covers
   message and dot syntax on the properties.
+- ComparisonPredicate.swift: `NSComparisonPredicate.Modifier/.Operator/.Options`
+  nest the C enums with Apple's case names; the initializers are
+  `nonnull instancetype` (non-failable; `options` defaults to `[]`) and
+  the accessors are properties. The `make` line binds the initializer to
+  a non-optional function type, which fails for `init?`/`init!`.
 - PredicateConversion.swift: one client for every shape the NSPredicate
   conversion uses (NSExpression, NSComparisonPredicate,
   NSCompoundPredicate); empty diagnostics once all three headers are done.

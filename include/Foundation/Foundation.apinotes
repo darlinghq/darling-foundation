@@ -341,6 +341,12 @@ Tags:
   SwiftName: DateIntervalFormatter.Style
 - Name: NSDateFormatterBehavior
   SwiftName: DateFormatter.Behavior
+- Name: NSComparisonPredicateOptions
+  SwiftName: NSComparisonPredicate.Options
+- Name: NSComparisonPredicateModifier
+  SwiftName: NSComparisonPredicate.Modifier
+- Name: NSPredicateOperatorType
+  SwiftName: NSComparisonPredicate.Operator
 - Name: NSExpressionType
   SwiftName: NSExpression.ExpressionType
 Enumerators:
@@ -427,6 +433,49 @@ Enumerators:
   SwiftName: default
 - Name: NSDateFormatterBehavior10_4
   SwiftName: behavior10_4
+# NSComparisonPredicate.Options/Modifier/Operator: the importer would keep the trailing PredicateOption, PredicateModifier and PredicateOperatorType.
+- Name: NSCaseInsensitivePredicateOption
+  SwiftName: caseInsensitive
+- Name: NSDiacriticInsensitivePredicateOption
+  SwiftName: diacriticInsensitive
+- Name: NSNormalizedPredicateOption
+  SwiftName: normalized
+- Name: NSLocaleSensitivePredicateOption
+  SwiftName: localeSensitive
+- Name: NSDirectPredicateModifier
+  SwiftName: direct
+- Name: NSAllPredicateModifier
+  SwiftName: all
+- Name: NSAnyPredicateModifier
+  SwiftName: any
+- Name: NSLessThanPredicateOperatorType
+  SwiftName: lessThan
+- Name: NSLessThanOrEqualToPredicateOperatorType
+  SwiftName: lessThanOrEqualTo
+- Name: NSGreaterThanPredicateOperatorType
+  SwiftName: greaterThan
+- Name: NSGreaterThanOrEqualToPredicateOperatorType
+  SwiftName: greaterThanOrEqualTo
+- Name: NSEqualToPredicateOperatorType
+  SwiftName: equalTo
+- Name: NSNotEqualToPredicateOperatorType
+  SwiftName: notEqualTo
+- Name: NSMatchesPredicateOperatorType
+  SwiftName: matches
+- Name: NSLikePredicateOperatorType
+  SwiftName: like
+- Name: NSBeginsWithPredicateOperatorType
+  SwiftName: beginsWith
+- Name: NSEndsWithPredicateOperatorType
+  SwiftName: endsWith
+- Name: NSInPredicateOperatorType
+  SwiftName: in
+- Name: NSCustomSelectorPredicateOperatorType
+  SwiftName: customSelector
+- Name: NSContainsPredicateOperatorType
+  SwiftName: contains
+- Name: NSBetweenPredicateOperatorType
+  SwiftName: between
 # NSExpression.ExpressionType: the importer would keep the trailing ExpressionType (.keyPathExpressionType).
 - Name: NSConstantValueExpressionType
   SwiftName: constantValue
