@@ -16,7 +16,7 @@ syntax on zero-arg methods already worked before).
   (`id` / unannotated): inferred type is Optional and the member
   accesses fail to typecheck.
 - Expression.swift: NSExpression's accessors are readonly properties
-  (`e.keyPath`, `e.trueExpression`, not `e.keyPath()`), `expressionType`
+  (`e.keyPath`, `e.left`, not `e.keyPath()`), `expressionType`
   is `NSExpression.ExpressionType` with Apple's case names, and the
   factories are non-failable initializers. Baseline: methods,
   `NSExpressionType`, `.NSEvaluatedObjectExpressionType`. The .m covers

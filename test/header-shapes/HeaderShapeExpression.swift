@@ -16,10 +16,10 @@ func expressionShapes(_ e: NSExpression, _ p: NSPredicate) {
     let arguments: [NSExpression]? = e.arguments
     let collection: Any = e.collection
     let predicate: NSPredicate = e.predicate
-    let trueExpression: NSExpression = e.trueExpression
-    let falseExpression: NSExpression = e.falseExpression
-    let leftExpression: NSExpression = e.leftExpression
-    let rightExpression: NSExpression = e.rightExpression
+    let trueExpression: NSExpression = e.`true`
+    let falseExpression: NSExpression = e.`false`
+    let leftExpression: NSExpression = e.left
+    let rightExpression: NSExpression = e.right
 
     // factories import as non-failable initializers
     let made: NSExpression = NSExpression(forConditional: p, trueExpression: e, falseExpression: e)

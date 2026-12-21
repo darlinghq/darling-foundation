@@ -7,7 +7,7 @@ func shapes(_ e: NSExpression, _ other: NSExpression, _ p: NSPredicate) {
     // NSExpression: factories are non-failable initializers
     let constant = NSExpression(forConstantValue: 1)
     let constantNil = NSExpression(forConstantValue: nil)
-    let evaluated = NSExpression.forEvaluatedObject()
+    let evaluated = NSExpression.expressionForEvaluatedObject()
     let variable = NSExpression(forVariable: "x")
     let keyPath = NSExpression(forKeyPath: "a.b")
     let function = NSExpression(forFunction: "sum:", arguments: [e])
@@ -36,10 +36,10 @@ func shapes(_ e: NSExpression, _ other: NSExpression, _ p: NSPredicate) {
     let args: [NSExpression]? = e.arguments
     let coll: Any = e.collection
     let pr: NSPredicate = e.predicate
-    let te: NSExpression = e.trueExpression
-    let fe: NSExpression = e.falseExpression
-    let le: NSExpression = e.leftExpression
-    let re: NSExpression = e.rightExpression
+    let te: NSExpression = e.`true`
+    let fe: NSExpression = e.`false`
+    let le: NSExpression = e.left
+    let re: NSExpression = e.right
     let value: Any? = e.expressionValue(with: nil, context: nil)
     _ = (kind, cv, kp, fn, vr, op, args, coll, pr, te, fe, le, re, value)
 

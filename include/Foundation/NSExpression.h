@@ -49,7 +49,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSExpression *)expressionForFunction:(NSExpression *)target selectorName:(NSString *)name arguments:(nullable NSArray *)parameters;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
-+ (NSExpression *)expressionForBlock:(id (^)(id evaluatedObject, NSArray *expressions, NSMutableDictionary *context))block arguments:(NSArray *)arguments;
++ (NSExpression *)expressionForBlock:(id (^)(id _Nullable evaluatedObject, NSArray *expressions, NSMutableDictionary * _Nullable context))block arguments:(nullable NSArray *)arguments;
 #endif /* __BLOCKS__ */
 #endif
 - (instancetype)initWithExpressionType:(NSExpressionType)type;
@@ -68,7 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) NSExpression *rightExpression;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
-- (id (^)(id, NSArray *, NSMutableDictionary *))expressionBlock;
+- (id (^)(id _Nullable, NSArray *, NSMutableDictionary * _Nullable))expressionBlock;
 #endif /* __BLOCKS__ */
 #endif
 - (nullable id)expressionValueWithObject:(nullable id)object context:(nullable NSMutableDictionary *)context;
