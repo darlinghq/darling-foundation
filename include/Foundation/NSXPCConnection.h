@@ -65,6 +65,7 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
     _NSXPCConnectionExpectedReplies* _expectedReplies;
     NSUInteger _nextExportNumber;
     NSUInteger _generationCount;
+    id _delegate; // weak
 }
 
 @property(readonly) pid_t processIdentifier;

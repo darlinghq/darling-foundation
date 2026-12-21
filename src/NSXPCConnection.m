@@ -1230,6 +1230,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 
 - (void) dealloc {
     os_log_debug(nsxpc_get_log(), "connection %@ is being deallocated", self);
+    objc_storeWeak(&_delegate, nil);
     [_importInfo release];
     [_exported release];
     [_expectedReplies release];
@@ -1276,6 +1277,17 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 
 - (void) _setPeerBplistVersion: (unsigned char) version {
     objc_setAssociatedObject(self, peerBplistVersionKey, [NSNumber numberWithUnsignedChar: version], OBJC_ASSOCIATION_RETAIN);
+}
+
+// GUESS: weak delegate storage, mirroring NSXPCListener (probe MA01 pending)
+- (id)delegate
+{
+    return objc_loadWeak(&_delegate);
+}
+
+- (void)setDelegate: (id)delegate
+{
+    objc_storeWeak(&_delegate, delegate);
 }
 
 - (audit_token_t) auditToken {
