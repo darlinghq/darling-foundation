@@ -23,7 +23,8 @@ syntax on zero-arg methods already worked before).
   message and dot syntax on the properties.
 - ComparisonPredicate.swift: `NSComparisonPredicate.Modifier/.Operator/.Options`
   nest the C enums with Apple's case names; the initializers are
-  `nonnull instancetype` (non-failable; `options` defaults to `[]`) and
+  `instancetype` inside the header's NS_ASSUME_NONNULL region, which is
+  what makes them non-failable (`options` defaults to `[]`), and
   the accessors are properties. The `make` line binds the initializer to
   a non-optional function type, which fails for `init?`/`init!`.
 - PredicateConversion.swift: one client for every shape the NSPredicate
