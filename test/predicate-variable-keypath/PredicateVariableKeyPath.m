@@ -26,6 +26,9 @@ int main(void)
         NSPredicate *count = [NSPredicate predicateWithFormat:@"$x.@count == 2"];
         CHECK([count evaluateWithObject:nil substitutionVariables:@{@"x": @[@1, @2]}]);
 
+        NSPredicate *selfCount = [NSPredicate predicateWithFormat:@"@count == 2"];
+        CHECK([selfCount evaluateWithObject:@[@1, @2]]);
+
         NSPredicate *sub = [p predicateWithSubstitutionVariables:@{@"x": inner}];
         CHECK([sub evaluateWithObject:nil]);
 
