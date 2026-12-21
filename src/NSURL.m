@@ -287,7 +287,7 @@ OBJC_PROTOCOL_IMPL_POP
 - (id)standardizedURL
 {
     NSURL *standardized = nil;
-    CFURLComponentsRFC1808 comps;
+    CFURLComponentsRFC1808 comps = {0};
     while (_CFURLCopyComponents([self _cfurl], kCFURLComponentDecompositionRFC1808, &comps))
     {
         if (comps.pathComponents == NULL)
@@ -368,7 +368,8 @@ OBJC_PROTOCOL_IMPL_POP
         CFRelease(comps.baseURL);
     }
 
-    return [standardized autorelease];
+    // A URL that cannot be standardized comes back as the same object, never nil (observed on macOS 26.1).
+    return standardized ? [standardized autorelease] : [[self retain] autorelease];
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
