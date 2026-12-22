@@ -47,10 +47,15 @@ static BOOL makesTwo;
 - (void)dealloc { [name release]; [parts release]; [sides release]; [note release]; [super dealloc]; }
 @end
 
+@interface STCircle : STShape
+@end
+@implementation STCircle
+@end
+
 @interface STDocument : NSObject
 {
 @public
-    NSMutableArray *shapes, *locked;
+    NSMutableArray *shapes, *locked, *circles;
     STShape *cover;
     // Counted down, 0 for none: the insertion that raises, and the one refused with an error number; the removal
     // refused with one, and the removal that raises after it was made.
@@ -64,6 +69,7 @@ static BOOL makesTwo;
 @implementation STDocument
 - (NSArray *)shapes { return shapes; }
 - (NSArray *)locked { return locked; }
+- (NSArray *)circles { return circles; }
 - (STShape *)cover { return cover; }
 - (void)insertObject:(id)shape inShapesAtIndex:(NSUInteger)index
 {
@@ -124,7 +130,7 @@ static BOOL makesTwo;
 }
 - (void)insertObject:(id)shape inWrapsAtIndex:(NSUInteger)index { [shapes insertObject:shape atIndex:index]; }
 - (void)removeObjectFromWrapsAtIndex:(NSUInteger)index { [shapes removeObjectAtIndex:index]; }
-- (void)dealloc { [shapes release]; [locked release]; [cover release]; [super dealloc]; }
+- (void)dealloc { [shapes release]; [locked release]; [circles release]; [cover release]; [super dealloc]; }
 @end
 
 // Takes the first shape of a document away when its shapes change, once.
@@ -191,10 +197,14 @@ static void declareClasses(void)
 {
     declare(@"STShape", @"stsh", [NSDictionary dictionaryWithObjectsAndKeys:property(@"NSString", @"pnam", nil),
         @"name", property(@"NSNumber", @"sdes", nil), @"sides", property(@"NSString", @"note", nil), @"note", nil], [NSDictionary dictionaryWithObject:property(@"STShape", @"stpa", nil) forKey:@"parts"]);
+    [[[NSScriptClassDescription alloc] initWithSuiteName:@"STSuite" className:@"STCircle" dictionary:
+        [NSDictionary dictionaryWithObjectsAndKeys:@"stci", @"AppleEventCode", @"STShape", @"Superclass", nil]]
+        autorelease];
     documentClass = declare(@"STDocument", @"stdo", [NSDictionary dictionaryWithObject:
         property(@"STShape", @"stco", nil) forKey:@"cover"], [NSDictionary dictionaryWithObjectsAndKeys:
         [NSDictionary dictionaryWithObjectsAndKeys:@"STShape", @"Type", @"stsh", @"AppleEventCode", @"No",
-            @"LocationRequiredToCreate", nil], @"shapes", property(@"STLock", @"stlk", @"Yes"), @"locked", nil]);
+            @"LocationRequiredToCreate", nil], @"shapes",
+        property(@"STCircle", @"stci", nil), @"circles", property(@"STLock", @"stlk", @"Yes"), @"locked", nil]);
     rootClass = declare(@"STRoot", @"stro", [NSDictionary dictionary], [NSDictionary dictionaryWithObject:
         property(@"STDocument", @"stdo", nil) forKey:@"documents"]);
 }
@@ -204,6 +214,7 @@ static STDocument *document(NSArray *names)
     STDocument *result = [[[STDocument alloc] init] autorelease];
     result->shapes = [[NSMutableArray alloc] init];
     result->locked = [[NSMutableArray alloc] initWithObjects:shape(@"l"), nil];
+    result->circles = [[NSMutableArray alloc] initWithObjects:[[[STCircle alloc] init] autorelease], nil];
     for (NSString *name in names)
         [result->shapes addObject:shape(name)];
     return result;
@@ -451,6 +462,51 @@ static void testCreate(void)
     command = make(@"NSCreateCommand", arguments, documentAt(1));
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"den"], @"properties that cannot be set");
+}
+
+static void testQuestions(void)
+{
+    reset();
+    NSScriptObjectSpecifier *every = under(everyDocument(), @"shapes");
+    id command = make(@"NSCountCommand", nil, every);
+    CHECK([[command executeCommand] integerValue] == 5, @"every shape of every document");
+    command = make(@"NSCountCommand", [NSDictionary dictionaryWithObject:[NSNumber numberWithUnsignedInt:'stsh']
+        forKey:@"ObjectClass"], documentAt(0));
+    CHECK([[command executeCommand] integerValue] == 3, @"shapes in a document");
+    command = make(@"NSCountCommand", nil, shapeAt(documentAt(0), 9));
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"counting what is not there");
+
+    command = make(@"NSExistsCommand", nil, shapeAt(documentAt(0), 2));
+    CHECK([[command executeCommand] isEqual:[NSNumber numberWithBool:YES]], @"exists");
+    command = make(@"NSExistsCommand", nil, shapeAt(documentAt(0), 9));
+    CHECK([[command executeCommand] isEqual:[NSNumber numberWithBool:NO]] && [command scriptErrorNumber] == 0,
+          @"does not exist");
+    command = make(@"NSExistsCommand", nil, shapeAt(everyDocument(), 2));
+    CHECK([[command executeCommand] isEqual:[NSNumber numberWithBool:YES]], @"in one of two containers");
+    command = make(@"NSExistsCommand", nil, under(documentAt(0), @"nope"));
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"an unknown key");
+
+    command = make(@"NSCountCommand", [NSDictionary dictionaryWithObject:[NSNumber numberWithUnsignedInt:'stci']
+        forKey:@"ObjectClass"], documentAt(0));
+    CHECK([[command executeCommand] integerValue] == 1, @"the collection of a subclass");
+
+    command = make(@"NSCountCommand", nil, named(documentAt(0), @"z"));
+    CHECK([[command executeCommand] integerValue] == 0 && [command scriptErrorNumber] == 0, @"count of none");
+    command = make(@"NSExistsCommand", nil, named(documentAt(0), @"z"));
+    CHECK([[command executeCommand] isEqual:[NSNumber numberWithBool:NO]] && [command scriptErrorNumber] == 0,
+          @"none exists");
+    command = make(@"NSGetCommand", nil, named(documentAt(0), @"z"));
+    CHECK([[command executeCommand] isEqual:[NSArray array]] && [command scriptErrorNumber] == 0, @"get of none");
+
+    command = make(@"NSGetCommand", nil, shapeAt(documentAt(1), 0));
+    CHECK([[[command executeCommand] name] isEqual:@"d"], @"get");
+    command = make(@"NSGetCommand", nil, under(documentAt(0), @"cover"));
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == 0, @"a property without a value");
+    command = make(@"NSGetCommand", nil, shapeAt(documentAt(0), 9));
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiverEvaluationScriptError,
+          @"an object that is not there");
+    command = make(@"NSGetCommand", nil, nil);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"no receivers");
 }
 
 static void testDeleteFailures(void)
@@ -757,6 +813,7 @@ int main(void)
             testSetKinds();
             testCreate();
             testCreateSeveral();
+            testQuestions();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

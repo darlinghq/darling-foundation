@@ -66,4 +66,6 @@ NSArray *_NSScriptFlatList(id value);
 - (void)_setKeySpecifier:(NSScriptObjectSpecifier *)specifier;
 // Records a failure unless the command has one.
 - (void)_fail:(NSInteger)number reason:(NSString *)reason;
+// YES where receivers that give nothing, with this specifier error, are an answer rather than a failure.
+- (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError;
 @end

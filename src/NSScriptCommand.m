@@ -260,6 +260,11 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     setObject(&_state->keySpecifier, specifier);
 }
 
+- (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
+{
+    return NO;
+}
+
 // No command is built from an Apple event here.
 - (NSAppleEventDescriptor *)appleEvent
 {
@@ -358,8 +363,10 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     if (_state->evaluatedReceivers != nil || _state->receiversSpecifier == nil)
         return _state->evaluatedReceivers;
     id receivers = [_state->receiversSpecifier objectsByEvaluatingSpecifier];
-    if (receivers == nil || [_state->receiversSpecifier evaluationErrorNumber] != NSNoSpecifierError) {
-        [self _fail:NSReceiverEvaluationScriptError reason:@"The receivers could not be found."];
+    NSInteger error = [_state->receiversSpecifier evaluationErrorNumber];
+    if (receivers == nil || error != NSNoSpecifierError) {
+        if (![self _acceptsMissingReceivers:error])
+            [self _fail:NSReceiverEvaluationScriptError reason:@"The receivers could not be found."];
         return nil;
     }
     _state->evaluatedReceivers = [receivers retain];
@@ -474,7 +481,8 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
         if ([self evaluatedArguments] == nil)
             return nil;
         id receivers = [self _receivers];
-        if (receivers == nil && _state->receiversSpecifier != nil)
+        if (receivers == nil && _state->receiversSpecifier != nil
+            && ![self _acceptsMissingReceivers:[_state->receiversSpecifier evaluationErrorNumber]])
             return nil;
         return [self _performWithReceivers:receivers];
     }

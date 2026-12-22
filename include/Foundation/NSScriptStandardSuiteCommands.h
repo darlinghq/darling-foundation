@@ -51,3 +51,15 @@
 @property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
 
 @end
+
+@interface NSCountCommand : NSScriptCommand
+
+@end
+
+@interface NSExistsCommand : NSScriptCommand
+
+@end
+
+@interface NSGetCommand : NSScriptCommand
+
+@end

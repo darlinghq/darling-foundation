@@ -25,6 +25,7 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSKeyValueCoding.h>
+#import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
@@ -431,6 +432,7 @@ enum {
 
 @interface NSScriptCommand (DarlingStandardCommands)
 - (id)_argumentWithCode:(FourCharCode)code;
+- (BOOL)_hasReceiversSpecifier;
 @end
 
 @implementation NSScriptCommand (DarlingStandardCommands)
@@ -442,6 +444,15 @@ enum {
             return [arguments objectForKey:name];
     }
     return nil;
+}
+
+// For the commands that have nothing to do without receivers.
+- (BOOL)_hasReceiversSpecifier
+{
+    if ([self receiversSpecifier] != nil)
+        return YES;
+    [self _fail:NSReceiverEvaluationScriptError reason:@"The command has no receivers."];
+    return NO;
 }
 @end
 
@@ -1106,6 +1117,119 @@ SPLITS_RECEIVERS_SPECIFIER
         [changes addObject:change(DarlingScriptSet, placeOf(container, key, nil), 0, coerced)];
     }
     return applyChanges(self, changes) ? value : nil;
+}
+
+@end
+
+static BOOL isOfClass(id object, NSScriptClassDescription *wanted)
+{
+    return [[[NSScriptClassDescription classDescriptionForClass:[object class]] _superclassChain]
+        containsObject:wanted];
+}
+
+// How many objects of a class a container has: those of the collection declared to hold exactly that class if
+// there is one, else those of the class found in any of its collections. An object without collections counts if
+// it is of the class. NSNotFound if a collection cannot be read.
+static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
+{
+    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[container class]];
+    NSArray *keys = [description toManyRelationshipKeys];
+    if ([keys count] == 0)
+        return isOfClass(container, wanted) ? 1 : 0;
+    NSString *exact = [description _toManyKeyForClass:wanted];
+    id held = nil;
+    if (exact != nil && [description classDescriptionForKey:exact] == wanted)
+        return readKey(container, exact, &held) ? [held count] : NSNotFound;
+    NSMutableArray *found = [NSMutableArray array];
+    for (NSString *key in keys) {
+        if (!readKey(container, key, &held))
+            return NSNotFound;
+        for (id element in held) {
+            if (isOfClass(element, wanted) && [found indexOfObjectIdenticalTo:element] == NSNotFound)
+                [found addObject:element];
+        }
+    }
+    return [found count];
+}
+
+@implementation NSCountCommand
+
+// The number of objects the receivers specifier names, or with a class argument, of that class in them.
+// https://developer.apple.com/documentation/foundation/nscountcommand
+- (id)performDefaultImplementation
+{
+    if (![self _hasReceiversSpecifier] || [self evaluatedArguments] == nil)
+        return nil;
+    id receivers = [self evaluatedReceivers];
+    if (receivers == nil)
+        return nil;
+    NSArray *objects = _NSScriptFlatList(receivers);
+    NSUInteger count = [objects count];
+    id argument = [self _argumentWithCode:DarlingObjectClassKeyword];
+    if (argument != nil) {
+        NSScriptClassDescription *wanted = describedClass(argument);
+        if (wanted == nil) {
+            [self _fail:NSArgumentsWrongScriptError reason:@"The class to count is unknown."];
+            return nil;
+        }
+        count = 0;
+        for (id container in objects) {
+            NSUInteger held = countIn(container, wanted);
+            if (held == NSNotFound) {
+                [self _fail:NSInternalScriptError reason:@"A collection could not be read."];
+                return nil;
+            }
+            count += held;
+        }
+    }
+    return [NSNumber numberWithUnsignedInteger:count];
+}
+
+@end
+
+@implementation NSExistsCommand
+
+// Only "not found" is an answer: an unknown key, no top level object or an internal error stays an error.
+- (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
+{
+    // For the failure of a container, the reason is that of the specifier that failed first.
+    if (specifierError == NSContainerSpecifierError)
+        specifierError = [[[self receiversSpecifier] evaluationErrorSpecifier] evaluationErrorNumber];
+    return specifierError == NSNoSpecifierError || specifierError == NSInvalidIndexSpecifierError;
+}
+
+// Whether the receivers specifier names objects. GUESS: with several containers, an object in one of them is
+// enough.
+// https://developer.apple.com/documentation/foundation/nsexistscommand
+// https://developer.apple.com/library/archive/technotes/tn2002/tn2106.html
+- (id)performDefaultImplementation
+{
+    if (![self _hasReceiversSpecifier])
+        return nil;
+    NSScriptObjectSpecifier *specifier = [self receiversSpecifier];
+    id found = [specifier objectsByEvaluatingSpecifier];
+    NSInteger error = [specifier evaluationErrorNumber];
+    if (error != NSNoSpecifierError && ![self _acceptsMissingReceivers:error]) {
+        [self _fail:NSReceiverEvaluationScriptError reason:@"The receivers could not be evaluated."];
+        return nil;
+    }
+    return [NSNumber numberWithBool:[_NSScriptFlatList(found) count] != 0];
+}
+
+@end
+
+@implementation NSGetCommand
+
+// A property that has no value is not a failure.
+- (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
+{
+    return specifierError == NSNoSpecifierError;
+}
+
+// What the receivers specifier evaluates to. https://developer.apple.com/documentation/foundation/nsgetcommand
+- (id)performDefaultImplementation
+{
+    return [self _hasReceiversSpecifier] ? [self evaluatedReceivers] : nil;
 }
 
 @end
