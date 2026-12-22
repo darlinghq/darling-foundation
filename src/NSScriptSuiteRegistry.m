@@ -3,8 +3,11 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
+#import <Foundation/NSSortDescriptor.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
 #import <objc/runtime.h>
@@ -23,7 +26,18 @@ struct _NSScriptSuiteRegistryState {
     NSMutableArray *descriptions;        // the same descriptions, in registration order
     NSMutableDictionary *suiteCodes;     // suite name -> code, for loaded definitions
     NSMutableDictionary *suiteBundles;   // suite name -> bundle it was loaded from, if any
+    NSMutableArray *deferred;            // during the first load: registrations NSClassDescription has yet to get
 };
+
+static void registerWithClassDescription(NSScriptClassDescription *description)
+{
+    Class implementation = NSClassFromString([description implementationClassName]);
+    // A suite file may name a root class that lacks what the map sends its keys. Asked of the runtime, because
+    // such a class cannot be messaged.
+    if (implementation != Nil && class_respondsToSelector(object_getClass(implementation), @selector(hash))
+        && class_respondsToSelector(object_getClass(implementation), @selector(retain)))
+        [NSClassDescription registerClassDescription:description forClass:implementation];
+}
 
 @implementation NSScriptSuiteRegistry
 
@@ -37,11 +51,67 @@ struct _NSScriptSuiteRegistryState {
 }
 
 + (NSScriptSuiteRegistry *) sharedScriptSuiteRegistry {
+    NSScriptSuiteRegistry *registry;
+    NSArray *deferred = nil;
     @synchronized ([NSScriptSuiteRegistry class]) {
-        if (sSharedScriptSuiteRegistry == nil) {
+        BOOL first = sSharedScriptSuiteRegistry == nil;
+        // Assigned before loading: what is loaded asks for the shared registry again.
+        if (first)
             sSharedScriptSuiteRegistry = [NSScriptSuiteRegistry new];
-        }
-        return [[sSharedScriptSuiteRegistry retain] autorelease];
+        registry = [[sSharedScriptSuiteRegistry retain] autorelease];
+        if (first)
+            deferred = [registry _loadInitialSuites];
+    }
+
+    // NSClassDescription has its own lock, under which an observer may call this method, so it is told only
+    // now.
+    for (NSScriptClassDescription *description in deferred)
+        [registry _registerLatestClassDescriptionNamed:[description className]];
+    return registry;
+}
+
+// The suites of an application that says it is scriptable, and of the code it has loaded. No other
+// application gets a file read here.
+- (void)_loadApplicationSuites
+{
+    NSBundle *mainBundle = [NSBundle mainBundle];
+    NSDictionary *info = [mainBundle infoDictionary];
+    id enabled = [info objectForKey:@"NSAppleScriptEnabled"];
+    // GUESS: NSAppleScriptEnabled is what turns loading on. With OSAScriptingDefinition only the sdef is loaded
+    // (documented), and loading an sdef is not implemented.
+    if (![enabled respondsToSelector:@selector(boolValue)] || ![enabled boolValue]
+        || [info objectForKey:@"OSAScriptingDefinition"] != nil)
+        return;
+
+    // The latest registration wins, so the application comes last. GUESS: the order among the others.
+    // +allFrameworks can hold a second NSBundle for the application, which is skipped.
+    NSArray *byPath = [NSArray arrayWithObject:[NSSortDescriptor sortDescriptorWithKey:@"bundlePath" ascending:YES]];
+    NSMutableArray *bundles = [NSMutableArray array];
+    [bundles addObjectsFromArray:[[NSBundle allFrameworks] sortedArrayUsingDescriptors:byPath]];
+    [bundles addObjectsFromArray:[[NSBundle allBundles] sortedArrayUsingDescriptors:byPath]];
+    NSString *mainPath = [[mainBundle bundlePath] stringByResolvingSymlinksInPath];
+    for (NSBundle *bundle in bundles) {
+        if (![[[bundle bundlePath] stringByResolvingSymlinksInPath] isEqual:mainPath])
+            [self loadSuitesFromBundle:bundle];
+    }
+    [self loadSuitesFromBundle:mainBundle];
+}
+
+// Loads with NSClassDescription registrations held back, and returns them.
+- (NSArray *)_loadInitialSuites
+{
+    @synchronized (self) {
+        _state->deferred = [[NSMutableArray alloc] init];
+    }
+    @try {
+        [self _loadApplicationSuites];
+    } @catch (id exception) {
+        NSLog(@"NSScriptSuiteRegistry: loading the script suites failed: %@", exception);
+    }
+    @synchronized (self) {
+        NSArray *deferred = [_state->deferred autorelease];
+        _state->deferred = nil;
+        return deferred;
     }
 }
 
@@ -82,6 +152,23 @@ struct _NSScriptSuiteRegistryState {
         [_state->suiteNames addObject:suiteName];
     }
     return classes;
+}
+
+- (void)loadSuitesFromBundle:(NSBundle *)bundle
+{
+    // GUESS: the files of one bundle are loaded in path order, so of two that describe a class the last wins.
+    NSArray *paths = [bundle pathsForResourcesOfType:@"scriptSuite" inDirectory:nil];
+    for (NSString *path in [paths sortedArrayUsingSelector:@selector(compare:)]) {
+        @try {
+            NSDictionary *declaration = [NSDictionary dictionaryWithContentsOfFile:path];
+            if (declaration == nil)
+                NSLog(@"NSScriptSuiteRegistry: no suite dictionary in %@", path);
+            else
+                [self loadSuiteWithDictionary:declaration fromBundle:bundle];
+        } @catch (id exception) {
+            NSLog(@"NSScriptSuiteRegistry: could not load %@: %@", path, exception);
+        }
+    }
 }
 
 // Suite declarations come from files: every value is checked, and what is unusable is logged and skipped.
@@ -201,11 +288,25 @@ struct _NSScriptSuiteRegistryState {
             [_state->descriptions removeObjectIdenticalTo:replaced];
         [classes setObject:classDescription forKey:className];
         [_state->descriptions addObject:classDescription];
+        if (_state->deferred != nil) {
+            [_state->deferred addObject:classDescription];
+            return;
+        }
     }
+    [self _registerLatestClassDescriptionNamed:className];
+}
 
-    Class implementation = NSClassFromString([classDescription implementationClassName]);
-    if (implementation != Nil)
-        [NSClassDescription registerClassDescription:classDescription forClass:implementation];
+// Tells NSClassDescription the latest description of a class name. Another thread may register one between
+// reading it and telling, and be overwritten, so it is read again afterwards. Call without the lock.
+- (void)_registerLatestClassDescriptionNamed:(NSString *)name
+{
+    NSScriptClassDescription *latest = [self _latestClassDescriptionNamed:name excluding:nil];
+    NSScriptClassDescription *told;
+    do {
+        told = latest;
+        registerWithClassDescription(told);
+        latest = [self _latestClassDescriptionNamed:name excluding:nil];
+    } while (latest != told);
 }
 
 - (NSDictionary *)classDescriptionsInSuite:(NSString *)suiteName

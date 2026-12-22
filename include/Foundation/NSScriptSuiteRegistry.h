@@ -11,6 +11,7 @@
 + (void)setSharedScriptSuiteRegistry:(NSScriptSuiteRegistry *)registry;
 + (NSScriptSuiteRegistry *)sharedScriptSuiteRegistry;
 
+- (void)loadSuitesFromBundle:(NSBundle *)bundle;
 - (void)loadSuiteWithDictionary:(NSDictionary *)suiteDeclaration fromBundle:(NSBundle *)bundle;
 - (void)registerClassDescription:(NSScriptClassDescription *)classDescription;
 - (NSDictionary *)classDescriptionsInSuite:(NSString *)suiteName;

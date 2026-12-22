@@ -1,7 +1,12 @@
 // Guest test: NSScriptSuiteRegistry, public API only. Build without ARC. Cases that the public
 // documentation does not define expect the implementation's own conservative choice.
+// Not tested: two threads registering one class at once, which cannot be made to interleave from outside.
 #import <Foundation/Foundation.h>
+#include <mach-o/dyld.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, [(what) UTF8String]); } } while (0)
@@ -18,6 +23,52 @@ static int fails;
 - (FourCharCode)appleEventCode
 {
     return 'srOv';
+}
+@end
+
+// A root class that the map of NSClassDescription cannot hold.
+__attribute__((objc_root_class))
+@interface SRBare
+@end
+@implementation SRBare
++ (void)initialize
+{
+}
+@end
+
+@interface SRUndescribed : NSObject
+@end
+@implementation SRUndescribed
+@end
+
+// Asks for the shared registry from an observer, that is under the lock of NSClassDescription.
+// Each lock gets condition 1: the observer is running; it has its answer.
+@interface SRAsker : NSObject
+{
+@public
+    NSConditionLock *running;
+    NSConditionLock *answered;
+}
+@end
+@implementation SRAsker
+- (void)ask:(id)unused
+{
+    @autoreleasepool {
+        [NSClassDescription classDescriptionForClass:[SRUndescribed class]];
+    }
+}
+- (void)needed:(NSNotification *)notification
+{
+    if ([notification object] != [SRUndescribed class])
+        return;
+    [running lock];
+    [running unlockWithCondition:1];
+    // Lets the other thread get into its load first. The sleep is not needed to pass: it makes it likely that
+    // a registry which registers under its own lock deadlocks here.
+    [NSThread sleepForTimeInterval:1];
+    [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    [answered lock];
+    [answered unlockWithCondition:1];
 }
 @end
 
@@ -193,14 +244,174 @@ static void testSetShared(void)
     [original release];
 }
 
-int main(void)
+// Makes X.bundle or X.app under the directory, with an Info.plist and the given files in Resources.
+static NSString *makeBundle(NSString *directory, NSString *name, NSDictionary *info, NSDictionary *files)
 {
+    NSFileManager *manager = [NSFileManager defaultManager];
+    NSString *bundle = [directory stringByAppendingPathComponent:name];
+    NSString *resources = [bundle stringByAppendingPathComponent:@"Contents/Resources"];
+    [manager createDirectoryAtPath:resources withIntermediateDirectories:YES attributes:nil error:NULL];
+    [info writeToFile:[bundle stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:NO];
+    for (NSString *file in files)
+        [[files objectForKey:file] writeToFile:[resources stringByAppendingPathComponent:file] atomically:NO];
+    return bundle;
+}
+
+static void testLoadSuitesFromBundle(NSString *directory)
+{
+    NSDictionary *classes = [NSDictionary dictionaryWithObject:classEntry(@"srFi", nil) forKey:@"SRFiled"];
+    NSDictionary *files = [NSDictionary dictionaryWithObjectsAndKeys:
+        suite(@"Name", @"SRFile", @"srFl", @"Classes", classes), @"Good.scriptSuite",
+        [NSArray arrayWithObject:@"x"], @"List.scriptSuite",
+        [@"{ not a property list" dataUsingEncoding:NSUTF8StringEncoding], @"Garbage.scriptSuite",
+        suite(@"Name", @"SRNotASuiteFile", @"srNs", nil, nil), @"Other.plist",
+        suite(@"Name", @"SRFile", @"srFl", @"Classes",
+              [NSDictionary dictionaryWithObject:classEntry(@"srO2", nil) forKey:@"SRTwice"]), @"Order2.scriptSuite",
+        suite(@"Name", @"SRFile", @"srFl", @"Classes",
+              [NSDictionary dictionaryWithObject:classEntry(@"srO1", nil) forKey:@"SRTwice"]), @"Order1.scriptSuite",
+        nil];
+    NSBundle *bundle = [NSBundle bundleWithPath:makeBundle(directory, @"Suites.bundle",
+        [NSDictionary dictionaryWithObject:@"test.scriptsuites" forKey:@"CFBundleIdentifier"], files)];
+    NSScriptSuiteRegistry *own = [[[NSScriptSuiteRegistry alloc] init] autorelease];
+    [own loadSuitesFromBundle:bundle];
+    CHECK([[own suiteNames] isEqual:[NSArray arrayWithObject:@"SRFile"]], @"only the readable suite file is loaded");
+    CHECK([own bundleForSuite:@"SRFile"] == bundle, @"with its bundle");
+    CHECK([[own classDescriptionsInSuite:@"SRFile"] objectForKey:@"SRFiled"] != nil, @"and its classes");
+    // Can pass by luck: the directory may list the two files in this order anyway.
+    CHECK([[[own classDescriptionsInSuite:@"SRFile"] objectForKey:@"SRTwice"] appleEventCode] == 'srO2',
+          @"files are loaded in path order");
+}
+
+// The copy of this tool in the temporary application: 40 if the suite was loaded on the first use of the shared
+// registry, 41 if not, anything else if something is wrong. No code is a signal number, so a crash or a
+// deadlock, which ends in SIGALRM, is not taken for an answer.
+static int child(void)
+{
+    @autoreleasepool {
+        if (![[[NSBundle mainBundle] bundlePath] hasSuffix:@".app"]) {
+            printf("child: the main bundle is %s, not the application\n", [[[NSBundle mainBundle] bundlePath] UTF8String]);
+            return 42;
+        }
+        alarm(60);
+        // A loaded bundle with its own description of SRModel, which the application's must override.
+        [NSBundle bundleWithPath:[[[[NSBundle mainBundle] bundlePath] stringByDeletingLastPathComponent]
+                                     stringByAppendingPathComponent:@"Other.bundle"]];
+        SRAsker *asker = [[SRAsker new] autorelease];
+        asker->running = [[[NSConditionLock alloc] initWithCondition:0] autorelease];
+        asker->answered = [[[NSConditionLock alloc] initWithCondition:0] autorelease];
+        [[NSNotificationCenter defaultCenter] addObserver:asker selector:@selector(needed:)
+            name:NSClassDescriptionNeededForClassNotification object:nil];
+        [NSThread detachNewThreadSelector:@selector(ask:) toTarget:asker withObject:nil];
+        [asker->running lockWhenCondition:1];
+        [asker->running unlock];
+        NSScriptSuiteRegistry *registry = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+        [asker->answered lockWhenCondition:1];
+        [asker->answered unlock];
+        NSArray *names = [registry suiteNames];
+        if (![names containsObject:@"SRAuto"])
+            return 41;
+        if (![names containsObject:@"SROther"] || [names indexOfObject:@"SROther"] > [names indexOfObject:@"SRAuto"])
+            return 44;
+        // SRModel is a class of this tool, so NSClassDescription must have been told after the load.
+        NSClassDescription *description = [NSClassDescription classDescriptionForClass:[SRModel class]];
+        if (![description isKindOfClass:[NSScriptClassDescription class]]
+            || description != [[registry classDescriptionsInSuite:@"SRAuto"] objectForKey:@"SRModel"])
+            return 43;
+        return 40;
+    }
+}
+
+static void testAutomaticLoading(NSString *directory, NSString *executable, NSString *appName, NSDictionary *scripting,
+                                 int expected)
+{
+    NSMutableDictionary *info = [NSMutableDictionary dictionaryWithDictionary:scripting];
+    [info setObject:@"Tool" forKey:@"CFBundleExecutable"];
+    [info setObject:[@"test." stringByAppendingString:appName] forKey:@"CFBundleIdentifier"];
+    [info setObject:@"APPL" forKey:@"CFBundlePackageType"];
+    NSDictionary *classes = [NSDictionary dictionaryWithObject:classEntry(@"srMo", nil) forKey:@"SRModel"];
+    NSString *app = makeBundle(directory, appName, info, [NSDictionary dictionaryWithObject:
+        suite(@"Name", @"SRAuto", @"srAu", @"Classes", classes) forKey:@"Auto.scriptSuite"]);
+    NSString *programs = [app stringByAppendingPathComponent:@"Contents/MacOS"];
+    NSString *copy = [programs stringByAppendingPathComponent:@"Tool"];
+    NSFileManager *manager = [NSFileManager defaultManager];
+    [manager createDirectoryAtPath:programs withIntermediateDirectories:YES attributes:nil error:NULL];
+    if (![manager copyItemAtPath:executable toPath:copy error:NULL] || ![manager isExecutableFileAtPath:copy]) {
+        CHECK(NO, @"cannot make an executable copy of this tool: automatic loading is NOT tested");
+        return;
+    }
+
+    NSTask *task = [[[NSTask alloc] init] autorelease];
+    [task setLaunchPath:copy];
+    [task setArguments:[NSArray arrayWithObject:@"--child"]];
+    @try {
+        [task launch];
+        [task waitUntilExit];
+    } @catch (NSException *e) {
+        CHECK(NO, ([NSString stringWithFormat:@"cannot run the copied tool, automatic loading is NOT tested: %@", e]));
+        return;
+    }
+    CHECK([task terminationStatus] == expected,
+          ([NSString stringWithFormat:@"%@: child exit %d, expected %d", appName, [task terminationStatus], expected]));
+}
+
+static void testBundles(void)
+{
+    char path[4096];
+    uint32_t size = sizeof(path);
+    if (_NSGetExecutablePath(path, &size) != 0) {
+        CHECK(NO, @"no path of this tool");
+        return;
+    }
+    NSString *executable = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:path length:strlen(path)];
+    NSString *pattern = [[executable stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"srsuites.XXXXXX"];
+    char *template = strdup([pattern fileSystemRepresentation]);
+    if (mkdtemp(template) == NULL) {
+        CHECK(NO, @"no temporary directory next to this tool");
+        free(template);
+        return;
+    }
+    NSString *directory = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:template length:strlen(template)];
+    free(template);
+
+    @try {
+        testLoadSuitesFromBundle(directory);
+        NSDictionary *other = [NSDictionary dictionaryWithObject:classEntry(@"srOt", nil) forKey:@"SRModel"];
+        makeBundle(directory, @"Other.bundle",
+            [NSDictionary dictionaryWithObject:@"test.other" forKey:@"CFBundleIdentifier"],
+            [NSDictionary dictionaryWithObject:suite(@"Name", @"SROther", @"srOs", @"Classes", other)
+                                        forKey:@"Other.scriptSuite"]);
+        testAutomaticLoading(directory, executable, @"Scriptable.app",
+            [NSDictionary dictionaryWithObject:@"YES" forKey:@"NSAppleScriptEnabled"], 40);
+        testAutomaticLoading(directory, executable, @"Plain.app", [NSDictionary dictionary], 41);
+        testAutomaticLoading(directory, executable, @"Sdef.app", [NSDictionary dictionaryWithObjectsAndKeys:
+            [NSNumber numberWithBool:YES], @"NSAppleScriptEnabled", @"A.sdef", @"OSAScriptingDefinition", nil], 41);
+    } @finally {
+        // Only the directory made above.
+        [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];
+    }
+}
+
+static void testRootClass(void)
+{
+    NSScriptClassDescription *bare = describe(@"SRBareSuite", @"SRBare", @"srBr");
+    NSScriptSuiteRegistry *shared = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    CHECK([[shared classDescriptionsInSuite:@"SRBareSuite"] objectForKey:@"SRBare"] == bare,
+          @"a root class without -hash is kept out of NSClassDescription");
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--child") == 0)
+        return child();
     @autoreleasepool {
         @try {
             testRegistration();
             testLookupByCode();
             testLoadSuite();
             testSetShared();
+            testBundles();
+            // Last: without the check for -hash it ends the process.
+            testRootClass();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }
