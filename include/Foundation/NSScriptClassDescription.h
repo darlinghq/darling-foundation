@@ -17,10 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// TODO: NSScriptClassDescription
 #import <Foundation/NSClassDescription.h>
+#include <MacTypes.h>
 
 @interface NSScriptClassDescription : NSClassDescription
 {
+    struct _NSScriptClassDescriptionState *_state;
 }
+
+- (instancetype)initWithSuiteName:(NSString *)suiteName className:(NSString *)className dictionary:(NSDictionary *)classDeclaration;
+
+@property (copy, readonly) NSString *suiteName;
+@property (copy, readonly) NSString *className;
+@property (copy, readonly) NSString *implementationClassName;
+@property (readonly) FourCharCode appleEventCode;
+
 @end
