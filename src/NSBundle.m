@@ -867,6 +867,10 @@ static void __NSBundleMainBundleDealloc()
 
 - (Class)classNamed:(NSString *)className
 {
+    if (![self load])
+    {
+        return Nil;
+    }
 #warning TODO: classNamed should lookup by images
     return NSClassFromString(className);
 }
