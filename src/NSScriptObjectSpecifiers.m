@@ -51,11 +51,14 @@ struct _NSScriptObjectSpecifierState {
     NSInteger index;
     id value; // the name or the unique ID
     NSScriptObjectSpecifier *start, *end; // retained: the ends of a range
+    NSScriptObjectSpecifier *base; // retained
+    NSRelativePosition relativePosition;
 };
 
 // What the subclasses in this file use.
 @interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
 - (void)_fail:(NSInteger)number;
+- (id)_containerFromContext;
 - (NSArray *)_elementsInContainer:(id)container;
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
 - (id)_objectFromAccessorOfContainer:(id)container;
@@ -106,6 +109,7 @@ struct _NSScriptObjectSpecifierState {
         [_state->errorSpecifier release];
         [_state->start release];
         [_state->end release];
+        [_state->base release];
         [_state->containerClassDescription release];
         [_state->key release];
         free(_state);
@@ -244,18 +248,23 @@ struct _NSScriptObjectSpecifierState {
         inheritedNumber = [container evaluationErrorNumber];
         inherited = [container evaluationErrorSpecifier];
     } else {
-        NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
-        if (_state->containerIsObjectBeingTested)
-            containers = [context objectBeingTested];
-        else if (_state->containerIsRangeContainerObject)
-            containers = [context rangeContainerObject];
-        else
-            containers = [context topLevelObject];
+        containers = [self _containerFromContext];
     }
     id result = [self objectsByEvaluatingWithContainers:containers];
     if (inheritedNumber != NSNoSpecifierError)
         [self _setEvaluationError:inheritedNumber specifier:inherited];
     return result;
+}
+
+// What a specifier without a container specifier is evaluated against.
+- (id)_containerFromContext
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    if (_state->containerIsObjectBeingTested)
+        return [context objectBeingTested];
+    if (_state->containerIsRangeContainerObject)
+        return [context rangeContainerObject];
+    return [context topLevelObject];
 }
 
 // The value of the key, or nil with an error if the container does not have the key.
@@ -372,7 +381,7 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
         return NO;
     [seen addObject:self];
     return [_state->container _refersTo:target seen:seen] || [_state->start _refersTo:target seen:seen]
-        || [_state->end _refersTo:target seen:seen];
+        || [_state->end _refersTo:target seen:seen] || [_state->base _refersTo:target seen:seen];
 }
 
 // Name and unique ID specifiers ask the container's scripting accessor before anything else.
@@ -910,16 +919,96 @@ static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
 
 @implementation NSRelativeSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                 relativePosition:(NSRelativePosition)relPos
+                                    baseSpecifier:(NSScriptObjectSpecifier *)baseSpecifier
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil) {
+        [self setRelativePosition:relPos];
+        [self setBaseSpecifier:baseSpecifier];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (NSRelativePosition)relativePosition
+{
+    return _state->relativePosition;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (void)setRelativePosition:(NSRelativePosition)position
+{
+    _state->relativePosition = position;
+}
+
+- (NSScriptObjectSpecifier *)baseSpecifier
+{
+    return _state->base;
+}
+
+- (void)setBaseSpecifier:(NSScriptObjectSpecifier *)base
+{
+    [base retain];
+    [_state->base release];
+    _state->base = base;
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    NSArray *elements = [self _elementsInContainer:container];
+    if (elements == nil)
+        return NULL;
+    BOOL before = _state->relativePosition == NSRelativeBefore;
+    if (!before && _state->relativePosition != NSRelativeAfter) {
+        [self _fail:NSInternalSpecifierError];
+        return NULL;
+    }
+    // A base in this container, under this key, is asked for its indices.
+    NSScriptObjectSpecifier *base = _state->base;
+    NSScriptObjectSpecifier *outer = [base containerSpecifier];
+    BOOL shared = [[base key] isEqual:_state->key]
+        && ((outer != nil && outer == _state->container)
+            || (outer != nil ? [outer objectsByEvaluatingSpecifier] : [base _containerFromContext]) == container);
+    // GUESS: a base that is missing, or not among the elements under this key, has no neighbour here; a
+    // container can decide otherwise in indicesOfObjectsByEvaluatingObjectSpecifier:.
+    NSUInteger index = [self _placeOf:base last:!before inElements:elements ofContainer:container shared:shared];
+    if (index == NSNotFound || (before ? index == 0 : index == [elements count] - 1))
+        return NULL;
+    *count = 1;
+    return indexBuffer(before ? index - 1 : index + 1);
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil)
+        return nil;
+    NSScriptObjectSpecifier *base;
+    NSInteger position = [coder decodeIntegerForKey:@"DSPosition"];
+    if (!decodeSpecifier(coder, @"DSBase", self, &base) || ![coder containsValueForKey:@"DSPosition"]
+        || (position != NSRelativeAfter && position != NSRelativeBefore)) {
+        [self release];
+        return nil;
+    }
+    [self setBaseSpecifier:base];
+    [self setRelativePosition:position];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_state->base != nil)
+        [coder encodeObject:_state->base forKey:@"DSBase"];
+    [coder encodeInteger:_state->relativePosition forKey:@"DSPosition"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
 }
 
 @end

@@ -424,11 +424,17 @@ static void testNameAndUniqueID(void)
 @public
     NSString *key;
     id value;
+    BOOL positioned; // also write the position a relative specifier needs
 }
 @end
 @implementation OSForged
 - (id)initWithCoder:(NSCoder *)coder { return [self init]; }
-- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:value forKey:key]; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeObject:value forKey:key];
+    if (positioned)
+        [coder encodeInteger:NSRelativeAfter forKey:@"DSPosition"];
+}
 @end
 
 static id unarchived(id object)
@@ -498,6 +504,7 @@ static void testCoding(void)
     CHECK(forged(@"NSPropertySpecifier", @"DSKey", wrong) == nil, @"a key that is not a string");
     CHECK(forged(@"NSPropertySpecifier", @"DSContainer", @"text") == nil, @"a container that is no specifier");
     CHECK(forged(@"NSPropertySpecifier", @"DSClassName", @"OSNotRegistered") == nil, @"unknown class description");
+    CHECK(forged(@"NSRelativeSpecifier", @"DSKey", @"shapes") == nil, @"a relative specifier without a position");
 }
 
 // An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
@@ -720,18 +727,76 @@ static void testRangePlaces(void)
     [context setRangeContainerObject:nil];
 }
 
+static void testRelative(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    doc->title = @"one";
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->front = doc;
+    [context setTopLevelObject:root];
+    NSPropertySpecifier *front = property(nil, @"front");
+    NSIndexSpecifier *base = atIndex(front, @"shapes", 1);
+    NSRelativeSpecifier *relative = [[[NSRelativeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:front key:@"shapes" relativePosition:NSRelativeBefore baseSpecifier:base] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"a", nil];
+    [base setIndex:2];
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"b"], @"the base at its own place, not the first");
+    [relative setBaseSpecifier:atIndex(property(nil, @"front"), @"shapes", 2)];
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"b"], @"another specifier for the same container");
+    root->front = [[[OSFresh alloc] init] autorelease];
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"b"], @"new objects on each call");
+    root->front = doc;
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    NSRangeSpecifier *run = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:front key:@"shapes" startSpecifier:rangeEnd(1) endSpecifier:rangeEnd(2)] autorelease];
+    [relative setBaseSpecifier:run];
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"a"], @"before the first of several");
+    [relative setBaseSpecifier:base];
+    [base setIndex:1];
+    CHECK([relative relativePosition] == NSRelativeBefore && [relative baseSpecifier] == base, @"accessors");
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"a"], @"the one before");
+    [relative setRelativePosition:NSRelativeAfter];
+    CHECK([[relative objectsByEvaluatingSpecifier] isEqual:@"c"], @"the one after");
+    CHECK([[securelyUnarchived(relative) objectsByEvaluatingSpecifier] isEqual:@"c"], @"archived");
+
+    [base setIndex:2];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil
+          && failed(relative, NSInvalidIndexSpecifierError, relative), @"nothing after the last");
+    [base setIndex:0];
+    [relative setRelativePosition:NSRelativeBefore];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil
+          && failed(relative, NSInvalidIndexSpecifierError, relative), @"nothing before the first");
+    [base setIndex:9];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil && failed(relative, NSInvalidIndexSpecifierError, base),
+          @"a base that fails to evaluate");
+    [relative setBaseSpecifier:property(front, @"title")];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil
+          && failed(relative, NSInvalidIndexSpecifierError, relative), @"a base under another key");
+    [relative setBaseSpecifier:nil];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil
+          && failed(relative, NSInvalidIndexSpecifierError, relative), @"no base");
+
+    [relative setBaseSpecifier:property(front, @"shapes")];
+    [relative setRelativePosition:NSRelativeAfter];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil, @"after several means after the last of them");
+    [relative setBaseSpecifier:atIndex(front, @"shapes", 1)];
+    [relative setRelativePosition:(NSRelativePosition)7];
+    CHECK([relative objectsByEvaluatingSpecifier] == nil
+          && failed(relative, NSInternalSpecifierError, relative), @"no such position");
+    [context setTopLevelObject:nil];
+}
+
 // The forms Darling has not written yet, so not for macOS.
 static void testUnfinishedForms(void)
 {
     OSDoc *doc = [[[OSDoc alloc] init] autorelease];
     doc->shapes = [NSArray arrayWithObject:@"a"];
-    NSArray *classes = [NSArray arrayWithObjects:[NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
-    for (Class class in classes) {
-        NSScriptObjectSpecifier *specifier = [[[class alloc] initWithContainerClassDescription:docDescription
-            containerSpecifier:nil key:@"shapes"] autorelease];
-        CHECK([specifier objectsByEvaluatingWithContainers:doc] == nil
-              && failed(specifier, NSInternalSpecifierError, specifier), NSStringFromClass(class));
-    }
+    NSScriptObjectSpecifier *whose = [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes"] autorelease];
+    CHECK([whose objectsByEvaluatingWithContainers:doc] == nil && failed(whose, NSInternalSpecifierError, whose),
+          @"whose specifiers");
     CHECK([NSPositionalSpecifier instanceMethodForSelector:@selector(objectSpecifier)]
           != [NSObject instanceMethodForSelector:@selector(objectSpecifier)], @"positional keeps its own stub");
     CHECK([[[[NSPositionalSpecifier alloc] init] autorelease] objectSpecifier] == nil, @"and answers nil");
@@ -795,6 +860,9 @@ static void testCycles(void)
         ends->key = key;
         CHECK(unforged(@"NSRangeSpecifier", ends) == nil, key);
     }
+    ends->key = @"DSBase";
+    ends->positioned = YES;
+    CHECK(unforged(@"NSRelativeSpecifier", ends) == nil, @"a relative specifier that is its own base");
 }
 
 int main(void)
@@ -813,6 +881,7 @@ int main(void)
             testMiddleAndRandom();
             testRange();
             testRangePlaces();
+            testRelative();
             testCoding();
             testSecureCodingAndRefusals();
             testCycles();

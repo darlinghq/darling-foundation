@@ -31,6 +31,12 @@ enum {
     NSOperationNotSupportedForKeySpecifierError
 };
 
+// The numbers follow the declaration in Apple's archived class reference.
+typedef NS_ENUM(NSUInteger, NSRelativePosition) {
+    NSRelativeAfter = 0,
+    NSRelativeBefore
+};
+
 @interface NSScriptObjectSpecifier : NSObject <NSSecureCoding>
 {
     struct _NSScriptObjectSpecifierState *_state;
@@ -110,6 +116,16 @@ enum {
 @end
 
 @interface NSRelativeSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                 relativePosition:(NSRelativePosition)relPos
+                                    baseSpecifier:(NSScriptObjectSpecifier *)baseSpecifier;
+
+@property NSRelativePosition relativePosition;
+@property (retain) NSScriptObjectSpecifier *baseSpecifier;
+
 @end
 
 @interface NSUniqueIDSpecifier : NSScriptObjectSpecifier
