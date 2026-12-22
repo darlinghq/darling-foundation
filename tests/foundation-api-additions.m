@@ -141,11 +141,12 @@ static void testScriptTaskStubs(void)
 {
 	Class unixTask = NSClassFromString(@"NSUserUnixTask");
 	expect(unixTask != Nil, "NSUserUnixTask exists");
-	expect(NSClassFromString(@"NSUserAutomatorTask") != Nil, "NSUserAutomatorTask exists");
+	Class automatorTask = NSClassFromString(@"NSUserAutomatorTask");
+	expect(automatorTask != Nil, "NSUserAutomatorTask exists");
 	/* Darling forwards unimplemented methods of these classes to a stub; the stub must hand back nil, not whatever
 	 * was left in the return register. macOS implements the classes, so the probe there may raise instead. */
 	@try {
-		id task = [[[unixTask alloc] init] autorelease];
+		id task = [[[automatorTask alloc] init] autorelease];
 		if (task != nil) {
 			id value = [task performSelector:NSSelectorFromString(@"vd214UnimplementedGetter")];
 			expect(value == nil, "an unimplemented method on a stubbed script task returns nil");
