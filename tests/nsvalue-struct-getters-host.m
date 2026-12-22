@@ -87,10 +87,10 @@ static int run(int getter, int what) {
 
     value->type = what == EXACT ? types[getter] : what == LONGER ? @encode(Big) : @encode(int);
     for (size_t i = 0; i < sizeof(value->bytes); i++) value->bytes[i] = (unsigned char)(i + 1);
-    /* what a shorter value does not cover stays as the getter set it: the identity for a transform, else zero */
+    /* a value of another size leaves what the getter set: the identity for a transform, else zero */
     CGAffineTransform identity = {1, 0, 0, 1, 0, 0};
     if (strcmp(getter_names[getter], "CGAffineTransformValue") == 0) memcpy(wanted, &identity, sizeof(identity));
-    memcpy(wanted, value->bytes, what == SHORTER ? sizeof(int) : size);
+    if (what == EXACT) memcpy(wanted, value->bytes, size);
 
     int exception = setjmp(raised);
     if (!exception) {
@@ -99,7 +99,7 @@ static int run(int getter, int what) {
         GETTERS(CALL)
     }
 
-    int bad = exception != (what == LONGER) || (what != LONGER && memcmp(got, wanted, size) != 0);
+    int bad = exception != 0 || memcmp(got, wanted, size) != 0;
     if (bad) printf("FAIL %s, %s value: exception %d\n", getter_names[getter], value_names[what], exception);
     return bad;
 }

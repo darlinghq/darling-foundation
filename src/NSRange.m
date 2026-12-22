@@ -9,6 +9,7 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSScanner.h>
 #import <Foundation/NSCharacterSet.h>
+#import "NSValueInternal.h"
 
 NSString *NSStringFromRange(NSRange range)
 {
@@ -52,6 +53,13 @@ NSRange NSIntersectionRange(NSRange range1, NSRange range2)
 + (NSValue *)valueWithRange:(NSRange)range
 {
     return [NSValue valueWithBytes:&range objCType:@encode(NSRange)];
+}
+
+- (NSRange)rangeValue
+{
+    NSRange r = {0, 0};
+    _NSGetStructValue(self, &r, sizeof(r));
+    return r;
 }
 
 @end

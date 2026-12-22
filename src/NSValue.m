@@ -503,19 +503,23 @@ static id newDecodedValue(NSCoder *aCoder)
 
 @end
 
-// The typed getters copy into a local of their own type, so a longer value must not reach
-// -getValue:. Raising is not checked against a Mac.
+// QUIRK: the typed getters (-pointValue, -sizeValue, -rectValue, -rangeValue,
+// -edgeInsetsValue, -pointerValue, -nonretainedObjectValue) of a value whose size differs
+// from what they return give all zeros; nothing is raised and nothing is copied in part.
+// The documentation does not cover a value of another type. Evidence: black-box
+// observation (tier 2), macOS 10.14.4 and 26.7.3, x86_64. -CGAffineTransformValue and the
+// other CG getters do not exist there and follow the same rule by inference: the buffer
+// keeps what the getter put in it (the identity transform). Some getters on macOS also give
+// zeros for a same-sized value of another type, which is not reproduced.
+// Test: tests/nsvalue-struct-getters.m
 void _NSGetStructValue(NSValue *value, void *buffer, NSUInteger size)
 {
     NSUInteger length = 0;
     NSGetSizeAndAlignment([value objCType], &length, NULL);
-    if (length > size)
+    if (length == size)
     {
-        [NSException raise:NSInvalidArgumentException
-                    format:@"Cannot get a value of %lu bytes as one of %lu",
-                           (unsigned long)length, (unsigned long)size];
+        [value getValue:buffer];
     }
-    [value getValue:buffer];
 }
 
 @implementation NSValue (NSValueExtensionMethods)
@@ -550,13 +554,6 @@ void _NSGetStructValue(NSValue *value, void *buffer, NSUInteger size)
     id obj = nil;
     _NSGetStructValue(self, &obj, sizeof(obj));
     return obj;
-}
-
-- (NSRange)rangeValue
-{
-    NSRange r = {0, 0};
-    _NSGetStructValue(self, &r, sizeof(r));
-    return r;
 }
 
 - (CGRect)rectValue

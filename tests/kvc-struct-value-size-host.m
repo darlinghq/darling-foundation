@@ -22,11 +22,11 @@ typedef struct { double v[8]; } Big;
 #define NSSizeToCGSize(s) (s)
 #define NSRectToCGRect(r) (r)
 #define DEBUG_BREAK() abort()
-/* the ivar spellings of NSExternals.h; @encode covers the cases here */
-#define IVAR_NSRANGE ""
-#define IVAR_CGPOINT ""
-#define IVAR_CGSIZE ""
-#define IVAR_CGRECT ""
+/* the ivar spellings of NSExternals.h, for the unnamed structs here: an ivar's encoding names the fields */
+#define IVAR_NSRANGE "{?=\"location\"Q\"length\"Q}"
+#define IVAR_CGPOINT "{?=\"x\"d\"y\"d}"
+#define IVAR_CGSIZE "{?=\"width\"d\"height\"d}"
+#define IVAR_CGRECT "{?=\"origin\"{?=\"x\"d\"y\"d}\"size\"{?=\"width\"d\"height\"d}}"
 
 @class NSString;
 __attribute__((objc_root_class))
@@ -65,8 +65,8 @@ static const char *NSGetSizeAndAlignment(const char *type, NSUInteger *size, NSU
 @implementation NSValue
 - (const char *)objCType { return type; }
 - (void)getValue:(void *)buffer { memcpy(buffer, bytes, objc_sizeof_type(type)); }
-/* as in NSValue.m: the whole value goes into a local of the named type */
-#define GETTER(TYPE, NAME) - (TYPE)NAME { TYPE v = {0}; [self getValue:&v]; return v; }
+/* as in NSValue.m: zeros for a value of another size */
+#define GETTER(TYPE, NAME) - (TYPE)NAME { TYPE v = {0}; if (objc_sizeof_type(type) == sizeof(v)) [self getValue:&v]; return v; }
 GETTER(NSRange, rangeValue)
 GETTER(CGPoint, pointValue)
 GETTER(CGSize, sizeValue)
@@ -212,14 +212,21 @@ static int run(const struct kind *kind, int path, int what) {
 
     unsigned char expected[sizeof(Box *) + 256];
     memset(expected, 0xaa, all);
-    int stored = what == EXACT || what == SAME_SIZE || what == SHORTER;
+    int stored = what != NIL;
+    int generic = kind->sink == NULL;
+    /* what reaches the key: the value's prefix; a typed key gets zeros for another size */
     unsigned char wanted[sizeof(Big)] = {0};
-    if (stored) memcpy(wanted, value->bytes, what == SHORTER ? sizeof(int) : size);
+    size_t copied = size;
+    if (stored) {
+        if (what == EXACT || what == SAME_SIZE || (generic && what == LONGER)) memcpy(wanted, value->bytes, size);
+        else if (generic) memcpy(wanted, value->bytes, copied = sizeof(int));
+    }
     if (stored && path != METHOD)
-        memcpy(expected + ivar_getOffset(ivar) - (start - (unsigned char *)box), wanted, size);
-    int notified = path == OBSERVED && what != LONGER;
+        /* a shorter value leaves the rest of a generic ivar as it was */
+        memcpy(expected + ivar_getOffset(ivar) - (start - (unsigned char *)box), wanted, copied);
+    int notified = path == OBSERVED;
 
-    int bad = exception != (what == LONGER) || nils != (what == NIL) || wills != notified || dids != notified
+    int bad = exception != 0 || nils != (what == NIL) || wills != notified || dids != notified
               || memcmp(start, expected, all) != 0 || calls != (stored && path == METHOD)
               || (stored && path == METHOD && memcmp(received, wanted, size) != 0);
     if (bad)

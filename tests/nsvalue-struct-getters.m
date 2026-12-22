@@ -1,72 +1,51 @@
 #import <Foundation/Foundation.h>
+#include <string.h>
 
-// The typed getters of NSValue must not copy a value longer than what they return.
+// The typed getters of NSValue give zeros for a value of another size, and copy nothing in part.
+// QUIRK test: black-box results of macOS 10.14.4 and 26.7.3, see _NSGetStructValue in NSValue.m.
 
 typedef struct { double v[8]; } Big;
 
-@interface NSValue (Geometry)
-- (CGPoint)CGPointValue;
-- (CGRect)CGRectValue;
-- (CGSize)CGSizeValue;
-- (CGAffineTransform)CGAffineTransformValue;
-@end
-
 static int failures = 0;
 
-static void expectRaise(void (^block)(void), NSString *name)
-{
-    @try
-    {
-        block();
-        NSLog(@"FAIL: -%@ took a longer value", name);
-        failures++;
-    }
-    @catch (NSException *e)
-    {
-        if (![[e name] isEqualToString:NSInvalidArgumentException])
-        {
-            NSLog(@"FAIL: -%@ raised %@", name, e);
-            failures++;
-        }
-    }
-}
+#define CHECK_ZERO(value, getter) do { __typeof__([value getter]) result = [value getter]; \
+    static const char zero[sizeof(result)]; \
+    if (memcmp(&result, zero, sizeof(result)) != 0) { NSLog(@"FAIL: -%s of %@", #getter, value); failures++; } } while (0)
 
 int main(void)
 {
     @autoreleasepool
     {
         Big big = {{1, 2, 3, 4, 5, 6, 7, 8}};
+        int small = 7;
         NSValue *longer = [NSValue valueWithBytes:&big objCType:@encode(Big)];
+        NSValue *shorter = [NSValue valueWithBytes:&small objCType:@encode(int)];
+        NSValue *rectValue = [NSValue valueWithRect:NSMakeRect(1, 2, 3, 4)];
+        NSValue *pointValue = [NSValue valueWithPoint:NSMakePoint(1, 2)];
 
-        expectRaise(^{ [longer rangeValue]; }, @"rangeValue");
-        expectRaise(^{ [longer rectValue]; }, @"rectValue");
-        expectRaise(^{ [longer sizeValue]; }, @"sizeValue");
-        expectRaise(^{ [longer pointValue]; }, @"pointValue");
-        expectRaise(^{ [longer CGPointValue]; }, @"CGPointValue");
-        expectRaise(^{ [longer CGRectValue]; }, @"CGRectValue");
-        expectRaise(^{ [longer CGSizeValue]; }, @"CGSizeValue");
-        expectRaise(^{ [longer CGAffineTransformValue]; }, @"CGAffineTransformValue");
-        expectRaise(^{ [longer edgeInsetsValue]; }, @"edgeInsetsValue");
-        expectRaise(^{ [longer pointerValue]; }, @"pointerValue");
-        expectRaise(^{ [longer nonretainedObjectValue]; }, @"nonretainedObjectValue");
+        for (NSValue *value in @[longer, shorter])
+        {
+            CHECK_ZERO(value, rangeValue);
+            CHECK_ZERO(value, rectValue);
+            CHECK_ZERO(value, sizeValue);
+            CHECK_ZERO(value, pointValue);
+            CHECK_ZERO(value, edgeInsetsValue);
+            CHECK_ZERO(value, pointerValue);
+            CHECK_ZERO(value, nonretainedObjectValue);
+        }
+        CHECK_ZERO(rectValue, pointValue);
+        CHECK_ZERO(rectValue, sizeValue);
+        CHECK_ZERO(rectValue, rangeValue);
+        CHECK_ZERO(pointValue, rectValue);
 
         NSRange range = [[NSValue valueWithRange:NSMakeRange(8, 9)] rangeValue];
-        NSRect rect = [[NSValue valueWithRect:NSMakeRect(1, 2, 3, 4)] rectValue];
-        int small = 7;
-        NSRange filled = [[NSValue valueWithBytes:&small objCType:@encode(int)] rangeValue];
-        NSValue *shortValue = [NSValue valueWithBytes:&small objCType:@encode(int)];
-        NSEdgeInsets insets = [shortValue edgeInsetsValue];
-        CGAffineTransform transform = [shortValue CGAffineTransformValue];
-        if ([shortValue pointerValue] != (void *)7 || insets.bottom != 0 || transform.d != 1 || transform.ty != 0
+        NSRect rect = [rectValue rectValue];
+        NSSize size = [pointValue sizeValue];
+        if (range.location != 8 || range.length != 9 || rect.origin.x != 1 || rect.size.height != 4
+            || size.width != 1 || size.height != 2
             || [[NSValue valueWithPointer:&small] pointerValue] != &small)
         {
-            NSLog(@"FAIL: a shorter value or a pointer was not returned as before");
-            failures++;
-        }
-        if (range.location != 8 || range.length != 9 || rect.origin.x != 1 || rect.size.height != 4
-            || filled.location != 7 || filled.length != 0)
-        {
-            NSLog(@"FAIL: a value that fits was not returned");
+            NSLog(@"FAIL: a value of the right size was not returned");
             failures++;
         }
     }
