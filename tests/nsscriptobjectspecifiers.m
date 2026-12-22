@@ -253,6 +253,64 @@ static void testEvaluation(void)
     [context setTopLevelObject:nil];
 }
 
+static NSIndexSpecifier *atIndex(NSScriptObjectSpecifier *container, NSString *key, NSInteger index)
+{
+    return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:containerDescription(container)
+        containerSpecifier:container key:key index:index] autorelease];
+}
+
+static void testIndex(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    doc->title = @"one";
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->documents = [NSArray arrayWithObject:doc];
+    [context setTopLevelObject:root];
+
+    NSIndexSpecifier *first = atIndex(nil, @"documents", 0);
+    CHECK([first index] == 0 && [first objectsByEvaluatingSpecifier] == doc, @"the first element");
+    NSIndexSpecifier *shape = atIndex(first, @"shapes", 1);
+    CHECK([[shape objectsByEvaluatingSpecifier] isEqual:@"b"] && [first childSpecifier] == shape, @"nested");
+    [shape setIndex:-1];
+    CHECK([shape index] == -1 && [[shape objectsByEvaluatingSpecifier] isEqual:@"c"], @"the last element");
+    [shape setIndex:-3];
+    CHECK([[shape objectsByEvaluatingSpecifier] isEqual:@"a"], @"the first from the end");
+
+    NSInteger indices[] = { 3, -4 };
+    for (int i = 0; i < 2; i++) {
+        [shape setIndex:indices[i]];
+        CHECK([shape objectsByEvaluatingSpecifier] == nil && failed(shape, NSInvalidIndexSpecifierError, shape),
+              @"out of range");
+    }
+    NSIndexSpecifier *unknown = atIndex(nil, @"noSuchKey", 0);
+    CHECK([unknown objectsByEvaluatingSpecifier] == nil && failed(unknown, NSUnknownKeySpecifierError, unknown),
+          @"unknown key");
+    CHECK([[atIndex(first, @"title", 0) objectsByEvaluatingSpecifier] isEqual:@"one"], @"a sole object");
+    CHECK([atIndex(first, @"title", 1) objectsByEvaluatingSpecifier] == nil, @"past a sole object");
+
+    doc->chosen = [NSArray arrayWithObject:[NSNumber numberWithInt:2]];
+    [shape setIndex:0];
+    CHECK([[shape objectsByEvaluatingSpecifier] isEqual:@"c"], @"the container's choice comes first");
+    doc->chosen = nil;
+
+    OSDoc *empty = [[[OSDoc alloc] init] autorelease];
+    root->documents = [NSArray arrayWithObjects:doc, empty, nil];
+    NSArray *nulls = [NSArray arrayWithObjects:[NSNull null], [NSNull null], nil];
+    NSIndexSpecifier *ninth = atIndex(property(nil, @"documents"), @"shapes", 9);
+    CHECK([[ninth objectsByEvaluatingSpecifier] isEqual:nulls]
+          && failed(ninth, NSInvalidIndexSpecifierError, ninth), @"shape 9 of every document");
+    NSPropertySpecifier *titled = property(ninth, @"title");
+    CHECK([[titled objectsByEvaluatingSpecifier] isEqual:nulls]
+          && failed(titled, NSInvalidIndexSpecifierError, ninth), @"title of shape 9 of every document");
+    NSIndexSpecifier *second = atIndex(property(nil, @"documents"), @"shapes", 1);
+    NSArray *partly = [NSArray arrayWithObjects:@"b", [NSNull null], nil];
+    CHECK([[second objectsByEvaluatingSpecifier] isEqual:partly]
+          && failed(second, NSInvalidIndexSpecifierError, second), @"only one document has a second shape");
+    [context setTopLevelObject:nil];
+}
+
 // An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
 static void testPartialFailure(void)
 {
@@ -340,6 +398,7 @@ int main(void)
             testPartialFailure();
             testErrorLifetime();
             testUnfinishedForms();
+            testIndex();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

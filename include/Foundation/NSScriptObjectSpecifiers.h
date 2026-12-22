@@ -63,6 +63,14 @@ enum {
 @end
 
 @interface NSIndexSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                            index:(NSInteger)index;
+
+@property NSInteger index;
+
 @end
 
 @interface NSMiddleSpecifier : NSScriptObjectSpecifier

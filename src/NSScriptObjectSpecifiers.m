@@ -41,11 +41,14 @@ struct _NSScriptObjectSpecifierState {
     BOOL containerIsRangeContainerObject;
     NSInteger errorNumber;
     NSScriptObjectSpecifier *errorSpecifier; // retained container; nil stands for the receiver
+    // The subclasses' values are here: their instances must stay the size of the base class.
+    NSInteger index;
 };
 
 // What the subclasses in this file use.
 @interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
 - (void)_fail:(NSInteger)number;
+- (id)_valueInContainer:(id)container found:(BOOL *)found;
 @end
 
 @implementation NSScriptObjectSpecifier
@@ -260,6 +263,14 @@ static NSArray *elementsOfValue(id value)
     return value != nil ? [NSArray arrayWithObject:value] : [NSArray array];
 }
 
+// Memory that lasts as long as the autorelease pool, as the primitive method's callers do not free it.
+static NSInteger *indexBuffer(NSInteger index)
+{
+    NSInteger *indices = [[NSMutableData dataWithLength:sizeof(NSInteger)] mutableBytes];
+    indices[0] = index;
+    return indices;
+}
+
 - (id)_objectsInContainer:(id)container
 {
     NSInteger count = -1;
@@ -374,19 +385,45 @@ static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSIntege
 
 @implementation NSIndexSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                            index:(NSInteger)index
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil)
+        _state->index = index;
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (NSInteger)index
+{
+    return _state->index;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (void)setIndex:(NSInteger)index
+{
+    _state->index = index;
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    BOOL found;
+    id value = [self _valueInContainer:container found:&found];
+    if (!found)
+        return NULL;
+    NSInteger size = [elementsOfValue(value) count];
+    // A negative index counts back from the end.
+    NSInteger index = _state->index < 0 ? _state->index + size : _state->index;
+    if (index < 0 || index >= size)
+        return NULL;
+    *count = 1;
+    return indexBuffer(index);
 }
 
 @end
+
 
 @implementation NSMiddleSpecifier
 
