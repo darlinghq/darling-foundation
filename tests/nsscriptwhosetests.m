@@ -408,6 +408,99 @@ static void testWhoseSpecifiers(void)
     [context setObjectBeingTested:nil];
 }
 
+// Writes the keys of a test, to be read back as one.
+@interface WTForged : NSObject <NSCoding>
+{
+@public
+    NSString *numberKey, *objectKey;
+    NSInteger number;
+    id object;
+}
+@end
+@implementation WTForged
+- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeInteger:number forKey:numberKey];
+    [coder encodeObject:object forKey:objectKey];
+}
+@end
+
+static id unforged(NSString *className, WTForged *object)
+{
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:data] autorelease];
+    [archiver setClassName:className forClass:[WTForged class]];
+    [archiver encodeObject:object forKey:NSKeyedArchiveRootObjectKey];
+    [archiver finishEncoding];
+    @try {
+        return [NSKeyedUnarchiver unarchiveObjectWithData:data];
+    } @catch (NSException *e) {
+        return nil; // a coder that enforces classes raises instead
+    }
+}
+
+static id securelyUnarchived(id object, Class expected)
+{
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:object requiringSecureCoding:YES error:NULL];
+    return [NSKeyedUnarchiver unarchivedObjectOfClass:expected fromData:data error:NULL];
+}
+
+static void testCoding(void)
+{
+    WTDoc *doc = [[[WTDoc alloc] init] autorelease];
+    NSArray *s = [NSArray arrayWithObjects:shape(1, @"red"), shape(2, @"blue"), shape(3, @"red"), shape(4, @"red"),
+        nil];
+    doc->shapes = s;
+    NSScriptWhoseTest *notOne = [[[NSLogicalTest alloc] initNotTestWithTest:
+        compare(ofTested(@"w"), NSEqualToComparison, [NSNumber numberWithInt:1])] autorelease];
+    NSScriptWhoseTest *test = [[[NSLogicalTest alloc] initAndTestWithTests:
+        [NSArray arrayWithObjects:colorIs(@"red"), notOne, nil]] autorelease];
+    NSWhoseSpecifier *original = whose(@"shapes", test);
+    [original setStartSubelementIdentifier:NSIndexSubelement];
+    [original setStartSubelementIndex:1];
+    [original setEndSubelementIdentifier:NSIndexSubelement];
+    [original setEndSubelementIndex:-1];
+
+    NSWhoseSpecifier *copy = securelyUnarchived(original, [NSScriptObjectSpecifier class]);
+    report("coding: whose properties", [copy isKindOfClass:[NSWhoseSpecifier class]]
+        && [copy startSubelementIdentifier] == NSIndexSubelement && [copy startSubelementIndex] == 1
+        && [copy endSubelementIdentifier] == NSIndexSubelement && [copy endSubelementIndex] == -1);
+    report("coding: the copied test picks the same", gives(copy, doc, s, 3, -1, -1));
+    copy = [NSKeyedUnarchiver unarchiveObjectWithData:[NSKeyedArchiver archivedDataWithRootObject:original]];
+    report("coding: without secure coding", gives(copy, doc, s, 3, -1, -1));
+    report("coding: a test on its own", [securelyUnarchived(test, [NSScriptWhoseTest class])
+        isKindOfClass:[NSLogicalTest class]]);
+
+    // A test whose specifier lies inside the whose specifier that holds the test would never finish.
+    NSPropertySpecifier *within = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:itemDescription()
+        containerSpecifier:original key:@"w"] autorelease];
+    [original setTest:compare(within, NSEqualToComparison, @"x")];
+    report("coding: a whose inside its own test",
+        securelyUnarchived(original, [NSScriptObjectSpecifier class]) == nil);
+    [original setTest:nil];
+
+    WTForged *forged = [[[WTForged alloc] init] autorelease];
+    forged->numberKey = @"DSOperation";
+    forged->objectKey = @"DSSubTests";
+    forged->object = [NSArray array];
+    report("coding: a forged test reads", [unforged(@"NSLogicalTest", forged) isKindOfClass:[NSLogicalTest class]]);
+    forged->object = [NSArray arrayWithObject:@"x"];
+    report("coding: a subtest that is no test", unforged(@"NSLogicalTest", forged) == nil);
+    forged->object = [NSArray arrayWithObject:forged];
+    report("coding: a test that is its own subtest", unforged(@"NSLogicalTest", forged) == nil);
+    forged->number = 2;
+    forged->object = [NSArray array];
+    report("coding: not without a subtest", unforged(@"NSLogicalTest", forged) == nil);
+    forged->numberKey = @"DSOperator";
+    forged->objectKey = @"DSTestObject";
+    forged->object = @"x";
+    report("coding: a forged specifier test reads",
+        [unforged(@"NSSpecifierTest", forged) isKindOfClass:[NSSpecifierTest class]]);
+    forged->number = 99;
+    report("coding: an unknown operator", unforged(@"NSSpecifierTest", forged) == nil);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -480,6 +573,7 @@ int main(void)
 
         testSpecifierTests();
         testWhoseSpecifiers();
+        testCoding();
     }
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures != 0;

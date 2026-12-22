@@ -71,7 +71,6 @@ struct _NSScriptObjectSpecifierState {
              ofElements:(NSArray *)elements inContainer:(id)container;
 - (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
            ofContainer:(id)container shared:(BOOL)shared;
-- (BOOL)_refersTo:(NSScriptObjectSpecifier *)target seen:(NSMutableSet *)seen;
 - (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
                              inContainer:(id)container count:(NSInteger *)count;
 @end
@@ -376,8 +375,7 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
     return index;
 }
 
-// Whether the receiver is the target or refers to it, directly or through other specifiers.
-- (BOOL)_refersTo:(NSScriptObjectSpecifier *)target seen:(NSMutableSet *)seen
+- (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen
 {
     if (self == target)
         return YES;
@@ -385,7 +383,8 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
         return NO;
     [seen addObject:self];
     return [_state->container _refersTo:target seen:seen] || [_state->start _refersTo:target seen:seen]
-        || [_state->end _refersTo:target seen:seen] || [_state->base _refersTo:target seen:seen];
+        || [_state->end _refersTo:target seen:seen] || [_state->base _refersTo:target seen:seen]
+        || [_state->test _refersTo:target seen:seen];
 }
 
 // Name and unique ID specifiers ask the container's scripting accessor before anything else.
@@ -1368,6 +1367,44 @@ static NSInteger subelementPlace(NSWhoseSubelementIdentifier identifier, NSInteg
     }
     *count = MAX(first, last) - MIN(first, last) + 1;
     return indices + MIN(first, last);
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil)
+        return nil;
+    NSScriptWhoseTest *test = [coder decodeObjectOfClass:[NSScriptWhoseTest class] forKey:@"DSTest"];
+    NSInteger start = [coder decodeIntegerForKey:@"DSStartSubelement"];
+    NSInteger end = [coder decodeIntegerForKey:@"DSEndSubelement"];
+    if (!decodedAs(coder, @"DSTest", test, [NSScriptWhoseTest class]) || [test _refersTo:self seen:[NSMutableSet set]]
+        || ![coder containsValueForKey:@"DSStartSubelement"] || start < 0 || start > NSNoSubelement
+        || ![coder containsValueForKey:@"DSEndSubelement"] || end < 0 || end > NSNoSubelement) {
+        [self release];
+        return nil;
+    }
+    [self setTest:test];
+    _state->startSubelement = start;
+    _state->endSubelement = end;
+    _state->startSubelementIndex = [coder decodeIntegerForKey:@"DSStartSubelementIndex"];
+    _state->endSubelementIndex = [coder decodeIntegerForKey:@"DSEndSubelementIndex"];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_state->test != nil)
+        [coder encodeObject:_state->test forKey:@"DSTest"];
+    [coder encodeInteger:_state->startSubelement forKey:@"DSStartSubelement"];
+    [coder encodeInteger:_state->endSubelement forKey:@"DSEndSubelement"];
+    [coder encodeInteger:_state->startSubelementIndex forKey:@"DSStartSubelementIndex"];
+    [coder encodeInteger:_state->endSubelementIndex forKey:@"DSEndSubelementIndex"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
 }
 
 @end

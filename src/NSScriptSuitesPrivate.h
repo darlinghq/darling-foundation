@@ -1,6 +1,9 @@
 // Declarations shared by the script suite classes; not installed.
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
+#import <Foundation/NSScriptWhoseTests.h>
+#import <Foundation/NSSet.h>
 
 // The four Mac OS Roman bytes of a string as a code, first byte most significant; 0 means no code.
 __attribute__((visibility("hidden")))
@@ -23,4 +26,13 @@ SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 // Resolves "Suite.Class" or an unqualified name as written in a declaration of the given suite.
 - (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name inSuite:(NSString *)suiteName
                                            excluding:(NSScriptClassDescription *)excluded;
+@end
+
+// Whether the receiver is the target or refers to it, directly or through other specifiers and tests.
+@interface NSScriptObjectSpecifier (NSScriptSuitesPrivate)
+- (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen;
+@end
+
+@interface NSScriptWhoseTest (NSScriptSuitesPrivate)
+- (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen;
 @end

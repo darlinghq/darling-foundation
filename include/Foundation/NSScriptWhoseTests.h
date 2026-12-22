@@ -33,7 +33,7 @@ typedef NS_ENUM(NSUInteger, NSTestComparisonOperation) {
     NSContainsComparison
 };
 
-@interface NSScriptWhoseTest : NSObject
+@interface NSScriptWhoseTest : NSObject <NSSecureCoding>
 
 - (BOOL)isTrue;
 
