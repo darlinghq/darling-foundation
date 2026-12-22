@@ -253,6 +253,64 @@ static void testEvaluation(void)
     [context setTopLevelObject:nil];
 }
 
+// An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
+static void testPartialFailure(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObject:@"a"];
+    OSDoc *bare = [[[OSDoc alloc] init] autorelease];
+    bare->chosen = [NSArray array];
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->documents = [NSArray arrayWithObjects:bare, doc, nil];
+    [context setTopLevelObject:root];
+
+    NSPropertySpecifier *shapes = property(property(nil, @"documents"), @"shapes");
+    NSArray *expected = [NSArray arrayWithObjects:[NSNull null], doc->shapes, nil];
+    CHECK([[shapes objectsByEvaluatingSpecifier] isEqual:expected], @"NSNull for the element that failed");
+    CHECK(failed(shapes, NSInvalidIndexSpecifierError, shapes), @"a result with an error");
+    NSPropertySpecifier *outer = property(shapes, @"description");
+    CHECK([outer objectsByEvaluatingSpecifier] != nil && failed(outer, NSInvalidIndexSpecifierError, shapes),
+          @"the outer specifier keeps the first failure");
+
+    // Two different failures in one evaluation: the first one is kept.
+    NSObject *keyless = [[[NSObject alloc] init] autorelease];
+    NSArray *nulls = [NSArray arrayWithObjects:[NSNull null], [NSNull null], nil];
+    NSPropertySpecifier *both = property(property(nil, @"front"), @"shapes");
+    CHECK(([[both objectsByEvaluatingWithContainers:[NSArray arrayWithObjects:keyless, bare, nil]] isEqual:nulls]
+          && failed(both, NSUnknownKeySpecifierError, both)), @"the unknown key came first");
+    CHECK(([[both objectsByEvaluatingWithContainers:[NSArray arrayWithObjects:bare, keyless, nil]] isEqual:nulls]
+          && failed(both, NSInvalidIndexSpecifierError, both)), @"the empty answer came first");
+
+    NSPropertySpecifier *unknown = property(shapes, @"noSuchKey");
+    NSArray *lost = [NSArray arrayWithObjects:[NSNull null], [NSArray arrayWithObject:[NSNull null]], nil];
+    CHECK([[unknown objectsByEvaluatingSpecifier] isEqual:lost], @"an unknown key after a partial failure");
+    CHECK(failed(unknown, NSInvalidIndexSpecifierError, shapes), @"the container failed before the unknown key");
+    [context setTopLevelObject:nil];
+}
+
+// The failing container is retained for as long as the receiver reports it.
+static void testErrorLifetime(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    [context setTopLevelObject:[[[OSRoot alloc] init] autorelease]];
+    NSPropertySpecifier *bad = property(nil, @"noSuchKey");
+    CHECK([bad objectsByEvaluatingSpecifier] == nil && [bad retainCount] == 1, @"its own error retains nothing");
+    NSPropertySpecifier *inner = property(bad, @"title");
+    CHECK([inner objectsByEvaluatingSpecifier] == nil && [bad retainCount] == 3, @"container and error");
+    [inner setContainerSpecifier:nil];
+    CHECK([bad retainCount] == 2 && [inner evaluationErrorSpecifier] == bad, @"still reported");
+    [inner objectsByEvaluatingSpecifier];
+    CHECK([bad retainCount] == 1, @"released by the next evaluation");
+
+    inner = [[NSPropertySpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:bad key:@"title"];
+    [inner objectsByEvaluatingSpecifier];
+    [inner release];
+    CHECK([bad retainCount] == 1, @"released with the receiver");
+    [context setTopLevelObject:nil];
+}
+
 // The forms Darling has not written yet, so not for macOS.
 static void testUnfinishedForms(void)
 {
@@ -279,6 +337,8 @@ int main(void)
             testContainment();
             declareFixtures();
             testEvaluation();
+            testPartialFailure();
+            testErrorLifetime();
             testUnfinishedForms();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);

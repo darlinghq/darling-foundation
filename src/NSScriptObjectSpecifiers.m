@@ -43,6 +43,11 @@ struct _NSScriptObjectSpecifierState {
     NSScriptObjectSpecifier *errorSpecifier; // retained container; nil stands for the receiver
 };
 
+// What the subclasses in this file use.
+@interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
+- (void)_fail:(NSInteger)number;
+@end
+
 @implementation NSScriptObjectSpecifier
 
 - (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
@@ -185,11 +190,21 @@ struct _NSScriptObjectSpecifierState {
     [self _setEvaluationError:number specifier:self];
 }
 
+// Over several containers the first failure is the one reported. An override that calls
+// setEvaluationErrorNumber: replaces it.
+- (void)_fail:(NSInteger)number
+{
+    if (_state->errorNumber == NSNoSpecifierError)
+        [self setEvaluationErrorNumber:number];
+}
+
 - (id)objectsByEvaluatingSpecifier
 {
     [self setEvaluationErrorNumber:NSNoSpecifierError];
 
     id containers;
+    NSInteger inheritedNumber = NSNoSpecifierError;
+    NSScriptObjectSpecifier *inherited = nil;
     NSScriptObjectSpecifier *container = _state->container;
     if (container != nil) {
         containers = [container objectsByEvaluatingSpecifier];
@@ -200,6 +215,10 @@ struct _NSScriptObjectSpecifierState {
             [self _setEvaluationError:NSContainerSpecifierError specifier:failed ? failed : container];
             return nil;
         }
+        // GUESS: a container that failed for only some of several objects passes its first failure on, and
+        // that comes before anything the receiver meets afterwards.
+        inheritedNumber = [container evaluationErrorNumber];
+        inherited = [container evaluationErrorSpecifier];
     } else {
         NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
         if (_state->containerIsObjectBeingTested)
@@ -209,7 +228,10 @@ struct _NSScriptObjectSpecifierState {
         else
             containers = [context topLevelObject];
     }
-    return [self objectsByEvaluatingWithContainers:containers];
+    id result = [self objectsByEvaluatingWithContainers:containers];
+    if (inheritedNumber != NSNoSpecifierError)
+        [self _setEvaluationError:inheritedNumber specifier:inherited];
+    return result;
 }
 
 // The value of the key, or nil with an error if the container does not have the key.
@@ -226,7 +248,7 @@ struct _NSScriptObjectSpecifierState {
                 @throw;
         }
     }
-    [self setEvaluationErrorNumber:NSUnknownKeySpecifierError];
+    [self _fail:NSUnknownKeySpecifierError];
     return nil;
 }
 
@@ -255,8 +277,7 @@ static NSArray *elementsOfValue(id value)
 
     if (count == 0) {
         // Documented for an index out of bounds. GUESS for any other way of matching nothing.
-        if (_state->errorNumber == NSNoSpecifierError)
-            [self setEvaluationErrorNumber:NSInvalidIndexSpecifierError];
+        [self _fail:NSInvalidIndexSpecifierError];
         return nil;
     }
 
@@ -270,7 +291,7 @@ static NSArray *elementsOfValue(id value)
     for (NSInteger i = 0; i < count; i++) {
         if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
             // GUESS: an index outside the collection from an override is an internal error.
-            [self setEvaluationErrorNumber:NSInternalSpecifierError];
+            [self _fail:NSInternalSpecifierError];
             return nil;
         }
         [objects addObject:[elements objectAtIndex:indices[i]]];
@@ -331,7 +352,7 @@ static NSArray *elementsOfValue(id value)
 static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSInteger *count)
 {
     NSLog(@"%@ cannot be evaluated yet", [specifier class]);
-    [specifier setEvaluationErrorNumber:NSInternalSpecifierError];
+    [specifier _fail:NSInternalSpecifierError];
     *count = 0;
     return NULL;
 }
