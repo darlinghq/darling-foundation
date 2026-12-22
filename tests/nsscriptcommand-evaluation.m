@@ -32,6 +32,8 @@ static int fails;
     NSString *name;
     NSArray *parts;
     int calls, error;
+    BOOL raises;
+    NSScriptCommand *current;
 }
 @end
 @implementation SCItem
@@ -40,10 +42,15 @@ static int fails;
 - (id)doIt:(NSScriptCommand *)command
 {
     calls++;
+    current = [NSScriptCommand currentCommand];
+    if (raises)
+        [NSException raise:@"SCRaise" format:@"raised by a handler"];
     if (error != 0)
         [command setScriptErrorNumber:error];
     return name;
 }
+- (void)nod:(NSScriptCommand *)command { calls++; }
+- (oneway void)ping:(NSScriptCommand *)command { calls++; }
 @end
 
 @interface SCRoot : NSObject
@@ -54,6 +61,16 @@ static int fails;
 @end
 @implementation SCRoot
 - (NSArray *)items { return items; }
+@end
+
+// Says that it has a handler and gives no signature for it.
+@interface SCHollow : NSObject
+@end
+@implementation SCHollow
+- (BOOL)respondsToSelector:(SEL)selector
+{
+    return selector == NSSelectorFromString(@"hollow:") || [super respondsToSelector:selector];
+}
 @end
 
 static NSDictionary *argument(NSString *type, NSString *optional)
@@ -244,6 +261,91 @@ static void testEvaluation(void)
           @"argument of the wrong class once evaluated");
 }
 
+static void testExecution(void)
+{
+    NSScriptCommand *command = make(@"Run", @"SCCommand", named, all);
+    CHECK(([[command executeCommand] isEqual:[NSArray arrayWithObjects:@"a", @"b", nil]]
+          && itemA->calls == 1 && itemB->calls == 1 && ((SCCommand *)command)->runs == 0), @"each receiver's handler");
+    CHECK(itemA->current == command && [NSScriptCommand currentCommand] == nil, @"current in a handler");
+    CHECK([[make(@"Run", @"SCCommand", named, second) executeCommand] isEqual:@"b"], @"one receiver");
+
+    itemA->error = 9;
+    command = make(@"Run", @"SCCommand", named, all);
+    [command executeCommand];
+    CHECK(itemA->calls == 2 && itemB->calls == 2 && [command scriptErrorNumber] == 9, @"an error stops the rest");
+    itemA->error = 0;
+
+    command = make(@"Run", @"SCCommand", nil, all);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSRequiredArgumentsMissingScriptError
+          && itemA->calls == 2 && ((SCCommand *)command)->runs == 0, @"missing argument stops execution");
+    [command setArguments:named];
+    [command setScriptErrorOffendingObjectDescriptor:[NSAppleEventDescriptor nullDescriptor]];
+    [command setScriptErrorExpectedTypeDescriptor:[NSAppleEventDescriptor nullDescriptor]];
+    [command executeCommand];
+    CHECK(itemA->calls == 3 && itemB->calls == 3 && [command scriptErrorNumber] == 0, @"run again");
+    CHECK([command scriptErrorString] == nil && [command scriptErrorOffendingObjectDescriptor] == nil
+          && [command scriptErrorExpectedTypeDescriptor] == nil, @"nothing of the earlier error is left");
+
+    top->items = [NSArray arrayWithObject:top];
+    command = make(@"Run", @"NSScriptCommand", named, all);
+    CHECK([command evaluatedReceivers] == nil && [command scriptErrorNumber] != 0, @"refused");
+    top->items = [NSArray arrayWithObjects:itemA, itemB, nil];
+    [command setReceiversSpecifier:all];
+    [command executeCommand];
+    CHECK(itemA->calls == 4 && itemB->calls == 4 && [command scriptErrorNumber] == 0, @"run after a refusal");
+
+    SCCommand *other = (SCCommand *)make(@"Other", @"SCCommand", named, second);
+    CHECK([[other executeCommand] isEqual:@"default"] && other->current == other && other->received == itemB
+          && [other scriptErrorNumber] == 0, @"the default implementation of a command no class lists");
+    CHECK([NSScriptCommand currentCommand] == nil, @"after it");
+
+    itemB->raises = YES;
+    BOOL caught = NO;
+    @try {
+        [make(@"Run", @"NSScriptCommand", named, second) executeCommand];
+    } @catch (NSException *exception) {
+        caught = [[exception name] isEqual:@"SCRaise"];
+    }
+    CHECK(caught && [NSScriptCommand currentCommand] == nil, @"a handler that raises");
+    itemB->raises = NO;
+
+    command = make(@"Run", @"SCCommand", named, missing);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiverEvaluationScriptError
+          && ((SCCommand *)command)->runs == 0, @"receivers not found stop execution");
+    int calls = itemB->calls;
+    command = make(@"Nod", @"SCCommand", named, second);
+    CHECK([command executeCommand] == nil && itemB->calls == calls + 1 && [command scriptErrorNumber] == 0,
+          @"a void handler");
+    command = make(@"Ping", @"SCCommand", named, second);
+    CHECK([command executeCommand] == nil && itemB->calls == calls + 2 && [command scriptErrorNumber] == 0,
+          @"a oneway handler");
+    command = make(@"Gone", @"SCCommand", named, second);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError
+          && ((SCCommand *)command)->runs == 0, @"a handler that is not implemented");
+
+    command = make(@"Run", @"NSScriptCommand", named, parts);
+    CHECK(([[command executeCommand] isEqual:[NSArray arrayWithObjects:@"p", @"q", nil]]
+          && partP->calls == 1 && partQ->calls == 1 && [command scriptErrorNumber] == 0), @"every part of every item");
+
+    declare(@"SCHollow", [NSDictionary dictionaryWithObject:@"hollow:" forKey:@"Run"], [NSDictionary dictionary]);
+    top->items = [NSArray arrayWithObject:[[[SCHollow alloc] init] autorelease]];
+    command = make(@"Run", @"SCCommand", named, all);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError,
+          @"a handler without a signature");
+    calls = itemB->calls;
+    top->items = [NSArray arrayWithObjects:itemB, top, nil];
+    command = make(@"Run", @"SCCommand", named, all);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError
+          && itemB->calls == calls, @"only some receivers have a handler");
+    top->items = [NSArray arrayWithObject:itemB];
+    command = make(@"Other", @"NSScriptCommand", named, all);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == 0,
+          @"a plain command that the receivers do not list");
+    CHECK([command evaluatedReceivers] == nil && [command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError,
+          @"asked for, the receivers cannot handle it");
+    top->items = nil;
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -252,6 +354,7 @@ int main(void)
             testState();
             setUp();
             testEvaluation();
+            testExecution();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

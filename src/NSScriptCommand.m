@@ -19,6 +19,8 @@
 
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSInvocation.h>
+#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptCommandDescription.h>
@@ -28,6 +30,7 @@
 #import <Foundation/NSDictionary.h>
 
 #include <stdlib.h>
+#include <string.h>
 
 struct _NSScriptCommandState {
     NSScriptCommandDescription *description;
@@ -86,6 +89,31 @@ static NSArray *flatReceivers(id receivers)
     NSMutableArray *list = [NSMutableArray array];
     addReceivers(receivers, list);
     return list;
+}
+
+// The type without qualifiers such as the one oneway adds.
+static char plainType(const char *type)
+{
+    while (*type != '\0' && strchr("rnNoORV", *type) != NULL)
+        type++;
+    return *type;
+}
+
+// An invocation of a receiver's handler for a command, or nil if it has no method of a usable form.
+static NSInvocation *handlerInvocation(id receiver, SEL selector)
+{
+    if (![receiver respondsToSelector:selector])
+        return nil;
+    NSMethodSignature *signature = [receiver methodSignatureForSelector:selector];
+    if (signature == nil || [signature numberOfArguments] != 3)
+        return nil;
+    char result = plainType([signature methodReturnType]);
+    if (plainType([signature getArgumentTypeAtIndex:2]) != '@' || (result != '@' && result != 'v'))
+        return nil;
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:receiver];
+    [invocation setSelector:selector];
+    return invocation;
 }
 
 @implementation NSScriptCommand
@@ -345,6 +373,57 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     return receivers;
 }
 
+// Runs the receivers' handlers if their classes name them, else the default implementation.
+- (id)_performWithReceivers:(id)receivers
+{
+    BOOL several = [receivers isKindOfClass:[NSArray class]];
+    // A list of its own, so that a handler that removes a later receiver from its collection does not free it.
+    NSArray *list = flatReceivers(receivers);
+    NSMutableArray *invocations = [NSMutableArray array];
+    for (id receiver in list) {
+        SEL selector = [[NSScriptClassDescription classDescriptionForClass:[receiver class]]
+            selectorForCommand:_state->description];
+        if (selector == NULL)
+            continue;
+        NSInvocation *invocation = handlerInvocation(receiver, selector);
+        if (invocation == nil) {
+            [self _fail:NSReceiversCantHandleCommandScriptError reason:@"A receiver does not implement its handler."];
+            return nil;
+        }
+        [invocations addObject:invocation];
+    }
+    // GUESS: a command that is no subclass also runs this, doing nothing without an error, if its receivers do not
+    // list it. Asked for its receivers, it says they cannot handle it.
+    if ([invocations count] == 0)
+        return [self performDefaultImplementation];
+    // GUESS: nothing is run if only some have a handler; the Cocoa Scripting Guide leaves the outcome for such
+    // mixed receivers open.
+    if ([invocations count] != [list count]) {
+        [self _fail:NSReceiversCantHandleCommandScriptError reason:@"Only some receivers have a handler."];
+        return nil;
+    }
+
+    NSScriptCommand *command = self;
+    NSMutableArray *results = [NSMutableArray array];
+    BOOL any = NO;
+    for (NSInvocation *invocation in invocations) {
+        [invocation setArgument:&command atIndex:2];
+        [invocation invoke];
+        id result = nil;
+        if (plainType([[invocation methodSignature] methodReturnType]) == '@')
+            [invocation getReturnValue:&result];
+        any = any || result != nil;
+        [results addObject:result != nil ? result : [NSNull null]];
+        // Documented: an error stops the command from reaching more receivers.
+        if (_state->errorNumber != NSNoScriptError)
+            break;
+    }
+    // GUESS: several receivers give a flat array of their results, NSNull standing for none, or nil if none had one.
+    if (!any)
+        return nil;
+    return several ? results : [results objectAtIndex:0];
+}
+
 // Suspending applies to a command run by Cocoa scripting's Apple event handling only, and there is none here:
 // both methods do nothing, as documented outside it. Event dispatch has to change this.
 - (void)suspendExecution
@@ -361,14 +440,26 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 }
 
 - (id)executeCommand {
-    // Documented: executes the command and returns its result. Receiver specifiers are not evaluated here yet, so
-    // the command always runs its default implementation. While it runs it is the thread's current command;
+    // Documented: executes the command and returns its result, after evaluating its specifiers and checking its
+    // arguments. A command without a description runs its default implementation only. While it runs it is the thread's current command;
     // the previous one (a command executing another) is restored afterwards, also when the implementation raises.
     NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
     NSScriptCommand *previous = [[threadDictionary objectForKey:kCurrentCommandKey] retain];
     [threadDictionary setObject:self forKey:kCurrentCommandKey];
     @try {
-        return [self performDefaultImplementation];
+        // GUESS: an execution starts without the error of an earlier one, or of an earlier question.
+        [self setScriptErrorNumber:NSNoScriptError];
+        [self setScriptErrorString:nil];
+        [self setScriptErrorOffendingObjectDescriptor:nil];
+        [self setScriptErrorExpectedTypeDescriptor:nil];
+        if (_state->description == nil)
+            return [self performDefaultImplementation];
+        if ([self evaluatedArguments] == nil)
+            return nil;
+        id receivers = [self _receivers];
+        if (receivers == nil && _state->receiversSpecifier != nil)
+            return nil;
+        return [self _performWithReceivers:receivers];
     }
     @finally {
         if (previous != nil) {
