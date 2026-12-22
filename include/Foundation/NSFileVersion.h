@@ -10,7 +10,14 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
     NSFileVersionReplacingByMoving = 1 << 0
 };
 
-@interface NSFileVersion : NSObject
+@interface NSFileVersion : NSObject {
+@private
+    NSURL *_URL;
+    NSDate *_modificationDate;
+    NSString *_persistentIdentifier;
+    BOOL _resolved;
+    BOOL _discardable;
+}
 
 @property (readonly) NSURL *URL;
 @property (readonly) NSString *localizedName;
