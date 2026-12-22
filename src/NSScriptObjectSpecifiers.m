@@ -73,7 +73,7 @@ struct _NSScriptObjectSpecifierState {
 - (NSInteger *)_checkedIndicesInElements:(NSArray *)elements ofContainer:(id)container count:(NSInteger *)count;
 - (BOOL)_mayNameNothing;
 - (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
-           ofContainer:(id)container shared:(BOOL)shared;
+           ofContainer:(id)container;
 - (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
                              inContainer:(id)container count:(NSInteger *)count;
 @end
@@ -314,6 +314,17 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
     return object != nil ? [elements indexOfObjectIdenticalTo:object] : NSNotFound;
 }
 
+// The place of an object of another container or key among the elements. GUESS: one that is there twice could be
+// meant at either place, so it has none.
+static NSUInteger onlyPlaceOfElement(NSArray *elements, id object)
+{
+    NSUInteger index = indexOfElement(elements, object);
+    if (index == NSNotFound)
+        return NSNotFound;
+    NSRange rest = NSMakeRange(index + 1, [elements count] - index - 1);
+    return [elements indexOfObjectIdenticalTo:object inRange:rest] == NSNotFound ? index : NSNotFound;
+}
+
 // Whether naming no object is an answer rather than an error.
 - (BOOL)_mayNameNothing
 {
@@ -368,22 +379,26 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
 }
 
 // Where the first or last of what another specifier names is among the elements under the receiver's key, or
-// NSNotFound. Shared says that the other one is evaluated in this container: with the same key its indices are used.
+// NSNotFound. One evaluated in this container, under this key, is asked for its indices.
 - (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
-           ofContainer:(id)container shared:(BOOL)shared
+           ofContainer:(id)container
 {
     NSUInteger index = NSNotFound;
+    NSScriptObjectSpecifier *outer = [other containerSpecifier];
+    BOOL shared = [[other key] isEqual:_state->key]
+        && ((outer != nil && outer == _state->container)
+            || (outer != nil ? [outer objectsByEvaluatingSpecifier] : [other _containerFromContext]) == container);
     // GUESS: of several objects the first or the last is taken, as asked.
-    if (shared && [[other key] isEqual:_state->key]) {
+    if (shared) {
         NSUInteger first, final;
         if ([other _getFirst:&first last:&final ofElements:elements inContainer:container] != 0)
             index = last ? final : first;
     } else {
         id objects = [other objectsByEvaluatingSpecifier];
         if (![objects isKindOfClass:[NSArray class]])
-            index = indexOfElement(elements, objects);
+            index = onlyPlaceOfElement(elements, objects);
         else if ([objects count] != 0)
-            index = indexOfElement(elements, [objects objectAtIndex:last ? [objects count] - 1 : 0]);
+            index = onlyPlaceOfElement(elements, [objects objectAtIndex:last ? [objects count] - 1 : 0]);
     }
     // GUESS: a failure of the other specifier becomes the receiver's, unless the receiver has one already.
     NSInteger number = [other evaluationErrorNumber];
@@ -995,12 +1010,6 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 
 @end
 
-// Whether the end of a range is evaluated in the range's own container.
-static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
-{
-    return [end containerSpecifier] == nil && [end containerIsRangeContainerObject] && ![end containerIsObjectBeingTested];
-}
-
 @implementation NSRangeSpecifier
 
 - (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
@@ -1056,10 +1065,8 @@ static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
     [context setRangeContainerObject:container];
     @try {
         // GUESS: a range with an end that is missing, or not among the elements, matches nothing.
-        first = [self _placeOf:_state->start last:NO inElements:elements ofContainer:container
-                       shared:isInRangeContainer(_state->start)];
-        last = [self _placeOf:_state->end last:YES inElements:elements ofContainer:container
-                      shared:isInRangeContainer(_state->end)];
+        first = [self _placeOf:_state->start last:NO inElements:elements ofContainer:container];
+        last = [self _placeOf:_state->end last:YES inElements:elements ofContainer:container];
     } @finally {
         [context setRangeContainerObject:previous];
         [previous release];
@@ -1156,15 +1163,9 @@ static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
         [self _fail:NSInternalSpecifierError];
         return NULL;
     }
-    // A base in this container, under this key, is asked for its indices.
-    NSScriptObjectSpecifier *base = _state->base;
-    NSScriptObjectSpecifier *outer = [base containerSpecifier];
-    BOOL shared = [[base key] isEqual:_state->key]
-        && ((outer != nil && outer == _state->container)
-            || (outer != nil ? [outer objectsByEvaluatingSpecifier] : [base _containerFromContext]) == container);
     // GUESS: a base that is missing, or not among the elements under this key, has no neighbour here; a
     // container can decide otherwise in indicesOfObjectsByEvaluatingObjectSpecifier:.
-    NSUInteger index = [self _placeOf:base last:!before inElements:elements ofContainer:container shared:shared];
+    NSUInteger index = [self _placeOf:_state->base last:!before inElements:elements ofContainer:container];
     if (index == NSNotFound || (before ? index == 0 : index == [elements count] - 1))
         return NULL;
     *count = 1;

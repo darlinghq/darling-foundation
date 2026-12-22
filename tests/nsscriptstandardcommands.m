@@ -825,6 +825,43 @@ static void testSplit(void)
     }
 }
 
+// The shapes of a document from one end to the other.
+static NSScriptObjectSpecifier *run(NSInteger document, NSScriptObjectSpecifier *start, NSScriptObjectSpecifier *end)
+{
+    return [[[NSRangeSpecifier alloc] initWithContainerClassDescription:documentClass
+        containerSpecifier:documentAt(document) key:@"shapes" startSpecifier:start endSpecifier:end] autorelease];
+}
+
+// The shapes t, c, s, t again (the same object) and d.
+static void repeat(STDocument *of)
+{
+    STShape *t = shape(@"t");
+    [of->shapes setArray:[NSArray arrayWithObjects:t, shape(@"c"), shape(@"s"), t, shape(@"d"), nil]];
+}
+
+static void testRangeEnds(void)
+{
+    reset();
+    repeat(first);
+    id command = make(@"NSDeleteCommand", nil,
+                      run(0, shapeAt(documentAt(0), 3), shapeAt(documentAt(0), 4)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"tcs"], @"ends that name their container");
+
+    reset();
+    repeat(other);
+    [first->shapes replaceObjectAtIndex:0 withObject:[other->shapes objectAtIndex:0]];
+    command = make(@"NSDeleteCommand", nil, run(1, shapeAt(documentAt(1), 4), shapeAt(documentAt(0), 0)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"tcstd"], @"an end from another document");
+    NSScriptObjectSpecifier *after = [[[NSRelativeSpecifier alloc] initWithContainerClassDescription:documentClass
+        containerSpecifier:documentAt(1) key:@"shapes" relativePosition:NSRelativeAfter
+        baseSpecifier:shapeAt(documentAt(0), 0)] autorelease];
+    command = make(@"NSDeleteCommand", nil, after);
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"tcstd"], @"a base from another document");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -846,6 +883,7 @@ int main(void)
             testCreateSeveral();
             testQuestions();
             testCloseAndQuit();
+            testRangeEnds();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
