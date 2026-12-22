@@ -54,6 +54,48 @@ int main(void)
         CHECK([again isEqual:sub]);
         CHECK([again evaluateWithObject:folder(owner, 3, @[@NO])]);
 
+        // nested SUBQUERY: folders that have at least one live note
+        NSDictionary *tree = @{@"folders": @[folder(owner, 3, @[@NO]), folder(owner, 3, @[@YES]), folder(owner, 3, @[])]};
+        NSPredicate *nested = [NSPredicate predicateWithFormat:@"SUBQUERY(folders, $f, SUBQUERY($f.notes, $n, $n.markedForDeletion != YES).@count > 0).@count == 1"];
+        CHECK([nested evaluateWithObject:tree]);
+
+        // an inner $x shadows the outer $x and the outer binding is restored afterwards
+        NSDictionary *shadow = @{@"groups": @[@{@"items": @[@1, @5]}, @{@"items": @[@0, @1]}]};
+        NSPredicate *shadowed = [NSPredicate predicateWithFormat:@"SUBQUERY(groups, $x, SUBQUERY($x.items, $x, $x > 1).@count > 0).@count == 1"];
+        CHECK([shadowed evaluateWithObject:shadow]);
+
+        // NSSet and NSOrderedSet collections
+        NSDictionary *sets = @{@"s": [NSSet setWithObjects:@1, @2, @3, nil], @"o": [NSOrderedSet orderedSetWithObjects:@1, @2, @3, nil]};
+        CHECK([[NSPredicate predicateWithFormat:@"SUBQUERY(s, $v, $v > 1).@count == 2"] evaluateWithObject:sets]);
+        CHECK([[NSPredicate predicateWithFormat:@"SUBQUERY(o, $v, $v > 1).@count == 2"] evaluateWithObject:sets]);
+
+        // a nil collection yields nil, with or without a context
+        NSPredicate *inner = [NSPredicate predicateWithFormat:@"$n == 1"];
+        NSExpression *nilCollection = [NSExpression expressionForSubquery:[NSExpression expressionForConstantValue:nil] usingIteratorVariable:@"n" predicate:inner];
+        CHECK([nilCollection expressionValueWithObject:nil context:nil] == nil);
+        CHECK([nilCollection expressionValueWithObject:nil context:[NSMutableDictionary dictionary]] == nil);
+
+        // equality and hash cover the collection
+        NSExpression *c1 = [NSExpression expressionForSubquery:[NSExpression expressionForConstantValue:@[@1]] usingIteratorVariable:@"n" predicate:inner];
+        NSExpression *c1again = [NSExpression expressionForSubquery:[NSExpression expressionForConstantValue:@[@1]] usingIteratorVariable:@"n" predicate:inner];
+        NSExpression *c2 = [NSExpression expressionForSubquery:[NSExpression expressionForConstantValue:@[@2]] usingIteratorVariable:@"n" predicate:inner];
+        CHECK([c1 isEqual:c1again]);
+        CHECK([c1 hash] == [c1again hash]);
+        CHECK(![c1 isEqual:c2]);
+
+        // copy and secure-coding round trips keep the format and the semantics
+        NSPredicate *copied = [[sub copy] autorelease];
+        CHECK([copied isEqual:sub]);
+        CHECK([[copied predicateFormat] isEqualToString:[sub predicateFormat]]);
+        NSError *error = nil;
+        NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:sub requiringSecureCoding:YES error:&error];
+        CHECK(archive != nil);
+        NSPredicate *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSPredicate class] fromData:archive error:&error];
+        CHECK(decoded != nil);
+        CHECK([decoded isEqual:sub]);
+        CHECK([[decoded predicateFormat] isEqualToString:[sub predicateFormat]]);
+        CHECK([decoded evaluateWithObject:folder(owner, 3, @[@NO])]);
+
         NSPredicate *lowerSelf = [NSPredicate predicateWithFormat:@"self == 'a' || self == 'b'"];
         CHECK([lowerSelf evaluateWithObject:@"b"]);
         CHECK(![lowerSelf evaluateWithObject:@"c"]);
