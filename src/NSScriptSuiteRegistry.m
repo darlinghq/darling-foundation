@@ -6,8 +6,6 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSSortDescriptor.h>
-#import <Foundation/NSMethodSignature.h>
-#import <Foundation/NSInvocation.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
@@ -224,6 +222,24 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
         [description release];
     }
 
+    NSDictionary *commands = [suiteDeclaration objectForKey:@"Commands"];
+    if (commands != nil && ![commands isKindOfClass:[NSDictionary class]]) {
+        NSLog(@"NSScriptSuiteRegistry: skipped the commands of suite %@", suiteName);
+        commands = nil;
+    }
+    for (NSString *commandName in commands) {
+        NSScriptCommandDescription *description = [[NSScriptCommandDescription alloc]
+            initWithSuiteName:suiteName commandName:commandName dictionary:[commands objectForKey:commandName]];
+        if (description == nil) {
+            NSLog(@"NSScriptSuiteRegistry: skipped command %@ of suite %@", commandName, suiteName);
+        } else if ([NSScriptSuiteRegistry sharedScriptSuiteRegistry] != self) {
+            // The init registered it with the shared registry.
+            [description _setDefaultEventClassCode:code];
+            [self registerCommandDescription:description];
+        }
+        [description release];
+    }
+
     // After the classes, so that a synonym may name any of them.
     NSDictionary *synonyms = [suiteDeclaration objectForKey:@"Synonyms"];
     if (synonyms != nil && ![synonyms isKindOfClass:[NSDictionary class]]) {
@@ -437,16 +453,6 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
             return description;
     }
     return nil;
-}
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
 @end

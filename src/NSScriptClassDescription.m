@@ -22,9 +22,8 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
-#import <Foundation/NSInvocation.h>
-#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSValue.h>
+#import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
@@ -47,6 +46,7 @@ struct _NSScriptClassDescriptionState {
     NSString *superclassName;
     NSString *defaultSubcontainerAttributeKey;
     NSDictionary *properties[kSectionCount]; // key -> parsed entry
+    NSDictionary *commands;                  // supported command -> method name, "" for the default
     NSMutableSet *synonymCodes;              // guarded by @synchronized on the description
 };
 
@@ -118,6 +118,20 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
     return properties;
 }
 
+// The entries of SupportedCommands whose command and method are strings.
+static NSDictionary *parseCommands(NSDictionary *entries, NSString *className)
+{
+    NSMutableDictionary *commands = [NSMutableDictionary dictionary];
+    for (id name in entries) {
+        id method = [entries objectForKey:name];
+        if ([name isKindOfClass:[NSString class]] && [method isKindOfClass:[NSString class]])
+            [commands setObject:[[method copy] autorelease] forKey:name];
+        else
+            NSLog(@"NSScriptClassDescription: skipped command %@ of class %@", name, className);
+    }
+    return commands;
+}
+
 @implementation NSScriptClassDescription
 
 - (instancetype)initWithSuiteName:(NSString *)suiteName className:(NSString *)className dictionary:(NSDictionary *)classDeclaration
@@ -145,6 +159,8 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
     for (NSUInteger section = 0; section < kSectionCount; section++)
         _state->properties[section] = [parseProperties([classDeclaration objectForKey:kSections[section]], section, className) retain];
 
+    _state->commands = [parseCommands([classDeclaration objectForKey:@"SupportedCommands"], className) retain];
+
     // Last, so that a failed init registers nothing.
     [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:self];
     return self;
@@ -159,6 +175,7 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
         [_state->defaultSubcontainerAttributeKey release];
         for (NSUInteger section = 0; section < kSectionCount; section++)
             [_state->properties[section] release];
+        [_state->commands release];
         [_state->synonymCodes release];
         free(_state);
     }
@@ -394,6 +411,38 @@ static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
     return [self _keysInSection:kToMany];
 }
 
+// The method name listed for a command by the receiver or else a superclass, or nil if none lists it. A
+// command of another suite than the listing class's is written "Suite.command".
+- (NSString *)_methodForCommand:(NSScriptCommandDescription *)commandDescription
+{
+    NSString *suiteName = [commandDescription suiteName], *commandName = [commandDescription commandName];
+    if (suiteName == nil || commandName == nil)
+        return nil;
+    NSString *qualified = [NSString stringWithFormat:@"%@.%@", suiteName, commandName];
+    for (NSScriptClassDescription *description in [self _superclassChain]) {
+        if (description->_state == NULL)
+            continue;
+        NSString *method = [description->_state->commands objectForKey:qualified];
+        if (method == nil && [description->_state->suiteName isEqualToString:suiteName])
+            method = [description->_state->commands objectForKey:commandName];
+        if (method != nil)
+            return method;
+    }
+    return nil;
+}
+
+- (BOOL)supportsCommand:(NSScriptCommandDescription *)commandDescription
+{
+    return [self _methodForCommand:commandDescription] != nil;
+}
+
+- (SEL)selectorForCommand:(NSScriptCommandDescription *)commandDescription
+{
+    // GUESS: a nearer entry asking for the default implementation hides an inherited method.
+    NSString *method = [self _methodForCommand:commandDescription];
+    return [method length] != 0 ? NSSelectorFromString(method) : NULL;
+}
+
 + (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass
 {
     // No lock is held here: NSClassDescription posts its notification under its own lock.
@@ -409,16 +458,6 @@ static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
             return (NSScriptClassDescription *)other;
     }
     return nil;
-}
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
 @end

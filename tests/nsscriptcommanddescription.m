@@ -85,12 +85,50 @@ static void testRejections(void)
     CHECK([registry commandDescriptionsInSuite:@"CDBad"] == nil, @"nothing rejected is registered");
 }
 
+static NSScriptClassDescription *declare(NSString *suite, NSString *name, NSString *superclass, NSDictionary *commands)
+{
+    NSDictionary *dictionary = [NSDictionary dictionaryWithObjectsAndKeys:@"cdcs", @"AppleEventCode", commands,
+        @"SupportedCommands", superclass, @"Superclass", nil];
+    return [[[NSScriptClassDescription alloc] initWithSuiteName:suite className:name dictionary:dictionary] autorelease];
+}
+
+static void testSupportedCommands(void)
+{
+    NSScriptSuiteRegistry *registry = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    NSDictionary *commands = [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSDictionary dictionaryWithObjectsAndKeys:@"NSScriptCommand", @"CommandClass", @"spin", @"AppleEventCode", nil], @"Spin",
+        [NSDictionary dictionaryWithObjectsAndKeys:@"NSScriptCommand", @"CommandClass", @"flip", @"AppleEventCode", nil], @"Flip", nil];
+    [registry loadSuiteWithDictionary:[NSDictionary dictionaryWithObjectsAndKeys:@"CDCmds", @"Name", @"cdcm",
+        @"AppleEventCode", commands, @"Commands", nil] fromBundle:nil];
+    NSScriptCommandDescription *spin = [[registry commandDescriptionsInSuite:@"CDCmds"] objectForKey:@"Spin"];
+    NSScriptCommandDescription *flip = [[registry commandDescriptionsInSuite:@"CDCmds"] objectForKey:@"Flip"];
+    CHECK(spin != nil && [spin appleEventClassCode] == 'cdcm' && flip != nil, @"commands of a suite");
+
+    NSScriptClassDescription *base = declare(@"CDCmds", @"CDBase", nil,
+        [NSDictionary dictionaryWithObjectsAndKeys:@"spin:", @"Spin", [NSNumber numberWithInt:1], @"Flip", nil]);
+    NSScriptClassDescription *sub = declare(@"CDOther", @"CDSub", @"CDCmds.CDBase",
+        [NSDictionary dictionaryWithObject:@"" forKey:@"CDCmds.Flip"]);
+    CHECK([base supportsCommand:spin] && [base selectorForCommand:spin] == @selector(spin:), @"own command");
+    CHECK(![base supportsCommand:flip] && [base selectorForCommand:flip] == NULL, @"a mistyped entry is skipped");
+    CHECK([sub supportsCommand:spin] && [sub selectorForCommand:spin] == @selector(spin:), @"inherited");
+    CHECK([sub supportsCommand:flip] && [sub selectorForCommand:flip] == NULL, @"the default implementation");
+    CHECK(![declare(@"CDOther", @"CDLone", nil, [NSDictionary dictionaryWithObject:@"spin:" forKey:@"Spin"])
+              supportsCommand:spin], @"another suite's command needs its suite name");
+
+    NSScriptSuiteRegistry *own = [[[NSScriptSuiteRegistry alloc] init] autorelease];
+    [own loadSuiteWithDictionary:[NSDictionary dictionaryWithObjectsAndKeys:@"CDOwn", @"Name", @"cdow",
+        @"AppleEventCode", commands, @"Commands", nil] fromBundle:nil];
+    CHECK([[own commandDescriptionWithAppleEventClass:'cdow' andAppleEventCode:'spin'] appleEventClassCode] == 'cdow',
+          @"a registry of its own");
+}
+
 int main(void)
 {
     @autoreleasepool {
         @try {
             testAccessors();
             testRejections();
+            testSupportedCommands();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

@@ -1,5 +1,6 @@
 // Declarations shared by the script suite classes; not installed.
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSScriptWhoseTests.h>
@@ -18,6 +19,11 @@ SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 - (NSArray *)_superclassChain;
 // A further code that -matchesAppleEventCode: accepts.
 - (void)_addSynonymCode:(FourCharCode)code;
+@end
+
+@interface NSScriptCommandDescription (NSScriptSuitesPrivate)
+// The class code of a declaration that names none, unless it is already known.
+- (void)_setDefaultEventClassCode:(FourCharCode)code;
 @end
 
 @interface NSScriptSuiteRegistry (NSScriptSuitesPrivate)

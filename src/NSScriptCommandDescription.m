@@ -156,6 +156,13 @@ static NSDictionary *parseArguments(id declared)
     return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] appleEventCodeForSuite:_state->suiteName];
 }
 
+// For a suite loaded into a registry other than the shared one, which does not know its code.
+- (void)_setDefaultEventClassCode:(FourCharCode)code
+{
+    if (_state != NULL && _state->appleEventClassCode == 0)
+        _state->appleEventClassCode = code;
+}
+
 - (FourCharCode)appleEventCode
 {
     return _state ? _state->appleEventCode : 0;
