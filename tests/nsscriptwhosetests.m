@@ -286,6 +286,13 @@ static BOOL gives(NSScriptObjectSpecifier *specifier, id container, NSArray *lis
     return [result isEqual:wanted] && [specifier evaluationErrorNumber] == NSNoSpecifierError;
 }
 
+// An empty list and no error: what a filtered "every" gives when nothing passes.
+static BOOL none(NSScriptObjectSpecifier *specifier, id container)
+{
+    id result = [specifier objectsByEvaluatingWithContainers:container];
+    return [result isEqual:[NSArray array]] && [specifier evaluationErrorNumber] == NSNoSpecifierError;
+}
+
 static void testWhoseSpecifiers(void)
 {
     WTDoc *doc = [[[WTDoc alloc] init] autorelease];
@@ -353,10 +360,13 @@ static void testWhoseSpecifiers(void)
     report("whose: unknown end", [red objectsByEvaluatingWithContainers:doc] == nil
         && [red evaluationErrorNumber] == NSInternalSpecifierError);
 
-    report("whose: nothing passes", gives(whose(@"shapes", colorIs(@"green")), doc, s, -1, -1, -1));
-    report("whose: no test", gives(whose(@"shapes", nil), doc, s, -1, -1, -1));
-    report("whose: a failing test", gives(whose(@"shapes", compare(ofTested(@"missing"), NSEqualToComparison, @"x")),
-        doc, s, -1, -1, -1));
+    report("whose: every of nothing", none(whose(@"shapes", colorIs(@"green")), doc));
+    report("whose: no test", none(whose(@"shapes", nil), doc));
+    report("whose: a failing test",
+        none(whose(@"shapes", compare(ofTested(@"missing"), NSEqualToComparison, @"x")), doc));
+    NSWhoseSpecifier *firstGreen = whose(@"shapes", colorIs(@"green"));
+    [firstGreen setStartSubelementIdentifier:NSIndexSubelement];
+    report("whose: a single object of nothing", gives(firstGreen, doc, s, -1, -1, -1));
     NSWhoseSpecifier *unknown = whose(@"missing", colorIs(@"red"));
     report("whose: unknown key", [unknown objectsByEvaluatingWithContainers:doc] == nil
         && [unknown evaluationErrorNumber] == NSUnknownKeySpecifierError);

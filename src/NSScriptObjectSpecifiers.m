@@ -69,6 +69,8 @@ struct _NSScriptObjectSpecifierState {
 - (NSInteger *)_indicesInContainer:(id)container count:(NSInteger *)count;
 - (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
              ofElements:(NSArray *)elements inContainer:(id)container;
+- (NSInteger *)_checkedIndicesInElements:(NSArray *)elements ofContainer:(id)container count:(NSInteger *)count;
+- (BOOL)_mayNameNothing;
 - (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
            ofContainer:(id)container shared:(BOOL)shared;
 - (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
@@ -311,6 +313,28 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
     return object != nil ? [elements indexOfObjectIdenticalTo:object] : NSNotFound;
 }
 
+// Whether naming no object is an answer rather than an error.
+- (BOOL)_mayNameNothing
+{
+    return NO;
+}
+
+// What the container or the primitive method names among the elements: a count of -1 stands for every one, and 0
+// for none, with an error unless nothing is an answer.
+- (NSInteger *)_checkedIndicesInElements:(NSArray *)elements ofContainer:(id)container count:(NSInteger *)count
+{
+    NSInteger *indices = [self _indicesInContainer:container count:count];
+    if (*count == 0 && ![self _mayNameNothing])
+        [self _fail:NSInvalidIndexSpecifierError];
+    for (NSInteger i = 0; i < *count; i++) {
+        if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
+            [self _fail:NSInternalSpecifierError];
+            *count = 0;
+        }
+    }
+    return indices;
+}
+
 // The places of what the receiver names among the elements, which are those under its key in the container.
 // Answers how many it names; 0 leaves first and last alone.
 - (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
@@ -327,7 +351,7 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
         return 1;
     }
     NSInteger count;
-    NSInteger *indices = [self _indicesInContainer:container count:&count];
+    NSInteger *indices = [self _checkedIndicesInElements:elements ofContainer:container count:&count];
     if (count < 0) { // every element
         if ([elements count] != 0) {
             *first = 0;
@@ -335,16 +359,8 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
         }
         return [elements count];
     }
-    if (count == 0) {
-        [self _fail:NSInvalidIndexSpecifierError];
+    if (count == 0)
         return 0;
-    }
-    for (NSInteger i = 0; i < count; i++) {
-        if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
-            [self _fail:NSInternalSpecifierError];
-            return 0;
-        }
-    }
     *first = indices[0];
     *last = indices[count - 1];
     return count;
@@ -466,7 +482,7 @@ static NSInteger *indexBuffer(NSInteger index)
     NSInteger count;
     NSInteger *indices = [self _indicesInContainer:container count:&count];
 
-    if (count == 0) {
+    if (count == 0 && ![self _mayNameNothing]) {
         // Documented for an index out of bounds. GUESS for any other way of matching nothing.
         [self _fail:NSInvalidIndexSpecifierError];
         return nil;
@@ -1319,6 +1335,14 @@ static NSInteger subelementPlace(NSWhoseSubelementIdentifier identifier, NSInteg
 - (void)setEndSubelementIndex:(NSInteger)index
 {
     _state->endSubelementIndex = index;
+}
+
+// TN2106 has an "every" that names nothing give an empty list, not an error, filtered or not. GUESS: the page of
+// -objectsByEvaluatingWithContainers: gives nil for no match.
+// https://developer.apple.com/library/archive/technotes/tn2002/tn2106.html
+- (BOOL)_mayNameNothing
+{
+    return _state->startSubelement == NSEverySubelement && _state->endSubelement <= NSNoSubelement;
 }
 
 - (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
