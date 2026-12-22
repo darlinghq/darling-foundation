@@ -18,19 +18,64 @@
 */
 
 #import <Foundation/NSScriptExecutionContext.h>
-#import <Foundation/NSMethodSignature.h>
-#import <Foundation/NSInvocation.h>
+
+static void setObject(id *slot, id object)
+{
+    [object retain];
+    [*slot release];
+    *slot = object;
+}
 
 @implementation NSScriptExecutionContext
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (NSScriptExecutionContext *)sharedScriptExecutionContext
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    static NSScriptExecutionContext *shared;
+    @synchronized (self) {
+        if (shared == nil)
+            shared = [[self alloc] init];
+    }
+    return shared;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    [_topLevelObject release];
+    [_objectBeingTested release];
+    [_rangeContainerObject release];
+    [super dealloc];
+}
+
+// Apple documents NSApp as the usual top-level container. Darling's AppKit does not set it yet, so until it
+// does this is nil, and top-level specifiers find nothing, unless the application sets it.
+- (id)topLevelObject
+{
+    return _topLevelObject;
+}
+
+- (void)setTopLevelObject:(id)object
+{
+    setObject(&_topLevelObject, object);
+}
+
+- (id)objectBeingTested
+{
+    return _objectBeingTested;
+}
+
+- (void)setObjectBeingTested:(id)object
+{
+    setObject(&_objectBeingTested, object);
+}
+
+- (id)rangeContainerObject
+{
+    return _rangeContainerObject;
+}
+
+- (void)setRangeContainerObject:(id)object
+{
+    setObject(&_rangeContainerObject, object);
 }
 
 @end
