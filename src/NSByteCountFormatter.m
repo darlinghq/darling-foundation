@@ -82,7 +82,6 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
 
 // The i386 runtime does not synthesize properties by itself.
 @synthesize allowedUnits = _allowedUnits;
-@synthesize countStyle = _countStyle;
 @synthesize allowsNonnumericFormatting = _allowsNonnumericFormatting;
 @synthesize includesUnit = _includesUnit;
 @synthesize includesCount = _includesCount;
@@ -90,6 +89,17 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
 @synthesize adaptive = _adaptive;
 @synthesize zeroPadsFractionDigits = _zeroPadsFractionDigits;
 @synthesize formattingContext = _formattingContext;
+
+// The instance variable is narrower than the property type, so @synthesize cannot use it.
+- (NSByteCountFormatterCountStyle)countStyle
+{
+    return _countStyle;
+}
+
+- (void)setCountStyle:(NSByteCountFormatterCountStyle)countStyle
+{
+    _countStyle = countStyle;
+}
 
 + (void)initialize
 {
