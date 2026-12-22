@@ -1,7 +1,9 @@
-// The choices of NSMeasurementFormatter that need no Objective-C, such as which ICU unit a
-// predefined NSUnit is. The ICU units are those of unicode/uameasureformat.h.
+// The choices of NSMeasurementFormatter that need no Objective-C: which ICU unit a predefined
+// NSUnit is, which of the locale's preferred units to show, and the natural scale.
+// The ICU units and widths are those of unicode/uameasureformat.h.
 
-#include <stddef.h>
+#include <math.h>
+#include <string.h>
 #include <unicode/uameasureformat.h>
 
 // A predefined unit, by its class and class property, and the ICU unit that names it. A unit that
@@ -151,3 +153,129 @@ static const NSMFUnit NSMFUnits[] = {
 };
 
 #define NSMF_UNIT_COUNT (sizeof(NSMFUnits) / sizeof(NSMFUnits[0]))
+
+// The dimensions for which CLDR has a preferred unit. A dimension that is not listed keeps the unit
+// it was given. `usage` is fixed for the dimensions that have no general preference; otherwise a
+// unit of at least `large` base units is converted to the large preference, and one under `small`
+// to the small one (0 means the dimension has no such variant).
+typedef struct {
+    const char *className;
+    const char *category;
+    const char *usage;
+    double large;
+    double small;
+} NSMFCategory;
+
+static const NSMFCategory NSMFCategories[] = {
+    {"NSUnitLength", "length", NULL, 1000, 0.1},
+    // 900 kg takes in the short ton
+    {"NSUnitMass", "mass", NULL, 900, 0.1},
+    {"NSUnitArea", "area", NULL, 1e6, 0.01},
+    {"NSUnitVolume", "volume", NULL, 0, 0.1},
+    {"NSUnitPower", "power", NULL, 1000, 0.1},
+    {"NSUnitTemperature", "temperature", NULL, 0, 0},
+    // so that US and UK English get miles per hour
+    {"NSUnitSpeed", "speed", "road-travel", 0, 0},
+    {"NSUnitEnergy", "energy", "person-usage", 0, 0},
+    {"NSUnitFuelEfficiency", "consumption", "vehicle-fuel", 0, 0},
+};
+
+#define NSMF_CATEGORY_COUNT (sizeof(NSMFCategories) / sizeof(NSMFCategories[0]))
+
+// The single unit ICU prefers for a usage (NULL is the general one), if it prefers just one.
+static inline int NSMFUsageUnit(const char *locale, const char *category, const char *usage, UAMeasureUnit *unit)
+{
+    UAMeasureUnit units[4];
+    UErrorCode status = U_ZERO_ERROR;
+    int32_t count = uameasfmt_getUnitsForUsage(locale, category, usage, units, 4, &status);
+    // A preference for several units together, such as feet and inches, is not applied.
+    if (U_FAILURE(status) || count != 1)
+    {
+        return 0;
+    }
+    *unit = units[0];
+    return 1;
+}
+
+// The unit to show a measurement in, for a unit of `unitSize` base units; `provided` is its ICU
+// unit, or -1. It depends on the unit only, never on the value: a unit the locale already prefers
+// for some size is kept.
+static inline int NSMFPreferredUnit(const NSMFCategory *category, const char *locale, long provided,
+                                    double unitSize, UAMeasureUnit *preferred)
+{
+    const char *usage = category->usage;
+    if (usage == NULL)
+    {
+        const char *usages[] = {NULL, "large", "small"};
+        for (int i = 0; i < 3; i++)
+        {
+            if (NSMFUsageUnit(locale, category->category, usages[i], preferred) && *preferred == provided)
+            {
+                return 1;
+            }
+        }
+        if (category->large > 0 && unitSize >= category->large)
+        {
+            usage = "large";
+        }
+        else if (unitSize < category->small)
+        {
+            usage = "small";
+        }
+    }
+    return NSMFUsageUnit(locale, category->category, usage, preferred);
+}
+
+// Units of one system that a value is moved between, largest first, with their size in base units.
+typedef struct {
+    UAMeasureUnit unit;
+    double size;
+} NSMFStep;
+
+static const NSMFStep NSMFLadders[][5] = {
+    {{UAMEASUNIT_LENGTH_KILOMETER, 1000}, {UAMEASUNIT_LENGTH_METER, 1},
+     {UAMEASUNIT_LENGTH_CENTIMETER, 0.01}, {UAMEASUNIT_LENGTH_MILLIMETER, 0.001}},
+    {{UAMEASUNIT_LENGTH_MILE, 1609.344}, {UAMEASUNIT_LENGTH_FOOT, 0.3048}, {UAMEASUNIT_LENGTH_INCH, 0.0254}},
+    {{UAMEASUNIT_MASS_KILOGRAM, 1}, {UAMEASUNIT_MASS_GRAM, 0.001}, {UAMEASUNIT_MASS_MILLIGRAM, 0.000001}},
+    {{UAMEASUNIT_VOLUME_LITER, 1}, {UAMEASUNIT_VOLUME_MILLILITER, 0.001}},
+};
+
+// The largest unit of the given unit's ladder in which the value is at least 1, or its smallest
+// one. A unit on no ladder, zero and NaN are left alone.
+static inline UAMeasureUnit NSMFNaturalUnit(UAMeasureUnit unit, double baseValue)
+{
+    double magnitude = fabs(baseValue);
+    for (size_t l = 0; l < sizeof(NSMFLadders) / sizeof(NSMFLadders[0]); l++)
+    {
+        const NSMFStep *ladder = NSMFLadders[l];
+        for (int i = 0; i < 5 && ladder[i].size > 0; i++)
+        {
+            if (ladder[i].unit != unit)
+            {
+                continue;
+            }
+            if (!(magnitude > 0))
+            {
+                return unit;
+            }
+            int step = 0;
+            // the tolerance absorbs the rounding of a conversion to base units
+            while (step < 4 && ladder[step + 1].size > 0 && magnitude < ladder[step].size * (1 - 1e-12))
+            {
+                step++;
+            }
+            return ladder[step].unit;
+        }
+    }
+    return unit;
+}
+
+// NSFormattingUnitStyleShort, Medium and Long are 1, 2 and 3.
+static inline UAMeasureFormatWidth NSMFWidth(long unitStyle)
+{
+    if (unitStyle == 1)
+    {
+        return UAMEASFMT_WIDTH_NARROW;
+    }
+    return unitStyle == 3 ? UAMEASFMT_WIDTH_WIDE : UAMEASFMT_WIDTH_SHORT;
+}
