@@ -10,14 +10,18 @@
 // Versions follow the path, not the file: they do not follow a moved or renamed item, and a new
 // file at the path of a deleted one inherits its versions. Copies of deleted documents stay on
 // disk, and nothing reclaims discardable ones. Nothing here creates conflicts.
+// A version is built under a hidden name, flushed to disk and renamed into place, so an
+// interrupted call leaves no partial version.
 
 #import <Foundation/NSFileVersion.h>
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSFileManager.h>
+#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSPathUtilities.h>
 #import <Foundation/NSSortDescriptor.h>
 #import <Foundation/NSString.h>
@@ -28,9 +32,16 @@
 #import "NSFileManagerInternal.h"
 
 #include <CommonCrypto/CommonDigest.h>
+#include <copyfile.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <fts.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 struct NSFileVersionPrivate {
@@ -49,6 +60,21 @@ static NSString *const IdentifierKey = @"Identifier";
 static NSString *const ComputerKey = @"Computer";
 static NSString *const DiscardableKey = @"Discardable";
 
+static BOOL Fail(NSError **error, NSString *domain, NSInteger code, NSString *path)
+{
+    if (error)
+    {
+        NSDictionary *info = path ? [NSDictionary dictionaryWithObject:path forKey:NSFilePathErrorKey] : nil;
+        *error = [NSError errorWithDomain:domain code:code userInfo:info];
+    }
+    return NO;
+}
+
+static BOOL FailErrno(NSError **error, NSString *path)
+{
+    return Fail(error, NSPOSIXErrorDomain, errno, path);
+}
+
 // Not the default manager: an application's delegate must not skip parts of a copy or removal.
 static NSFileManager *Files(void)
 {
@@ -66,6 +92,29 @@ static BOOL ItemExists(NSString *path)
 {
     struct stat st;
     return path != nil && stat([path UTF8String], &st) == 0;
+}
+
+// Whether `path` is `directory` or lies below it, by file identity and not by spelling.
+static BOOL Contains(NSString *directory, NSString *path)
+{
+    struct stat outer, st;
+    if (stat([directory UTF8String], &outer) != 0)
+    {
+        return NO;
+    }
+    for (;;)
+    {
+        if (stat([path UTF8String], &st) == 0 && st.st_dev == outer.st_dev && st.st_ino == outer.st_ino)
+        {
+            return YES;
+        }
+        NSString *parent = [path stringByDeletingLastPathComponent];
+        if ([parent length] == 0 || [parent isEqualToString:path])
+        {
+            return NO;
+        }
+        path = parent;
+    }
 }
 
 static NSString *StoreRoot(void)
@@ -143,6 +192,231 @@ static NSString *ResolvedPath(NSString *path)
 static NSString *ResolvedURLPath(NSURL *url)
 {
     return [url isFileURL] ? ResolvedPath([url path]) : nil;
+}
+
+// Opens a directory of the caller's own without following a link, or answers -1.
+static int OpenOwnDirectory(NSString *path, NSError **error)
+{
+    int fd = open([path fileSystemRepresentation], O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) != 0)
+    {
+        FailErrno(error, path);
+    }
+    else if (st.st_uid != geteuid())
+    {
+        Fail(error, NSCocoaErrorDomain, NSFileWriteNoPermissionError, path);
+    }
+    else
+    {
+        return fd;
+    }
+    if (fd >= 0)
+    {
+        close(fd);
+    }
+    return -1;
+}
+
+// A directory of the caller's own that nobody else can enter.
+static BOOL MakePrivateDirectory(NSString *path, NSError **error)
+{
+    if (mkdir([path fileSystemRepresentation], 0700) != 0 && errno != EEXIST)
+    {
+        return FailErrno(error, path);
+    }
+    int fd = OpenOwnDirectory(path, error);
+    if (fd < 0)
+    {
+        return NO;
+    }
+    BOOL private = fchmod(fd, 0700) == 0 || FailErrno(error, path);
+    close(fd);
+    return private;
+}
+
+// Changes a directory of the store without following a link. One that its owner cannot read cannot
+// be opened, so it is then changed by name.
+static BOOL ChangeMode(const char *path, mode_t mode)
+{
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+    {
+        return fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW) == 0;
+    }
+    BOOL changed = fchmod(fd, mode) == 0;
+    close(fd);
+    return changed;
+}
+
+// Writers of one item's versions, in any process, take turns. close() releases the lock.
+static int LockItem(NSString *itemDirectory, NSError **error)
+{
+    NSString *path = [itemDirectory stringByAppendingPathComponent:@".lock"];
+    int fd = open([path fileSystemRepresentation], O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
+    {
+        FailErrno(error, path);
+        return -1;
+    }
+    while (flock(fd, LOCK_EX) != 0)
+    {
+        if (errno != EINTR)
+        {
+            FailErrno(error, path);
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
+
+// Flushes one file or directory to disk, first giving it `mode` unless that is -1. `named` is the
+// path an error reports.
+static BOOL Sync(const char *path, int mode, NSString *named, NSError **error)
+{
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+    {
+        return FailErrno(error, named);
+    }
+    BOOL synced = ((mode < 0 || fchmod(fd, mode) == 0) && fsync(fd) == 0) || FailErrno(error, named);
+    close(fd);
+    return synced;
+}
+
+static BOOL SyncPath(NSString *path, NSError **error)
+{
+    return Sync([path fileSystemRepresentation], -1, path, error);
+}
+
+static FTS *OpenTree(const char *path)
+{
+    char *const roots[] = { (char *)path, NULL };
+    return fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+}
+
+// Flushes every file and directory of a tree, each directory after what it holds. A directory that
+// its owner cannot read or search is opened up for that and then given its mode back.
+static BOOL SyncTree(NSString *path, NSError **error)
+{
+    FTS *tree = OpenTree([path fileSystemRepresentation]);
+    if (tree == NULL)
+    {
+        return FailErrno(error, path);
+    }
+    BOOL synced = YES;
+    FTSENT *entry;
+    errno = 0;
+    while (synced && (entry = fts_read(tree)) != NULL)
+    {
+        BOOL closed = (entry->fts_info == FTS_D || entry->fts_info == FTS_DP)
+            && (entry->fts_statp->st_mode & (S_IRUSR | S_IXUSR)) != (S_IRUSR | S_IXUSR);
+        if (entry->fts_info == FTS_D && closed)
+        {
+            // A failure here shows when the directory is read.
+            ChangeMode(entry->fts_accpath, (entry->fts_statp->st_mode & 07777) | S_IRWXU);
+        }
+        else if (entry->fts_info == FTS_F || entry->fts_info == FTS_DP)
+        {
+            synced = Sync(entry->fts_path, closed ? (entry->fts_statp->st_mode & 07777) : -1, path, error);
+        }
+        else if (entry->fts_info == FTS_DNR || entry->fts_info == FTS_ERR || entry->fts_info == FTS_NS)
+        {
+            errno = entry->fts_errno;
+            synced = FailErrno(error, path);
+        }
+        if (synced)
+        {
+            errno = 0;
+        }
+    }
+    if (synced && errno != 0)
+    {
+        synced = FailErrno(error, path);
+    }
+    fts_close(tree);
+    return synced;
+}
+
+// Deletes a tree of the store. A copy keeps the source's permissions, so its directories are first
+// made writable by the owner. Symbolic links are removed and never followed.
+static BOOL RemoveTree(NSString *path, NSError **error)
+{
+    FTS *tree = OpenTree([path fileSystemRepresentation]);
+    if (tree != NULL)
+    {
+        FTSENT *entry;
+        while ((entry = fts_read(tree)) != NULL)
+        {
+            if (entry->fts_info == FTS_D)
+            {
+                // A failure here shows as a failure of the removal.
+                ChangeMode(entry->fts_accpath, (entry->fts_statp->st_mode & 07777) | S_IRWXU);
+            }
+        }
+        fts_close(tree);
+    }
+    return [Files() removeItemAtPath:path error:error];
+}
+
+// Copies `source`, spelled as found, unless its walk meets `staging`, this call's own directory in
+// the store: the source then holds the store and the copy would descend into itself. Device and
+// inode do not show that across overlayfs.
+static BOOL CopySource(NSString *source, NSString *staging, NSString *destination, NSError **error)
+{
+    FTS *tree = OpenTree([source UTF8String]);
+    if (tree == NULL)
+    {
+        return FailErrno(error, source);
+    }
+    const char *name = [staging UTF8String];
+    BOOL holdsStore = NO;
+    int failure = 0;
+    FTSENT *entry;
+    errno = 0;
+    while (!holdsStore && failure == 0 && (entry = fts_read(tree)) != NULL)
+    {
+        holdsStore = strcmp(entry->fts_name, name) == 0;
+        if (entry->fts_info == FTS_DNR || entry->fts_info == FTS_ERR || entry->fts_info == FTS_NS)
+        {
+            failure = entry->fts_errno;
+        }
+        errno = 0;
+    }
+    failure = failure || holdsStore ? failure : errno;
+    fts_close(tree);
+    if (holdsStore)
+    {
+        return Fail(error, NSCocoaErrorDomain, NSFileWriteNoPermissionError, source);
+    }
+    copyfile_flags_t flags = COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW_SRC | COPYFILE_EXCL;
+    if (failure == 0 && copyfile([source UTF8String], [destination fileSystemRepresentation], NULL, flags) == 0)
+    {
+        return YES;
+    }
+    errno = failure ? failure : errno;
+    return FailErrno(error, source);
+}
+
+// Replaces the version's info.plist. The new one is on disk before it takes the old one's place.
+static BOOL WriteInfo(NSDictionary *info, NSString *directory, NSError **error)
+{
+    NSString *path = [directory stringByAppendingPathComponent:@"info.plist"];
+    NSString *staged = [directory stringByAppendingPathComponent:@".info.plist"];
+    if (![info writeToFile:staged atomically:NO])
+    {
+        return Fail(error, NSCocoaErrorDomain, NSFileWriteUnknownError, path);
+    }
+    if (!SyncPath(staged, error))
+    {
+        return NO;
+    }
+    if (rename([staged fileSystemRepresentation], [path fileSystemRepresentation]) != 0)
+    {
+        return FailErrno(error, path);
+    }
+    return SyncPath(directory, error);
 }
 
 static BOOL IsVersionName(NSString *name)
@@ -402,6 +676,100 @@ static NSString *ComputerName(void)
         return nil;
     }
     return [self _versionWithItemPath:path identifier:persistentIdentifier];
+}
+
+// Adding by moving is not implemented. GUESS: the item must exist, as the versions of a missing
+// item cannot be listed. A directory that holds the store and anything that is not a file or a
+// directory are refused.
++ (NSFileVersion *)addVersionOfItemAtURL:(NSURL *)url withContentsOfURL:(NSURL *)contentsURL options:(NSFileVersionAddingOptions)options error:(NSError **)outError
+{
+    if (options & NSFileVersionAddingByMoving)
+    {
+        Fail(outError, NSCocoaErrorDomain, NSFeatureUnsupportedError, [contentsURL path]);
+        return nil;
+    }
+    NSString *item = ResolvedURLPath(url);
+    NSString *source = ResolvedURLPath(contentsURL);
+    struct stat st;
+    if (!ItemExists(item) || source == nil || stat([source UTF8String], &st) != 0)
+    {
+        Fail(outError, NSCocoaErrorDomain, NSFileNoSuchFileError, ItemExists(item) ? [contentsURL path] : [url path]);
+        return nil;
+    }
+    NSString *root = StoreRoot();
+    if (root == nil
+        || ![Files() createDirectoryAtPath:[root stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:outError]
+        || !MakePrivateDirectory(root, outError))
+    {
+        return nil;
+    }
+    root = ResolvedPath(root);
+    // A directory that holds the store cannot be copied into it, and only files and directories can.
+    if ((!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) || Contains(source, root))
+    {
+        Fail(outError, NSCocoaErrorDomain, NSFileWriteNoPermissionError, source);
+        return nil;
+    }
+
+    NSString *directory = ItemDirectory(item);
+    if (!MakePrivateDirectory(directory, outError)
+        || !SyncPath(root, outError) || !SyncPath([root stringByDeletingLastPathComponent], outError))
+    {
+        return nil;
+    }
+    int lock = LockItem(directory, outError);
+    if (lock < 0)
+    {
+        return nil;
+    }
+    NSString *identifier = [[NSUUID UUID] UUIDString];
+    NSString *building = [directory stringByAppendingPathComponent:[@".new-" stringByAppendingString:identifier]];
+    NSString *finished = [directory stringByAppendingPathComponent:identifier];
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    NSMutableDictionary *info = [NSMutableDictionary dictionaryWithObjectsAndKeys:item, PathKey,
+        [NSNumber numberWithLongLong:st.st_mtimespec.tv_sec], SecondsKey,
+        [NSNumber numberWithLongLong:st.st_mtimespec.tv_nsec], NanosecondsKey,
+        [NSNumber numberWithLongLong:now.tv_sec], AddedSecondsKey,
+        [NSNumber numberWithLongLong:now.tv_usec], AddedMicrosecondsKey, nil];
+    NSString *computer = ComputerName();
+    if (computer != nil)
+    {
+        [info setObject:computer forKey:ComputerKey];
+    }
+    BOOL stored = MakePrivateDirectory(building, outError)
+        && MakePrivateDirectory([building stringByAppendingPathComponent:@"contents"], outError)
+        && CopySource(source, [building lastPathComponent], ContentsPath(building, item), outError)
+        && WriteInfo(info, building, outError)
+        && SyncTree(building, outError)
+        && SyncPath(directory, outError);
+    if (stored && rename([building fileSystemRepresentation], [finished fileSystemRepresentation]) != 0)
+    {
+        stored = FailErrno(outError, finished);
+    }
+    if (!stored)
+    {
+        // Nothing to remove if the first step failed; the error to report is already set.
+        RemoveTree(building, NULL);
+    }
+    else
+    {
+        // The version is listed from here on, so a failure can no longer be answered with nil.
+        NSError *late = nil;
+        if (!SyncPath(directory, &late))
+        {
+            NSLog(@"NSFileVersion: %@ is stored but may not survive a crash: %@", finished, late);
+        }
+    }
+    close(lock);
+    return stored ? [self _versionWithItemPath:item identifier:identifier] : nil;
+}
+
+// Not implemented: it would have to overwrite or move user files.
+- (NSURL *)replaceItemAtURL:(NSURL *)url options:(NSFileVersionReplacingOptions)options error:(NSError **)error
+{
+    Fail(error, NSCocoaErrorDomain, NSFeatureUnsupportedError, [url path]);
+    return nil;
 }
 
 @end
