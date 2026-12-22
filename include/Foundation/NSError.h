@@ -1,6 +1,6 @@
 #import <Foundation/NSObject.h>
 
-@class NSDictionary, NSArray<ObjectType>;
+@class NSDictionary<KeyType, ObjectType>, NSArray<ObjectType>;
 
 typedef NSString *NSErrorDomain;
 
@@ -35,15 +35,18 @@ typedef NSString *NSErrorUserInfoKey;
 
 + (instancetype)errorWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
 - (instancetype)initWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
-- (NSString *)domain;
-- (NSInteger)code;
-- (NSDictionary *)userInfo;
-- (NSString *)localizedDescription;
-- (NSString *)localizedFailureReason;
-- (NSString *)localizedRecoverySuggestion;
-- (NSArray *)localizedRecoveryOptions;
-- (id)recoveryAttempter;
-- (NSString *)helpAnchor;
+
+// Attributes and nullability as in Apple's documentation of each property
+// (https://developer.apple.com/documentation/foundation/nserror).
+@property (readonly, copy, nonnull) NSErrorDomain domain;
+@property (readonly) NSInteger code;
+@property (readonly, copy, nonnull) NSDictionary<NSString *, id> *userInfo;
+@property (readonly, copy, nonnull) NSString *localizedDescription;
+@property (readonly, copy, nullable) NSString *localizedFailureReason;
+@property (readonly, copy, nullable) NSString *localizedRecoverySuggestion;
+@property (readonly, copy, nullable) NSArray<NSString *> *localizedRecoveryOptions;
+@property (readonly, strong, nullable) id recoveryAttempter;
+@property (readonly, copy, nullable) NSString *helpAnchor;
 
 // A block that gives the value of a user info key that an error of the domain
 // lacks; the accessors above, and the descriptions, ask it
