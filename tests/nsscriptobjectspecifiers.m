@@ -590,12 +590,142 @@ static void testMiddleAndRandom(void)
           @"unknown key");
 }
 
+static id securelyUnarchived(id object);
+
+// An end of a range, naming an element of the range's own container.
+static NSIndexSpecifier *rangeEnd(NSInteger index)
+{
+    NSIndexSpecifier *end = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes" index:index] autorelease];
+    [end setContainerIsRangeContainerObject:YES];
+    return end;
+}
+
+static void testRange(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", @"d", nil];
+    doc->title = @"one";
+    NSIndexSpecifier *start = rangeEnd(1), *end = rangeEnd(2);
+    NSRangeSpecifier *range = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes" startSpecifier:start endSpecifier:end] autorelease];
+    CHECK([range startSpecifier] == start && [range endSpecifier] == end, @"the ends");
+    NSArray *middle = [NSArray arrayWithObjects:@"b", @"c", nil];
+    CHECK([[range objectsByEvaluatingWithContainers:doc] isEqual:middle], @"from one end to the other");
+    CHECK([context rangeContainerObject] == nil, @"the context is put back");
+    [range setStartSpecifier:end];
+    [range setEndSpecifier:start];
+    CHECK([[range objectsByEvaluatingWithContainers:doc] isEqual:middle], @"reversed ends");
+    [range setEndSpecifier:end];
+    CHECK([[range objectsByEvaluatingWithContainers:doc] isEqual:@"c"], @"equal ends give the object");
+
+    [range setStartSpecifier:start];
+    [range setEndSpecifier:nil];
+    CHECK([range objectsByEvaluatingWithContainers:doc] == nil
+          && failed(range, NSInvalidIndexSpecifierError, range), @"a missing end");
+    NSIndexSpecifier *ninth = rangeEnd(9);
+    [range setEndSpecifier:ninth];
+    CHECK([range objectsByEvaluatingWithContainers:doc] == nil
+          && failed(range, NSInvalidIndexSpecifierError, ninth), @"an end out of range");
+    [ninth setKey:@"noSuchKey"];
+    CHECK([range objectsByEvaluatingWithContainers:doc] == nil
+          && failed(range, NSUnknownKeySpecifierError, ninth), @"an end that fails to evaluate");
+    CHECK([context rangeContainerObject] == nil, @"also after a failure");
+    NSIndexSpecifier *title = rangeEnd(0);
+    [title setKey:@"title"];
+    [range setEndSpecifier:title];
+    CHECK([range objectsByEvaluatingWithContainers:doc] == nil
+          && failed(range, NSInvalidIndexSpecifierError, range), @"an end that is not among the elements");
+
+    NSIndexSpecifier *tested = rangeEnd(3);
+    [tested setContainerIsRangeContainerObject:NO];
+    [tested setContainerIsObjectBeingTested:YES];
+    [context setObjectBeingTested:doc];
+    [range setEndSpecifier:tested];
+    CHECK(([[range objectsByEvaluatingWithContainers:doc] isEqual:[NSArray arrayWithObjects:@"b", @"c", @"d", nil]]),
+          @"an end in the object being tested");
+    [context setObjectBeingTested:nil];
+
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->front = doc;
+    [context setTopLevelObject:root];
+    [context setRangeContainerObject:root];
+    [range setEndSpecifier:atIndex(property(nil, @"front"), @"shapes", 2)];
+    CHECK([[range objectsByEvaluatingWithContainers:doc] isEqual:middle], @"an end with its own container");
+    CHECK([context rangeContainerObject] == root, @"the outer range container is put back");
+    [context setRangeContainerObject:nil];
+    [context setTopLevelObject:nil];
+
+    [range setEndSpecifier:end];
+    [range setKey:@"noSuchKey"];
+    CHECK([range objectsByEvaluatingWithContainers:doc] == nil
+          && failed(range, NSUnknownKeySpecifierError, range), @"unknown key");
+    [range setKey:@"shapes"];
+    CHECK([NSRangeSpecifier supportsSecureCoding], @"secure");
+    CHECK([[securelyUnarchived(range) objectsByEvaluatingWithContainers:doc] isEqual:middle], @"an archived range");
+}
+
+// Answers with new objects on each call, as accessors for words and paragraphs do.
+@interface OSFresh : OSDoc
+@end
+@implementation OSFresh
+- (NSArray *)shapes
+{
+    return [NSArray arrayWithObjects:[[@"a" mutableCopy] autorelease], [[@"b" mutableCopy] autorelease], [[@"c" mutableCopy] autorelease], nil];
+}
+@end
+
+@interface OSRaising : NSIndexSpecifier
+@end
+@implementation OSRaising
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    [NSException raise:NSGenericException format:@"no answer"];
+    return NULL;
+}
+@end
+
+static void testRangePlaces(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"a", nil];
+    NSRangeSpecifier *range = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes" startSpecifier:rangeEnd(1) endSpecifier:rangeEnd(2)] autorelease];
+    CHECK(([[range objectsByEvaluatingWithContainers:doc] isEqual:[NSArray arrayWithObjects:@"b", @"a", nil]]),
+          @"an object that is there twice keeps its place");
+    NSArray *all = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    OSFresh *fresh = [[[OSFresh alloc] init] autorelease];
+    [range setStartSpecifier:rangeEnd(0)];
+    CHECK([[range objectsByEvaluatingWithContainers:fresh] isEqual:all], @"new objects on each call");
+    NSRangeSpecifier *start = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes" startSpecifier:rangeEnd(0) endSpecifier:rangeEnd(1)] autorelease];
+    [start setContainerIsRangeContainerObject:YES];
+    [range setStartSpecifier:start];
+    CHECK([[range objectsByEvaluatingWithContainers:fresh] isEqual:all], @"a range inside a range");
+    CHECK([context rangeContainerObject] == nil, @"both put the context back");
+    OSRaising *raising = [[[OSRaising alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes" index:0] autorelease];
+    [raising setContainerIsRangeContainerObject:YES];
+    [range setEndSpecifier:raising];
+    [context setRangeContainerObject:context];
+    BOOL raised = NO;
+    @try {
+        [range objectsByEvaluatingWithContainers:fresh];
+    } @catch (NSException *e) {
+        raised = YES;
+    }
+    CHECK(raised && [context rangeContainerObject] == context, @"an end that raises");
+    [context setRangeContainerObject:nil];
+}
+
 // The forms Darling has not written yet, so not for macOS.
 static void testUnfinishedForms(void)
 {
     OSDoc *doc = [[[OSDoc alloc] init] autorelease];
     doc->shapes = [NSArray arrayWithObject:@"a"];
-    NSArray *classes = [NSArray arrayWithObjects:[NSRangeSpecifier class], [NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
+    NSArray *classes = [NSArray arrayWithObjects:[NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
     for (Class class in classes) {
         NSScriptObjectSpecifier *specifier = [[[class alloc] initWithContainerClassDescription:docDescription
             containerSpecifier:nil key:@"shapes"] autorelease];
@@ -659,6 +789,12 @@ static void testCycles(void)
         CHECK(unforged(@"NSPropertySpecifier", [loop objectAtIndex:0]) == nil,
               ([NSString stringWithFormat:@"a loop of %d containers", length]));
     }
+    OSForged *ends = [[[OSForged alloc] init] autorelease];
+    ends->value = ends;
+    for (NSString *key in [NSArray arrayWithObjects:@"DSStart", @"DSEnd", nil]) {
+        ends->key = key;
+        CHECK(unforged(@"NSRangeSpecifier", ends) == nil, key);
+    }
 }
 
 int main(void)
@@ -675,6 +811,8 @@ int main(void)
             testIndex();
             testNameAndUniqueID();
             testMiddleAndRandom();
+            testRange();
+            testRangePlaces();
             testCoding();
             testSecureCodingAndRefusals();
             testCycles();

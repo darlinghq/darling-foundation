@@ -97,6 +97,16 @@ enum {
 @end
 
 @interface NSRangeSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                   startSpecifier:(NSScriptObjectSpecifier *)startSpec
+                                     endSpecifier:(NSScriptObjectSpecifier *)endSpec;
+
+@property (retain) NSScriptObjectSpecifier *startSpecifier;
+@property (retain) NSScriptObjectSpecifier *endSpecifier;
+
 @end
 
 @interface NSRelativeSpecifier : NSScriptObjectSpecifier

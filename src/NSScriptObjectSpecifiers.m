@@ -50,6 +50,7 @@ struct _NSScriptObjectSpecifierState {
     // The subclasses' values are here: their instances must stay the size of the base class.
     NSInteger index;
     id value; // the name or the unique ID
+    NSScriptObjectSpecifier *start, *end; // retained: the ends of a range
 };
 
 // What the subclasses in this file use.
@@ -59,6 +60,12 @@ struct _NSScriptObjectSpecifierState {
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
 - (id)_objectFromAccessorOfContainer:(id)container;
 - (void)_setValue:(id)value;
+- (NSInteger *)_indicesInContainer:(id)container count:(NSInteger *)count;
+- (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
+             ofElements:(NSArray *)elements inContainer:(id)container;
+- (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
+           ofContainer:(id)container shared:(BOOL)shared;
+- (BOOL)_refersTo:(NSScriptObjectSpecifier *)target seen:(NSMutableSet *)seen;
 - (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
                              inContainer:(id)container count:(NSInteger *)count;
 @end
@@ -97,6 +104,8 @@ struct _NSScriptObjectSpecifierState {
     if (_state != NULL) {
         [self setContainerSpecifier:nil];
         [_state->errorSpecifier release];
+        [_state->start release];
+        [_state->end release];
         [_state->containerClassDescription release];
         [_state->key release];
         free(_state);
@@ -283,6 +292,89 @@ static NSArray *elementsOfValue(id value)
     return found ? elementsOfValue(value) : nil;
 }
 
+// GUESS: the object itself is looked for, not an equal one; one that is there twice counts at its first place. So one
+// named in another container or under another key also matches if it happens to be here (constant strings, small numbers).
+static NSUInteger indexOfElement(NSArray *elements, id object)
+{
+    return object != nil ? [elements indexOfObjectIdenticalTo:object] : NSNotFound;
+}
+
+// The places of what the receiver names among the elements, which are those under its key in the container.
+// Answers how many it names; 0 leaves first and last alone.
+- (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
+             ofElements:(NSArray *)elements inContainer:(id)container
+{
+    [self setEvaluationErrorNumber:NSNoSpecifierError];
+    id object = [self _objectFromAccessorOfContainer:container];
+    if (object != nil) {
+        // An accessor gives no index, so its object has to be looked for.
+        NSUInteger index = indexOfElement(elements, object);
+        if (index == NSNotFound)
+            return 0;
+        *first = *last = index;
+        return 1;
+    }
+    NSInteger count;
+    NSInteger *indices = [self _indicesInContainer:container count:&count];
+    if (count < 0) { // every element
+        if ([elements count] != 0) {
+            *first = 0;
+            *last = [elements count] - 1;
+        }
+        return [elements count];
+    }
+    if (count == 0) {
+        [self _fail:NSInvalidIndexSpecifierError];
+        return 0;
+    }
+    for (NSInteger i = 0; i < count; i++) {
+        if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
+            [self _fail:NSInternalSpecifierError];
+            return 0;
+        }
+    }
+    *first = indices[0];
+    *last = indices[count - 1];
+    return count;
+}
+
+// Where the first or last of what another specifier names is among the elements under the receiver's key, or
+// NSNotFound. Shared says that the other one is evaluated in this container: with the same key its indices are used.
+- (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
+           ofContainer:(id)container shared:(BOOL)shared
+{
+    NSUInteger index = NSNotFound;
+    // GUESS: of several objects the first or the last is taken, as asked.
+    if (shared && [[other key] isEqual:_state->key]) {
+        NSUInteger first, final;
+        if ([other _getFirst:&first last:&final ofElements:elements inContainer:container] != 0)
+            index = last ? final : first;
+    } else {
+        id objects = [other objectsByEvaluatingSpecifier];
+        if (![objects isKindOfClass:[NSArray class]])
+            index = indexOfElement(elements, objects);
+        else if ([objects count] != 0)
+            index = indexOfElement(elements, [objects objectAtIndex:last ? [objects count] - 1 : 0]);
+    }
+    // GUESS: a failure of the other specifier becomes the receiver's, unless the receiver has one already.
+    NSInteger number = [other evaluationErrorNumber];
+    if (number != NSNoSpecifierError && _state->errorNumber == NSNoSpecifierError)
+        [self _setEvaluationError:number specifier:[other evaluationErrorSpecifier]];
+    return index;
+}
+
+// Whether the receiver is the target or refers to it, directly or through other specifiers.
+- (BOOL)_refersTo:(NSScriptObjectSpecifier *)target seen:(NSMutableSet *)seen
+{
+    if (self == target)
+        return YES;
+    if ([seen containsObject:self])
+        return NO;
+    [seen addObject:self];
+    return [_state->container _refersTo:target seen:seen] || [_state->start _refersTo:target seen:seen]
+        || [_state->end _refersTo:target seen:seen];
+}
+
 // Name and unique ID specifiers ask the container's scripting accessor before anything else.
 - (id)_objectFromAccessorOfContainer:(id)container
 {
@@ -336,24 +428,31 @@ static NSInteger *indexBuffer(NSInteger index)
     return NULL;
 }
 
+// What the container chooses, or else the primitive method; a count of -1 stands for every element.
+- (NSInteger *)_indicesInContainer:(id)container count:(NSInteger *)count
+{
+    *count = -1;
+    // The container may choose the elements itself; a single -1 stands for all of them.
+    NSArray *chosen = [container indicesOfObjectsByEvaluatingObjectSpecifier:self];
+    if (chosen == nil)
+        return [self indicesOfObjectsByEvaluatingWithContainer:container count:count];
+    if ([chosen count] == 1 && [[chosen objectAtIndex:0] integerValue] == -1)
+        return NULL;
+    *count = [chosen count];
+    NSInteger *indices = [[NSMutableData dataWithLength:*count * sizeof(NSInteger)] mutableBytes];
+    for (NSInteger i = 0; i < *count; i++)
+        indices[i] = [[chosen objectAtIndex:i] integerValue];
+    return indices;
+}
+
 - (id)_objectsInContainer:(id)container
 {
-    NSInteger count = -1;
-    NSInteger *indices = NULL;
     // The steps go on until the object is found, so an accessor that answers nil does not end them.
     id object = [self _objectFromAccessorOfContainer:container];
     if (object != nil)
         return object;
-    // The container may choose the elements itself; a single -1 stands for all of them.
-    NSArray *chosen = [container indicesOfObjectsByEvaluatingObjectSpecifier:self];
-    if (chosen == nil) {
-        indices = [self indicesOfObjectsByEvaluatingWithContainer:container count:&count];
-    } else if ([chosen count] != 1 || [[chosen objectAtIndex:0] integerValue] != -1) {
-        count = [chosen count];
-        indices = [[NSMutableData dataWithLength:count * sizeof(NSInteger)] mutableBytes];
-        for (NSInteger i = 0; i < count; i++)
-            indices[i] = [[chosen objectAtIndex:i] integerValue];
-    }
+    NSInteger count;
+    NSInteger *indices = [self _indicesInContainer:container count:&count];
 
     if (count == 0) {
         // Documented for an index out of bounds. GUESS for any other way of matching nothing.
@@ -425,6 +524,16 @@ static BOOL decodedAs(NSCoder *coder, NSString *key, id object, Class expected)
     return [object isKindOfClass:expected] || (object == nil && ![coder containsValueForKey:key]);
 }
 
+// NO if the specifier under the key cannot be used. The archive can name the owner, still being decoded, as
+// its own container or further out, which would never finish evaluating.
+static BOOL decodeSpecifier(NSCoder *coder, NSString *key, NSScriptObjectSpecifier *owner,
+                            NSScriptObjectSpecifier **specifier)
+{
+    *specifier = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:key];
+    return decodedAs(coder, key, *specifier, [NSScriptObjectSpecifier class])
+        && ![*specifier _refersTo:owner seen:[NSMutableSet set]];
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     requireKeyedCoding(coder);
@@ -432,13 +541,13 @@ static BOOL decodedAs(NSCoder *coder, NSString *key, id object, Class expected)
     if (self == nil)
         return nil;
 
-    id container = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:@"DSContainer"];
+    NSScriptObjectSpecifier *container;
+    BOOL valid = decodeSpecifier(coder, @"DSContainer", self, &container);
     id key = [coder decodeObjectOfClass:[NSString class] forKey:@"DSKey"];
     id suite = [coder decodeObjectOfClass:[NSString class] forKey:@"DSClassSuite"];
     id name = [coder decodeObjectOfClass:[NSString class] forKey:@"DSClassName"];
     NSScriptClassDescription *description = nil;
-    BOOL valid = decodedAs(coder, @"DSContainer", container, [NSScriptObjectSpecifier class])
-        && decodedAs(coder, @"DSKey", key, [NSString class])
+    valid = valid && decodedAs(coder, @"DSKey", key, [NSString class])
         && decodedAs(coder, @"DSClassSuite", suite, [NSString class])
         && decodedAs(coder, @"DSClassName", name, [NSString class]);
     if (valid && (suite != nil || name != nil)) {
@@ -446,9 +555,6 @@ static BOOL decodedAs(NSCoder *coder, NSString *key, id object, Class expected)
             objectForKey:name];
         valid = description != nil;
     }
-    // The archive can name the receiver, still being decoded, as its own container or further out.
-    for (NSScriptObjectSpecifier *other = valid ? container : nil; valid && other != nil; other = [other containerSpecifier])
-        valid = other != self;
     // GUESS: an archive that cannot be restored gives nil, not a specifier for something else.
     if (!valid) {
         [self release];
@@ -690,18 +796,114 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 
 @end
 
+// Whether the end of a range is evaluated in the range's own container.
+static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
+{
+    return [end containerSpecifier] == nil && [end containerIsRangeContainerObject] && ![end containerIsObjectBeingTested];
+}
+
 @implementation NSRangeSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                   startSpecifier:(NSScriptObjectSpecifier *)startSpec
+                                     endSpecifier:(NSScriptObjectSpecifier *)endSpec
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil) {
+        [self setStartSpecifier:startSpec];
+        [self setEndSpecifier:endSpec];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (NSScriptObjectSpecifier *)startSpecifier
+{
+    return _state->start;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (void)setStartSpecifier:(NSScriptObjectSpecifier *)start
+{
+    [start retain];
+    [_state->start release];
+    _state->start = start;
+}
+
+- (NSScriptObjectSpecifier *)endSpecifier
+{
+    return _state->end;
+}
+
+- (void)setEndSpecifier:(NSScriptObjectSpecifier *)end
+{
+    [end retain];
+    [_state->end release];
+    _state->end = end;
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    NSArray *elements = [self _elementsInContainer:container];
+    if (elements == nil)
+        return NULL;
+
+    // The ends are evaluated against the same container as the range: their containerIsRangeContainerObject
+    // asks the context for it. A range inside a range puts the outer one back.
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    id previous = [[context rangeContainerObject] retain];
+    NSUInteger first = NSNotFound, last = NSNotFound;
+    [context setRangeContainerObject:container];
+    @try {
+        // GUESS: a range with an end that is missing, or not among the elements, matches nothing.
+        first = [self _placeOf:_state->start last:NO inElements:elements ofContainer:container
+                       shared:isInRangeContainer(_state->start)];
+        last = [self _placeOf:_state->end last:YES inElements:elements ofContainer:container
+                      shared:isInRangeContainer(_state->end)];
+    } @finally {
+        [context setRangeContainerObject:previous];
+        [previous release];
+    }
+    if (first == NSNotFound || last == NSNotFound)
+        return NULL;
+
+    // GUESS: ends given in reverse order delimit the same run, in the order of the collection.
+    NSUInteger from = MIN(first, last);
+    *count = MAX(first, last) - from + 1;
+    NSInteger *indices = [[NSMutableData dataWithLength:*count * sizeof(NSInteger)] mutableBytes];
+    for (NSInteger i = 0; i < *count; i++)
+        indices[i] = from + i;
+    return indices;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil)
+        return nil;
+    NSScriptObjectSpecifier *start, *end;
+    if (!decodeSpecifier(coder, @"DSStart", self, &start) || !decodeSpecifier(coder, @"DSEnd", self, &end)) {
+        [self release];
+        return nil;
+    }
+    [self setStartSpecifier:start];
+    [self setEndSpecifier:end];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_state->start != nil)
+        [coder encodeObject:_state->start forKey:@"DSStart"];
+    if (_state->end != nil)
+        [coder encodeObject:_state->end forKey:@"DSEnd"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
 }
 
 @end
