@@ -9,6 +9,17 @@
 
 #import <Foundation/NSKeyValueCoding.h>
 
+// Collection operators such as @count are only understood by valueForKeyPath:.
+static BOOL isSingleKey(id keyPath)
+{
+    if (![keyPath isKindOfClass:[NSKeyPathSpecifierExpression class]])
+    {
+        return NO;
+    }
+    NSString *path = [keyPath keyPath];
+    return [path rangeOfString:@"."].location == NSNotFound && ![path hasPrefix:@"@"];
+}
+
 @implementation NSKeyPathExpression
 
 - (void)dealloc
@@ -21,7 +32,7 @@
     NSSelfExpression *operand = [[NSSelfExpression alloc] init];
     NSMutableArray *args = [[NSMutableArray alloc] init];
     SEL selector = @selector(valueForKeyPath:);
-    if ([keyPath isKindOfClass:[NSKeyPathSpecifierExpression class]] && [[keyPath keyPath] rangeOfString:@"."].location == NSNotFound)
+    if (isSingleKey(keyPath))
     {
         selector = @selector(valueForKey:);
     }
@@ -36,7 +47,7 @@
 {
     NSMutableArray *args = [[NSMutableArray alloc] init];
     SEL selector = @selector(valueForKeyPath:);
-    if ([keyPath isKindOfClass:[NSKeyPathSpecifierExpression class]] && [[keyPath keyPath] rangeOfString:@"."].location == NSNotFound)
+    if (isSingleKey(keyPath))
     {
         selector = @selector(valueForKey:);
     }

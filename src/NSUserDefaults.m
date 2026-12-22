@@ -672,11 +672,11 @@ static void initQueues() {
 }
 
 - (void) addSuiteNamed: (NSString *) suiteName {
-    CFPreferencesAddSuitePreferencesToApp(kCFPreferencesCurrentApplication, (CFStringRef) suiteName);
+    CFPreferencesAddSuitePreferencesToApp(APP_NAME, (CFStringRef) suiteName);
 }
 
 - (void) removeSuiteNamed: (NSString *) suiteName {
-    CFPreferencesRemoveSuitePreferencesFromApp(kCFPreferencesCurrentApplication, (CFStringRef) suiteName);
+    CFPreferencesRemoveSuitePreferencesFromApp(APP_NAME, (CFStringRef) suiteName);
 }
 
 - (BOOL)objectIsForcedForKey:(NSString *)key {

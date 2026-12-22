@@ -207,6 +207,40 @@ os_log_t nsxpc_get_log(void) {
     _queue = dispatch_queue_create([@"org.darlinghq.Foundation.NSXPCConnection." stringByAppendingString: serviceName].UTF8String, dispatch_queue_attr_make_with_autorelease_frequency(NULL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM));
 }
 
+// QUIRK: -_setQueue: is not in any public or open-source declaration; the selector name comes from the run-time
+// exception "unrecognized selector -[NSXPCConnection _setQueue:]" that Apple's IconServices (-[ISIconManager _init])
+// raised against this class under Xcode. Behaviour from black-box observation on macOS 26.7.3 (tier 2; the test below
+// passes there): replies arrive on the given queue, also when it is set after -resume, and the connection's events (the
+// invalidation handler) run on it too; a NULL queue raises NSInvalidArgumentException. _queue is where replies and
+// release cleanup run; an existing xpc connection is retargeted with xpc_connection_set_target_queue. _queue is swapped
+// under @synchronized(self) and readers take a retained copy with -_copyQueue.
+// Test: tests/nsxpc-set-queue.m
+- (dispatch_queue_t)_copyQueue
+{
+    @synchronized(self) {
+        dispatch_retain(_queue);
+        return _queue;
+    }
+}
+
+- (void)_setQueue: (dispatch_queue_t)queue
+{
+    if (queue == NULL)
+        [NSException raise: NSInvalidArgumentException format: @"*** -[NSXPCConnection _setQueue:]: The queue parameter is NULL, which is invalid"];
+    dispatch_queue_t old;
+    @synchronized(self) {
+        if (queue == _queue)
+            return;
+        dispatch_retain(queue);
+        if (_xpcConnection != NULL)
+            xpc_connection_set_target_queue(_xpcConnection, queue);
+        old = _queue;
+        _queue = queue;
+    }
+    if (old != NULL)
+        dispatch_release(old);
+}
+
 - (void)_setupConnection
 {
     if (!_xpcConnection) {
@@ -224,7 +258,9 @@ os_log_t nsxpc_get_log(void) {
                 // "not non-invocation" means it's an invocation, so handle it
                 [self _decodeAndInvokeMessageWithEvent: message flags: flags];
             } else if (flags & NSXPCConnectionMessageOptionsDesistProxy) {
-                [self receivedReleaseForProxyNumber: xpc_dictionary_get_uint64(message,"proxynum") userQueue: _queue];
+                dispatch_queue_t userQueue = [self _copyQueue];
+                [self receivedReleaseForProxyNumber: xpc_dictionary_get_uint64(message,"proxynum") userQueue: userQueue];
+                dispatch_release(userQueue);
             } else if (flags & NSXPCConnectionMessageOptionsProgressMessage) {
                 [self _decodeProgressMessageWithData: message flags: flags];
             } else {
@@ -729,7 +765,9 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
             if (proxy._sync) {
                 cleanupReplyInfo();
             } else {
-                dispatch_async(_queue, cleanupReplyInfo);
+                dispatch_queue_t cleanupQueue = [self _copyQueue];
+                dispatch_async(cleanupQueue, cleanupReplyInfo);
+                dispatch_release(cleanupQueue);
             }
         }
 
@@ -858,7 +896,9 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
             replyHandler(reply);
             xpc_release(reply);
         } else {
-            xpc_connection_send_message_with_reply(_xpcConnection, request, _queue, replyHandler);
+            dispatch_queue_t replyQueue = [self _copyQueue];
+            xpc_connection_send_message_with_reply(_xpcConnection, request, replyQueue, replyHandler);
+            dispatch_release(replyQueue);
         }
     } else {
         xpc_dictionary_set_uint64(request, "f", options);

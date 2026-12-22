@@ -5,7 +5,8 @@
  * method +[NSBundle pathsForResourcesOfType:inDirectory:], NSTask launch info
  * that is not copyable, NSScanner without a skip set, NSMapTable nil
  * arguments, NSUserNotification and its center, NSAppleScript and the script
- * task stubs, and the NSMetadataQuery scope constants.
+ * task stubs, the NSMetadataQuery scope constants, and the
+ * NSAEDescriptorTranslator class.
  *
  * Build: clang -target <arch>-apple-macos... -framework Foundation
  *        -lobjc foundation-fervi-api.m
@@ -13,6 +14,7 @@
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <objc/runtime.h>
 
 static int failures;
 
@@ -155,6 +157,7 @@ static void testScriptTaskStubs(void)
 
 static void testMetadataScopes(void)
 {
+	expect([NSMetadataQueryUserHomeScope isEqualToString:@"kMDQueryScopeHome"] && [NSMetadataQueryUserHomeScope length] == 17, "user home scope value");
 	expect([NSMetadataQueryLocalComputerScope isEqualToString:@"kMDQueryScopeComputer"], "local computer scope value");
 	expect([NSMetadataQueryNetworkScope isEqualToString:@"kMDQueryScopeNetwork"], "network scope value");
 	expect([NSMetadataQueryIndexedLocalComputerScope isEqualToString:@"kMDQueryScopeComputerIndexed"], "indexed local computer scope value");
@@ -172,6 +175,21 @@ static void testMetadataScopes(void)
 	expect([statuses count] == 3, "downloading status values are distinct");
 }
 
+static void testAEDescriptorTranslator(void)
+{
+	Class cls = NSClassFromString(@"NSAEDescriptorTranslator");
+	expect(cls != Nil, "NSAEDescriptorTranslator exists");
+	expect(class_getSuperclass(cls) == [NSObject class], "NSAEDescriptorTranslator superclass is NSObject");
+#ifdef __LP64__
+	expect(class_getInstanceSize(cls) == 24, "NSAEDescriptorTranslator instance size is 24");
+#endif
+	expect(class_copyProtocolList(cls, NULL) == NULL, "NSAEDescriptorTranslator has no protocols");
+	id a = [cls performSelector:NSSelectorFromString(@"sharedAEDescriptorTranslator")];
+	id b = [cls performSelector:NSSelectorFromString(@"sharedAEDescriptorTranslator")];
+	expect(a != nil && [a isMemberOfClass:cls], "sharedAEDescriptorTranslator returns an instance");
+	expect(a == b, "sharedAEDescriptorTranslator is a singleton");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -184,6 +202,7 @@ int main(void)
 		testAppleScript();
 		testScriptTaskStubs();
 		testMetadataScopes();
+		testAEDescriptorTranslator();
 	}
 	printf("%d failure(s)\n", failures);
 	return failures != 0;

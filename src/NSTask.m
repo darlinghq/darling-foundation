@@ -570,7 +570,11 @@ static void waiterCallback(void* info) {
 			size_t index = 1;
 			for (NSString* arg in args) {
 				// NOTE: this assumes that the string will live long enough for posix_spawn to see it.
-				cArgs[index++] = arg.fileSystemRepresentation;
+				// QUIRK: an empty string reaches the program as an empty argument, although the documented conversion,
+				// fileSystemRepresentation, raises for a string with no characters.
+				// Evidence: black-box observation through NSTask on macOS 10.14.4 (tier 2).
+				// Test: tests/nstask-empty-argument.m
+				cArgs[index++] = arg.length == 0 ? "" : arg.fileSystemRepresentation;
 			}
 			cArgs[index] = NULL;
 		} else {

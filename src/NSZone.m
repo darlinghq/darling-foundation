@@ -148,13 +148,16 @@ NSUInteger NSRealMemoryAvailable(void)
     }
 }
 
-// Stub: private functions that programs import by name. Their parameters are not established; they return NULL.
+// Private function that programs import by name. Observed on macOS 26.1 (black-box, called through dlsym): it takes no
+// arguments and returns the default malloc zone, the same pointer as NSDefaultMallocZone() and malloc_default_zone().
 // Test: tests/foundation-private-symbols.c
-void *NSMallocZone(void)
+NSZone *NSMallocZone(void)
 {
-    return NULL;
+    return NSDefaultMallocZone();
 }
 
+// Stub: private function that programs import by name. Its parameters are not established; it returns NULL.
+// Test: tests/foundation-private-symbols.c
 void *NSRequestConcreteImplementation(void)
 {
     return NULL;

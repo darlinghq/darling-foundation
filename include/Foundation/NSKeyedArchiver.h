@@ -117,7 +117,7 @@ typedef struct offsetDataStruct offsetDataStruct;
 - (id)initForReadingWithData:(NSData *)data;
 - (id)initForReadingFromData:(NSData *)data error:(NSError **)error;
 @property (readwrite) BOOL requiresSecureCoding;
-@property NSDecodingFailurePolicy decodingFailurePolicy;
+@property NSDecodingFailurePolicy decodingFailurePolicy API_AVAILABLE(macos(10.11), ios(9.0), watchos(2.0), tvos(9.0));
 @property (readonly, copy) NSError *error;
 - (void)failWithError:(NSError *)error;
 - (void)setDelegate:(id <NSKeyedUnarchiverDelegate>)delegate;

@@ -32,6 +32,7 @@ FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusNotD
 FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusDownloaded;
 FOUNDATION_EXPORT NSString * const NSMetadataUbiquitousItemDownloadingStatusCurrent;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryLocalComputerScope;
+FOUNDATION_EXPORT NSString * const NSMetadataQueryUserHomeScope;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryNetworkScope;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedLocalComputerScope;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryIndexedNetworkScope;

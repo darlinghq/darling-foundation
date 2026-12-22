@@ -1,4 +1,5 @@
 #import <Foundation/NSFormatter.h>
+#import <Foundation/NSMeasurement.h>
 
 typedef NS_OPTIONS(NSUInteger, NSByteCountFormatterUnits) {
     NSByteCountFormatterUseDefault      = 0,
@@ -47,5 +48,8 @@ typedef NS_ENUM(NSInteger, NSByteCountFormatterCountStyle) {
 
 + (NSString *)stringFromByteCount:(long long)byteCount countStyle:(NSByteCountFormatterCountStyle)style;
 - (NSString *)stringFromByteCount:(long long)byteCount;
+
++ (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement countStyle:(NSByteCountFormatterCountStyle)countStyle API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
+- (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement API_AVAILABLE(macos(10.15), ios(13.0), watchos(6.0), tvos(13.0));
 
 @end

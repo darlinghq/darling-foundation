@@ -45,7 +45,7 @@ static CFStringRef _NSCFCopyDescription2(void *value, const void *formatOpts)
         return (CFStringRef)CFRetain(CFSTR("(null)"));
     }
     if (formatOpts != NULL && [(NSObject *)value respondsToSelector:@selector(descriptionWithLocale:)]) {
-        NSString *desc = [(NSObject *)value descriptionWithLocale:(id)formatOpts];
+        NSString *desc = [(id)value descriptionWithLocale:(id)formatOpts];
         if (desc != nil) {
             return (CFStringRef)[desc copy];
         }
