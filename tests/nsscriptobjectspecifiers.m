@@ -417,6 +417,89 @@ static void testNameAndUniqueID(void)
     CHECK([asked objectsByEvaluatingWithContainers:bin] == a, @"an element without the name key is passed over");
 }
 
+// Writes what a damaged or hostile archive could hold under the implementation's own keys, so this part of
+// the test does not run on macOS.
+@interface OSForged : NSObject <NSCoding>
+{
+@public
+    NSString *key;
+    id value;
+}
+@end
+@implementation OSForged
+- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
+- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:value forKey:key]; }
+@end
+
+static id unarchived(id object)
+{
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:object];
+    return [NSKeyedUnarchiver unarchiveObjectWithData:data];
+}
+
+// Unarchives a forged object graph as the given specifier class.
+static id unforged(NSString *className, OSForged *object)
+{
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:data] autorelease];
+    [archiver setClassName:className forClass:[OSForged class]];
+    [archiver encodeObject:object forKey:NSKeyedArchiveRootObjectKey];
+    [archiver finishEncoding];
+    @try {
+        return [NSKeyedUnarchiver unarchiveObjectWithData:data];
+    } @catch (NSException *e) {
+        return nil; // a coder that enforces classes raises instead
+    }
+}
+
+static id forged(NSString *className, NSString *key, id value)
+{
+    OSForged *object = [[[OSForged alloc] init] autorelease];
+    object->key = key;
+    object->value = value;
+    return unforged(className, object);
+}
+
+static void testCoding(void)
+{
+    NSScriptClassDescription *doc = describe(@"OSCoded", @"docu", @"shapes", @"OSShape");
+    CHECK([NSIndexSpecifier supportsSecureCoding] && [NSNameSpecifier supportsSecureCoding]
+          && [NSUniqueIDSpecifier supportsSecureCoding] && [NSPropertySpecifier supportsSecureCoding], @"secure");
+
+    NSNameSpecifier *outer = [[[NSNameSpecifier alloc] initWithContainerClassDescription:doc
+        containerSpecifier:nil key:@"documents" name:@"letter"] autorelease];
+    NSIndexSpecifier *inner = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:doc
+        containerSpecifier:outer key:@"shapes" index:-2] autorelease];
+    [inner setContainerIsObjectBeingTested:YES];
+    NSIndexSpecifier *copy = unarchived(inner);
+    CHECK([copy isKindOfClass:[NSIndexSpecifier class]] && [copy index] == -2, @"index");
+    CHECK([[copy key] isEqual:@"shapes"] && [copy containerClassDescription] == doc, @"key and class description");
+    CHECK([copy containerIsObjectBeingTested] && ![copy containerIsRangeContainerObject], @"flags");
+    NSNameSpecifier *container = (NSNameSpecifier *)[copy containerSpecifier];
+    CHECK([container isKindOfClass:[NSNameSpecifier class]] && [[container name] isEqual:@"letter"], @"container");
+    CHECK([container childSpecifier] == copy && [container containerSpecifier] == nil, @"the child link");
+
+    NSUniqueIDSpecifier *byID = [[[NSUniqueIDSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:nil key:@"items" uniqueID:[NSNumber numberWithInt:7]] autorelease];
+    [byID setContainerIsRangeContainerObject:YES];
+    NSUniqueIDSpecifier *decoded = unarchived(byID);
+    CHECK([[decoded uniqueID] isEqual:[NSNumber numberWithInt:7]] && [decoded containerClassDescription] == nil,
+          @"number ID");
+    CHECK([decoded containerIsRangeContainerObject], @"range flag");
+    [byID setUniqueID:@"seven"];
+    CHECK([[(NSUniqueIDSpecifier *)unarchived(byID) uniqueID] isEqual:@"seven"], @"string ID");
+    [byID setUniqueID:nil];
+    CHECK([(NSUniqueIDSpecifier *)unarchived(byID) uniqueID] == nil, @"nil ID");
+    CHECK([[(NSPropertySpecifier *)unarchived(property(nil, @"front")) key] isEqual:@"front"], @"property");
+
+    NSArray *wrong = [NSArray arrayWithObject:@"wrong"];
+    CHECK(forged(@"NSNameSpecifier", @"DSName", wrong) == nil, @"a name that is not a string");
+    CHECK(forged(@"NSUniqueIDSpecifier", @"DSUniqueID", wrong) == nil, @"an ID of the wrong class");
+    CHECK(forged(@"NSPropertySpecifier", @"DSKey", wrong) == nil, @"a key that is not a string");
+    CHECK(forged(@"NSPropertySpecifier", @"DSContainer", @"text") == nil, @"a container that is no specifier");
+    CHECK(forged(@"NSPropertySpecifier", @"DSClassName", @"OSNotRegistered") == nil, @"unknown class description");
+}
+
 // An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
 static void testPartialFailure(void)
 {
@@ -493,6 +576,60 @@ static void testUnfinishedForms(void)
     CHECK([[[[NSPositionalSpecifier alloc] init] autorelease] objectSpecifier] == nil, @"and answers nil");
 }
 
+// A container that refuses to be unarchived.
+@interface OSRefusing : NSPropertySpecifier
+@end
+@implementation OSRefusing
+- (id)initWithCoder:(NSCoder *)coder { [self release]; return nil; }
++ (BOOL)supportsSecureCoding { return YES; }
+@end
+
+static id securelyUnarchived(id object)
+{
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:object requiringSecureCoding:YES error:NULL];
+    return [NSKeyedUnarchiver unarchivedObjectOfClass:[NSScriptObjectSpecifier class] fromData:data error:NULL];
+}
+
+static void testSecureCodingAndRefusals(void)
+{
+    declareFixtures();
+    NSNameSpecifier *outer = [[[NSNameSpecifier alloc] initWithContainerClassDescription:rootDescription
+        containerSpecifier:nil key:@"documents" name:@"letter"] autorelease];
+    NSIndexSpecifier *middle = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:outer key:@"shapes" index:3] autorelease];
+    NSUniqueIDSpecifier *inner = [[[NSUniqueIDSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:middle key:@"shapes" uniqueID:[NSNumber numberWithInt:7]] autorelease];
+    NSUniqueIDSpecifier *copy = securelyUnarchived(inner);
+    CHECK([copy isKindOfClass:[NSUniqueIDSpecifier class]] && [[copy uniqueID] intValue] == 7, @"secure ID");
+    CHECK([(NSIndexSpecifier *)[copy containerSpecifier] index] == 3, @"secure index");
+    CHECK([[(NSNameSpecifier *)[[copy containerSpecifier] containerSpecifier] name] isEqual:@"letter"], @"secure name");
+    CHECK([[[copy containerSpecifier] containerSpecifier] containerClassDescription] == rootDescription,
+          @"secure class description");
+
+    OSRefusing *refusing = [[[OSRefusing alloc] initWithContainerClassDescription:rootDescription
+        containerSpecifier:nil key:@"front"] autorelease];
+    NSPropertySpecifier *within = property(refusing, @"title");
+    CHECK(unarchived(within) == nil, @"not a top level specifier in place of a lost container");
+    CHECK(securelyUnarchived(within) == nil, @"the same with secure coding");
+}
+
+// Containers that lead back to where they started. Private keys, so not for macOS.
+static void testCycles(void)
+{
+    for (int length = 1; length <= 3; length++) {
+        NSMutableArray *loop = [NSMutableArray array];
+        for (int i = 0; i < length; i++) {
+            OSForged *object = [[[OSForged alloc] init] autorelease];
+            object->key = @"DSContainer";
+            [loop addObject:object];
+        }
+        for (int i = 0; i < length; i++)
+            ((OSForged *)[loop objectAtIndex:i])->value = [loop objectAtIndex:(i + 1) % length];
+        CHECK(unforged(@"NSPropertySpecifier", [loop objectAtIndex:0]) == nil,
+              ([NSString stringWithFormat:@"a loop of %d containers", length]));
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -506,6 +643,9 @@ int main(void)
             testUnfinishedForms();
             testIndex();
             testNameAndUniqueID();
+            testCoding();
+            testSecureCodingAndRefusals();
+            testCycles();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

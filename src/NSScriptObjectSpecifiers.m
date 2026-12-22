@@ -19,6 +19,7 @@
 
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
@@ -27,6 +28,8 @@
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptExecutionContext.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
+#import <Foundation/NSScriptSuiteRegistry.h>
+#import <Foundation/NSSet.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
@@ -399,13 +402,71 @@ static NSInteger *indexBuffer(NSInteger index)
     return NULL;
 }
 
-- (instancetype)initWithCoder:(NSCoder *)aDecoder
+// Only keyed archives are supported. The class description is stored by suite and class name.
+// GUESS: the keys are Darling's own, as the format macOS writes is not documented.
+static void requireKeyedCoding(NSCoder *coder)
 {
-	return [self init];
+    if (![coder allowsKeyedCoding])
+        [NSException raise:NSInvalidArgumentException format:@"Object specifiers need a keyed coder"];
 }
 
-- (void)encodeWithCoder:(NSCoder *)aCoder
+// NO if the archive has the key but it did not decode to the expected class.
+static BOOL decodedAs(NSCoder *coder, NSString *key, id object, Class expected)
 {
+    return [object isKindOfClass:expected] || (object == nil && ![coder containsValueForKey:key]);
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    requireKeyedCoding(coder);
+    self = [self init];
+    if (self == nil)
+        return nil;
+
+    id container = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:@"DSContainer"];
+    id key = [coder decodeObjectOfClass:[NSString class] forKey:@"DSKey"];
+    id suite = [coder decodeObjectOfClass:[NSString class] forKey:@"DSClassSuite"];
+    id name = [coder decodeObjectOfClass:[NSString class] forKey:@"DSClassName"];
+    NSScriptClassDescription *description = nil;
+    BOOL valid = decodedAs(coder, @"DSContainer", container, [NSScriptObjectSpecifier class])
+        && decodedAs(coder, @"DSKey", key, [NSString class])
+        && decodedAs(coder, @"DSClassSuite", suite, [NSString class])
+        && decodedAs(coder, @"DSClassName", name, [NSString class]);
+    if (valid && (suite != nil || name != nil)) {
+        description = [[[NSScriptSuiteRegistry sharedScriptSuiteRegistry] classDescriptionsInSuite:suite]
+            objectForKey:name];
+        valid = description != nil;
+    }
+    // The archive can name the receiver, still being decoded, as its own container or further out.
+    for (NSScriptObjectSpecifier *other = valid ? container : nil; valid && other != nil; other = [other containerSpecifier])
+        valid = other != self;
+    // GUESS: an archive that cannot be restored gives nil, not a specifier for something else.
+    if (!valid) {
+        [self release];
+        return nil;
+    }
+
+    [self setContainerSpecifier:container];
+    [self setKey:key];
+    [self setContainerClassDescription:description];
+    _state->containerIsObjectBeingTested = [coder decodeBoolForKey:@"DSObjectBeingTested"];
+    _state->containerIsRangeContainerObject = [coder decodeBoolForKey:@"DSRangeContainer"];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    requireKeyedCoding(coder);
+    if (_state->container != nil)
+        [coder encodeObject:_state->container forKey:@"DSContainer"];
+    if (_state->key != nil)
+        [coder encodeObject:_state->key forKey:@"DSKey"];
+    if (_state->containerClassDescription != nil) {
+        [coder encodeObject:[_state->containerClassDescription suiteName] forKey:@"DSClassSuite"];
+        [coder encodeObject:[_state->containerClassDescription className] forKey:@"DSClassName"];
+    }
+    [coder encodeBool:_state->containerIsObjectBeingTested forKey:@"DSObjectBeingTested"];
+    [coder encodeBool:_state->containerIsRangeContainerObject forKey:@"DSRangeContainer"];
 }
 
 + (BOOL)supportsSecureCoding
@@ -485,6 +546,25 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     return indexBuffer(index);
 }
 
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self != nil)
+        _state->index = [coder decodeIntegerForKey:@"DSIndex"];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeInteger:_state->index forKey:@"DSIndex"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
 @end
 
 
@@ -537,6 +617,32 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 - (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
 {
     return [self _indicesOfElementWithCode:'pnam' otherwiseKey:@"name" inContainer:container count:count];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil)
+        return nil;
+    id name = [coder decodeObjectOfClass:[NSString class] forKey:@"DSName"];
+    if (!decodedAs(coder, @"DSName", name, [NSString class])) {
+        [self release];
+        return nil;
+    }
+    [self _setValue:name];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_state->value != nil)
+        [coder encodeObject:_state->value forKey:@"DSName"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
 }
 
 @end
@@ -643,6 +749,34 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 - (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
 {
     return [self _indicesOfElementWithCode:'ID  ' otherwiseKey:@"uniqueID" inContainer:container count:count];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil)
+        return nil;
+    NSSet *classes = [NSSet setWithObjects:[NSString class], [NSNumber class], nil];
+    id uniqueID = [coder decodeObjectOfClasses:classes forKey:@"DSUniqueID"];
+    if (!decodedAs(coder, @"DSUniqueID", uniqueID, [NSString class])
+        && ![uniqueID isKindOfClass:[NSNumber class]]) {
+        [self release];
+        return nil;
+    }
+    [self _setValue:uniqueID];
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_state->value != nil)
+        [coder encodeObject:_state->value forKey:@"DSUniqueID"];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
 }
 
 @end
