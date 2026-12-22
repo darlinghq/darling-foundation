@@ -36,8 +36,8 @@ typedef NSString *NSErrorUserInfoKey;
 + (instancetype)errorWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
 - (instancetype)initWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
 
-// Attributes and nullability as in Apple's documentation of each property
-// (https://developer.apple.com/documentation/foundation/nserror).
+// Attributes as documented (https://developer.apple.com/documentation/foundation/nserror);
+// domain, userInfo and localizedDescription are nonnull after their Swift types there.
 @property (readonly, copy, nonnull) NSErrorDomain domain;
 @property (readonly) NSInteger code;
 @property (readonly, copy, nonnull) NSDictionary<NSString *, id> *userInfo;
