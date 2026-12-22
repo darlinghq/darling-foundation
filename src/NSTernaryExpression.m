@@ -36,9 +36,9 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
     self = [super initWithExpressionType:NSTernaryExpressionType];
     if (self != nil)
     {
-        _predicate = predicate;
-        _trueExpression = trueExpression;
-        _falseExpression = falseExpression;
+        _predicate = [predicate retain];
+        _trueExpression = [trueExpression retain];
+        _falseExpression = [falseExpression retain];
     }
     return self;
 }
@@ -75,9 +75,9 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
         NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
         NSSet *allowedPredicateClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedPredicateClasses);
 
-        _predicate = [decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSPredicateKey];
-        _trueExpression = [decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSTrueExpressionKey];
-        _falseExpression = [decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSFalseExpressionKey];
+        _predicate = [[decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSPredicateKey] retain];
+        _trueExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSTrueExpressionKey] retain];
+        _falseExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSFalseExpressionKey] retain];
 
         if (![_predicate isKindOfClass:[NSPredicate self]])
         {

@@ -29,6 +29,7 @@
 
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
+#include <limits.h>
 
 // NSItemProvider.h declares the class only for the 64-bit Objective-C runtime, as on macOS; the i386 and ppc slices
 // keep the empty class they had.
@@ -377,8 +378,18 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
             return;
         }
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-        [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:NULL];
-        NSURL *url = [NSURL fileURLWithPath:[path stringByAppendingPathComponent:[self suggestedName] ?: @"item"]];
+        [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:NULL];
+        // The suggested name is the caller's and may hold a path; the file has to stay inside the directory.
+        // GUESS: a name with "/" in it is cut to its last component.
+        NSString *name = [[self suggestedName] lastPathComponent];
+        // The conversion fails for no name, an empty or too long one and a NUL inside it, which would make
+        // +fileURLWithPath: raise below. It lets trailing NULs through, so look for those too.
+        char representation[NAME_MAX + 1];
+        if (![name getFileSystemRepresentation:representation maxLength:sizeof(representation)] ||
+            [name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound ||
+            [name isEqualToString:@"."] || [name isEqualToString:@".."] || [name isEqualToString:@"/"])
+            name = @"item";
+        NSURL *url = [NSURL fileURLWithPath:[path stringByAppendingPathComponent:name]];
         NSError *writeError = nil;
         if ([data writeToURL:url options:0 error:&writeError])
             handler(url, NO, nil);

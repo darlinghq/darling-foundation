@@ -1,0 +1,2 @@
+add_darling_executable(foundation_dnc_block_observer DNCBlockObserver.m)
+target_link_libraries(foundation_dnc_block_observer Foundation)

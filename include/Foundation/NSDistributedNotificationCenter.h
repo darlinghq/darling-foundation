@@ -20,6 +20,8 @@
 #import <Foundation/NSNotification.h>
 #import <Foundation/NSString.h>
 
+@class NSOperationQueue;
+
 typedef NSString * NSDistributedNotificationCenterType NS_EXTENSIBLE_STRING_ENUM;
 
 FOUNDATION_EXPORT NSDistributedNotificationCenterType const NSLocalNotificationCenterType;
@@ -53,6 +55,14 @@ typedef NS_OPTIONS(NSUInteger, NSDistributedNotificationOptions) {
 	name:(NSNotificationName)name
 	object:(NSString *)object
 	suspensionBehavior:(NSNotificationSuspensionBehavior)suspensionBehavior;
+
+#if __BLOCKS__
+- (id <NSObject>)addObserverForName:(NSNotificationName)name
+	object:(NSString *)object
+	suspensionBehavior:(NSNotificationSuspensionBehavior)suspensionBehavior
+	queue:(NSOperationQueue *)queue
+	usingBlock:(void (^)(NSNotification *))block;
+#endif
 
 - (void)postNotificationName:(NSNotificationName)name
 	object:(NSString *)object
