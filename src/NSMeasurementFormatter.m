@@ -106,8 +106,8 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
         {
             [_numberFormatter release];
             _numberFormatter = [numberFormatter copy];
+            _usesDefaultNumberFormatter = isDefault;
         }
-        _usesDefaultNumberFormatter = isDefault;
         NSLocale *locale = [coder decodeObjectOfClass:[NSLocale class] forKey:@"NS.locale"];
         [self setLocale:locale];
     }
@@ -120,7 +120,15 @@ static NSUInteger indexOfMeasureUnit(UAMeasureUnit measureUnit)
     [coder encodeInteger:_unitOptions forKey:@"NS.unitOptions"];
     [coder encodeInteger:_unitStyle forKey:@"NS.unitStyle"];
     [coder encodeObject:_locale forKey:@"NS.locale"];
-    [coder encodeObject:_numberFormatter forKey:@"NS.numberFormatter"];
+    // A secure archive raises on a class without secure coding, which NSNumberFormatter still is.
+    // The formatter is then left out, and decoding gives the default one.
+    Class numberFormatterClass = [_numberFormatter class];
+    if (![coder requiresSecureCoding]
+        || ([_numberFormatter conformsToProtocol:@protocol(NSSecureCoding)]
+            && [(id)numberFormatterClass supportsSecureCoding]))
+    {
+        [coder encodeObject:_numberFormatter forKey:@"NS.numberFormatter"];
+    }
     [coder encodeBool:_usesDefaultNumberFormatter forKey:@"NS.usesDefaultNumberFormatter"];
 }
 

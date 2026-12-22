@@ -127,6 +127,19 @@ static void testFormatting(void)
     }
     expect(archived, @"number formatter is archived");
 
+    NSMutableData *secureData = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:secureData] autorelease];
+    archiver.requiresSecureCoding = YES;
+    [archiver encodeObject:formatter forKey:@"formatter"];
+    [archiver finishEncoding];
+    NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingWithData:secureData] autorelease];
+    unarchiver.requiresSecureCoding = YES;
+    NSMeasurementFormatter *securelyDecoded = [unarchiver decodeObjectOfClass:[NSMeasurementFormatter class] forKey:@"formatter"];
+    expect(securelyDecoded.unitStyle == wide && securelyDecoded.unitOptions == provided, @"secure archive keeps options");
+    expect([securelyDecoded.locale.localeIdentifier isEqualToString:@"en_US"], @"secure archive keeps locale");
+    expect(securelyDecoded.numberFormatter.numberStyle == NSNumberFormatterDecimalStyle,
+           @"a secure archive gives the default number formatter");
+
     NSMeasurementFormatter *copy = [[formatter copy] autorelease];
     copy.locale = [NSLocale localeWithLocaleIdentifier:@"de_DE"];
     expectString([copy stringFromMeasurement:[[[NSMeasurement alloc] initWithDoubleValue:2000 unit:km] autorelease]],
