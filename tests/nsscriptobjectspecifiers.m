@@ -558,13 +558,44 @@ static void testErrorLifetime(void)
     [context setTopLevelObject:nil];
 }
 
+static void testMiddleAndRandom(void)
+{
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    doc->title = @"one";
+    NSMiddleSpecifier *middle = [[[NSMiddleSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes"] autorelease];
+    CHECK([[middle objectsByEvaluatingWithContainers:doc] isEqual:@"b"], @"the middle of three");
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", @"d", nil];
+    CHECK([[middle objectsByEvaluatingWithContainers:doc] isEqual:@"b"], @"the middle of four");
+
+    NSRandomSpecifier *any = [[[NSRandomSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"shapes"] autorelease];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (int i = 0; i < 1000; i++)
+        [seen addObject:[any objectsByEvaluatingWithContainers:doc]];
+    CHECK([seen isEqual:[NSSet setWithArray:doc->shapes]], @"every element can be picked, and nothing else");
+
+    doc->shapes = [NSArray array];
+    CHECK([middle objectsByEvaluatingWithContainers:doc] == nil
+          && failed(middle, NSInvalidIndexSpecifierError, middle), @"no middle of nothing");
+    CHECK([any objectsByEvaluatingWithContainers:doc] == nil && failed(any, NSInvalidIndexSpecifierError, any),
+          @"nothing to pick");
+    [middle setKey:@"title"];
+    [any setKey:@"title"];
+    CHECK([[middle objectsByEvaluatingWithContainers:doc] isEqual:@"one"], @"the middle of a sole object");
+    CHECK([[any objectsByEvaluatingWithContainers:doc] isEqual:@"one"], @"a sole object at random");
+    [any setKey:@"noSuchKey"];
+    CHECK([any objectsByEvaluatingWithContainers:doc] == nil && failed(any, NSUnknownKeySpecifierError, any),
+          @"unknown key");
+}
+
 // The forms Darling has not written yet, so not for macOS.
 static void testUnfinishedForms(void)
 {
     OSDoc *doc = [[[OSDoc alloc] init] autorelease];
     doc->shapes = [NSArray arrayWithObject:@"a"];
-    NSArray *classes = [NSArray arrayWithObjects:[NSMiddleSpecifier class], [NSRandomSpecifier class],
-        [NSRangeSpecifier class], [NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
+    NSArray *classes = [NSArray arrayWithObjects:[NSRangeSpecifier class], [NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
     for (Class class in classes) {
         NSScriptObjectSpecifier *specifier = [[[class alloc] initWithContainerClassDescription:docDescription
             containerSpecifier:nil key:@"shapes"] autorelease];
@@ -643,6 +674,7 @@ int main(void)
             testUnfinishedForms();
             testIndex();
             testNameAndUniqueID();
+            testMiddleAndRandom();
             testCoding();
             testSecureCodingAndRefusals();
             testCycles();

@@ -55,6 +55,7 @@ struct _NSScriptObjectSpecifierState {
 // What the subclasses in this file use.
 @interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
 - (void)_fail:(NSInteger)number;
+- (NSArray *)_elementsInContainer:(id)container;
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
 - (id)_objectFromAccessorOfContainer:(id)container;
 - (void)_setValue:(id)value;
@@ -272,6 +273,14 @@ static NSArray *elementsOfValue(id value)
     if ([value isKindOfClass:[NSArray class]])
         return value;
     return value != nil ? [NSArray arrayWithObject:value] : [NSArray array];
+}
+
+// The elements under the key, or nil with an error if the container does not have the key.
+- (NSArray *)_elementsInContainer:(id)container
+{
+    BOOL found;
+    id value = [self _valueInContainer:container found:&found];
+    return found ? elementsOfValue(value) : nil;
 }
 
 // Name and unique ID specifiers ask the container's scripting accessor before anything else.
@@ -533,11 +542,10 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 - (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
 {
     *count = 0;
-    BOOL found;
-    id value = [self _valueInContainer:container found:&found];
-    if (!found)
+    NSArray *elements = [self _elementsInContainer:container];
+    if (elements == nil)
         return NULL;
-    NSInteger size = [elementsOfValue(value) count];
+    NSInteger size = [elements count];
     // A negative index counts back from the end.
     NSInteger index = _state->index < 0 ? _state->index + size : _state->index;
     if (index < 0 || index >= size)
@@ -570,16 +578,15 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 
 @implementation NSMiddleSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
-}
-
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    NSUInteger size = [[self _elementsInContainer:container] count];
+    if (size == 0)
+        return NULL;
+    *count = 1;
+    // GUESS: of the two middle elements of an even number, the first.
+    return indexBuffer((size - 1) / 2);
 }
 
 @end
@@ -670,16 +677,15 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 
 @implementation NSRandomSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
-}
-
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    NSUInteger size = [[self _elementsInContainer:container] count];
+    if (size == 0)
+        return NULL;
+    *count = 1;
+    // Takes no seed, so the choice cannot be repeated.
+    return indexBuffer(arc4random_uniform((uint32_t)size));
 }
 
 @end
