@@ -15,6 +15,12 @@ static int fails;
 @end
 @implementation STShape
 - (NSArray *)parts { return parts; }
+- (id)copyWithZone:(NSZone *)zone
+{
+    STShape *copy = [[STShape allocWithZone:zone] init];
+    copy->name = [[name uppercaseString] copy];
+    return copy;
+}
 - (NSString *)name { return name; }
 - (void)dealloc { [name release]; [parts release]; [super dealloc]; }
 @end
@@ -90,6 +96,8 @@ static int fails;
 {
 @public
     BOOL done;
+    // Whether it swaps the first two shapes rather than taking the first away.
+    BOOL swaps;
 }
 @end
 @implementation STTrimmer
@@ -98,7 +106,10 @@ static int fails;
 {
     if (!done) {
         done = YES;
-        [((STDocument *)object)->shapes removeObjectAtIndex:0];
+        if (swaps)
+            [((STDocument *)object)->shapes exchangeObjectAtIndex:0 withObjectAtIndex:1];
+        else
+            [((STDocument *)object)->shapes removeObjectAtIndex:0];
     }
 }
 @end
@@ -308,6 +319,28 @@ static void testMove(void)
           @"no location");
 }
 
+static void testClone(void)
+{
+    reset();
+    id command = make(@"NSCloneCommand", nil, under(everyDocument(), @"shapes"));
+    CHECK([[command executeCommand] count] == 5, @"the copies");
+    CHECK([names(first) isEqual:@"aAbBcC"] && [names(other) isEqual:@"dDeE"], @"each after its original");
+
+    reset();
+    command = make(@"NSCloneCommand", at(NSPositionBeginning, under(documentAt(1), @"shapes")),
+                   shapeAt(documentAt(0), 1));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(other) isEqual:@"Bde"] && [names(first) isEqual:@"abc"],
+          @"to a location");
+
+    reset();
+    NSDictionary *arguments = [NSDictionary dictionaryWithObject:
+        [NSDictionary dictionaryWithObject:@"z" forKey:@"name"] forKey:@"KeyDictionary"];
+    command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"properties that cannot be set");
+}
+
 static void testDeleteFailures(void)
 {
     for (int raises = 0; raises < 2; raises++) {
@@ -450,6 +483,29 @@ static void testMoveFailures(void)
           && [part->parts count] == 1, @"into a descendant of a descendant");
 }
 
+static void testCloneFailures(void)
+{
+    reset();
+    first->failingInsertion = 2;
+    id command = make(@"NSCloneCommand", nil, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abcC"] && says(command, @"1 of 3 changes"), @"what was inserted stays");
+
+    reset();
+    NSDictionary *unknown = [NSDictionary dictionaryWithObject:
+        [NSDictionary dictionaryWithObject:@"z" forKey:@"nope"] forKey:@"KeyDictionary"];
+    command = make(@"NSCloneCommand", unknown, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"],
+          @"an unknown property");
+
+    reset();
+    command = [[[NSCloneCommand alloc] initWithCommandDescription:nil] autorelease];
+    [command setReceiversSpecifier:shapeAt(documentAt(0), 0)];
+    [command performDefaultImplementation];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"no description");
+}
+
 static void testDeleteCascade(void)
 {
     reset();
@@ -489,6 +545,19 @@ static void testMoveCascades(void)
           @"more to look through than the bound");
 }
 
+// A duplicate without a location goes right after its original, which must still be where it was.
+static void testCloneMoved(void)
+{
+    reset();
+    STTrimmer *swapper = [[[STTrimmer alloc] init] autorelease];
+    swapper->swaps = YES;
+    [first addObserver:swapper forKeyPath:@"shapes" options:0 context:NULL];
+    id command = make(@"NSCloneCommand", nil, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    [first removeObserver:swapper forKeyPath:@"shapes"];
+    CHECK([names(first) isEqual:@"bacC"] && says(command, @"1 of 3 changes"), @"an original that was moved");
+}
+
 static void testSplit(void)
 {
     NSScriptObjectSpecifier *document = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
@@ -525,6 +594,9 @@ int main(void)
             testMove();
             testMoveFailures();
             testMoveCascades();
+            testClone();
+            testCloneFailures();
+            testCloneMoved();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

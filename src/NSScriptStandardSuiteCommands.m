@@ -31,6 +31,9 @@
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSValue.h>
+
+#import <objc/message.h>
 
 #import "NSScriptSuitesPrivate.h"
 
@@ -170,6 +173,7 @@ static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *element
     BOOL happened; // the object itself left the collection or got into it
     BOOL restores; // an insertion that takes a removal back, tried even if the collection cannot be read
     id value; // the object removed or inserted
+    id previous; // the original a copy goes after
 }
 @end
 
@@ -178,6 +182,7 @@ static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *element
 {
     [place release];
     [value release];
+    [previous release];
     [super dealloc];
 }
 @end
@@ -203,6 +208,11 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
     if (!readList(one->place, &before) && !one->restores)
         return DarlingScriptUnchanged;
     *failure = @"The collection changed while the command ran.";
+    // A copy goes right after its original.
+    if (one->kind == DarlingScriptInsert && one->previous != nil && one->place->stable
+        && !(one->index > 0 && one->index <= [before count]
+             && [before objectAtIndex:one->index - 1] == one->previous))
+        return DarlingScriptUnchanged;
     if (one->kind == DarlingScriptInsert && before != nil && one->index > [before count])
         return DarlingScriptUnchanged;
     if (one->kind == DarlingScriptRemove && (one->index >= [before count]
@@ -385,7 +395,8 @@ static void addRemovals(NSArray *sources, NSMutableArray *changes)
 // them. GUESS: that the commands find their arguments by these; the values are in the archived Apple Event
 // Manager reference.
 enum {
-    DarlingInsertHereKeyword = 'insh'
+    DarlingInsertHereKeyword = 'insh',
+    DarlingPropertiesKeyword = 'prdt'
 };
 
 @interface NSScriptCommand (DarlingStandardCommands)
@@ -457,6 +468,90 @@ static NSArray *namedObjects(NSArray *sources)
     return objects;
 }
 
+// The properties argument with any Apple event codes replaced by the keys of the class; nil if it is no
+// dictionary or has a key that names no writable property of the class (GUESS: an object whose class is not
+// described has none). An empty dictionary stands for no argument.
+static NSDictionary *resolvedProperties(id properties, NSScriptClassDescription *description)
+{
+    if (properties == nil)
+        return [NSDictionary dictionary];
+    if (![properties isKindOfClass:[NSDictionary class]])
+        return nil;
+    NSMutableDictionary *resolved = [NSMutableDictionary dictionary];
+    for (id key in properties) {
+        id name = [key isKindOfClass:[NSNumber class]]
+            ? [description keyWithAppleEventCode:[key unsignedIntValue]] : key;
+        if (![name isKindOfClass:[NSString class]] || ![description hasWritablePropertyForKey:name])
+            return nil;
+        [resolved setObject:[properties objectForKey:key] forKey:name];
+    }
+    return resolved;
+}
+
+// Sets the properties of a new object with its own -setScriptingProperties:, which Foundation here does not give
+// every object. Without it, properties that were asked for are a failure rather than left out.
+static BOOL setProperties(NSScriptCommand *command, id object, NSDictionary *properties)
+{
+    if ([properties count] == 0)
+        return YES;
+    SEL setter = NSSelectorFromString(@"setScriptingProperties:");
+    if (![object respondsToSelector:setter]) {
+        [command _fail:NSOperationNotSupportedForKeyScriptError reason:@"The properties cannot be set."];
+        return NO;
+    }
+    [object performSelector:setter withObject:properties];
+    return [command scriptErrorNumber] == NSNoScriptError;
+}
+
+// Copies for a collection of a container: by its -copyScriptingValue:forKey:withProperties: if it has one,
+// else by -copyWithZone:. The properties are resolved for the class of each object before any is copied. nil with
+// the command failed.
+static NSArray *copiesOf(NSScriptCommand *command, NSArray *objects, id container, NSString *key, id argument)
+{
+    if ([objects count] == 0)
+        return objects;
+    NSMutableArray *properties = [NSMutableArray array];
+    for (id object in objects) {
+        NSDictionary *resolved =
+            resolvedProperties(argument, [NSScriptClassDescription classDescriptionForClass:[object class]]);
+        if (resolved == nil) {
+            [command _fail:NSArgumentsWrongScriptError reason:@"The properties are not those of the objects."];
+            return nil;
+        }
+        [properties addObject:resolved];
+    }
+    SEL hook = NSSelectorFromString(@"copyScriptingValue:forKey:withProperties:");
+    if ([container respondsToSelector:hook]) {
+        // It takes one dictionary for all.
+        for (NSDictionary *other in properties) {
+            if (![other isEqual:[properties objectAtIndex:0]]) {
+                [command _fail:NSArgumentsWrongScriptError reason:@"The properties differ between the classes."];
+                return nil;
+            }
+        }
+        id result = [((id (*)(id, SEL, id, id, id))objc_msgSend)(container, hook, objects, key,
+                                                                [properties objectAtIndex:0]) autorelease];
+        if (![result isKindOfClass:[NSArray class]] || [result count] != [objects count]) {
+            [command _fail:NSInternalScriptError reason:@"The container did not copy the objects."];
+            return nil;
+        }
+        return result;
+    }
+    NSMutableArray *result = [NSMutableArray array];
+    for (id object in objects) {
+        id copy = [object respondsToSelector:@selector(copyWithZone:)]
+            ? [[object copyWithZone:NULL] autorelease] : nil;
+        if (copy == nil) {
+            [command _fail:NSInternalScriptError reason:@"An object cannot be copied."];
+            return nil;
+        }
+        if (!setProperties(command, copy, [properties objectAtIndex:[result count]]))
+            return nil;
+        [result addObject:copy];
+    }
+    return result;
+}
+
 // One object by itself, several as their array.
 static id oneOrSeveral(NSArray *objects)
 {
@@ -484,14 +579,61 @@ static id oneOrSeveral(NSArray *objects)
 
 SPLITS_RECEIVERS_SPECIFIER
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+// Inserts copies of the objects at the location, or each right after its original without one. All copies are
+// made before anything is inserted, and the first change that fails ends the command.
+// https://developer.apple.com/documentation/foundation/nsclonecommand
+- (id)performDefaultImplementation
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
+    if ([self evaluatedArguments] == nil)
+        return nil;
+    NSArray *sources = places(self);
+    if (sources == nil)
+        return nil;
+    NSArray *objects = namedObjects(sources);
+    if ([objects count] == 0)
+        return objects;
+    NSScriptClassDescription *description =
+        [NSScriptClassDescription classDescriptionForClass:[[objects objectAtIndex:0] class]];
+    id properties = [self _argumentWithCode:DarlingPropertiesKeyword];
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    NSMutableArray *changes = [NSMutableArray array];
+    NSMutableArray *result = [NSMutableArray array];
+    id location = [self _argumentWithCode:DarlingInsertHereKeyword];
+    if (location != nil) {
+        NSUInteger index;
+        BOOL replaces;
+        DarlingScriptPlace *target = destination(self, location, description, &index, &replaces);
+        if (target == nil || !accepts(self, target, objects))
+            return nil;
+        NSArray *copies = copiesOf(self, objects, target->container, target->key, properties);
+        if (copies == nil)
+            return nil;
+        for (NSUInteger i = 0; i < [copies count]; i++)
+            [changes addObject:change(DarlingScriptInsert, target, index + i,
+                                      [copies objectAtIndex:i])];
+        if (replaces)
+            [changes addObject:change(DarlingScriptRemove, target, index + [copies count],
+                                      [target->elements objectAtIndex:index])];
+        [result addObjectsFromArray:copies];
+    } else {
+        for (DarlingScriptPlace *place in sources) {
+            NSArray *copies = copiesOf(self, [place->elements objectsAtIndexes:place->indices], place->container,
+                                       place->key, properties);
+            if (copies == nil)
+                return nil;
+            // From the last original back, so that the indices of those left stay right.
+            NSUInteger j = [copies count];
+            for (NSUInteger i = [place->indices lastIndex]; i != NSNotFound;
+                 i = [place->indices indexLessThanIndex:i]) {
+                DarlingScriptChange *one = change(DarlingScriptInsert, place, i + 1,
+                                                  [copies objectAtIndex:--j]);
+                one->previous = [[place->elements objectAtIndex:i] retain];
+                [changes addObject:one];
+            }
+            [result addObjectsFromArray:copies];
+        }
+    }
+    return applyChanges(self, changes) ? oneOrSeveral(result) : nil;
 }
 
 @end
