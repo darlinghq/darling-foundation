@@ -20,6 +20,27 @@
 #import <Foundation/NSScriptStandardSuiteCommands.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSScriptObjectSpecifiers.h>
+#import <Foundation/NSString.h>
+
+#import "NSScriptSuitesPrivate.h"
+
+// The specifier's container names the receivers, and the specifier stays what names the objects or the property
+// in them. It is not changed and keeps its container. This departs from the page of -[NSCloneCommand keySpecifier],
+// where the container of that specifier is nil: evaluating it by itself or in the evaluated receivers finds the
+// right objects either way, and the caller's specifier is left as it was. GUESS: a specifier without a container
+// leaves no receivers specifier.
+// https://developer.apple.com/documentation/foundation/nsdeletecommand/setreceiversspecifier(_:)
+#define SPLITS_RECEIVERS_SPECIFIER \
+    - (void)setReceiversSpecifier:(NSScriptObjectSpecifier *)specifier \
+    { \
+        [self _setKeySpecifier:specifier]; \
+        [super setReceiversSpecifier:[specifier containerSpecifier]]; \
+    } \
+    - (NSScriptObjectSpecifier *)keySpecifier \
+    { \
+        return [self _keySpecifier]; \
+    }
 
 @implementation NSCreateCommand
 
@@ -40,6 +61,8 @@
 
 @implementation NSCloneCommand
 
+SPLITS_RECEIVERS_SPECIFIER
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [NSMethodSignature signatureWithObjCTypes: "v@:"];
@@ -53,6 +76,8 @@
 @end
 
 @implementation NSDeleteCommand
+
+SPLITS_RECEIVERS_SPECIFIER
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
@@ -68,6 +93,8 @@
 
 @implementation NSMoveCommand
 
+SPLITS_RECEIVERS_SPECIFIER
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [NSMethodSignature signatureWithObjCTypes: "v@:"];
@@ -77,5 +104,11 @@
 {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
+
+@end
+
+@implementation NSSetCommand
+
+SPLITS_RECEIVERS_SPECIFIER
 
 @end

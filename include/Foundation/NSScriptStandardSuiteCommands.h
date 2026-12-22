@@ -25,12 +25,24 @@
 
 @interface NSCloneCommand : NSScriptCommand
 
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
 @end
 
 @interface NSDeleteCommand : NSScriptCommand
 
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
 @end
 
 @interface NSMoveCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
+@end
+
+@interface NSSetCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
 
 @end

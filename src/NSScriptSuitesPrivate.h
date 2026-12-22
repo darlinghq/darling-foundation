@@ -1,5 +1,6 @@
 // Declarations shared by the script suite classes; not installed.
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
@@ -41,4 +42,10 @@ SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 
 @interface NSScriptWhoseTest (NSScriptSuitesPrivate)
 - (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen;
+@end
+
+@interface NSScriptCommand (NSScriptSuitesPrivate)
+// The part of the specifier given to a standard command that names what it works on in the receivers.
+- (NSScriptObjectSpecifier *)_keySpecifier;
+- (void)_setKeySpecifier:(NSScriptObjectSpecifier *)specifier;
 @end

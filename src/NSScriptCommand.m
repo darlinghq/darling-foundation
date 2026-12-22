@@ -34,10 +34,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#import "NSScriptSuitesPrivate.h"
+
 struct _NSScriptCommandState {
     NSScriptCommandDescription *description;
     id directParameter;
     NSScriptObjectSpecifier *receiversSpecifier;
+    // For the standard commands: their subclasses must stay the size of this class.
+    NSScriptObjectSpecifier *keySpecifier;
     NSDictionary *arguments;
     // GUESS: kept once evaluated, as the command may change what the specifiers would find.
     NSDictionary *evaluatedArguments;
@@ -152,6 +156,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
         [_state->description release];
         [_state->directParameter release];
         [_state->receiversSpecifier release];
+        [_state->keySpecifier release];
         [_state->arguments release];
         [_state->evaluatedArguments release];
         [_state->evaluatedReceivers release];
@@ -243,6 +248,16 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 - (void)setScriptErrorExpectedTypeDescriptor:(NSAppleEventDescriptor *)descriptor
 {
     setObject(&_state->expectedType, descriptor);
+}
+
+- (NSScriptObjectSpecifier *)_keySpecifier
+{
+    return _state->keySpecifier;
+}
+
+- (void)_setKeySpecifier:(NSScriptObjectSpecifier *)specifier
+{
+    setObject(&_state->keySpecifier, specifier);
 }
 
 // No command is built from an Apple event here.
@@ -486,12 +501,15 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 
     id description = [coder decodeObjectOfClass:[NSScriptCommandDescription class] forKey:@"DSDescription"];
     id receivers = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:@"DSReceivers"];
+    id keySpecifier = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:@"DSKeySpecifier"];
     id direct = [coder decodeObjectForKey:@"DSDirectParameter"];
     id arguments = [coder decodeObjectForKey:@"DSArguments"];
     BOOL valid = (description != nil ? [description isKindOfClass:[NSScriptCommandDescription class]]
                                      : ![coder containsValueForKey:@"DSDescription"])
         && (receivers != nil ? [receivers isKindOfClass:[NSScriptObjectSpecifier class]]
                              : ![coder containsValueForKey:@"DSReceivers"])
+        && (keySpecifier != nil ? [keySpecifier isKindOfClass:[NSScriptObjectSpecifier class]]
+                                : ![coder containsValueForKey:@"DSKeySpecifier"])
         && (direct != nil || ![coder containsValueForKey:@"DSDirectParameter"])
         && direct != self
         && [arguments isKindOfClass:[NSDictionary class]];
@@ -508,6 +526,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     // set, which the archived one already was.
     setObject(&_state->description, description);
     setObject(&_state->receiversSpecifier, receivers);
+    setObject(&_state->keySpecifier, keySpecifier);
     [self setDirectParameter:direct];
     [self setArguments:arguments];
     return self;
@@ -521,6 +540,8 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
         [coder encodeObject:_state->description forKey:@"DSDescription"];
     if (_state->receiversSpecifier != nil)
         [coder encodeObject:_state->receiversSpecifier forKey:@"DSReceivers"];
+    if (_state->keySpecifier != nil)
+        [coder encodeObject:_state->keySpecifier forKey:@"DSKeySpecifier"];
     if (_state->directParameter != nil)
         [coder encodeObject:_state->directParameter forKey:@"DSDirectParameter"];
     // Always there, so that an archive without it is known to be damaged.
