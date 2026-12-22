@@ -19,10 +19,31 @@
 
 #import <Foundation/NSObject.h>
 
+@class NSArray, NSScriptClassDescription, NSString;
+
 @interface NSScriptObjectSpecifier : NSObject <NSSecureCoding>
+{
+    struct _NSScriptObjectSpecifierState *_state;
+}
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property;
+- (instancetype)initWithContainerSpecifier:(NSScriptObjectSpecifier *)container key:(NSString *)property;
+
+@property (assign) NSScriptObjectSpecifier *childSpecifier;
+@property (retain) NSScriptObjectSpecifier *containerSpecifier;
+@property (retain) NSScriptClassDescription *containerClassDescription;
+@property (copy) NSString *key;
+@property (retain, readonly) NSScriptClassDescription *keyClassDescription;
+@property BOOL containerIsObjectBeingTested;
+@property BOOL containerIsRangeContainerObject;
+
 @end
 
 @interface NSObject (NSScriptObjectSpecifiers)
+- (NSScriptObjectSpecifier *)objectSpecifier;
+- (NSArray *)indicesOfObjectsByEvaluatingObjectSpecifier:(NSScriptObjectSpecifier *)specifier;
 @end
 
 @interface NSIndexSpecifier : NSScriptObjectSpecifier
