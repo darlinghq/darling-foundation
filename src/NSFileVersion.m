@@ -310,6 +310,38 @@ static NSString *ComputerName(void)
     return [self URL] != nil;
 }
 
+// No thumbnails are made, and no file is shared with another user.
+- (BOOL)hasThumbnail
+{
+    return NO;
+}
+
+- (NSPersonNameComponents *)originatorNameComponents
+{
+    return nil;
+}
+
+// Conflicts come from cloud synchronization, which does not exist here.
+- (BOOL)isConflict
+{
+    return NO;
+}
+
+// GUESS: a version that is in no conflict counts as resolved.
+- (BOOL)isResolved
+{
+    return YES;
+}
+
+// The documentation says setting NO raises; GUESS: the exception's name.
+- (void)setResolved:(BOOL)resolved
+{
+    if (!resolved)
+    {
+        [NSException raise:NSInternalInconsistencyException format:@"a file version cannot be marked unresolved"];
+    }
+}
+
 - (BOOL)isDiscardable
 {
     return ![self _isCurrent] && [[[self _info] objectForKey:DiscardableKey] boolValue];
@@ -351,6 +383,11 @@ static NSString *ComputerName(void)
         [versions addObject:[self _versionWithItemPath:path identifier:[entry objectForKey:IdentifierKey]]];
     }
     return versions;
+}
+
++ (NSArray *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url
+{
+    return ItemExists(ResolvedURLPath(url)) ? [NSArray array] : nil;
 }
 
 + (NSFileVersion *)versionOfItemAtURL:(NSURL *)url forPersistentIdentifier:(id)persistentIdentifier
