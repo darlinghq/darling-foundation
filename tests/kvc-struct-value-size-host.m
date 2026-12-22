@@ -144,8 +144,8 @@ SINK(Rect, CGRect)
 static void *sink;
 #define method_invoke sink
 
-/* The documented index: 0 is self, 1 is _cmd. libobjc2 does not skip the return type, so its own function
- * answers ":" for index 2. */
+/* The documented index: 0 is self, 1 is _cmd. The libobjc2 1.7 copy in cctools-port does not skip the return type,
+ * so its own function answers ":" for index 2. */
 static char *argumentType(Method method, unsigned int index) {
     const char *type = method_getTypeEncoding(method);
     for (unsigned int i = 0; i <= index; i++) type = objc_skip_argspec(type);
