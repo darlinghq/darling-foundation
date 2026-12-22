@@ -96,6 +96,11 @@ int main(void)
         CHECK([[decoded predicateFormat] isEqualToString:[sub predicateFormat]]);
         CHECK([decoded evaluateWithObject:folder(owner, 3, @[@NO])]);
 
+        // SELF is the documented evaluated-object expression type, which CoreData's SQL generator switches on
+        CHECK([[NSExpression expressionForEvaluatedObject] expressionType] == NSEvaluatedObjectExpressionType);
+        NSComparisonPredicate *selfIn = (NSComparisonPredicate *)[NSPredicate predicateWithFormat:@"SELF IN %@", @[@"a"]];
+        CHECK([[selfIn leftExpression] expressionType] == NSEvaluatedObjectExpressionType);
+
         NSPredicate *lowerSelf = [NSPredicate predicateWithFormat:@"self == 'a' || self == 'b'"];
         CHECK([lowerSelf evaluateWithObject:@"b"]);
         CHECK(![lowerSelf evaluateWithObject:@"c"]);
