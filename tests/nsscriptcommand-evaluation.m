@@ -6,9 +6,54 @@
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, [(what) UTF8String]); } } while (0)
 
+// Records that the default implementation ran, and what it saw.
 @interface SCCommand : NSScriptCommand
+{
+@public
+    int runs;
+    NSScriptCommand *current;
+    id received;
+}
 @end
 @implementation SCCommand
+- (id)performDefaultImplementation
+{
+    runs++;
+    current = [NSScriptCommand currentCommand];
+    [self suspendExecution];
+    received = [self evaluatedReceivers];
+    return @"default";
+}
+@end
+
+@interface SCItem : NSObject
+{
+@public
+    NSString *name;
+    NSArray *parts;
+    int calls, error;
+}
+@end
+@implementation SCItem
+- (NSString *)name { return name; }
+- (NSArray *)parts { return parts; }
+- (id)doIt:(NSScriptCommand *)command
+{
+    calls++;
+    if (error != 0)
+        [command setScriptErrorNumber:error];
+    return name;
+}
+@end
+
+@interface SCRoot : NSObject
+{
+@public
+    NSArray *items;
+}
+@end
+@implementation SCRoot
+- (NSArray *)items { return items; }
 @end
 
 static NSDictionary *argument(NSString *type, NSString *optional)
@@ -95,12 +140,118 @@ static void testState(void)
     }
 }
 
+static NSScriptClassDescription *declare(NSString *name, NSDictionary *commands, NSDictionary *toMany)
+{
+    NSDictionary *declaration = [NSDictionary dictionaryWithObjectsAndKeys:@"sccl", @"AppleEventCode", commands,
+        @"SupportedCommands", toMany, @"ToManyRelationships", nil];
+    return [[[NSScriptClassDescription alloc] initWithSuiteName:@"SCSuite" className:name dictionary:declaration]
+        autorelease];
+}
+
+static SCItem *itemA, *itemB, *partP, *partQ;
+static SCRoot *top;
+static NSScriptClassDescription *rootClass;
+// Every item, the second one, an item that is not there, and every part of every item.
+static NSScriptObjectSpecifier *all, *second, *missing, *parts;
+static NSDictionary *named;
+
+static SCItem *item(NSString *name)
+{
+    SCItem *result = [[[SCItem alloc] init] autorelease];
+    result->name = name;
+    return result;
+}
+
+static NSScriptObjectSpecifier *atIndex(NSInteger index)
+{
+    return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:rootClass containerSpecifier:nil key:@"items"
+        index:index] autorelease];
+}
+
+static void setUp(void)
+{
+    NSDictionary *items = [NSDictionary dictionaryWithObject:[NSDictionary dictionaryWithObjectsAndKeys:@"SCItem",
+        @"Type", @"scit", @"AppleEventCode", nil] forKey:@"items"];
+    rootClass = declare(@"SCRoot", [NSDictionary dictionary], items);
+    NSScriptClassDescription *itemClass = declare(@"SCItem", [NSDictionary dictionaryWithObjectsAndKeys:@"doIt:",
+        @"Run", @"nod:", @"Nod", @"gone:", @"Gone", @"ping:", @"Ping", nil], [NSDictionary dictionary]);
+    itemA = item(@"a");
+    itemB = item(@"b");
+    partP = item(@"p");
+    partQ = item(@"q");
+    // One item has two parts, and the other no collection of them.
+    itemA->parts = [NSArray arrayWithObjects:partP, partQ, nil];
+    top = [[[SCRoot alloc] init] autorelease];
+    top->items = [NSArray arrayWithObjects:itemA, itemB, nil];
+    [[NSScriptExecutionContext sharedScriptExecutionContext] setTopLevelObject:top];
+    all = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:rootClass containerSpecifier:nil
+        key:@"items"] autorelease];
+    second = atIndex(1);
+    missing = atIndex(7);
+    // Its own container: a specifier knows one child.
+    parts = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:itemClass containerSpecifier:
+        [[[NSPropertySpecifier alloc] initWithContainerClassDescription:rootClass containerSpecifier:nil
+              key:@"items"] autorelease] key:@"parts"] autorelease];
+    named = [NSDictionary dictionaryWithObject:@"n" forKey:@"name"];
+}
+
+static NSScriptCommand *make(NSString *name, NSString *className, NSDictionary *arguments,
+                             NSScriptObjectSpecifier *receivers)
+{
+    NSScriptCommand *command = [describe(name, className) createCommandInstance];
+    [command setArguments:arguments];
+    [command setReceiversSpecifier:receivers];
+    return command;
+}
+
+static void testEvaluation(void)
+{
+    NSScriptCommand *command = make(@"Run", @"NSScriptCommand", named, second);
+    CHECK([command evaluatedReceivers] == itemB && [command scriptErrorNumber] == 0, @"accepted receivers");
+    command = make(@"Other", @"NSScriptCommand", named, second);
+    CHECK([command evaluatedReceivers] == nil
+          && [command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError, @"refused receivers");
+    SCCommand *own = (SCCommand *)make(@"Other", @"SCCommand", named, second);
+    CHECK([[own executeCommand] isEqual:@"default"] && own->runs == 1 && own->received == itemB,
+          @"an override reads receivers that no class lists");
+    CHECK([own evaluatedReceivers] == itemB && [own scriptErrorNumber] == 0, @"and outside it");
+    command = make(@"Run", @"NSScriptCommand", named, missing);
+    CHECK([command evaluatedReceivers] == nil && [command scriptErrorNumber] == NSReceiverEvaluationScriptError,
+          @"receivers not found");
+    command = make(@"Run", @"NSScriptCommand", named, parts);
+    NSArray *nested = [NSArray arrayWithObjects:[NSArray arrayWithObjects:partP, partQ, nil], [NSNull null], nil];
+    CHECK([[command evaluatedReceivers] isEqual:nested] && [command scriptErrorNumber] == 0, @"nested receivers");
+
+    command = make(@"Run", @"NSScriptCommand", nil, nil);
+    CHECK([command evaluatedArguments] == nil
+          && [command scriptErrorNumber] == NSRequiredArgumentsMissingScriptError, @"missing argument");
+    CHECK([[command scriptErrorString] length] != 0, @"with a message");
+
+    NSScriptObjectSpecifier *nameOfSecond = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:
+        [second keyClassDescription] containerSpecifier:second key:@"name"] autorelease];
+    command = make(@"Run", @"NSScriptCommand", [NSDictionary dictionaryWithObject:nameOfSecond forKey:@"name"], nil);
+    CHECK([[[command evaluatedArguments] objectForKey:@"name"] isEqual:@"b"], @"specifier argument");
+    itemB->name = @"changed";
+    CHECK([[[command evaluatedArguments] objectForKey:@"name"] isEqual:@"b"], @"evaluated once");
+    CHECK([[command arguments] objectForKey:@"name"] == nameOfSecond, @"the argument itself is kept");
+    itemB->name = @"b";
+
+    command = make(@"Run", @"NSScriptCommand", [NSDictionary dictionaryWithObject:missing forKey:@"name"], nil);
+    CHECK([command evaluatedArguments] == nil && [command scriptErrorNumber] == NSArgumentEvaluationScriptError,
+          @"argument not found");
+    command = make(@"Run", @"NSScriptCommand", [NSDictionary dictionaryWithObject:second forKey:@"name"], nil);
+    CHECK([command evaluatedArguments] == nil && [command scriptErrorNumber] == NSArgumentsWrongScriptError,
+          @"argument of the wrong class once evaluated");
+}
+
 int main(void)
 {
     @autoreleasepool {
         @try {
             testInstances();
             testState();
+            setUp();
+            testEvaluation();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

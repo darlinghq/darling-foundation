@@ -19,6 +19,8 @@
 
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSNull.h>
+#import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSString.h>
@@ -32,6 +34,9 @@ struct _NSScriptCommandState {
     id directParameter;
     NSScriptObjectSpecifier *receiversSpecifier;
     NSDictionary *arguments;
+    // GUESS: kept once evaluated, as the command may change what the specifiers would find.
+    NSDictionary *evaluatedArguments;
+    id evaluatedReceivers;
     NSInteger errorNumber;
     NSString *errorString;
     NSAppleEventDescriptor *offendingObject;
@@ -63,6 +68,24 @@ static BOOL conformsToType(id value, NSString *type)
             return NO;
     }
     return YES;
+}
+
+static void addReceivers(id value, NSMutableArray *list)
+{
+    if ([value isKindOfClass:[NSArray class]]) {
+        for (id element in value)
+            addReceivers(element, list);
+    } else if (value != nil && value != [NSNull null]) {
+        [list addObject:value];
+    }
+}
+
+// The receivers one by one: those of several containers come as nested arrays, with NSNull where one had none.
+static NSArray *flatReceivers(id receivers)
+{
+    NSMutableArray *list = [NSMutableArray array];
+    addReceivers(receivers, list);
+    return list;
 }
 
 @implementation NSScriptCommand
@@ -100,6 +123,8 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
         [_state->directParameter release];
         [_state->receiversSpecifier release];
         [_state->arguments release];
+        [_state->evaluatedArguments release];
+        [_state->evaluatedReceivers release];
         [_state->errorString release];
         [_state->offendingObject release];
         [_state->expectedType release];
@@ -132,6 +157,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 - (void)setReceiversSpecifier:(NSScriptObjectSpecifier *)specifier
 {
     setObject(&_state->receiversSpecifier, specifier);
+    setObject(&_state->evaluatedReceivers, nil);
 }
 
 - (NSDictionary *)arguments
@@ -144,6 +170,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     NSDictionary *copy = [arguments copy];
     [_state->arguments release];
     _state->arguments = copy;
+    setObject(&_state->evaluatedArguments, nil);
 }
 
 - (NSInteger)scriptErrorNumber
@@ -224,6 +251,98 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 {
     NSString *name;
     return _state->description != nil && [self _argumentProblem:&name] == NSNoScriptError;
+}
+
+// The first failure of a command is the one kept. GUESS: also from an earlier evaluation, and the number and
+// message chosen for each failure.
+- (void)_fail:(NSInteger)number reason:(NSString *)reason
+{
+    if (_state->errorNumber != NSNoScriptError)
+        return;
+    [self setScriptErrorNumber:number];
+    if (_state->errorString == nil)
+        [self setScriptErrorString:reason];
+}
+
+- (NSDictionary *)evaluatedArguments
+{
+    if (_state->evaluatedArguments != nil)
+        return _state->evaluatedArguments;
+    // GUESS: a command without a description has no types to evaluate by, which is an internal error.
+    if (_state->description == nil) {
+        [self _fail:NSInternalScriptError reason:@"The command has no description."];
+        return nil;
+    }
+    NSString *name = nil;
+    NSInteger problem = [self _argumentProblem:&name];
+    if (problem != NSNoScriptError) {
+        [self _fail:problem reason:[NSString stringWithFormat:@"The argument \"%@\" is missing or wrong.", name]];
+        return nil;
+    }
+
+    NSDictionary *arguments = [self arguments];
+    NSMutableDictionary *evaluated = [NSMutableDictionary dictionary];
+    // In order, so that the failure reported does not vary.
+    for (NSString *key in [[arguments allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+        id value = [arguments objectForKey:key];
+        if ([value isKindOfClass:[NSScriptObjectSpecifier class]]) {
+            NSScriptObjectSpecifier *specifier = value;
+            value = [specifier objectsByEvaluatingSpecifier];
+            // GUESS: a failure over only some containers fails the argument too.
+            if (value == nil || [specifier evaluationErrorNumber] != NSNoSpecifierError) {
+                [self _fail:NSArgumentEvaluationScriptError
+                     reason:[NSString stringWithFormat:@"The argument \"%@\" could not be found.", key]];
+                return nil;
+            }
+            if (![key isEqualToString:@""]
+                && !conformsToType(value, [_state->description typeForArgumentWithName:key])) {
+                [self _fail:NSArgumentsWrongScriptError
+                     reason:[NSString stringWithFormat:@"The argument \"%@\" is of the wrong type.", key]];
+                return nil;
+            }
+        }
+        [evaluated setObject:value forKey:key];
+    }
+    _state->evaluatedArguments = [evaluated copy];
+    return _state->evaluatedArguments;
+}
+
+// The objects the receivers specifier names, whether or not they accept the command.
+- (id)_receivers
+{
+    if (_state->evaluatedReceivers != nil || _state->receiversSpecifier == nil)
+        return _state->evaluatedReceivers;
+    id receivers = [_state->receiversSpecifier objectsByEvaluatingSpecifier];
+    if (receivers == nil || [_state->receiversSpecifier evaluationErrorNumber] != NSNoSpecifierError) {
+        [self _fail:NSReceiverEvaluationScriptError reason:@"The receivers could not be found."];
+        return nil;
+    }
+    _state->evaluatedReceivers = [receivers retain];
+    return receivers;
+}
+
+// GUESS: the value is what the specifier gives, so from several containers it is nested.
+- (id)evaluatedReceivers
+{
+    id receivers = [self _receivers];
+    // GUESS: the page of this method gives nil for a receiver that does not accept the command, and that of
+    // -performDefaultImplementation has that method run when the receivers' classes do not support it. So that
+    // an override can still work on them, only a command without its own default implementation is refused.
+    // https://developer.apple.com/documentation/foundation/nsscriptcommand/evaluatedreceivers
+    // https://developer.apple.com/documentation/foundation/nsscriptcommand/performdefaultimplementation()
+    if (receivers == nil || _state->description == nil
+        || [self methodForSelector:@selector(performDefaultImplementation)]
+            != [NSScriptCommand instanceMethodForSelector:@selector(performDefaultImplementation)])
+        return receivers;
+    // GUESS: a receiver accepts the command if its script class lists it, and all of several must.
+    for (id receiver in flatReceivers(receivers)) {
+        if (![[NSScriptClassDescription classDescriptionForClass:[receiver class]]
+                supportsCommand:_state->description]) {
+            [self _fail:NSReceiversCantHandleCommandScriptError reason:@"The receivers do not support the command."];
+            return nil;
+        }
+    }
+    return receivers;
 }
 
 // Suspending applies to a command run by Cocoa scripting's Apple event handling only, and there is none here:

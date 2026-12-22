@@ -54,6 +54,8 @@ enum {
 @property (retain) id directParameter;
 @property (retain) NSScriptObjectSpecifier *receiversSpecifier;
 @property (copy) NSDictionary *arguments;
+@property (copy, readonly) NSDictionary *evaluatedArguments;
+@property (retain, readonly) id evaluatedReceivers;
 @property (readonly, getter=isWellFormed) BOOL wellFormed;
 @property NSInteger scriptErrorNumber;
 @property (copy) NSString *scriptErrorString;
