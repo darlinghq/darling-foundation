@@ -113,6 +113,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 
 @property (class, readonly, retain) NSFileManager * _Nonnull defaultManager;
 @property (copy, readonly) NSURL *homeDirectoryForCurrentUser;
+- (NSURL *)homeDirectoryForUser:(NSString *)userName;
 @property (readonly) NSURL *temporaryDirectory;
 - (NSArray *)mountedVolumeURLsIncludingResourceValuesForKeys:(NSArray *)propertyKeys options:(NSVolumeEnumerationOptions)options;
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error;

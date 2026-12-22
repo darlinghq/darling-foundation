@@ -592,6 +592,12 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
     return [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES];
 }
 
+- (NSURL *)homeDirectoryForUser:(NSString *)userName
+{
+    NSString *home = NSHomeDirectoryForUser(userName);
+    return home != nil ? [NSURL fileURLWithPath:home isDirectory:YES] : nil;
+}
+
 - (NSURL *)temporaryDirectory
 {
     return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
