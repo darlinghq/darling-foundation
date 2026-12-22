@@ -10,11 +10,13 @@ static int fails;
 {
 @public
     NSString *name;
+    NSMutableArray *parts;
 }
 @end
 @implementation STShape
+- (NSArray *)parts { return parts; }
 - (NSString *)name { return name; }
-- (void)dealloc { [name release]; [super dealloc]; }
+- (void)dealloc { [name release]; [parts release]; [super dealloc]; }
 @end
 
 @interface STDocument : NSObject
@@ -39,8 +41,18 @@ static int fails;
 {
     if (failingInsertion != 0 && --failingInsertion == 0)
         [NSException raise:@"STRefused" format:@"refused"];
+    if (refusingInsertion != 0 && --refusingInsertion == 0) {
+        [[NSScriptCommand currentCommand] setScriptErrorNumber:NSInternalScriptError];
+        return;
+    }
+    if (ignoringInsertion != 0 && --ignoringInsertion == 0)
+        return;
     [shapes insertObject:shape atIndex:index];
 }
+// The shapes under a second key.
+- (NSArray *)contents { return shapes; }
+- (void)insertObject:(id)shape inContentsAtIndex:(NSUInteger)index { [shapes insertObject:shape atIndex:index]; }
+- (void)removeObjectFromContentsAtIndex:(NSUInteger)index { [shapes removeObjectAtIndex:index]; }
 - (void)removeObjectFromShapesAtIndex:(NSUInteger)index
 {
     if (refusingRemoval != 0 && --refusingRemoval == 0) {
@@ -131,7 +143,7 @@ static NSScriptClassDescription *declare(NSString *name, NSString *code, NSDicti
 static void declareClasses(void)
 {
     declare(@"STShape", @"stsh", [NSDictionary dictionaryWithObject:property(@"NSString", @"pnam", nil)
-        forKey:@"name"], [NSDictionary dictionary]);
+        forKey:@"name"], [NSDictionary dictionaryWithObject:property(@"STShape", @"stpa", nil) forKey:@"parts"]);
     documentClass = declare(@"STDocument", @"stdo", [NSDictionary dictionaryWithObject:
         property(@"STShape", @"stco", nil) forKey:@"cover"], [NSDictionary dictionaryWithObjectsAndKeys:
         property(@"STShape", @"stsh", nil), @"shapes", property(@"STShape", @"stlk", @"Yes"), @"locked", nil]);
@@ -254,6 +266,48 @@ static void testDelete(void)
           @"a read-only collection");
 }
 
+static NSPositionalSpecifier *location(NSInsertionPosition position, NSScriptObjectSpecifier *specifier)
+{
+    return [[[NSPositionalSpecifier alloc] initWithPosition:position objectSpecifier:specifier] autorelease];
+}
+
+static NSDictionary *at(NSInsertionPosition position, NSScriptObjectSpecifier *specifier)
+{
+    return [NSDictionary dictionaryWithObject:location(position, specifier) forKey:@"ToLocation"];
+}
+
+static void testMove(void)
+{
+    reset();
+    id command = make(@"NSMoveCommand", at(NSPositionAfter, shapeAt(documentAt(0), 2)), shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"bca"], @"later in the same collection");
+
+    reset();
+    command = make(@"NSMoveCommand", at(NSPositionBefore, shapeAt(documentAt(1), 1)), shapeAt(documentAt(0), 1));
+    CHECK([[[command executeCommand] name] isEqual:@"b"], @"the moved object");
+    CHECK([names(first) isEqual:@"ac"] && [names(other) isEqual:@"dbe"], @"to another collection");
+
+    reset();
+    command = make(@"NSMoveCommand", at(NSPositionReplace, shapeAt(documentAt(1), 0)),
+                   under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@""] && [names(other) isEqual:@"abce"], @"replacing");
+
+    reset();
+    other->failingInsertion = 2;
+    command = make(@"NSMoveCommand", at(NSPositionReplace, shapeAt(documentAt(1), 0)),
+                   under(documentAt(0), @"shapes"));
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"a failing insertion");
+    CHECK([names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"], @"is undone");
+
+    reset();
+    command = make(@"NSMoveCommand", nil, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSRequiredArgumentsMissingScriptError && [names(first) isEqual:@"abc"],
+          @"no location");
+}
+
 static void testDeleteFailures(void)
 {
     for (int raises = 0; raises < 2; raises++) {
@@ -294,6 +348,108 @@ static void testDeleteFailures(void)
     CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@""], @"a collection of wrappers");
 }
 
+static NSScriptObjectSpecifier *elementAt(NSScriptObjectSpecifier *container, NSString *key, NSInteger index)
+{
+    return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil containerSpecifier:container key:key
+        index:index] autorelease];
+}
+
+static void testMoveFailures(void)
+{
+    NSDictionary *toEnd;
+    for (int way = 0; way < 2; way++) {
+        reset();
+        if (way == 0)
+            other->refusingInsertion = 1;
+        else
+            first->raisingAfterRemoval = 2;
+        toEnd = at(NSPositionEnd, under(documentAt(1), @"shapes"));
+        id command = make(@"NSMoveCommand", toEnd, under(documentAt(0), @"shapes"));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"],
+              @"refused, or raised after the change: all put back");
+        CHECK(says(command, @"were put back"), @"as the message says");
+    }
+
+    reset();
+    other->failingInsertion = 1;
+    first->failingInsertion = 1;
+    toEnd = at(NSPositionEnd, under(documentAt(1), @"shapes"));
+    id command = make(@"NSMoveCommand", toEnd, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"bc"] && says(command, @"missing a"), @"the rest goes back");
+
+    reset();
+    other->refusingInsertion = 1;
+    first->refusingInsertion = 1;
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"bc"] && says(command, @"Could not be put back: missing a"),
+          @"a refused step back");
+
+    for (int way = 0; way < 2; way++) {
+        reset();
+        if (way == 0)
+            first->ignoringRemoval = 2;
+        else
+            other->ignoringInsertion = 1;
+        command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), under(documentAt(0), @"shapes"));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"]
+              && says(command, @"were put back"), @"an ignored removal or insertion");
+    }
+
+    reset();
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), under(documentAt(0), @"wraps"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"],
+          @"no move out of a collection of wrappers");
+
+    for (int way = 0; way < 2; way++) {
+        reset();
+        // The third shape is the first one again, and a fourth follows.
+        [first->shapes replaceObjectAtIndex:2 withObject:[first->shapes objectAtIndex:0]];
+        [first->shapes addObject:shape(@"c")];
+        command = make(@"NSMoveCommand",
+                       at(way == 0 ? NSPositionBefore : NSPositionReplace, shapeAt(documentAt(0), 2)),
+                       shapeAt(documentAt(0), 3));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:way == 0 ? @"abca" : @"abc"],
+              @"at the third, not at the first that is the same object");
+
+        reset();
+        command = make(@"NSMoveCommand", at(way == 0 ? NSPositionBefore : NSPositionReplace,
+                       elementAt(documentAt(0), @"contents", 2)), shapeAt(documentAt(0), 0));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:way == 0 ? @"bac" : @"ba"],
+              @"before and in place of an element under another key");
+    }
+
+    reset();
+    command = make(@"NSMoveCommand", at(NSPositionAfter, elementAt(documentAt(0), @"contents", 2)),
+                   shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"bca"], @"two keys for one collection");
+
+    reset();
+    [first->shapes addObject:[first->shapes objectAtIndex:0]];
+    toEnd = at(NSPositionEnd, under(documentAt(1), @"shapes"));
+    command = make(@"NSMoveCommand", toEnd, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@""] && [names(other) isEqual:@"deabc"], @"an object there twice goes in once");
+
+    reset();
+    STShape *holder = [first->shapes objectAtIndex:0];
+    STShape *part = shape(@"p");
+    part->parts = [[NSMutableArray alloc] initWithObjects:shape(@"q"), nil];
+    holder->parts = [[NSMutableArray alloc] initWithObjects:part, nil];
+    NSScriptObjectSpecifier *inner = elementAt(elementAt(shapeAt(documentAt(0), 0), @"parts", 0), @"parts", 0);
+    command = make(@"NSMoveCommand", at(NSPositionBefore, inner), shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"]
+          && [part->parts count] == 1, @"into a descendant of a descendant");
+}
+
 static void testDeleteCascade(void)
 {
     reset();
@@ -302,6 +458,35 @@ static void testDeleteCascade(void)
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"b"]
           && says(command, @"0 of 1 changes") && says(command, @"in another way"), @"a removal that cascades");
+}
+
+static void testMoveCascades(void)
+{
+    reset();
+    first->cascading = YES;
+    id command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), shapeAt(documentAt(0), 2));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"bc"] && [names(other) isEqual:@"de"]
+          && says(command, @"missing a"), @"the object moved is put back though the removal did more");
+
+    reset();
+    STTrimmer *trimmer = [[[STTrimmer alloc] init] autorelease];
+    [other addObserver:trimmer forKeyPath:@"shapes" options:0 context:NULL];
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), shapeAt(documentAt(0), 2));
+    [command executeCommand];
+    [other removeObserver:trimmer forKeyPath:@"shapes"];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"e"]
+          && says(command, @"missing d"), @"an observer during the insertion");
+
+    reset();
+    STShape *large = [first->shapes objectAtIndex:0];
+    large->parts = [[NSMutableArray alloc] init];
+    for (int i = 0; i < 10000; i++)
+        [large->parts addObject:shape(@"q")];
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"] && says(command, @"could not be told"),
+          @"more to look through than the bound");
 }
 
 static void testSplit(void)
@@ -337,6 +522,9 @@ int main(void)
             testDelete();
             testDeleteFailures();
             testDeleteCascade();
+            testMove();
+            testMoveFailures();
+            testMoveCascades();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
