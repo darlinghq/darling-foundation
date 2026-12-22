@@ -29,9 +29,9 @@
 // -valueWithName:inPropertyWithKey:, -valueWithUniqueID:inPropertyWithKey: and -insertValue:inPropertyWithKey: have
 // no such fallback and raise NSUnknownKeyException naming the accessor that is missing.
 // Test: tests/nsobject-script-key-value-coding.m
-// -coerceValue:forKey: is not implemented here: it needs the scripting class description registry, and is not declared.
 
 #import <Foundation/Foundation.h>
+#import <Foundation/NSScriptCoercionHandler.h>
 #import <objc/message.h>
 
 #import "NSScriptSuitesPrivate.h"
@@ -123,6 +123,26 @@ static void DarlingRaiseMissingAccessor(id object, SEL caller, NSString *format,
         ((void (*)(id, SEL, id, NSUInteger))objc_msgSend)(self, accessor, value, index);
     else
         [[self mutableArrayValueForKey:key] replaceObjectAtIndex:index withObject:value];
+}
+
+// The receiver's -coerceValueFor<Key>: where it has one, else the coercion handler with the class that its class
+// description declares for the key. nil means the value cannot be converted.
+// https://developer.apple.com/documentation/objectivec/nsobject-swift.class/coercevalue(_:forkey:)
+- (id)coerceValue:(id)value forKey:(NSString *)key
+{
+    SEL own = DarlingScriptingSelector(self, @"coerceValueFor%@:", key);
+    if (own != NULL)
+        return ((id (*)(id, SEL, id))objc_msgSend)(self, own, value);
+    // GUESS: without a declared type, or with one that names no class (the handler returns the value for Nil),
+    // no conversion is needed.
+    NSString *type = [[NSScriptClassDescription classDescriptionForClass:[self class]] typeForKey:key];
+    if (type == nil)
+        return value;
+    // GUESS: what follows "<" does not belong to the class name.
+    NSRange bracket = [type rangeOfString:@"<"];
+    if (bracket.location != NSNotFound)
+        type = [type substringToIndex:bracket.location];
+    return [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:value toClass:NSClassFromString(type)];
 }
 
 @end

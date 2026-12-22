@@ -1031,30 +1031,13 @@ static BOOL fitsProperty(id value, NSString *type)
     return type == nil || _NSScriptValueConformsToType(value, type);
 }
 
-// A value of another class than declared, by the container's -coerceValueFor<Key>: or else by the coercion
-// handler.
-static id coercedValue(id container, NSString *key, id value, NSString *type)
-{
-    SEL own = DarlingScriptingSelector(container, @"coerceValueFor%@:", key);
-    id result;
-    if (own != NULL) {
-        result = [container performSelector:own withObject:value];
-    } else {
-        NSRange bracket = [type rangeOfString:@"<"];
-        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
-        result = [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:value toClass:NSClassFromString(name)];
-    }
-    return result;
-}
-
 @implementation NSSetCommand
 
 SPLITS_RECEIVERS_SPECIFIER
 
-// Sets a property of the receivers, or each element the key specifier names, to the value. A value of another
-// class than declared is coerced, by the receiver's -coerceValue:forKey: if it has one, which Foundation here
-// does not give every object, and refused if that fails. Everything is checked before the first change, and the
-// first change that fails ends the command.
+// Sets a property of the receivers, or each element the key specifier names, to the value. A property value goes
+// through the receiver's -coerceValue:forKey:, and is refused if that gives nothing of the declared class.
+// Everything is checked before the first change, and the first change that fails ends the command.
 // https://developer.apple.com/documentation/foundation/nssetcommand
 - (id)performDefaultImplementation
 {
@@ -1068,7 +1051,6 @@ SPLITS_RECEIVERS_SPECIFIER
     }
     NSScriptObjectSpecifier *specifier = [self _keySpecifier];
     NSString *key = [specifier key];
-    SEL coercion = NSSelectorFromString(@"coerceValue:forKey:");
     NSMutableArray *changes = [NSMutableArray array];
 
     for (id container in containers) {
@@ -1104,13 +1086,8 @@ SPLITS_RECEIVERS_SPECIFIER
             [self _fail:NSOperationNotSupportedForKeyScriptError reason:@"The property cannot be changed."];
             return nil;
         }
-        id coerced = value;
-        NSString *type = [description typeForKey:key];
-        if ([container respondsToSelector:coercion])
-            coerced = [container performSelector:coercion withObject:value withObject:key];
-        else if (!fitsProperty(value, type))
-            coerced = coercedValue(container, key, value, type);
-        if (coerced == nil || !fitsProperty(coerced, type)) {
+        id coerced = [container coerceValue:value forKey:key];
+        if (coerced == nil || !fitsProperty(coerced, [description typeForKey:key])) {
             [self _fail:NSArgumentsWrongScriptError reason:@"The value is of the wrong type."];
             return nil;
         }

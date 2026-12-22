@@ -51,3 +51,8 @@
 @property (copy, readonly) NSString *defaultSubcontainerAttributeKey;
 
 @end
+
+// Declared here for FourCharCode; the other NSObject scripting methods are in NSObjectScripting.h.
+@interface NSObject (NSScriptClassCode)
+@property (readonly) FourCharCode classCode;
+@end
