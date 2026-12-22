@@ -61,7 +61,7 @@ int main(void)
 
         // an inner $x shadows the outer $x and the outer binding is restored afterwards
         NSDictionary *shadow = @{@"groups": @[@{@"items": @[@1, @5]}, @{@"items": @[@0, @1]}]};
-        NSPredicate *shadowed = [NSPredicate predicateWithFormat:@"SUBQUERY(groups, $x, SUBQUERY($x.items, $x, $x > 1).@count > 0).@count == 1"];
+        NSPredicate *shadowed = [NSPredicate predicateWithFormat:@"SUBQUERY(groups, $x, SUBQUERY($x.items, $x, $x > 1).@count > 0 AND $x.items.@count == 2).@count == 1"];
         CHECK([shadowed evaluateWithObject:shadow]);
 
         // NSSet and NSOrderedSet collections
@@ -94,6 +94,8 @@ int main(void)
         CHECK(decoded != nil);
         CHECK([decoded isEqual:sub]);
         CHECK([[decoded predicateFormat] isEqualToString:[sub predicateFormat]]);
+        // a securely decoded predicate refuses evaluation until allowEvaluation is called
+        [decoded allowEvaluation];
         CHECK([decoded evaluateWithObject:folder(owner, 3, @[@NO])]);
 
         // SELF is the documented evaluated-object expression type, which CoreData's SQL generator switches on
