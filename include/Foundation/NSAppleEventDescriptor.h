@@ -10,7 +10,8 @@
 #include <MacTypes.h>
 #include <sys/types.h>
 
-#include <AE/AE.h>
+// AE is a subframework of CoreServices: <AE/AE.h> is only found through the umbrella.
+#include <CoreServices/CoreServices.h>
 
 @class NSURL, NSError;
 
