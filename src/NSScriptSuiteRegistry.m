@@ -1,10 +1,12 @@
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSValue.h>
 #import <objc/runtime.h>
 
 #include <stdlib.h>
@@ -19,6 +21,8 @@ struct _NSScriptSuiteRegistryState {
     NSMutableArray *suiteNames;          // in first-seen order
     NSMutableDictionary *classesBySuite; // suite name -> class name -> description
     NSMutableArray *descriptions;        // the same descriptions, in registration order
+    NSMutableDictionary *suiteCodes;     // suite name -> code, for loaded definitions
+    NSMutableDictionary *suiteBundles;   // suite name -> bundle it was loaded from, if any
 };
 
 @implementation NSScriptSuiteRegistry
@@ -48,6 +52,8 @@ struct _NSScriptSuiteRegistryState {
         _state->suiteNames = [[NSMutableArray alloc] init];
         _state->classesBySuite = [[NSMutableDictionary alloc] init];
         _state->descriptions = [[NSMutableArray alloc] init];
+        _state->suiteCodes = [[NSMutableDictionary alloc] init];
+        _state->suiteBundles = [[NSMutableDictionary alloc] init];
     }
     return self;
 }
@@ -59,9 +65,117 @@ struct _NSScriptSuiteRegistryState {
         [_state->suiteNames release];
         [_state->classesBySuite release];
         [_state->descriptions release];
+        [_state->suiteCodes release];
+        [_state->suiteBundles release];
         free(_state);
     }
     [super dealloc];
+}
+
+// The classes of a suite, listing the suite if it is new. Call with the lock held.
+- (NSMutableDictionary *)_classesOfSuite:(NSString *)suiteName
+{
+    NSMutableDictionary *classes = [_state->classesBySuite objectForKey:suiteName];
+    if (classes == nil) {
+        classes = [NSMutableDictionary dictionary];
+        [_state->classesBySuite setObject:classes forKey:suiteName];
+        [_state->suiteNames addObject:suiteName];
+    }
+    return classes;
+}
+
+// Suite declarations come from files: every value is checked, and what is unusable is logged and skipped.
+- (void)loadSuiteWithDictionary:(NSDictionary *)suiteDeclaration fromBundle:(NSBundle *)bundle
+{
+    NSString *suiteName = nil;
+    FourCharCode code = 0;
+    if ([suiteDeclaration isKindOfClass:[NSDictionary class]]) {
+        // The documented key is "name"; suite files also use "Name".
+        suiteName = [suiteDeclaration objectForKey:@"Name"];
+        if (suiteName == nil)
+            suiteName = [suiteDeclaration objectForKey:@"name"];
+        code = _NSScriptFourCharCode([suiteDeclaration objectForKey:@"AppleEventCode"]);
+    }
+    if (![suiteName isKindOfClass:[NSString class]] || code == 0) {
+        // GUESS: without a dictionary, a name and a code, the whole suite is skipped.
+        NSLog(@"NSScriptSuiteRegistry: skipped a suite without a name or code in %@", [bundle bundlePath]);
+        return;
+    }
+    suiteName = [[suiteName copy] autorelease];
+
+    // GUESS: loading a suite name again replaces its code and bundle and adds to its classes.
+    @synchronized (self) {
+        [self _classesOfSuite:suiteName];
+        [_state->suiteCodes setObject:[NSNumber numberWithUnsignedInt:code] forKey:suiteName];
+        if (bundle != nil)
+            [_state->suiteBundles setObject:bundle forKey:suiteName];
+        else
+            [_state->suiteBundles removeObjectForKey:suiteName];
+    }
+
+    NSDictionary *classes = [suiteDeclaration objectForKey:@"Classes"];
+    if (classes != nil && ![classes isKindOfClass:[NSDictionary class]]) {
+        NSLog(@"NSScriptSuiteRegistry: skipped the classes of suite %@", suiteName);
+        classes = nil;
+    }
+    for (NSString *className in classes) {
+        NSScriptClassDescription *description = [[NSScriptClassDescription alloc]
+            initWithSuiteName:suiteName className:className dictionary:[classes objectForKey:className]];
+        if (description == nil)
+            NSLog(@"NSScriptSuiteRegistry: skipped class %@ of suite %@", className, suiteName);
+        // The init registered it with the shared registry.
+        else if ([NSScriptSuiteRegistry sharedScriptSuiteRegistry] != self)
+            [self registerClassDescription:description];
+        [description release];
+    }
+
+    // After the classes, so that a synonym may name any of them.
+    NSDictionary *synonyms = [suiteDeclaration objectForKey:@"Synonyms"];
+    if (synonyms != nil && ![synonyms isKindOfClass:[NSDictionary class]]) {
+        NSLog(@"NSScriptSuiteRegistry: skipped the synonyms of suite %@", suiteName);
+        synonyms = nil;
+    }
+    for (NSString *synonym in synonyms) {
+        FourCharCode synonymCode = _NSScriptFourCharCode(synonym);
+        NSString *className = [synonyms objectForKey:synonym];
+        NSScriptClassDescription *description = nil;
+        // GUESS: the name resolves as in a declaration, so the class may belong to another suite.
+        if (synonymCode != 0 && [className isKindOfClass:[NSString class]])
+            description = [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _classDescriptionNamed:className
+                                                                                           inSuite:suiteName
+                                                                                         excluding:nil];
+        if (description == nil)
+            NSLog(@"NSScriptSuiteRegistry: skipped synonym %@ of suite %@", synonym, suiteName);
+        [description _addSynonymCode:synonymCode];
+    }
+}
+
+- (FourCharCode)appleEventCodeForSuite:(NSString *)suiteName
+{
+    @synchronized (self) {
+        return [[_state->suiteCodes objectForKey:suiteName] unsignedIntValue];
+    }
+}
+
+- (NSBundle *)bundleForSuite:(NSString *)suiteName
+{
+    @synchronized (self) {
+        return [[[_state->suiteBundles objectForKey:suiteName] retain] autorelease];
+    }
+}
+
+- (NSString *)suiteForAppleEventCode:(FourCharCode)appleEventCode
+{
+    if (appleEventCode == 0)
+        return nil;
+    @synchronized (self) {
+        // GUESS: of two suites with one code, the one listed first.
+        for (NSString *suiteName in _state->suiteNames) {
+            if ([[_state->suiteCodes objectForKey:suiteName] unsignedIntValue] == appleEventCode)
+                return [[suiteName retain] autorelease];
+        }
+    }
+    return nil;
 }
 
 - (void)registerClassDescription:(NSScriptClassDescription *)classDescription
@@ -78,13 +192,8 @@ struct _NSScriptSuiteRegistryState {
     }
 
     @synchronized (self) {
-        NSMutableDictionary *classes = [_state->classesBySuite objectForKey:suiteName];
-        if (classes == nil) {
-            classes = [NSMutableDictionary dictionary];
-            [_state->classesBySuite setObject:classes forKey:suiteName];
-            // GUESS: a suite known only through a class description's init is listed too.
-            [_state->suiteNames addObject:suiteName];
-        }
+        // GUESS: a suite known only through a class description's init is listed too.
+        NSMutableDictionary *classes = [self _classesOfSuite:suiteName];
         NSScriptClassDescription *replaced = [classes objectForKey:className];
         if (replaced == classDescription)
             return;
@@ -124,10 +233,9 @@ struct _NSScriptSuiteRegistryState {
     return nil;
 }
 
-- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name inSuite:(NSString *)suiteName
                                            excluding:(NSScriptClassDescription *)excluded
 {
-    NSString *suiteName = [referrer suiteName];
     NSRange dot = [name rangeOfString:@"." options:NSBackwardsSearch];
     BOOL qualified = dot.location != NSNotFound;
     if (qualified) {
@@ -141,7 +249,7 @@ struct _NSScriptSuiteRegistryState {
     }
     if (description != nil && description != excluded)
         return description;
-    // GUESS: an unqualified name not found in the referrer's suite takes the latest one of any suite.
+    // GUESS: an unqualified name not found in that suite takes the latest one of any suite.
     return qualified ? nil : [self _latestClassDescriptionNamed:name excluding:excluded];
 }
 
@@ -150,6 +258,7 @@ struct _NSScriptSuiteRegistryState {
     if (appleEventCode == 0)
         return nil;
 
+    // GUESS: synonym codes are not looked up, only the classes' own codes.
     NSMutableArray *candidates = [NSMutableArray array];
     @synchronized (self) {
         for (NSScriptClassDescription *description in _state->descriptions) {

@@ -9,12 +9,14 @@ FourCharCode _NSScriptFourCharCode(id string);
 @interface NSScriptClassDescription (NSScriptSuitesPrivate)
 // The receiver followed by its superclass descriptions, ending before the first repeat.
 - (NSArray *)_superclassChain;
+// A further code that -matchesAppleEventCode: accepts.
+- (void)_addSynonymCode:(FourCharCode)code;
 @end
 
 @interface NSScriptSuiteRegistry (NSScriptSuitesPrivate)
 // The latest registered description of a class name in any suite, other than the excluded one.
 - (NSScriptClassDescription *)_latestClassDescriptionNamed:(NSString *)name excluding:(NSScriptClassDescription *)excluded;
-// Resolves "Suite.Class" or an unqualified name as written in the referrer's declaration.
-- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+// Resolves "Suite.Class" or an unqualified name as written in a declaration of the given suite.
+- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name inSuite:(NSString *)suiteName
                                            excluding:(NSScriptClassDescription *)excluded;
 @end

@@ -11,6 +11,16 @@ static int fails;
 @implementation SRModel
 @end
 
+// Has its code without the superclass's initializer having run.
+@interface SRCoded : NSScriptClassDescription
+@end
+@implementation SRCoded
+- (FourCharCode)appleEventCode
+{
+    return 'srOv';
+}
+@end
+
 static int deallocatedRegistries;
 @interface SRRegistry : NSScriptSuiteRegistry
 @end
@@ -90,6 +100,85 @@ static void testLookupByCode(void)
     CHECK([registry classDescriptionWithAppleEventCode:'srUn'] == earlier, @"a replaced description is gone");
 }
 
+// Suite declarations shaped like the documented tables. The key and value of one extra entry may be nil.
+static NSDictionary *suite(NSString *nameKey, id name, id code, id key, id value)
+{
+    NSMutableDictionary *declaration = [NSMutableDictionary dictionary];
+    if (name)
+        [declaration setObject:name forKey:nameKey];
+    if (code)
+        [declaration setObject:code forKey:@"AppleEventCode"];
+    if (value)
+        [declaration setObject:value forKey:key];
+    return declaration;
+}
+
+static NSDictionary *classEntry(NSString *code, NSString *superclassName)
+{
+    NSDictionary *documents = [NSDictionary dictionaryWithObject:
+        [NSDictionary dictionaryWithObjectsAndKeys:@"SRDocument", @"Type", @"docu", @"AppleEventCode", nil]
+                                                          forKey:@"orderedDocuments"];
+    return [NSDictionary dictionaryWithObjectsAndKeys:code, @"AppleEventCode", documents, @"ToManyRelationships",
+                                                      superclassName, @"Superclass", nil];
+}
+
+static void testLoadSuite(void)
+{
+    NSScriptSuiteRegistry *shared = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    NSScriptSuiteRegistry *own = [[[NSScriptSuiteRegistry alloc] init] autorelease];
+    NSBundle *bundle = [NSBundle bundleForClass:[NSString class]];
+    NSDictionary *classes = [NSDictionary dictionaryWithObjectsAndKeys:
+        classEntry(@"srAp", @"SRNoSuite.AbstractThing"), @"SRApplication", classEntry(@"srDc", nil), @"SRDocument",
+        @"text", @"SRBroken", nil];
+    NSDictionary *synonyms = [NSDictionary dictionaryWithObjectsAndKeys:@"SRDocument", @"srSy", @"SRNowhere", @"srSz",
+        @"SRApplication", @"bad", [NSNumber numberWithInt:1], @"srSn", nil];
+    NSMutableDictionary *declaration = [NSMutableDictionary dictionaryWithDictionary:
+        suite(@"Name", @"SRText", @"srTx", @"Classes", classes)];
+    [declaration setObject:synonyms forKey:@"Synonyms"];
+    [own loadSuiteWithDictionary:declaration fromBundle:bundle];
+
+    CHECK([own appleEventCodeForSuite:@"SRText"] == 'srTx', @"the code of a suite");
+    CHECK([own bundleForSuite:@"SRText"] == bundle, @"the bundle of a suite");
+    CHECK([[own suiteForAppleEventCode:'srTx'] isEqual:@"SRText"], @"the suite of a code");
+    CHECK([own suiteForAppleEventCode:0] == nil && [own suiteForAppleEventCode:'srXX'] == nil, @"no such code");
+    CHECK([own appleEventCodeForSuite:@"SRMissing"] == 0 && [own bundleForSuite:@"SRMissing"] == nil, @"no such suite");
+    NSDictionary *loaded = [own classDescriptionsInSuite:@"SRText"];
+    CHECK([loaded count] == 2, @"a bad class entry is skipped, the others are loaded");
+    CHECK([[shared classDescriptionsInSuite:@"SRText"] count] == 2, @"init also registers with the shared registry");
+    NSScriptClassDescription *document = [loaded objectForKey:@"SRDocument"];
+    CHECK([document matchesAppleEventCode:'srSy'] && [document matchesAppleEventCode:'srDc'], @"synonym and own code");
+    CHECK(![document matchesAppleEventCode:'srSz'] && ![document matchesAppleEventCode:'srSn'], @"unusable synonyms");
+    CHECK([own classDescriptionWithAppleEventCode:'srSy'] == nil, @"lookup by code does not use synonyms");
+    CHECK([[[[SRCoded alloc] init] autorelease] matchesAppleEventCode:'srOv'], @"a subclass matches its own code");
+
+    [own loadSuiteWithDictionary:suite(@"name", @"SRSecond", @"srTx", nil, nil) fromBundle:nil];
+    CHECK([own appleEventCodeForSuite:@"SRSecond"] == 'srTx' && [own bundleForSuite:@"SRSecond"] == nil,
+          @"a name under \"name\", no bundle");
+    CHECK([[own classDescriptionsInSuite:@"SRSecond"] count] == 0 && [[own suiteNames] containsObject:@"SRSecond"],
+          @"a suite without classes");
+    CHECK([[own suiteForAppleEventCode:'srTx'] isEqual:@"SRText"], @"two suites with one code: the first");
+
+    NSDictionary *more = [NSDictionary dictionaryWithObject:classEntry(@"srWn", nil) forKey:@"SRWindow"];
+    [own loadSuiteWithDictionary:suite(@"Name", @"SRText", @"srT2", @"Classes", more) fromBundle:nil];
+    CHECK([own appleEventCodeForSuite:@"SRText"] == 'srT2' && [own bundleForSuite:@"SRText"] == nil,
+          @"loading again replaces code and bundle");
+    CHECK([[own classDescriptionsInSuite:@"SRText"] count] == 3, @"and merges the classes");
+
+    NSArray *before = [own suiteNames];
+    NSNumber *number = [NSNumber numberWithInt:1];
+    [own loadSuiteWithDictionary:nil fromBundle:nil];
+    [own loadSuiteWithDictionary:(NSDictionary *)@"text" fromBundle:bundle];
+    [own loadSuiteWithDictionary:suite(@"Name", nil, @"srNo", nil, nil) fromBundle:nil];
+    [own loadSuiteWithDictionary:suite(@"Name", number, @"srNo", nil, nil) fromBundle:nil];
+    [own loadSuiteWithDictionary:suite(@"Name", @"SRNoCode", nil, nil, nil) fromBundle:nil];
+    [own loadSuiteWithDictionary:suite(@"Name", @"SRBadCode", number, nil, nil) fromBundle:nil];
+    CHECK([[own suiteNames] isEqual:before], @"a suite without name or code is skipped");
+    [own loadSuiteWithDictionary:suite(@"Name", @"SRBadClasses", @"srBc", @"Classes", @"text") fromBundle:nil];
+    [own loadSuiteWithDictionary:suite(@"Name", @"SRBadSynonyms", @"srBs", @"Synonyms", [NSArray array]) fromBundle:nil];
+    CHECK([own appleEventCodeForSuite:@"SRBadClasses"] == 'srBc' && [own appleEventCodeForSuite:@"SRBadSynonyms"] == 'srBs',
+          @"wrongly typed classes or synonyms leave the suite");
+}
+
 static void testSetShared(void)
 {
     NSScriptSuiteRegistry *original = [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] retain];
@@ -110,6 +199,7 @@ int main(void)
         @try {
             testRegistration();
             testLookupByCode();
+            testLoadSuite();
             testSetShared();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
