@@ -19,6 +19,8 @@
 
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSCoder.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNull.h>
@@ -471,15 +473,58 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
     }
 }
 
-- (instancetype)initWithCoder:(NSCoder *)aDecoder
+// Only keyed archives are supported: the description, the receivers specifier, the direct parameter and the
+// arguments. Errors and evaluated values are not kept. GUESS: the keys are Darling's own, and an archive that
+// is damaged, or in which the command holds itself, gives nil.
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-	NSLog(@"[NSScriptCommand initWithCoder:]");
-	return [self init];
+    if (![coder allowsKeyedCoding])
+        [NSException raise:NSInvalidArgumentException format:@"Script commands need a keyed coder"];
+    self = [self init];
+    if (self == nil)
+        return nil;
+
+    id description = [coder decodeObjectOfClass:[NSScriptCommandDescription class] forKey:@"DSDescription"];
+    id receivers = [coder decodeObjectOfClass:[NSScriptObjectSpecifier class] forKey:@"DSReceivers"];
+    id direct = [coder decodeObjectForKey:@"DSDirectParameter"];
+    id arguments = [coder decodeObjectForKey:@"DSArguments"];
+    BOOL valid = (description != nil ? [description isKindOfClass:[NSScriptCommandDescription class]]
+                                     : ![coder containsValueForKey:@"DSDescription"])
+        && (receivers != nil ? [receivers isKindOfClass:[NSScriptObjectSpecifier class]]
+                             : ![coder containsValueForKey:@"DSReceivers"])
+        && (direct != nil || ![coder containsValueForKey:@"DSDirectParameter"])
+        && direct != self
+        && [arguments isKindOfClass:[NSDictionary class]];
+    if (valid) {
+        for (id key in arguments)
+            valid = valid && [key isKindOfClass:[NSString class]] && [arguments objectForKey:key] != self;
+    }
+    if (!valid) {
+        [self release];
+        return nil;
+    }
+
+    // -init may be a subclass's that gave a description, and the standard commands split a specifier that is
+    // set, which the archived one already was.
+    setObject(&_state->description, description);
+    setObject(&_state->receiversSpecifier, receivers);
+    [self setDirectParameter:direct];
+    [self setArguments:arguments];
+    return self;
 }
 
-- (void)encodeWithCoder:(NSCoder *)aCoder
+- (void)encodeWithCoder:(NSCoder *)coder
 {
-	NSLog(@"[NSScriptCommand encodeWithCoder:");
+    if (![coder allowsKeyedCoding])
+        [NSException raise:NSInvalidArgumentException format:@"Script commands need a keyed coder"];
+    if (_state->description != nil)
+        [coder encodeObject:_state->description forKey:@"DSDescription"];
+    if (_state->receiversSpecifier != nil)
+        [coder encodeObject:_state->receiversSpecifier forKey:@"DSReceivers"];
+    if (_state->directParameter != nil)
+        [coder encodeObject:_state->directParameter forKey:@"DSDirectParameter"];
+    // Always there, so that an archive without it is known to be damaged.
+    [coder encodeObject:[self arguments] forKey:@"DSArguments"];
 }
 
 @end

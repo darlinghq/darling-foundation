@@ -21,6 +21,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSString.h>
@@ -230,15 +231,31 @@ static NSDictionary *parseArguments(id declared)
     return [[[commandClass allocWithZone:zone] initWithCommandDescription:self] autorelease];
 }
 
-- (instancetype)initWithCoder:(NSCoder *)aDecoder
+// Only keyed archives are supported. A description is stored by suite and command name, and decoding gives the
+// one registered under them. GUESS: the keys are Darling's own, and one that is not registered gives nil.
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-	NSLog(@"[NSScriptCommandDescription initWithCoder:]");
-	return [self init];
+    if (![coder allowsKeyedCoding])
+        [NSException raise:NSInvalidArgumentException format:@"Command descriptions need a keyed coder"];
+    id suiteName = [coder decodeObjectOfClass:[NSString class] forKey:@"DSSuite"];
+    id commandName = [coder decodeObjectOfClass:[NSString class] forKey:@"DSName"];
+    NSScriptCommandDescription *registered = nil;
+    if ([suiteName isKindOfClass:[NSString class]] && [commandName isKindOfClass:[NSString class]]) {
+        registered = [[[NSScriptSuiteRegistry sharedScriptSuiteRegistry] commandDescriptionsInSuite:suiteName]
+            objectForKey:commandName];
+    }
+    [self release];
+    return [registered retain];
 }
 
-- (void)encodeWithCoder:(NSCoder *)aCoder
+- (void)encodeWithCoder:(NSCoder *)coder
 {
-	NSLog(@"[NSScriptCommandDescription encodeWithCoder:");
+    if (![coder allowsKeyedCoding])
+        [NSException raise:NSInvalidArgumentException format:@"Command descriptions need a keyed coder"];
+    if (_state != NULL) {
+        [coder encodeObject:_state->suiteName forKey:@"DSSuite"];
+        [coder encodeObject:_state->commandName forKey:@"DSName"];
+    }
 }
 
 @end

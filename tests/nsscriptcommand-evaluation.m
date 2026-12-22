@@ -73,6 +73,48 @@ static int fails;
 }
 @end
 
+// As the standard commands will, takes the container of the specifier it is given for its receivers.
+@interface SCSplit : NSScriptCommand
+@end
+@implementation SCSplit
+- (void)setReceiversSpecifier:(NSScriptObjectSpecifier *)specifier
+{
+    [super setReceiversSpecifier:[specifier containerSpecifier]];
+}
+@end
+
+// Comes with a description of its own.
+static NSScriptCommandDescription *presetDescription;
+@interface SCPreset : NSScriptCommand
+@end
+@implementation SCPreset
+- (instancetype)init
+{
+    return [super initWithCommandDescription:presetDescription];
+}
+@end
+
+// Writes what a command's archive holds, with values of the test's choosing.
+@interface SCForged : NSObject <NSCoding>
+{
+@public
+    id receivers, arguments;
+}
+@end
+@implementation SCForged
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    // Encoding nil would still write the key.
+    if (receivers != nil)
+        [coder encodeObject:receivers forKey:@"DSReceivers"];
+    [coder encodeObject:arguments forKey:@"DSArguments"];
+}
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [self init];
+}
+@end
+
 static NSDictionary *argument(NSString *type, NSString *optional)
 {
     return [NSDictionary dictionaryWithObjectsAndKeys:type, @"Type", @"argu", @"AppleEventCode", optional, @"Optional", nil];
@@ -346,6 +388,100 @@ static void testExecution(void)
     top->items = nil;
 }
 
+static id roundTrip(id object)
+{
+    return [NSKeyedUnarchiver unarchiveObjectWithData:[NSKeyedArchiver archivedDataWithRootObject:object]];
+}
+
+// What decoding gives for an archive of a command holding these.
+static id decodeForged(id receivers, id arguments)
+{
+    SCForged *forged = [[[SCForged alloc] init] autorelease];
+    forged->receivers = receivers;
+    forged->arguments = arguments;
+    NSMutableData *data = [NSMutableData data];
+    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:data] autorelease];
+    [archiver setClassName:@"NSScriptCommand" forClass:[SCForged class]];
+    [archiver encodeObject:forged forKey:@"command"];
+    [archiver finishEncoding];
+    NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingWithData:data] autorelease];
+    return [unarchiver decodeObjectForKey:@"command"];
+}
+
+static BOOL refusesCoder(void (*use)(id), id object)
+{
+    @try {
+        use(object);
+    } @catch (NSException *exception) {
+        return [[exception name] isEqual:NSInvalidArgumentException];
+    }
+    return NO;
+}
+
+static void archiveUnkeyed(id object)
+{
+    [NSArchiver archivedDataWithRootObject:object];
+}
+
+static void decodeUnkeyed(id object)
+{
+    [[object initWithCoder:[[[NSCoder alloc] init] autorelease]] release];
+}
+
+static void testCodingOfSubclasses(void)
+{
+    NSScriptObjectSpecifier *container = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:nil key:@"items" index:1] autorelease];
+    NSScriptObjectSpecifier *whole = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:container key:@"parts" index:0] autorelease];
+    NSScriptCommand *split = [describe(@"Split", @"SCSplit") createCommandInstance];
+    [split setReceiversSpecifier:whole];
+    NSScriptCommand *copy = roundTrip(split);
+    CHECK([[[copy receiversSpecifier] key] isEqual:@"items"], @"the receivers are not split again");
+
+    presetDescription = [describe(@"Preset", @"SCPreset") retain];
+    NSScriptCommandDescription *chosen = describe(@"Chosen", @"SCPreset");
+    NSScriptCommand *preset = [[[SCPreset alloc] initWithCommandDescription:chosen] autorelease];
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:preset];
+    NSUInteger retains = [presetDescription retainCount];
+    @autoreleasepool {
+        CHECK([[NSKeyedUnarchiver unarchiveObjectWithData:data] commandDescription] == chosen,
+              @"the archived description replaces that of -init");
+    }
+    CHECK([presetDescription retainCount] == retains, @"and the one of -init is released");
+
+    CHECK(decodeForged(nil, [NSDictionary dictionary]) != nil, @"a sound archive");
+    CHECK(decodeForged(nil, @"text") == nil, @"arguments that are no dictionary");
+    CHECK(decodeForged(@"text", [NSDictionary dictionary]) == nil, @"receivers that are no specifier");
+    CHECK(refusesCoder(archiveUnkeyed, split) && refusesCoder(archiveUnkeyed, chosen), @"encoding without keys");
+    CHECK(refusesCoder(decodeUnkeyed, [NSScriptCommand alloc])
+          && refusesCoder(decodeUnkeyed, [NSScriptCommandDescription alloc]), @"decoding without keys");
+}
+
+static void testCoding(void)
+{
+    NSScriptCommandDescription *description = describe(@"Coded", @"SCCommand");
+    CHECK(roundTrip(description) == description, @"the registered description");
+
+    NSScriptCommand *command = [description createCommandInstance];
+    [command setDirectParameter:@"direct"];
+    [command setArguments:[NSDictionary dictionaryWithObject:@"n" forKey:@"name"]];
+    [command setReceiversSpecifier:[[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:nil key:@"items" index:1] autorelease]];
+    [command setScriptErrorNumber:3];
+    NSScriptCommand *copy = roundTrip(command);
+    CHECK([copy isKindOfClass:[SCCommand class]] && [copy commandDescription] == description, @"class");
+    CHECK([[copy directParameter] isEqual:@"direct"] && [[copy arguments] isEqual:[command arguments]], @"values");
+    CHECK([(NSIndexSpecifier *)[copy receiversSpecifier] index] == 1 && [copy scriptErrorNumber] == 0, @"receivers");
+
+    [command setDirectParameter:command];
+    CHECK(roundTrip(command) == nil, @"a command holding itself");
+    [command setDirectParameter:nil];
+    [command setArguments:[NSDictionary dictionaryWithObject:command forKey:@"name"]];
+    CHECK(roundTrip(command) == nil, @"as an argument");
+    [command setArguments:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -355,6 +491,8 @@ int main(void)
             setUp();
             testEvaluation();
             testExecution();
+            testCoding();
+            testCodingOfSubclasses();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
