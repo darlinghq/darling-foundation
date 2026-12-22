@@ -31,7 +31,7 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
 @property (readonly) id<NSCoding> persistentIdentifier;
 @property (readonly, getter=isConflict) BOOL conflict;
 @property (getter=isResolved) BOOL resolved;
-@property (readonly, getter=isDiscardable) BOOL discardable;
+@property (getter=isDiscardable) BOOL discardable;
 @property (readonly) BOOL hasLocalContents;
 @property (readonly) BOOL hasThumbnail;
 @property (readonly, copy) NSPersonNameComponents *originatorNameComponents;
@@ -41,7 +41,13 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
 + (NSArray *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
 + (NSFileVersion *)versionOfItemAtURL:(NSURL *)url forPersistentIdentifier:(id)persistentIdentifier;
 + (NSFileVersion *)addVersionOfItemAtURL:(NSURL *)url withContentsOfURL:(NSURL *)contentsURL options:(NSFileVersionAddingOptions)options error:(NSError **)outError;
++ (NSURL *)temporaryDirectoryURLForNewVersionOfItemAtURL:(NSURL *)url;
+#if __BLOCKS__
++ (void)getNonlocalVersionsOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSArray *nonlocalFileVersions, NSError *error))completionHandler;
+#endif /* __BLOCKS__ */
++ (BOOL)removeOtherVersionsOfItemAtURL:(NSURL *)url error:(NSError **)outError;
 
 - (NSURL *)replaceItemAtURL:(NSURL *)url options:(NSFileVersionReplacingOptions)options error:(NSError **)error;
+- (BOOL)removeAndReturnError:(NSError **)outError;
 
 @end

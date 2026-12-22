@@ -33,6 +33,9 @@
 
 #include <CommonCrypto/CommonDigest.h>
 #include <copyfile.h>
+#if __BLOCKS__
+#include <dispatch/dispatch.h>
+#endif /* __BLOCKS__ */
 #include <errno.h>
 #include <fcntl.h>
 #include <fts.h>
@@ -249,6 +252,18 @@ static BOOL ChangeMode(const char *path, mode_t mode)
     return changed;
 }
 
+// Only the owner of an item's store directory removes versions, as only the owner adds them.
+static BOOL OwnsDirectory(NSString *path, NSError **error)
+{
+    int fd = OpenOwnDirectory(path, error);
+    if (fd < 0)
+    {
+        return NO;
+    }
+    close(fd);
+    return YES;
+}
+
 // Writers of one item's versions, in any process, take turns. close() releases the lock.
 static int LockItem(NSString *itemDirectory, NSError **error)
 {
@@ -460,6 +475,19 @@ static NSDate *Date(long long seconds, long long nanoseconds)
     return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(seconds * perSecond + nanoseconds) / (NSTimeInterval)perSecond];
 }
 
+// Takes a version out of the list in one step, then deletes it. The caller holds the item's lock.
+static BOOL DiscardVersion(NSString *itemPath, NSString *identifier, NSError **error)
+{
+    NSString *directory = ItemDirectory(itemPath);
+    NSString *doomed = [directory stringByAppendingPathComponent:[@".old-" stringByAppendingString:identifier]];
+    if (rename([VersionDirectory(itemPath, identifier) fileSystemRepresentation], [doomed fileSystemRepresentation]) != 0)
+    {
+        return FailErrno(error, doomed);
+    }
+    // A version that might come back after a crash must not be partly deleted.
+    return SyncPath(directory, error) && RemoveTree(doomed, error);
+}
+
 static NSString *ComputerName(void)
 {
     char name[256];
@@ -469,6 +497,50 @@ static NSString *ComputerName(void)
     }
     name[sizeof(name) - 1] = '\0';
     return [NSString stringWithUTF8String:name];
+}
+
+// Removes the stored versions filed under `path`. One failure does not stop the other removals; the
+// first error is reported.
+static BOOL RemoveVersions(NSString *path, NSError **outError)
+{
+    NSString *directory = ItemDirectory(path);
+    if (!Exists(directory))
+    {
+        return YES;
+    }
+    int lock = OwnsDirectory(directory, outError) ? LockItem(directory, outError) : -1;
+    if (lock < 0)
+    {
+        return NO;
+    }
+    NSError *first = nil;
+    NSArray *names = [Files() contentsOfDirectoryAtPath:directory error:&first];
+    BOOL removed = names != nil;
+    for (NSString *name in names)
+    {
+        NSError *failure = nil;
+        BOOL gone = YES;
+        if (VersionInfo(path, name) != nil)
+        {
+            gone = DiscardVersion(path, name, &failure);
+        }
+        // Under the lock, these are what an interrupted call left behind.
+        else if ([name hasPrefix:@".new-"] || [name hasPrefix:@".old-"])
+        {
+            gone = RemoveTree([directory stringByAppendingPathComponent:name], &failure);
+        }
+        if (!gone && removed)
+        {
+            removed = NO;
+            first = failure;
+        }
+    }
+    close(lock);
+    if (!removed && outError)
+    {
+        *outError = first;
+    }
+    return removed;
 }
 
 @implementation NSFileVersion
@@ -621,6 +693,33 @@ static NSString *ComputerName(void)
     return ![self _isCurrent] && [[[self _info] objectForKey:DiscardableKey] boolValue];
 }
 
+// The documentation says these two cases raise; GUESS: the exception's name. A version that has
+// been removed stays not discardable.
+- (void)setDiscardable:(BOOL)discardable
+{
+    if ((discardable && [self _isCurrent]) || (!discardable && [self isDiscardable]))
+    {
+        [NSException raise:NSInternalInconsistencyException format:@"discardable cannot be set to %d here", discardable];
+    }
+    if (!discardable)
+    {
+        return;
+    }
+    NSString *directory = VersionDirectory(_private->itemPath, _private->identifier);
+    NSError *error = nil;
+    int lock = LockItem(ItemDirectory(_private->itemPath), &error);
+    NSMutableDictionary *info = [[[self _info] mutableCopy] autorelease];
+    [info setObject:[NSNumber numberWithBool:YES] forKey:DiscardableKey];
+    if (lock < 0 || info == nil || !WriteInfo(info, directory, &error))
+    {
+        NSLog(@"NSFileVersion: cannot mark %@ discardable %@", directory, error ?: (id)@"");
+    }
+    if (lock >= 0)
+    {
+        close(lock);
+    }
+}
+
 + (NSFileVersion *)currentVersionOfItemAtURL:(NSURL *)url
 {
     NSString *path = ResolvedURLPath(url);
@@ -771,5 +870,84 @@ static NSString *ComputerName(void)
     Fail(error, NSCocoaErrorDomain, NSFeatureUnsupportedError, [url path]);
     return nil;
 }
+
+// GUESS: although the documentation of the url parameter says a missing item is created, nothing
+// is created here.
++ (BOOL)removeOtherVersionsOfItemAtURL:(NSURL *)url error:(NSError **)outError
+{
+    NSString *path = ResolvedURLPath(url);
+    if (path == nil)
+    {
+        return Fail(outError, NSCocoaErrorDomain, NSFileWriteUnknownError, [url path]);
+    }
+    // A missing item may have versions filed under any of its spellings, and a directory without
+    // versions under another.
+    NSArray *paths = ItemExists(path) ? [NSArray arrayWithObject:path] : MissingSpellings([url path]);
+    NSError *first = nil;
+    BOOL removed = YES;
+    for (NSString *spelling in paths)
+    {
+        NSError *failure = nil;
+        if (!RemoveVersions(spelling, &failure) && removed)
+        {
+            removed = NO;
+            first = failure;
+        }
+    }
+    if (!removed && outError)
+    {
+        *outError = first;
+    }
+    return removed;
+}
+
+// The current version may not be removed. GUESS: that is reported as an error.
+- (BOOL)removeAndReturnError:(NSError **)outError
+{
+    NSString *item = _private->itemPath;
+    if ([self _isCurrent])
+    {
+        return Fail(outError, NSCocoaErrorDomain, NSFileWriteNoPermissionError, item);
+    }
+    if ([self _info] == nil)
+    {
+        return Fail(outError, NSCocoaErrorDomain, NSFileNoSuchFileError, item);
+    }
+    NSString *directory = ItemDirectory(item);
+    int lock = OwnsDirectory(directory, outError) ? LockItem(directory, outError) : -1;
+    if (lock < 0)
+    {
+        return NO;
+    }
+    BOOL removed = DiscardVersion(item, _private->identifier, outError);
+    close(lock);
+    return removed;
+}
+
++ (NSURL *)temporaryDirectoryURLForNewVersionOfItemAtURL:(NSURL *)url
+{
+    return [Files() URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:url create:YES error:NULL];
+}
+
+#if __BLOCKS__
+// Every version is local, so there are no nonlocal ones to report for an existing item.
++ (void)getNonlocalVersionsOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSArray *, NSError *))completionHandler
+{
+    if (completionHandler == nil)
+    {
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSError *error = nil;
+        NSArray *versions = [NSArray array];
+        if (!ItemExists(ResolvedURLPath(url)))
+        {
+            Fail(&error, NSCocoaErrorDomain, NSFileNoSuchFileError, [url path]);
+            versions = nil;
+        }
+        completionHandler(versions, error);
+    });
+}
+#endif /* __BLOCKS__ */
 
 @end
