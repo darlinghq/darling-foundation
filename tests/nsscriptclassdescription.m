@@ -271,6 +271,64 @@ static void testParsing(void)
     CHECK([d typeForKey:@"added"] == nil, @"nor do later entries");
 }
 
+static NSDictionary *flagged(NSString *flag, id value)
+{
+    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:property(@"NSString", @"cdFg")];
+    [entry setObject:value forKey:flag];
+    return entry;
+}
+
+static void testPredicates(void)
+{
+    NSDictionary *plain = property(@"NSString", @"cdPl");
+    NSScriptClassDescription *base = withProperties(@"CDR", @"CDKeys", nil,
+        [NSDictionary dictionaryWithObjectsAndKeys:plain, @"open", flagged(@"ReadOnly", @"YES"), @"locked",
+            flagged(@"ReadOnly", @"No"), @"writable", flagged(@"ReadOnly", [NSArray array]), @"badReadOnly",
+            flagged(@"LocationRequiredToCreate", [NSArray array]), @"badLocation", nil],
+        [NSDictionary dictionaryWithObject:plain forKey:@"one"],
+        [NSDictionary dictionaryWithObjectsAndKeys:plain, @"many",
+            flagged(@"LocationRequiredToCreate", [NSNumber numberWithBool:NO]), @"anywhere",
+            flagged(@"ReadOnly", [NSNumber numberWithBool:YES]), @"fixed", nil]);
+
+    CHECK([base hasPropertyForKey:@"open"] && [base hasPropertyForKey:@"one"] && [base hasPropertyForKey:@"many"],
+          @"every listed key is a property");
+    CHECK([base hasReadablePropertyForKey:@"locked"] && [base hasReadablePropertyForKey:@"many"], @"readable");
+    CHECK([base hasWritablePropertyForKey:@"open"] && [base hasWritablePropertyForKey:@"writable"]
+          && [base hasWritablePropertyForKey:@"many"], @"writable");
+    CHECK([base isReadOnlyKey:@"locked"] && [base isReadOnlyKey:@"fixed"], @"read only");
+    CHECK(![base isReadOnlyKey:@"open"] && ![base isReadOnlyKey:@"writable"], @"not read only");
+    CHECK(![base hasWritablePropertyForKey:@"locked"] && ![base hasWritablePropertyForKey:@"fixed"], @"not writable");
+    CHECK(![base hasPropertyForKey:@"none"] && ![base hasReadablePropertyForKey:@"none"]
+          && ![base hasWritablePropertyForKey:@"none"] && ![base isReadOnlyKey:@"none"], @"unknown key");
+    CHECK(![base hasPropertyForKey:@"badReadOnly"] && ![base hasPropertyForKey:@"badLocation"],
+          @"an entry with a flag that has no truth value is skipped");
+    CHECK([base hasOrderedToManyRelationshipForKey:@"many"], @"ordered to-many");
+    CHECK(![base hasOrderedToManyRelationshipForKey:@"one"] && ![base hasOrderedToManyRelationshipForKey:@"open"]
+          && ![base hasOrderedToManyRelationshipForKey:@"none"], @"only to-many keys are ordered to-many");
+    CHECK([base isLocationRequiredToCreateForKey:@"many"], @"a location is required unless said otherwise");
+    CHECK(![base isLocationRequiredToCreateForKey:@"anywhere"], @"not when the entry says no");
+    CHECK(![base isLocationRequiredToCreateForKey:@"open"] && ![base isLocationRequiredToCreateForKey:@"none"],
+          @"not for other keys");
+
+    // "open" is redeclared, "one" becomes a to-many relationship.
+    NSScriptClassDescription *sub = withProperties(@"CDR", @"CDSubKeys", @"CDKeys",
+        [NSDictionary dictionaryWithObjectsAndKeys:flagged(@"ReadOnly", @"YES"), @"open", plain, @"extra", nil], nil,
+        [NSDictionary dictionaryWithObject:plain forKey:@"one"]);
+    CHECK([sub hasPropertyForKey:@"locked"] && [sub isReadOnlyKey:@"locked"]
+          && [sub hasOrderedToManyRelationshipForKey:@"many"] && [sub isLocationRequiredToCreateForKey:@"many"],
+          @"inherited keys");
+    CHECK([sub isReadOnlyKey:@"open"] && [sub hasOrderedToManyRelationshipForKey:@"one"], @"the nearer entry counts");
+    NSArray *attributes = [sub attributeKeys];
+    CHECK([attributes count] == 4 && [[attributes lastObject] isEqual:@"extra"],
+          @"attribute keys once each, inherited ones first");
+    CHECK(([[NSSet setWithArray:attributes] isEqual:[NSSet setWithObjects:@"open", @"locked", @"writable", @"extra", nil]]),
+          @"attribute keys");
+    CHECK([[sub toOneRelationshipKeys] isEqual:[NSArray array]], @"a moved key leaves its old list; empty, not nil");
+    CHECK(([[NSSet setWithArray:[sub toManyRelationshipKeys]]
+              isEqual:[NSSet setWithObjects:@"many", @"anywhere", @"fixed", @"one", nil]]), @"to-many keys");
+    CHECK([[base toOneRelationshipKeys] isEqual:[NSArray arrayWithObject:@"one"]], @"to-one keys");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -282,6 +340,7 @@ int main(void)
             testClassDescriptionForClass();
             testTypedLookups();
             testParsing();
+            testPredicates();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

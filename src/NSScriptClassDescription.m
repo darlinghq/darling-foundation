@@ -36,7 +36,7 @@
 
 // The property sections of a class declaration, in the order in which they are searched.
 // GUESS: a key listed in two sections of one declaration counts as the first of these.
-enum { kSectionCount = 3 };
+enum { kAttributes, kToOne, kToMany, kSectionCount };
 static NSString *const kSections[kSectionCount] = { @"Attributes", @"ToOneRelationships", @"ToManyRelationships" };
 
 struct _NSScriptClassDescriptionState {
@@ -87,20 +87,30 @@ static BOOL hasValidTypes(NSDictionary *declaration)
 }
 
 // Copies what is used, so that the caller may change its dictionaries and strings afterwards.
-static NSDictionary *parseProperties(NSDictionary *entries, NSString *className)
+static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, NSString *className)
 {
     NSMutableDictionary *properties = [NSMutableDictionary dictionary];
     for (id key in entries) {
         NSDictionary *entry = [entries objectForKey:key];
         id type = [entry objectForKey:@"Type"];
         FourCharCode code = _NSScriptFourCharCode([entry objectForKey:@"AppleEventCode"]);
-        // GUESS: a key that is not a string and an incomplete entry are skipped; the class is still created.
-        if (![key isKindOfClass:[NSString class]] || ![type isKindOfClass:[NSString class]] || code == 0) {
+        id readOnly = [entry objectForKey:@"ReadOnly"];
+        id location = [entry objectForKey:@"LocationRequiredToCreate"];
+        // GUESS: a key that is not a string, an incomplete entry and one with a flag that has no truth value are
+        // skipped; the class is still created.
+        if (![key isKindOfClass:[NSString class]] || ![type isKindOfClass:[NSString class]] || code == 0
+            || (readOnly != nil && ![readOnly respondsToSelector:@selector(boolValue)])
+            || (location != nil && ![location respondsToSelector:@selector(boolValue)])) {
             NSLog(@"NSScriptClassDescription: skipped property %@ of class %@", key, className);
             continue;
         }
+        // GUESS: without the entry a to-many key requires a location, so nothing goes where nobody chose.
+        BOOL needsLocation = section == kToMany && (location == nil || [location boolValue]);
         NSDictionary *property = [NSDictionary dictionaryWithObjectsAndKeys:[[type copy] autorelease], @"Type",
-                                      [NSNumber numberWithUnsignedInt:code], @"AppleEventCode", nil];
+                                      [NSNumber numberWithUnsignedInt:code], @"AppleEventCode",
+                                      [NSNumber numberWithUnsignedInteger:section], @"Section",
+                                      [NSNumber numberWithBool:[readOnly boolValue]], @"ReadOnly",
+                                      [NSNumber numberWithBool:needsLocation], @"LocationRequiredToCreate", nil];
         [properties setObject:property forKey:key];
     }
     return properties;
@@ -131,7 +141,7 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSString *className)
     _state->superclassName = [[classDeclaration objectForKey:@"Superclass"] copy];
     _state->defaultSubcontainerAttributeKey = [[classDeclaration objectForKey:@"DefaultSubcontainerAttribute"] copy];
     for (NSUInteger section = 0; section < kSectionCount; section++)
-        _state->properties[section] = [parseProperties([classDeclaration objectForKey:kSections[section]], className) retain];
+        _state->properties[section] = [parseProperties([classDeclaration objectForKey:kSections[section]], section, className) retain];
 
     // Last, so that a failed init registers nothing.
     [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:self];
@@ -289,6 +299,76 @@ static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
                                                                                excluding:nil];
     }
     return nil;
+}
+
+// GUESS: a to-many key is a property too, and every property can be read.
+- (BOOL)hasPropertyForKey:(NSString *)key
+{
+    return [self _propertyForKey:key] != nil;
+}
+
+- (BOOL)hasReadablePropertyForKey:(NSString *)key
+{
+    return [self hasPropertyForKey:key];
+}
+
+- (BOOL)hasWritablePropertyForKey:(NSString *)key
+{
+    // GUESS: every listed key that is not read only can be written.
+    NSDictionary *property = [self _propertyForKey:key];
+    return property != nil && ![[property objectForKey:@"ReadOnly"] boolValue];
+}
+
+- (BOOL)isReadOnlyKey:(NSString *)key
+{
+    // GUESS: ReadOnly counts for a to-many key as it does for a property.
+    return [[[self _propertyForKey:key] objectForKey:@"ReadOnly"] boolValue];
+}
+
+- (BOOL)hasOrderedToManyRelationshipForKey:(NSString *)key
+{
+    // GUESS: every to-many relationship is ordered.
+    NSDictionary *property = [self _propertyForKey:key];
+    return property != nil && [[property objectForKey:@"Section"] unsignedIntegerValue] == kToMany;
+}
+
+- (BOOL)isLocationRequiredToCreateForKey:(NSString *)toManyRelationshipKey
+{
+    // GUESS: NO for an unknown key and for one that is not to-many.
+    return [[[self _propertyForKey:toManyRelationshipKey] objectForKey:@"LocationRequiredToCreate"] boolValue];
+}
+
+// GUESS: inherited keys come first, each key is listed once, and no keys make an empty array.
+- (NSArray *)_keysInSection:(NSUInteger)section
+{
+    NSMutableArray *keys = [NSMutableArray array];
+    NSArray *chain = [self _superclassChain];
+    for (NSScriptClassDescription *description in [chain reverseObjectEnumerator]) {
+        if (description->_state == NULL)
+            continue;
+        for (NSString *key in description->_state->properties[section]) {
+            // A nearer entry may have moved the key to another section.
+            if (![keys containsObject:key]
+                && [[propertyInChain(chain, key) objectForKey:@"Section"] unsignedIntegerValue] == section)
+                [keys addObject:key];
+        }
+    }
+    return keys;
+}
+
+- (NSArray *)attributeKeys
+{
+    return [self _keysInSection:kAttributes];
+}
+
+- (NSArray *)toOneRelationshipKeys
+{
+    return [self _keysInSection:kToOne];
+}
+
+- (NSArray *)toManyRelationshipKeys
+{
+    return [self _keysInSection:kToMany];
 }
 
 + (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass

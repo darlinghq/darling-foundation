@@ -32,6 +32,12 @@
 - (NSScriptClassDescription *)classDescriptionForKey:(NSString *)key;
 - (FourCharCode)appleEventCodeForKey:(NSString *)key;
 - (NSString *)keyWithAppleEventCode:(FourCharCode)appleEventCode;
+- (BOOL)hasPropertyForKey:(NSString *)key;
+- (BOOL)hasReadablePropertyForKey:(NSString *)key;
+- (BOOL)hasWritablePropertyForKey:(NSString *)key;
+- (BOOL)hasOrderedToManyRelationshipForKey:(NSString *)key;
+- (BOOL)isReadOnlyKey:(NSString *)key;
+- (BOOL)isLocationRequiredToCreateForKey:(NSString *)toManyRelationshipKey;
 
 @property (copy, readonly) NSString *suiteName;
 @property (copy, readonly) NSString *className;
