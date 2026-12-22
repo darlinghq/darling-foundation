@@ -145,7 +145,7 @@ static OSSpinLock _NSKeyValueNestedObservedLock = OS_SPINLOCK_INIT;
             free(node);
             return;
         }
-        node->target = observable;
+        node->target = [observable retain];
     }
 
     OSSpinLockLock(&_NSKeyValueNestedObservedLock);
@@ -193,6 +193,7 @@ static OSSpinLock _NSKeyValueNestedObservedLock = OS_SPINLOCK_INIT;
             if (node->target != nil)
             {
                 [result addObject:node->target];
+                [node->target release];
             }
         }
         else
@@ -221,7 +222,11 @@ static OSSpinLock _NSKeyValueNestedObservedLock = OS_SPINLOCK_INIT;
     while (node != NULL)
     {
         struct NSKeyValueNestedObservedNode *next = node->next;
-        if (!node->isUnsafe)
+        if (node->isUnsafe)
+        {
+            [node->target release];
+        }
+        else
         {
             objc_storeWeak(&node->target, nil);
         }
