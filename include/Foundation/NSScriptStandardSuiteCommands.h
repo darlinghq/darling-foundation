@@ -19,7 +19,12 @@
 
 #import <Foundation/NSScriptCommand.h>
 
+@class NSDictionary, NSScriptClassDescription;
+
 @interface NSCreateCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptClassDescription *createClassDescription;
+@property (copy, readonly) NSDictionary *resolvedKeyDictionary;
 
 @end
 

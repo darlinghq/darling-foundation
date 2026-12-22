@@ -222,6 +222,23 @@ static NSDictionary *parseCommands(NSDictionary *entries, NSString *className)
     }
 }
 
+- (NSString *)_toManyKeyForClass:(NSScriptClassDescription *)inserted
+{
+    for (NSScriptClassDescription *wanted in [inserted _superclassChain]) {
+        NSString *match = nil;
+        NSUInteger matches = 0;
+        for (NSString *key in [self toManyRelationshipKeys]) {
+            if ([self classDescriptionForKey:key] == wanted) {
+                match = key;
+                matches++;
+            }
+        }
+        if (matches != 0)
+            return matches == 1 ? match : nil;
+    }
+    return nil;
+}
+
 - (void)_addSynonymCode:(FourCharCode)code
 {
     if (_state == NULL)

@@ -863,26 +863,6 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     _insertionClassDescription = classDescription;
 }
 
-// The only to-many key of the object's class whose elements are of the class to insert, or of its closest
-// superclass that has one; nil if there is none, or more than one.
-- (NSString *)_insertionKeyForObject:(id)object
-{
-    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[object class]];
-    for (NSScriptClassDescription *wanted in [_insertionClassDescription _superclassChain]) {
-        NSString *match = nil;
-        NSUInteger matches = 0;
-        for (NSString *key in [description toManyRelationshipKeys]) {
-            if ([description classDescriptionForKey:key] == wanted) {
-                match = key;
-                matches++;
-            }
-        }
-        if (matches != 0)
-            return matches == 1 ? match : nil;
-    }
-    return nil;
-}
-
 - (void)_insertInto:(id)container key:(NSString *)key index:(NSInteger)index
 {
     // Autoreleased: a caller can still hold what an earlier evaluation found.
@@ -931,7 +911,8 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
         if (several && [specifier isKindOfClass:[NSPropertySpecifier class]]) {
             key = [specifier key];
             elements = elementsOfValue([specifier _valueInContainer:container found:&found]);
-        } else if (!several && (key = [self _insertionKeyForObject:named]) != nil) {
+        } else if (!several && (key = [[NSScriptClassDescription classDescriptionForClass:[named class]]
+                                  _toManyKeyForClass:_insertionClassDescription]) != nil) {
             container = named;
             // GUESS: an object without the key its class description declares is a failure like the others.
             @try {

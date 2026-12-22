@@ -27,9 +27,9 @@
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
+#import <Foundation/NSScriptSuiteRegistry.h>
+#import <Foundation/NSScriptExecutionContext.h>
 #import <Foundation/NSScriptCoercionHandler.h>
-#import <Foundation/NSMethodSignature.h>
-#import <Foundation/NSInvocation.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
@@ -425,7 +425,8 @@ static void addRemovals(NSArray *sources, NSMutableArray *changes)
 enum {
     DarlingInsertHereKeyword = 'insh',
     DarlingPropertiesKeyword = 'prdt',
-    DarlingDataKeyword = 'data'
+    DarlingDataKeyword = 'data',
+    DarlingObjectClassKeyword = 'kocl'
 };
 
 @interface NSScriptCommand (DarlingStandardCommands)
@@ -581,6 +582,18 @@ static NSArray *copiesOf(NSScriptCommand *command, NSArray *objects, id containe
     return result;
 }
 
+// The class an argument stands for: a class description, a class code or a class name. GUESS for all three.
+static NSScriptClassDescription *describedClass(id value)
+{
+    if ([value isKindOfClass:[NSScriptClassDescription class]])
+        return value;
+    if ([value isKindOfClass:[NSNumber class]])
+        return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry]
+            classDescriptionWithAppleEventCode:[value unsignedIntValue]];
+    Class named = [value isKindOfClass:[NSString class]] ? NSClassFromString(value) : Nil;
+    return named != Nil ? [NSScriptClassDescription classDescriptionForClass:named] : nil;
+}
+
 // One object by itself, several as their array.
 static id oneOrSeveral(NSArray *objects)
 {
@@ -589,20 +602,111 @@ static id oneOrSeveral(NSArray *objects)
 
 @implementation NSCreateCommand
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSScriptClassDescription *)createClassDescription
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return describedClass([self _argumentWithCode:DarlingObjectClassKeyword]);
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSDictionary *)resolvedKeyDictionary
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if ([self evaluatedArguments] == nil)
+        return nil;
+    return resolvedProperties([self _argumentWithCode:DarlingPropertiesKeyword], [self createClassDescription]);
+}
+
+// Where to insert without a location: at the end of the only collection of the receiver, or of the top level
+// object, that takes the class, if its description does not require a location. nil with the command failed.
+- (DarlingScriptPlace *)_defaultPlaceForClass:(NSScriptClassDescription *)description
+{
+    id container = [self receiversSpecifier] != nil ? [self evaluatedReceivers]
+        : [[NSScriptExecutionContext sharedScriptExecutionContext] topLevelObject];
+    if (container == nil || [container isKindOfClass:[NSArray class]]) {
+        [self _fail:NSReceiverEvaluationScriptError reason:@"There is not one container for the new object."];
+        return nil;
+    }
+    NSScriptClassDescription *containerDescription =
+        [NSScriptClassDescription classDescriptionForClass:[container class]];
+    NSString *key = [containerDescription _toManyKeyForClass:description];
+    if (key == nil || [containerDescription isLocationRequiredToCreateForKey:key]) {
+        [self _fail:NSRequiredArgumentsMissingScriptError reason:@"A location is required."];
+        return nil;
+    }
+    NSArray *elements = changeableElements(self, container, key);
+    return elements != nil ? placeOf(container, key, elements) : nil;
+}
+
+// Documented: the container's -newScriptingObjectOfClass:forValueForKey:withContentsValue:properties: makes the
+// object; Foundation here has no such method on NSObject, so without one the object is made with alloc and init,
+// or from the contents by the coercion handler, and then given the properties.
+// https://developer.apple.com/documentation/foundation/nscreatecommand
+- (id)_newObjectOfClass:(Class)objectClass for:(DarlingScriptPlace *)place properties:(NSDictionary *)properties
+{
+    id contents = [self _argumentWithCode:DarlingDataKeyword];
+    SEL hook = NSSelectorFromString(@"newScriptingObjectOfClass:forValueForKey:withContentsValue:properties:");
+    id object;
+    if ([place->container respondsToSelector:hook]) {
+        object = [((id (*)(id, SEL, Class, id, id, id))objc_msgSend)(place->container, hook, objectClass,
+                                                                     place->key, contents, properties) autorelease];
+    } else {
+        object = contents != nil
+            ? [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:contents toClass:objectClass]
+            : [[[objectClass allocWithZone:NULL] init] autorelease];
+        if (object != nil && !setProperties(self, object, properties))
+            return nil;
+    }
+    if (object == nil)
+        [self _fail:NSInternalScriptError reason:@"The object could not be made."];
+    return object;
+}
+
+// Makes an object, or takes the several that -newScriptingObjectOfClass:... gives, and inserts at the location.
+// Everything is checked before the first change, and the first change that fails ends the command.
+- (id)performDefaultImplementation
+{
+    if ([self evaluatedArguments] == nil)
+        return nil;
+    NSScriptClassDescription *description = [self createClassDescription];
+    NSString *className = [description implementationClassName];
+    Class objectClass = className != nil ? NSClassFromString(className) : Nil;
+    NSDictionary *properties = [self resolvedKeyDictionary];
+    if (objectClass == Nil || properties == nil) {
+        [self _fail:NSArgumentsWrongScriptError reason:@"The class or the properties are unknown."];
+        return nil;
+    }
+    NSUInteger index = 0;
+    BOOL replaces = NO;
+    DarlingScriptPlace *target;
+    id location = [self _argumentWithCode:DarlingInsertHereKeyword];
+    if (location != nil) {
+        target = destination(self, location, description, &index, &replaces);
+    } else {
+        target = [self _defaultPlaceForClass:description];
+        index = target != nil ? [target->elements count] : 0;
+    }
+    if (target == nil)
+        return nil;
+    id made = [self _newObjectOfClass:objectClass for:target properties:properties];
+    if (made == nil)
+        return nil;
+    NSArray *objects = [made isKindOfClass:[NSArray class]] && ![made isKindOfClass:objectClass]
+        ? made : [NSArray arrayWithObject:made];
+    if ([objects count] == 0) {
+        [self _fail:NSInternalScriptError reason:@"No object was made."];
+        return nil;
+    }
+    if (!accepts(self, target, objects))
+        return nil;
+    NSMutableArray *changes = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [objects count]; i++)
+        [changes addObject:change(DarlingScriptInsert, target, index + i,
+                                  [objects objectAtIndex:i])];
+    if (replaces)
+        [changes addObject:change(DarlingScriptRemove, target, index + [objects count],
+                                  [target->elements objectAtIndex:index])];
+    return applyChanges(self, changes) ? oneOrSeveral(objects) : nil;
 }
 
 @end
-
-// The remaining standard suite commands. Scriptable applications subclass them, so the
-// classes have to exist; like NSCreateCommand, unimplemented methods only log.
 
 @implementation NSCloneCommand
 

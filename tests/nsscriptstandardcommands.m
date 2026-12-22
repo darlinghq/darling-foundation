@@ -6,6 +6,11 @@
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, [(what) UTF8String]); } } while (0)
 
+// Whether new shapes can be given properties.
+static BOOL takesProperties;
+// Whether a document makes its own objects, two at a time.
+static BOOL makesTwo;
+
 @interface STShape : NSObject
 {
 @public
@@ -28,6 +33,17 @@ static int fails;
     return copy;
 }
 - (NSString *)name { return name; }
+- (BOOL)respondsToSelector:(SEL)selector
+{
+    if (selector == NSSelectorFromString(@"setScriptingProperties:"))
+        return takesProperties;
+    return [super respondsToSelector:selector];
+}
+- (void)setScriptingProperties:(NSDictionary *)properties
+{
+    [name release];
+    name = [[properties objectForKey:@"name"] copy];
+}
 - (void)dealloc { [name release]; [parts release]; [sides release]; [note release]; [super dealloc]; }
 @end
 
@@ -60,6 +76,20 @@ static int fails;
     if (ignoringInsertion != 0 && --ignoringInsertion == 0)
         return;
     [shapes insertObject:shape atIndex:index];
+}
+- (BOOL)respondsToSelector:(SEL)selector
+{
+    if (selector == NSSelectorFromString(@"newScriptingObjectOfClass:forValueForKey:withContentsValue:properties:"))
+        return makesTwo;
+    return [super respondsToSelector:selector];
+}
+- (id)newScriptingObjectOfClass:(Class)objectClass forValueForKey:(NSString *)key
+    withContentsValue:(id)contents properties:(NSDictionary *)properties
+{
+    STShape *x = [[[objectClass alloc] init] autorelease], *y = [[[objectClass alloc] init] autorelease];
+    x->name = @"x";
+    y->name = @"y";
+    return [[NSArray alloc] initWithObjects:x, y, nil];
 }
 // The shapes under a second key.
 - (NSArray *)contents { return shapes; }
@@ -163,7 +193,8 @@ static void declareClasses(void)
         @"name", property(@"NSNumber", @"sdes", nil), @"sides", property(@"NSString", @"note", nil), @"note", nil], [NSDictionary dictionaryWithObject:property(@"STShape", @"stpa", nil) forKey:@"parts"]);
     documentClass = declare(@"STDocument", @"stdo", [NSDictionary dictionaryWithObject:
         property(@"STShape", @"stco", nil) forKey:@"cover"], [NSDictionary dictionaryWithObjectsAndKeys:
-        property(@"STShape", @"stsh", nil), @"shapes", property(@"STShape", @"stlk", @"Yes"), @"locked", nil]);
+        [NSDictionary dictionaryWithObjectsAndKeys:@"STShape", @"Type", @"stsh", @"AppleEventCode", @"No",
+            @"LocationRequiredToCreate", nil], @"shapes", property(@"STLock", @"stlk", @"Yes"), @"locked", nil]);
     rootClass = declare(@"STRoot", @"stro", [NSDictionary dictionary], [NSDictionary dictionaryWithObject:
         property(@"STDocument", @"stdo", nil) forKey:@"documents"]);
 }
@@ -392,6 +423,36 @@ static void testSet(void)
           && [[[first->locked objectAtIndex:0] name] isEqual:@"l"], @"read-only");
 }
 
+static void testCreate(void)
+{
+    reset();
+    takesProperties = YES;
+    NSDictionary *properties = [NSDictionary dictionaryWithObject:@"n"
+                                                           forKey:[NSNumber numberWithUnsignedInt:'pnam']];
+    NSMutableDictionary *arguments = [NSMutableDictionary dictionaryWithObjectsAndKeys:
+        [NSNumber numberWithUnsignedInt:'stsh'], @"ObjectClass", properties, @"KeyDictionary", nil];
+    id command = make(@"NSCreateCommand", arguments, documentAt(1));
+    CHECK([[[command createClassDescription] className] isEqual:@"STShape"], @"the class");
+    CHECK([[command resolvedKeyDictionary] isEqual:[NSDictionary dictionaryWithObject:@"n" forKey:@"name"]],
+          @"the properties by key");
+    CHECK([[[command executeCommand] name] isEqual:@"n"] && [names(other) isEqual:@"den"], @"without a location");
+
+    [arguments setObject:location(NSPositionBeginning, documentAt(0)) forKey:@"ToLocation"];
+    command = make(@"NSCreateCommand", arguments, nil);
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"nabc"], @"at a location");
+
+    [arguments removeObjectForKey:@"ToLocation"];
+    command = make(@"NSCreateCommand", arguments, nil);
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSRequiredArgumentsMissingScriptError,
+          @"no collection of the top level object takes it");
+
+    takesProperties = NO;
+    command = make(@"NSCreateCommand", arguments, documentAt(1));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"den"], @"properties that cannot be set");
+}
+
 static void testDeleteFailures(void)
 {
     for (int raises = 0; raises < 2; raises++) {
@@ -557,6 +618,29 @@ static void testCloneFailures(void)
     CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"no description");
 }
 
+static void testCreateSeveral(void)
+{
+    reset();
+    makesTwo = YES;
+    NSDictionary *arguments = [NSDictionary dictionaryWithObject:[NSNumber numberWithUnsignedInt:'stsh']
+                                                          forKey:@"ObjectClass"];
+    id command = make(@"NSCreateCommand", arguments, documentAt(0));
+    CHECK([[command executeCommand] count] == 2 && [names(first) isEqual:@"abcxy"], @"several objects");
+
+    reset();
+    first->failingInsertion = 2;
+    command = make(@"NSCreateCommand", arguments, documentAt(0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abcx"] && says(command, @"1 of 2 changes"), @"the first stays");
+    makesTwo = NO;
+
+    reset();
+    first->ignoringInsertion = 1;
+    command = make(@"NSCreateCommand", arguments, documentAt(0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abc"] && says(command, @"0 of 1 changes"), @"an ignored insertion");
+}
+
 static void testDeleteCascade(void)
 {
     reset();
@@ -671,6 +755,8 @@ int main(void)
             testCloneMoved();
             testSet();
             testSetKinds();
+            testCreate();
+            testCreateSeveral();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

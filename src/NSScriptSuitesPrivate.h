@@ -28,6 +28,9 @@ NSArray *_NSScriptFlatList(id value);
 - (NSArray *)_superclassChain;
 // A further code that -matchesAppleEventCode: accepts.
 - (void)_addSynonymCode:(FourCharCode)code;
+// The only to-many key of the receiver whose elements are of the class to insert, or of its closest superclass
+// that has one; nil if there is none, or more than one.
+- (NSString *)_toManyKeyForClass:(NSScriptClassDescription *)inserted;
 @end
 
 @interface NSScriptCommandDescription (NSScriptSuitesPrivate)
