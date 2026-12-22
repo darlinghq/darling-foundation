@@ -33,6 +33,28 @@ static int fails;
 - (PSDoc *)front { return front; }
 @end
 
+// Answers with new objects on each call.
+@interface PSFresh : PSDoc
+@end
+@implementation PSFresh
+- (NSArray *)shapes
+{
+    return [NSArray arrayWithObjects:[[@"a" mutableCopy] autorelease], [[@"b" mutableCopy] autorelease], nil];
+}
+@end
+
+// Declared with two collections of shapes, and with one that it does not have.
+@interface PSPair : NSObject
+@end
+@implementation PSPair
+- (NSArray *)shapes { return [NSArray array]; }
+- (NSArray *)others { return [NSArray array]; }
+@end
+@interface PSBare : NSObject
+@end
+@implementation PSBare
+@end
+
 static NSScriptClassDescription *shapeDescription, *docDescription, *rootDescription;
 
 // A registered class description; the keys of each section have the given types.
@@ -135,6 +157,39 @@ static void testEnds(PSRoot *root, PSDoc *doc)
     CHECK(nowhere(unfit), @"no collection of that class");
 }
 
+static void testPlaces(PSRoot *root, PSDoc *doc)
+{
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"a", nil];
+    CHECK(points(positional(NSPositionBefore, shapeAt(2)), doc, @"shapes", 2, NO), @"the second of the same object");
+    NSIndexSpecifier *start = shapeAt(1), *end = shapeAt(2);
+    for (NSIndexSpecifier *each in [NSArray arrayWithObjects:start, end, nil]) {
+        [each setContainerSpecifier:nil];
+        [each setContainerIsRangeContainerObject:YES];
+    }
+    NSRangeSpecifier *range = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:property(rootDescription, nil, @"front") key:@"shapes"
+        startSpecifier:start endSpecifier:end] autorelease];
+    CHECK(points(positional(NSPositionBefore, range), doc, @"shapes", 1, NO), @"before a range");
+    CHECK(points(positional(NSPositionAfter, range), doc, @"shapes", 3, NO), @"after a range");
+
+    PSFresh *fresh = [[[PSFresh alloc] init] autorelease];
+    root->front = fresh;
+    CHECK(points(positional(NSPositionAfter, shapeAt(1)), fresh, @"shapes", 2, NO), @"new objects on each call");
+
+    declare(@"PSPair", [NSDictionary dictionary],
+            [NSDictionary dictionaryWithObjectsAndKeys:@"PSShape", @"shapes", @"PSShape", @"others", nil]);
+    declare(@"PSBare", [NSDictionary dictionary], [NSDictionary dictionaryWithObject:@"PSShape" forKey:@"shapes"]);
+    NSArray *unfit = [NSArray arrayWithObjects:[[[PSPair alloc] init] autorelease],
+        [[[PSBare alloc] init] autorelease], nil];
+    for (id object in unfit) {
+        root->front = object;
+        NSPositionalSpecifier *place = positional(NSPositionEnd, property(rootDescription, nil, @"front"));
+        [place setInsertionClassDescription:shapeDescription];
+        CHECK(nowhere(place), NSStringFromClass([object class]));
+    }
+    root->front = doc;
+}
+
 static void testFailures(PSRoot *root)
 {
     CHECK(nowhere(positional(NSPositionBefore, shapeAt(9))), @"out of range");
@@ -173,6 +228,7 @@ int main(void)
             [[NSScriptExecutionContext sharedScriptExecutionContext] setTopLevelObject:root];
             testBesideAnObject(doc);
             testEnds(root, doc);
+            testPlaces(root, doc);
             testFailures(root);
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
