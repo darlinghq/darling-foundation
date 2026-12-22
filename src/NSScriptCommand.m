@@ -22,6 +22,7 @@
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSThread.h>
 #import <Foundation/NSDictionary.h>
+#import "NSStubSignature.h"
 
 @implementation NSScriptCommand
 
@@ -58,7 +59,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {

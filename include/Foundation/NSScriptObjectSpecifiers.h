@@ -21,7 +21,7 @@
 
 @class NSArray, NSScriptClassDescription, NSString;
 
-enum {
+CF_ENUM(NSInteger) {
     NSNoSpecifierError = 0,
     NSNoTopLevelContainersSpecifierError,
     NSContainerSpecifierError,

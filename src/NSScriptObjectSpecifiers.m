@@ -37,6 +37,7 @@
 #include <stdlib.h>
 
 #import "NSScriptSuitesPrivate.h"
+#import "NSStubSignature.h"
 
 struct _NSScriptObjectSpecifierState {
     NSScriptObjectSpecifier *container; // retained
@@ -1235,7 +1236,7 @@ static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
 @implementation NSWhoseSpecifier
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {

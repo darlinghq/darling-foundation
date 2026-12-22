@@ -7,6 +7,7 @@
 
 #import <CoreFoundation/CFNumberFormatter.h>
 #import <Foundation/NSNumberFormatter.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/FoundationErrors.h>
@@ -82,6 +83,85 @@ static NSError *limitError(NSNumber *number, BOOL tooSmall)
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }
 
+// Copies the settings between -_attributes and the "NS.attributes" dictionary of a keyed archive.
+// The first eight archive names are those of the number formatter in cocotron's NSColorPanel.nib;
+// the others are assumed to be the public property names.
+static void copyArchivedAttributes(NSDictionary *source, NSMutableDictionary *destination, BOOL toArchive)
+{
+    // A plain array and loop: the ppc slice is built with GCC, without literals or blocks.
+    const struct { NSString *name; id key; } entries[] = {
+        { @"allowsFloats", @"allowsFloats" },
+        { @"formatterBehavior", @"formatterBehavior" },
+        { @"locale", @"locale" },
+        { @"maximumFractionDigits", (id)kCFNumberFormatterMaxFractionDigits },
+        { @"negativeInfinitySymbol", @"negativeInfinitySymbol" },
+        { @"nilSymbol", @"nilSymbol" },
+        { @"numberStyle", @"style" },
+        { @"positiveInfinitySymbol", @"positiveInfinitySymbol" },
+        // Not seen in an Apple-written archive.
+        { @"alwaysShowsDecimalSeparator", (id)kCFNumberFormatterAlwaysShowDecimalSeparator },
+        { @"currencyCode", (id)kCFNumberFormatterCurrencyCode },
+        { @"currencyDecimalSeparator", (id)kCFNumberFormatterCurrencyDecimalSeparator },
+        { @"currencyGroupingSeparator", (id)kCFNumberFormatterCurrencyGroupingSeparator },
+        { @"currencySymbol", (id)kCFNumberFormatterCurrencySymbol },
+        { @"decimalSeparator", (id)kCFNumberFormatterDecimalSeparator },
+        { @"exponentSymbol", (id)kCFNumberFormatterExponentSymbol },
+        { @"formatWidth", (id)kCFNumberFormatterFormatWidth },
+        { @"groupingSeparator", (id)kCFNumberFormatterGroupingSeparator },
+        { @"groupingSize", (id)kCFNumberFormatterGroupingSize },
+        { @"internationalCurrencySymbol", (id)kCFNumberFormatterInternationalCurrencySymbol },
+        { @"lenient", (id)kCFNumberFormatterIsLenient },
+        { @"maximumIntegerDigits", (id)kCFNumberFormatterMaxIntegerDigits },
+        { @"maximumSignificantDigits", (id)kCFNumberFormatterMaxSignificantDigits },
+        { @"minimumFractionDigits", (id)kCFNumberFormatterMinFractionDigits },
+        { @"minimumIntegerDigits", (id)kCFNumberFormatterMinIntegerDigits },
+        { @"minimumSignificantDigits", (id)kCFNumberFormatterMinSignificantDigits },
+        { @"minusSign", (id)kCFNumberFormatterMinusSign },
+        { @"multiplier", (id)kCFNumberFormatterMultiplier },
+        { @"negativePrefix", (id)kCFNumberFormatterNegativePrefix },
+        { @"negativeSuffix", (id)kCFNumberFormatterNegativeSuffix },
+        { @"notANumberSymbol", (id)kCFNumberFormatterNaNSymbol },
+        { @"paddingCharacter", (id)kCFNumberFormatterPaddingCharacter },
+        { @"paddingPosition", (id)kCFNumberFormatterPaddingPosition },
+        { @"percentSymbol", (id)kCFNumberFormatterPercentSymbol },
+        { @"perMillSymbol", (id)kCFNumberFormatterPerMillSymbol },
+        { @"plusSign", (id)kCFNumberFormatterPlusSign },
+        { @"positivePrefix", (id)kCFNumberFormatterPositivePrefix },
+        { @"positiveSuffix", (id)kCFNumberFormatterPositiveSuffix },
+        { @"roundingIncrement", (id)kCFNumberFormatterRoundingIncrement },
+        { @"roundingMode", (id)kCFNumberFormatterRoundingMode },
+        { @"secondaryGroupingSize", (id)kCFNumberFormatterSecondaryGroupingSize },
+        { @"usesGroupingSeparator", (id)kCFNumberFormatterUseGroupingSeparator },
+        { @"usesSignificantDigits", (id)kCFNumberFormatterUseSignificantDigits },
+        { @"zeroSymbol", (id)kCFNumberFormatterZeroSymbol },
+        { @"generatesDecimalNumbers", @"generatesDecimalNumbers" },
+        { @"localizesFormat", @"localizesFormat" },
+        { @"maximum", @"maximum" },
+        { @"minimum", @"minimum" },
+        { @"negativeFormat", @"negativeFormat" },
+        { @"positiveFormat", @"positiveFormat" },
+        { @"textAttributesForNegativeInfinity", @"textAttributesForNegativeInfinity" },
+        { @"textAttributesForNegativeValues", @"textAttributesForNegativeValues" },
+        { @"textAttributesForNil", @"textAttributesForNil" },
+        { @"textAttributesForNotANumber", @"textAttributesForNotANumber" },
+        { @"textAttributesForPositiveInfinity", @"textAttributesForPositiveInfinity" },
+        { @"textAttributesForPositiveValues", @"textAttributesForPositiveValues" },
+        { @"textAttributesForZero", @"textAttributesForZero" },
+        { @"zeroFormat", @"zeroFormat" },
+        { @"formattingContext", @"formattingContext" },
+        { @"minimumGroupingDigits", @"minimumGroupingDigits" },
+        { @"partialStringValidationEnabled", @"partialStringValidationEnabled" },
+    };
+    for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); i++)
+    {
+        id value = [source objectForKey:toArchive ? entries[i].key : entries[i].name];
+        if (value != nil)
+        {
+            [destination setObject:value forKey:toArchive ? entries[i].name : entries[i].key];
+        }
+    }
+}
+
 @implementation NSNumberFormatter
 
 // Declared by the header but not implemented yet; @dynamic keeps Clang from synthesizing inert storage.
@@ -126,8 +206,15 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 - (id)initWithCoder:(NSCoder *)coder
 {
     self = [self init];
-    if (self == nil || [coder allowsKeyedCoding])
+    if (self == nil)
     {
+        return nil;
+    }
+    if ([coder allowsKeyedCoding])
+    {
+        NSDictionary *attributes = [coder decodeObjectForKey:@"NS.attributes"];
+        copyArchivedAttributes(attributes, _attributes, NO);
+        [self _clearFormatter];
         return self;
     }
 
@@ -195,6 +282,18 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     [decimalSeparator release];
     [thousandSeparator release];
     return self;
+}
+
+// Only keyed archives are written; NSArchiver (typedstream) output is still empty.
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    if (![coder allowsKeyedCoding])
+    {
+        return;
+    }
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    copyArchivedAttributes(_attributes, attributes, YES);
+    [coder encodeObject:attributes forKey:@"NS.attributes"];
 }
 
 - (id)copyWithZone:(NSZone *)zone
