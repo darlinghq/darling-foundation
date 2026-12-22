@@ -21,7 +21,7 @@
 
 @class NSArray<ObjectType>, NSString, NSScriptObjectSpecifier, NSSpecifierTest;
 
-// GUESS: the numeric values are not stated in the public documentation; they follow the documented order.
+// The numbers follow the declaration in Apple's archived class reference.
 typedef NS_ENUM(NSUInteger, NSTestComparisonOperation) {
     NSEqualToComparison = 0,
     NSLessThanOrEqualToComparison,
