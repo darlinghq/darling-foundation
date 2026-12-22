@@ -19,7 +19,7 @@
 
 #import <Foundation/NSObject.h>
 
-@class NSArray, NSScriptClassDescription, NSString;
+@class NSArray, NSScriptClassDescription, NSScriptWhoseTest, NSString;
 
 enum {
     NSNoSpecifierError = 0,
@@ -44,6 +44,15 @@ typedef NS_ENUM(NSUInteger, NSInsertionPosition) {
     NSPositionBeginning,
     NSPositionEnd,
     NSPositionReplace
+};
+
+// The numbers follow the declaration in Apple's archived class reference.
+typedef NS_ENUM(NSUInteger, NSWhoseSubelementIdentifier) {
+    NSIndexSubelement = 0,
+    NSEverySubelement,
+    NSMiddleSubelement,
+    NSRandomSubelement,
+    NSNoSubelement
 };
 
 @interface NSScriptObjectSpecifier : NSObject <NSSecureCoding>
@@ -172,4 +181,16 @@ typedef NS_ENUM(NSUInteger, NSInsertionPosition) {
 @end
 
 @interface NSWhoseSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             test:(NSScriptWhoseTest *)test;
+
+@property (retain) NSScriptWhoseTest *test;
+@property NSWhoseSubelementIdentifier startSubelementIdentifier;
+@property NSInteger startSubelementIndex;
+@property NSWhoseSubelementIdentifier endSubelementIdentifier;
+@property NSInteger endSubelementIndex;
+
 @end

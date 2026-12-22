@@ -22,13 +22,12 @@
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSException.h>
-#import <Foundation/NSInvocation.h>
-#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptExecutionContext.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
+#import <Foundation/NSScriptWhoseTests.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSString.h>
@@ -53,6 +52,9 @@ struct _NSScriptObjectSpecifierState {
     NSScriptObjectSpecifier *start, *end; // retained: the ends of a range
     NSScriptObjectSpecifier *base; // retained
     NSRelativePosition relativePosition;
+    NSScriptWhoseTest *test; // retained
+    NSWhoseSubelementIdentifier startSubelement, endSubelement;
+    NSInteger startSubelementIndex, endSubelementIndex;
 };
 
 // What the subclasses in this file use.
@@ -111,6 +113,7 @@ struct _NSScriptObjectSpecifierState {
         [_state->start release];
         [_state->end release];
         [_state->base release];
+        [_state->test release];
         [_state->containerClassDescription release];
         [_state->key release];
         free(_state);
@@ -600,16 +603,6 @@ static BOOL decodeSpecifier(NSCoder *coder, NSString *key, NSScriptObjectSpecifi
 }
 
 @end
-
-// For the subclasses whose reference form is not implemented yet: without this they would inherit the base
-// class's "every element", a wrong answer.
-static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSInteger *count)
-{
-    NSLog(@"%@ cannot be evaluated yet", [specifier class]);
-    [specifier _fail:NSInternalSpecifierError];
-    *count = 0;
-    return NULL;
-}
 
 @implementation NSObject (NSScriptObjectSpecifiers)
 
@@ -1232,18 +1225,149 @@ static BOOL isInRangeContainer(NSScriptObjectSpecifier *end)
 
 @end
 
+// The place among the objects that pass the test that a sub-element identifier names, or -1 if there is none.
+static NSInteger subelementPlace(NSWhoseSubelementIdentifier identifier, NSInteger index, NSInteger size)
+{
+    switch (identifier) {
+        case NSIndexSubelement:
+            // GUESS: a negative index counts back from the last one that passes.
+            if (index < 0)
+                index += size;
+            return index >= 0 && index < size ? index : -1;
+        case NSMiddleSubelement:
+            // GUESS: as NSMiddleSpecifier picks.
+            return (size - 1) / 2;
+        case NSRandomSubelement:
+            return arc4random_uniform((uint32_t)size);
+        default:
+            return -1;
+    }
+}
+
 @implementation NSWhoseSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil) {
+        // GUESS: until told otherwise, every object that passes.
+        _state->startSubelement = NSEverySubelement;
+        _state->endSubelement = NSNoSubelement;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             test:(NSScriptWhoseTest *)test
+{
+    self = [self initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil)
+        [self setTest:test];
+    return self;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (NSScriptWhoseTest *)test
+{
+    return _state->test;
+}
+
+- (void)setTest:(NSScriptWhoseTest *)test
+{
+    [test retain];
+    [_state->test release];
+    _state->test = test;
+}
+
+- (NSWhoseSubelementIdentifier)startSubelementIdentifier
+{
+    return _state->startSubelement;
+}
+
+- (void)setStartSubelementIdentifier:(NSWhoseSubelementIdentifier)identifier
+{
+    _state->startSubelement = identifier;
+}
+
+- (NSInteger)startSubelementIndex
+{
+    return _state->startSubelementIndex;
+}
+
+- (void)setStartSubelementIndex:(NSInteger)index
+{
+    _state->startSubelementIndex = index;
+}
+
+- (NSWhoseSubelementIdentifier)endSubelementIdentifier
+{
+    return _state->endSubelement;
+}
+
+- (void)setEndSubelementIdentifier:(NSWhoseSubelementIdentifier)identifier
+{
+    _state->endSubelement = identifier;
+}
+
+- (NSInteger)endSubelementIndex
+{
+    return _state->endSubelementIndex;
+}
+
+- (void)setEndSubelementIndex:(NSInteger)index
+{
+    _state->endSubelementIndex = index;
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    NSWhoseSubelementIdentifier start = _state->startSubelement, end = _state->endSubelement;
+    // GUESS: "no sub-element" is documented for the end only; as a start, like an unknown number, it is an error.
+    if (start >= NSNoSubelement || end > NSNoSubelement) {
+        [self _fail:NSInternalSpecifierError];
+        return NULL;
+    }
+    NSArray *elements = [self _elementsInContainer:container];
+    if (elements == nil)
+        return NULL;
+
+    NSUInteger size = [elements count];
+    NSInteger *indices = [[NSMutableData dataWithLength:size * sizeof(NSInteger)] mutableBytes];
+    NSInteger passed = 0;
+    // The test's specifiers ask the context for the object being tested; a test inside a test, or one that raises,
+    // puts the earlier object back. GUESS: a nil test passes nothing, and errors inside a test stay there.
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    id previous = [[context objectBeingTested] retain];
+    @try {
+        for (NSUInteger i = 0; i < size; i++) {
+            [context setObjectBeingTested:[elements objectAtIndex:i]];
+            if ([_state->test isTrue])
+                indices[passed++] = i;
+        }
+    } @finally {
+        [context setObjectBeingTested:previous];
+        [previous release];
+    }
+    if (passed == 0)
+        return NULL;
+
+    // The sub-elements delimit a run of the objects that pass. With "every" as the start the end does not
+    // matter; a missing end, documented as considering all elements, goes on to the last. GUESS for both, and
+    // that reversed places delimit the same run.
+    NSInteger first = 0, last = passed - 1;
+    if (start != NSEverySubelement) {
+        first = subelementPlace(start, _state->startSubelementIndex, passed);
+        if (end != NSNoSubelement && end != NSEverySubelement)
+            last = subelementPlace(end, _state->endSubelementIndex, passed);
+        if (first < 0 || last < 0)
+            return NULL;
+    }
+    *count = MAX(first, last) - MIN(first, last) + 1;
+    return indices + MIN(first, last);
 }
 
 @end

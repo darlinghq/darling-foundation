@@ -788,17 +788,6 @@ static void testRelative(void)
     [context setTopLevelObject:nil];
 }
 
-// The forms Darling has not written yet, so not for macOS.
-static void testUnfinishedForms(void)
-{
-    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
-    doc->shapes = [NSArray arrayWithObject:@"a"];
-    NSScriptObjectSpecifier *whose = [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:docDescription
-        containerSpecifier:nil key:@"shapes"] autorelease];
-    CHECK([whose objectsByEvaluatingWithContainers:doc] == nil && failed(whose, NSInternalSpecifierError, whose),
-          @"whose specifiers");
-}
-
 // A container that refuses to be unarchived.
 @interface OSRefusing : NSPropertySpecifier
 @end
@@ -872,7 +861,6 @@ int main(void)
             testEvaluation();
             testPartialFailure();
             testErrorLifetime();
-            testUnfinishedForms();
             testIndex();
             testNameAndUniqueID();
             testMiddleAndRandom();

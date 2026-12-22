@@ -204,6 +204,210 @@ static void testSpecifierTests(void)
     [[NSScriptExecutionContext sharedScriptExecutionContext] setObjectBeingTested:nil];
 }
 
+// An element of the collection the whose specifiers filter.
+@interface WTShape : NSObject
+{
+@public
+    int w;
+    NSString *color;
+    NSArray *parts;
+}
+@end
+@implementation WTShape
+- (NSNumber *)w { return [NSNumber numberWithInt:w]; }
+- (NSString *)color { return color; }
+- (NSArray *)parts { return parts; }
+@end
+
+@interface WTDoc : NSObject
+{
+@public
+    NSArray *shapes;
+}
+@end
+@implementation WTDoc
+- (NSArray *)shapes { return shapes; }
+@end
+
+// Records the object being tested, and raises on request.
+@interface WTWatching : NSScriptWhoseTest
+{
+@public
+    NSMutableArray *seen;
+    BOOL raises;
+}
+@end
+@implementation WTWatching
+- (BOOL)isTrue
+{
+    [seen addObject:[[NSScriptExecutionContext sharedScriptExecutionContext] objectBeingTested]];
+    if (raises)
+        [NSException raise:NSGenericException format:@"test"];
+    return NO;
+}
+@end
+
+static WTShape *shape(int w, NSString *color)
+{
+    WTShape *result = [[[WTShape alloc] init] autorelease];
+    result->w = w;
+    result->color = color;
+    return result;
+}
+
+static NSScriptWhoseTest *compare(NSScriptObjectSpecifier *specifier, NSTestComparisonOperation operation, id other)
+{
+    return [[[NSSpecifierTest alloc] initWithObjectSpecifier:specifier comparisonOperator:operation
+                                                  testObject:other] autorelease];
+}
+
+static NSScriptWhoseTest *colorIs(NSString *color)
+{
+    return compare(ofTested(@"color"), NSEqualToComparison, color);
+}
+
+static NSWhoseSpecifier *whose(NSString *key, NSScriptWhoseTest *test)
+{
+    return [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:itemDescription() containerSpecifier:nil
+                                                                    key:key test:test] autorelease];
+}
+
+// Whether the specifier names exactly the objects at the given places of the list, -1 ending them.
+static BOOL gives(NSScriptObjectSpecifier *specifier, id container, NSArray *list, int a, int b, int c)
+{
+    NSMutableArray *expected = [NSMutableArray array];
+    int places[] = { a, b, c };
+    for (int i = 0; i < 3 && places[i] >= 0; i++)
+        [expected addObject:[list objectAtIndex:places[i]]];
+    id result = [specifier objectsByEvaluatingWithContainers:container];
+    if ([expected count] == 0)
+        return result == nil && [specifier evaluationErrorNumber] == NSInvalidIndexSpecifierError;
+    id wanted = [expected count] == 1 ? [expected objectAtIndex:0] : (id)expected;
+    return [result isEqual:wanted] && [specifier evaluationErrorNumber] == NSNoSpecifierError;
+}
+
+static void testWhoseSpecifiers(void)
+{
+    WTDoc *doc = [[[WTDoc alloc] init] autorelease];
+    // The places 0, 2, 4 and 5 are red.
+    NSArray *s = [NSArray arrayWithObjects:shape(1, @"red"), shape(2, @"blue"), shape(3, @"red"), shape(4, @"blue"),
+        shape(5, @"red"), shape(6, @"red"), nil];
+    doc->shapes = s; NSWhoseSpecifier *red = whose(@"shapes", colorIs(@"red"));
+    report("whose: defaults", [red startSubelementIdentifier] == NSEverySubelement
+        && [red endSubelementIdentifier] == NSNoSubelement && [red test] != nil);
+    report("whose: sub-element numbers", NSIndexSubelement == 0 && NSEverySubelement == 1 && NSMiddleSubelement == 2
+        && NSRandomSubelement == 3 && NSNoSubelement == 4);
+    id result = [red objectsByEvaluatingWithContainers:doc];
+    report("whose: every", [result isEqual:[NSArray arrayWithObjects:[s objectAtIndex:0], [s objectAtIndex:2],
+        [s objectAtIndex:4], [s objectAtIndex:5], nil]]);
+    NSInteger count = 0, *indices = [red indicesOfObjectsByEvaluatingWithContainer:doc count:&count];
+    report("whose: places in the whole collection", count == 4 && indices[0] == 0 && indices[1] == 2
+        && indices[2] == 4 && indices[3] == 5);
+
+    [red setEndSubelementIdentifier:NSIndexSubelement];
+    [red setEndSubelementIndex:0];
+    report("whose: every ignores the end", [[red objectsByEvaluatingWithContainers:doc] count] == 4);
+    [red setStartSubelementIdentifier:NSIndexSubelement];
+    report("whose: the first", gives(red, doc, s, 0, -1, -1));
+    [red setStartSubelementIndex:1];
+    [red setEndSubelementIndex:3];
+    report("whose: a run", gives(red, doc, s, 2, 4, 5));
+    [red setStartSubelementIndex:-1];
+    [red setEndSubelementIndex:-2];
+    report("whose: from the end, reversed", gives(red, doc, s, 4, 5, -1));
+    [red setEndSubelementIdentifier:NSNoSubelement];
+    [red setStartSubelementIndex:1];
+    report("whose: no end", gives(red, doc, s, 2, 4, 5));
+    [red setEndSubelementIdentifier:NSEverySubelement];
+    report("whose: every as end", gives(red, doc, s, 2, 4, 5));
+    [red setStartSubelementIdentifier:NSMiddleSubelement];
+    report("whose: middle to the last", gives(red, doc, s, 2, 4, 5));
+    [red setEndSubelementIdentifier:NSMiddleSubelement];
+    report("whose: the middle", gives(red, doc, s, 2, -1, -1));
+    [red setStartSubelementIdentifier:NSIndexSubelement];
+    [red setStartSubelementIndex:0];
+    report("whose: up to the middle", [[red objectsByEvaluatingWithContainers:doc]
+        isEqual:[NSArray arrayWithObjects:[s objectAtIndex:0], [s objectAtIndex:2], nil]]);
+    [red setStartSubelementIndex:4];
+    report("whose: start out of range", gives(red, doc, s, -1, -1, -1));
+    [red setStartSubelementIndex:-5];
+    report("whose: start before the first", gives(red, doc, s, -1, -1, -1));
+    [red setStartSubelementIndex:0];
+    [red setEndSubelementIdentifier:NSIndexSubelement];
+    [red setEndSubelementIndex:4];
+    report("whose: end out of range", gives(red, doc, s, -1, -1, -1));
+    [red setStartSubelementIdentifier:NSRandomSubelement];
+    [red setEndSubelementIdentifier:NSRandomSubelement];
+    id picked = [red objectsByEvaluatingWithContainers:doc];
+    NSArray *list = [picked isKindOfClass:[NSArray class]] ? picked : [NSArray arrayWithObjects:picked, nil];
+    BOOL allRed = [list count] > 0;
+    for (WTShape *one in list) allRed = allRed && [one->color isEqual:@"red"];
+    report("whose: random picks among those that pass", allRed);
+
+    [red setStartSubelementIdentifier:NSNoSubelement];
+    report("whose: no sub-element as start", [red objectsByEvaluatingWithContainers:doc] == nil
+        && [red evaluationErrorNumber] == NSInternalSpecifierError);
+    [red setStartSubelementIdentifier:NSEverySubelement];
+    [red setEndSubelementIdentifier:(NSWhoseSubelementIdentifier)9];
+    report("whose: unknown end", [red objectsByEvaluatingWithContainers:doc] == nil
+        && [red evaluationErrorNumber] == NSInternalSpecifierError);
+
+    report("whose: nothing passes", gives(whose(@"shapes", colorIs(@"green")), doc, s, -1, -1, -1));
+    report("whose: no test", gives(whose(@"shapes", nil), doc, s, -1, -1, -1));
+    report("whose: a failing test", gives(whose(@"shapes", compare(ofTested(@"missing"), NSEqualToComparison, @"x")),
+        doc, s, -1, -1, -1));
+    NSWhoseSpecifier *unknown = whose(@"missing", colorIs(@"red"));
+    report("whose: unknown key", [unknown objectsByEvaluatingWithContainers:doc] == nil
+        && [unknown evaluationErrorNumber] == NSUnknownKeySpecifierError);
+    NSScriptWhoseTest *notRed = [[[NSLogicalTest alloc] initNotTestWithTest:colorIs(@"red")] autorelease];
+    NSScriptWhoseTest *small = compare(ofTested(@"w"), NSLessThanComparison, [NSNumber numberWithInt:4]);
+    NSScriptWhoseTest *both = [[[NSLogicalTest alloc] initAndTestWithTests:
+        [NSArray arrayWithObjects:notRed, small, nil]] autorelease];
+    report("whose: logical test", gives(whose(@"shapes", both), doc, s, 1, -1, -1));
+
+    // A whose inside a test: it asks another color of the parts than the outer test asks of their holder.
+    WTShape *holder = shape(1, @"red"), *other = shape(2, @"red");
+    holder->parts = [NSArray arrayWithObject:shape(7, @"green")];
+    other->parts = [NSArray arrayWithObject:shape(8, @"blue")];
+    doc->shapes = [NSArray arrayWithObjects:other, holder, nil];
+    NSWhoseSpecifier *inner = whose(@"parts", colorIs(@"green"));
+    [inner setContainerIsObjectBeingTested:YES];
+    NSScriptWhoseTest *nested = [[[NSLogicalTest alloc] initAndTestWithTests:[NSArray arrayWithObjects:
+        compare(inner, NSEqualToComparison, [holder->parts objectAtIndex:0]), colorIs(@"red"), nil]] autorelease];
+    report("whose: a whose inside a test", gives(whose(@"shapes", nested), doc, doc->shapes, 1, -1, -1));
+
+    // A range inside a test, over the parts of the object being tested.
+    holder->parts = [NSArray arrayWithObjects:shape(7, @"red"), shape(9, @"red"), nil];
+    NSIndexSpecifier *ends[2];
+    for (int i = 0; i < 2; i++) {
+        ends[i] = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:itemDescription() containerSpecifier:nil
+                                                                           key:@"parts" index:i] autorelease];
+        [ends[i] setContainerIsRangeContainerObject:YES];
+    }
+    NSRangeSpecifier *range = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:itemDescription()
+        containerSpecifier:nil key:@"parts" startSpecifier:ends[0] endSpecifier:ends[1]] autorelease];
+    [range setContainerIsObjectBeingTested:YES];
+    report("whose: a range inside a test",
+        gives(whose(@"shapes", compare(range, NSEqualToComparison, holder->parts)), doc, doc->shapes, 1, -1, -1));
+
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    WTWatching *watching = [[[WTWatching alloc] init] autorelease];
+    watching->seen = [NSMutableArray array];
+    [context setObjectBeingTested:doc];
+    [whose(@"shapes", watching) objectsByEvaluatingWithContainers:doc];
+    report("whose: each element is tested in order", [watching->seen isEqual:doc->shapes]);
+    report("whose: the object being tested is put back", [context objectBeingTested] == doc);
+    watching->raises = YES;
+    BOOL raised = NO;
+    @try {
+        [whose(@"shapes", watching) objectsByEvaluatingWithContainers:doc];
+    } @catch (NSException *e) {
+        raised = YES;
+    }
+    report("whose: put back after an exception", raised && [context objectBeingTested] == doc);
+    [context setObjectBeingTested:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -275,6 +479,7 @@ int main(void)
             && NSBeginsWithComparison == 5 && NSEndsWithComparison == 6 && NSContainsComparison == 7);
 
         testSpecifierTests();
+        testWhoseSpecifiers();
     }
     printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures != 0;
