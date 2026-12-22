@@ -817,7 +817,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     {
         double result = fabs(value);
         
-        if (result < 1.0e-110 || result  == ULONG_LONG_MAX) // weird ass edge case
+        if (result < 1.0e-110)
         {
             number = [self initWithMantissa:0x0 exponent:0x0 isNegative:0x0];
         }
@@ -835,7 +835,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
                 {
                     result *= 10.0;
                 }
-                for (; result > 1.8446744073709551616e19; i++)
+                for (; result >= 1.8446744073709551616e19; i++) // 2^64 itself does not fit in the mantissa
                 {
                     result /= 10.0;
                 }
