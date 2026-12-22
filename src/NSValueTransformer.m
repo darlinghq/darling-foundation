@@ -10,9 +10,16 @@
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSNull.h>
+#import <Foundation/NSSet.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
+#import <Foundation/NSUUID.h>
 #import <Foundation/NSValue.h>
 
 #if !DARLING_NO_LIBDISPATCH
@@ -297,6 +304,84 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     }
 
     return [NSUnarchiver unarchiveObjectWithData:value];
+}
+
+@end
+
+@implementation NSSecureUnarchiveFromDataTransformer
+
++ (NSArray *)allowedTopLevelClasses
+{
+    Class cls = [self transformedValueClass];
+    if (cls != Nil)
+    {
+        return [NSArray arrayWithObject:cls];
+    }
+    return [NSArray arrayWithObjects:[NSArray class], [NSDictionary class], [NSSet class], [NSString class],
+        [NSNumber class], [NSDate class], [NSData class], [NSURL class], [NSUUID class], [NSNull class], nil];
+}
+
+// The documentation does not say how a refused value is reported.
+// GUESS: both directions answer nil and log the reason.
++ (BOOL)_allowsTopLevelObject:(id)object
+{
+    for (Class cls in [self allowedTopLevelClasses])
+    {
+        if ([object isKindOfClass:cls])
+        {
+            return YES;
+        }
+    }
+    NSLog(@"%@: an object of class %@ is not of an allowed top-level class", self, [object class]);
+    return NO;
+}
+
+// The object in an archive, or nil and a log message if the allowed classes refuse it.
++ (id)_objectFromArchive:(NSData *)data
+{
+    NSError *error = nil;
+    NSSet *classes = [NSSet setWithArray:[self allowedTopLevelClasses]];
+    id object = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&error];
+    if (object == nil)
+    {
+        NSLog(@"%@: cannot unarchive: %@", self, error);
+        return nil;
+    }
+    // The unarchiver does not check a root archived as a plain string, number or data.
+    return [self _allowsTopLevelObject:object] ? object : nil;
+}
+
+- (id)transformedValue:(id)value
+{
+    if (value == nil)
+    {
+        return nil;
+    }
+    if (![value isKindOfClass:[NSData class]])
+    {
+        NSLog(@"%@: expected NSData, got %@", [self class], [value class]);
+        return nil;
+    }
+    return [[self class] _objectFromArchive:value];
+}
+
+- (id)reverseTransformedValue:(id)value
+{
+    if (value == nil || ![[self class] _allowsTopLevelObject:value])
+    {
+        return nil;
+    }
+
+    NSError *error = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:&error];
+    if (data == nil)
+    {
+        NSLog(@"%@: cannot archive: %@", [self class], error);
+        return nil;
+    }
+    // The archiver does not apply the list to nested objects, so data that would be refused
+    // when read is refused here.
+    return [[self class] _objectFromArchive:data] != nil ? data : nil;
 }
 
 @end
