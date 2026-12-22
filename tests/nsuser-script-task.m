@@ -88,6 +88,8 @@ static NSUserUnixTask *unixTask(NSURL *url)
 
 int main(void)
 {
+    // The scripts inherit this, and their loader would then write to the captured standard error.
+    unsetenv("DYLD_PRINT_LIBRARIES");
     @autoreleasepool {
         NSFileManager *fm = [NSFileManager defaultManager];
         base = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"script-task-%d", getpid()]];
