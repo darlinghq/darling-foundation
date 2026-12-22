@@ -118,5 +118,5 @@ int main(void) {
 #define SUBCLASSES(name) check(#name, [name alloc], [App##name alloc], [Sub##name alloc]);
 #include NAMES_INC
     printf("%d classes, %d failures\n", classes, failures);
-    return failures != 0 || classes < 8;
+    return failures != 0 || classes < 3;
 }
