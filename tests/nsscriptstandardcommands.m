@@ -825,11 +825,12 @@ static void testSplit(void)
     }
 }
 
-// The shapes of a document from one end to the other.
-static NSScriptObjectSpecifier *run(NSInteger document, NSScriptObjectSpecifier *start, NSScriptObjectSpecifier *end)
+// The run of a document between two ends.
+static NSScriptObjectSpecifier *run(NSInteger document, NSString *key, NSScriptObjectSpecifier *start,
+                                    NSScriptObjectSpecifier *end)
 {
     return [[[NSRangeSpecifier alloc] initWithContainerClassDescription:documentClass
-        containerSpecifier:documentAt(document) key:@"shapes" startSpecifier:start endSpecifier:end] autorelease];
+        containerSpecifier:documentAt(document) key:key startSpecifier:start endSpecifier:end] autorelease];
 }
 
 // The shapes t, c, s, t again (the same object) and d.
@@ -844,14 +845,14 @@ static void testRangeEnds(void)
     reset();
     repeat(first);
     id command = make(@"NSDeleteCommand", nil,
-                      run(0, shapeAt(documentAt(0), 3), shapeAt(documentAt(0), 4)));
+                      run(0, @"shapes", shapeAt(documentAt(0), 3), shapeAt(documentAt(0), 4)));
     [command executeCommand];
     CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"tcs"], @"ends that name their container");
 
     reset();
     repeat(other);
     [first->shapes replaceObjectAtIndex:0 withObject:[other->shapes objectAtIndex:0]];
-    command = make(@"NSDeleteCommand", nil, run(1, shapeAt(documentAt(1), 4), shapeAt(documentAt(0), 0)));
+    command = make(@"NSDeleteCommand", nil, run(1, @"shapes", shapeAt(documentAt(1), 4), shapeAt(documentAt(0), 0)));
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"tcstd"], @"an end from another document");
     NSScriptObjectSpecifier *after = [[[NSRelativeSpecifier alloc] initWithContainerClassDescription:documentClass
@@ -863,13 +864,15 @@ static void testRangeEnds(void)
 
     // The third shape of every document is found in the first only.
     reset();
-    command = make(@"NSDeleteCommand", nil, run(0, shapeAt(everyDocument(), 2), shapeAt(documentAt(0), 2)));
+    command = make(@"NSDeleteCommand", nil, run(0, @"shapes", shapeAt(everyDocument(), 2), shapeAt(documentAt(0), 2)));
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"an end that is only partly found");
 }
 
 // What a chooser does with a specifier for its shapes.
-enum { STSuper, STAgain, STLast, STNothing, STRaise, STTwo, STStranger, STStrangers, STFlagged, STCommandError };
+enum { STSuper, STAgain, STLast, STNothing, STRaise, STTwo, STStranger, STStrangers, STFlagged, STCommandError,
+    STRepeated, STInserting, STFlaggedOne, STEmpty,
+    STForeign, STOtherKey, STTrimmed };
 
 // A document that evaluates specifiers itself.
 @interface STChooser : STDocument
@@ -883,6 +886,14 @@ enum { STSuper, STAgain, STLast, STNothing, STRaise, STTwo, STStranger, STStrang
 - (id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)specifier
 {
     asked++;
+    if (mode == STOtherKey) {
+        // Evaluates the built-in way as if for the shapes, whatever it was asked for.
+        NSString *key = [[[specifier key] retain] autorelease];
+        [specifier setKey:@"shapes"];
+        id result = [super scriptingValueForSpecifier:specifier];
+        [specifier setKey:key];
+        return result;
+    }
     if (mode == STSuper || ![[specifier key] isEqual:@"shapes"])
         return [super scriptingValueForSpecifier:specifier];
     if (mode == STAgain)
@@ -899,6 +910,31 @@ enum { STSuper, STAgain, STLast, STNothing, STRaise, STTwo, STStranger, STStrang
         [specifier setEvaluationErrorNumber:NSInternalSpecifierError];
         return shapes;
     }
+    if (mode == STRepeated)
+        return [shapes objectAtIndex:0];
+    if (mode == STInserting) {
+        [shapes insertObject:stranger atIndex:0];
+        return [shapes objectAtIndex:2];
+    }
+    if (mode == STFlaggedOne) {
+        if (![specifier isKindOfClass:[NSIndexSpecifier class]] || [specifier containerSpecifier] == nil)
+            return [super scriptingValueForSpecifier:specifier];
+        [specifier setEvaluationErrorNumber:NSInvalidIndexSpecifierError];
+        return [other->shapes objectAtIndex:1];
+    }
+    if (mode == STForeign) {
+        if (![specifier isKindOfClass:[NSIndexSpecifier class]] || [specifier containerSpecifier] == nil)
+            return [super scriptingValueForSpecifier:specifier];
+        return [other->shapes objectAtIndex:0];
+    }
+    if (mode == STTrimmed) {
+        NSMutableArray *result = [super scriptingValueForSpecifier:specifier];
+        if ([specifier isKindOfClass:[NSRangeSpecifier class]])
+            [result removeLastObject];
+        return result;
+    }
+    if (mode == STEmpty)
+        return [NSArray array];
     if (mode == STRaise)
         [NSException raise:@"STRefused" format:@"refused"];
     if (mode == STCommandError) {
@@ -1020,6 +1056,99 @@ static void testOverrideCommands(void)
     CHECK([names(first) isEqual:@"abcC"], @"duplicate the substitute");
 }
 
+static NSScriptObjectSpecifier *rangeEnd(NSString *key, NSInteger index)
+{
+    NSScriptObjectSpecifier *end = elementAt(nil, key, index);
+    [end setContainerIsRangeContainerObject:YES];
+    return end;
+}
+
+// A chooser with the shapes t, c, s, t again (the same object) and d.
+static void repeating(int mode)
+{
+    repeat(chooser(mode));
+}
+
+static void testOverridePlaces(void)
+{
+    repeating(STSuper);
+    id command = make(@"NSDeleteCommand", nil, elementAt(documentAt(0), @"shapes", 3));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"tcsd"], @"super, the second place");
+    repeating(STSuper);
+    command = make(@"NSDeleteCommand", nil, run(0, @"shapes", rangeEnd(@"shapes", 3), rangeEnd(@"shapes", 4)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"tcs"], @"super, a range");
+
+    NSScriptObjectSpecifier *repeated[] = { elementAt(documentAt(0), @"shapes", 3),
+        run(0, @"shapes", rangeEnd(@"shapes", 3), rangeEnd(@"shapes", 4)) };
+    for (int i = 0; i < 2; i++) {
+        repeating(STRepeated);
+        command = make(@"NSDeleteCommand", nil, repeated[i]);
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"tcstd"], @"ambiguous");
+    }
+
+    chooser(STInserting);
+    command = make(@"NSDeleteCommand", nil, elementAt(documentAt(0), @"shapes", 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"zabc"], @"changed while asking");
+
+    chooser(STFlaggedOne);
+    command = make(@"NSDeleteCommand", nil,
+                   run(1, @"shapes", rangeEnd(@"shapes", 0), elementAt(documentAt(0), @"shapes", 0)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"de"], @"an end with an error");
+    command = make(@"NSExistsCommand", nil, elementAt(documentAt(0), @"shapes", 1));
+    CHECK(![[command executeCommand] boolValue], @"nothing exists with an error");
+
+    STChooser *foreign = chooser(STForeign);
+    repeat(other);
+    command = make(@"NSDeleteCommand", nil,
+                   run(1, @"shapes", rangeEnd(@"shapes", 4), elementAt(documentAt(0), @"shapes", 0)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"tcstd"] && foreign->asked != 0,
+          @"an end an override takes from another document");
+
+    chooser(STTrimmed);
+    command = make(@"NSDeleteCommand", nil, run(0, @"shapes", rangeEnd(@"shapes", 0), rangeEnd(@"shapes", 2)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"c"], @"a list the override shortens");
+
+    chooser(STOtherKey);
+    command = make(@"NSDeleteCommand", nil, elementAt(documentAt(0), @"wraps", 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"places of another key");
+
+    int none[] = { STSuper, STEmpty };
+    for (int i = 0; i < 2; i++) {
+        STChooser *c = chooser(none[i]);
+        [c->shapes removeAllObjects];
+        command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"shapes"));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == 0, @"every one of none");
+    }
+
+    STChooser *c = chooser(STLast);
+    [c->shapes removeObjectsInRange:NSMakeRange(1, 2)];
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(0), @"shapes")), shapeAt(documentAt(1), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"ad"], @"the end, one object answered");
+
+    chooser(STSuper);
+    command = make(@"NSDeleteCommand", nil, elementAt(documentAt(0), @"wraps", 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"bc"], @"delete a wrapper");
+    chooser(STSuper);
+    command = make(@"NSCloneCommand", nil, elementAt(documentAt(0), @"wraps", 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"aAbc"], @"duplicate a wrapper");
+    chooser(STSuper);
+    command = make(@"NSGetCommand", nil, run(0, @"wraps", rangeEnd(@"wraps", 0), rangeEnd(@"wraps", 2)));
+    NSArray *got = [command executeCommand];
+    CHECK([[[got valueForKey:@"name"] componentsJoinedByString:@""] isEqual:@"abc"], @"get wrappers");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -1044,6 +1173,7 @@ int main(void)
             testRangeEnds();
             testOverrideEvaluation();
             testOverrideCommands();
+            testOverridePlaces();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
