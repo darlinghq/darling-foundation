@@ -22,7 +22,7 @@
 @class NSAppleEventDescriptor, NSDictionary, NSScriptCommandDescription, NSScriptObjectSpecifier, NSString;
 
 // The numbers follow the declaration in Apple's archived class reference.
-enum {
+CF_ENUM(NSInteger) {
     NSNoScriptError = 0,
     NSReceiverEvaluationScriptError,
     NSKeySpecifierEvaluationScriptError,
