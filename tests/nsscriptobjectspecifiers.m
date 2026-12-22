@@ -797,9 +797,6 @@ static void testUnfinishedForms(void)
         containerSpecifier:nil key:@"shapes"] autorelease];
     CHECK([whose objectsByEvaluatingWithContainers:doc] == nil && failed(whose, NSInternalSpecifierError, whose),
           @"whose specifiers");
-    CHECK([NSPositionalSpecifier instanceMethodForSelector:@selector(objectSpecifier)]
-          != [NSObject instanceMethodForSelector:@selector(objectSpecifier)], @"positional keeps its own stub");
-    CHECK([[[[NSPositionalSpecifier alloc] init] autorelease] objectSpecifier] == nil, @"and answers nil");
 }
 
 // A container that refuses to be unarchived.

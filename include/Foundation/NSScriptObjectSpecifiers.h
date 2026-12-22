@@ -37,6 +37,15 @@ typedef NS_ENUM(NSUInteger, NSRelativePosition) {
     NSRelativeBefore
 };
 
+// The order, and so the numbers, follow the declaration in Apple's archived class reference.
+typedef NS_ENUM(NSUInteger, NSInsertionPosition) {
+    NSPositionAfter,
+    NSPositionBefore,
+    NSPositionBeginning,
+    NSPositionEnd,
+    NSPositionReplace
+};
+
 @interface NSScriptObjectSpecifier : NSObject <NSSecureCoding>
 {
     struct _NSScriptObjectSpecifierState *_state;
@@ -94,6 +103,29 @@ typedef NS_ENUM(NSUInteger, NSRelativePosition) {
 @end
 
 @interface NSPositionalSpecifier : NSObject
+{
+    NSInsertionPosition _position;
+    NSScriptObjectSpecifier *_objectSpecifier;
+    NSScriptClassDescription *_insertionClassDescription;
+    id _insertionContainer;
+    NSString *_insertionKey;
+    NSInteger _insertionIndex;
+    BOOL _insertionReplaces;
+    BOOL _evaluated;
+}
+
+- (instancetype)initWithPosition:(NSInsertionPosition)position objectSpecifier:(NSScriptObjectSpecifier *)specifier;
+
+- (void)evaluate;
+- (void)setInsertionClassDescription:(NSScriptClassDescription *)classDescription;
+
+@property (readonly) NSInsertionPosition position;
+@property (retain, readonly) NSScriptObjectSpecifier *objectSpecifier;
+@property (retain, readonly) id insertionContainer;
+@property (copy, readonly) NSString *insertionKey;
+@property (readonly) NSInteger insertionIndex;
+@property (readonly) BOOL insertionReplaces;
+
 @end
 
 @interface NSPropertySpecifier : NSScriptObjectSpecifier

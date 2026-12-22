@@ -58,6 +58,7 @@ struct _NSScriptObjectSpecifierState {
 // What the subclasses in this file use.
 @interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
 - (void)_fail:(NSInteger)number;
+- (void)_setEvaluationError:(NSInteger)number specifier:(NSScriptObjectSpecifier *)failed;
 - (id)_containerFromContext;
 - (NSArray *)_elementsInContainer:(id)container;
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
@@ -771,18 +772,171 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 
 @implementation NSPositionalSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithPosition:(NSInsertionPosition)position objectSpecifier:(NSScriptObjectSpecifier *)specifier
+{
+    self = [super init];
+    if (self != nil) {
+        _position = position;
+        _objectSpecifier = [specifier retain];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (void)dealloc
+{
+    [_objectSpecifier release];
+    [_insertionClassDescription release];
+    [_insertionContainer release];
+    [_insertionKey release];
+    [super dealloc];
 }
 
-// NSObject's objectSpecifier would otherwise answer in place of the stub.
-- (NSScriptObjectSpecifier *)objectSpecifier {
-    NSLog(@"Stub called: objectSpecifier in %@", [self class]);
+- (NSInsertionPosition)position
+{
+    return _position;
+}
+
+- (NSScriptObjectSpecifier *)objectSpecifier
+{
+    return _objectSpecifier;
+}
+
+- (void)setInsertionClassDescription:(NSScriptClassDescription *)classDescription
+{
+    [classDescription retain];
+    [_insertionClassDescription release];
+    _insertionClassDescription = classDescription;
+}
+
+// The only to-many key of the object's class whose elements are of the class to insert, or of its closest
+// superclass that has one; nil if there is none, or more than one.
+- (NSString *)_insertionKeyForObject:(id)object
+{
+    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[object class]];
+    for (NSScriptClassDescription *wanted in [_insertionClassDescription _superclassChain]) {
+        NSString *match = nil;
+        NSUInteger matches = 0;
+        for (NSString *key in [description toManyRelationshipKeys]) {
+            if ([description classDescriptionForKey:key] == wanted) {
+                match = key;
+                matches++;
+            }
+        }
+        if (matches != 0)
+            return matches == 1 ? match : nil;
+    }
     return nil;
+}
+
+- (void)_insertInto:(id)container key:(NSString *)key index:(NSInteger)index
+{
+    // Autoreleased: a caller can still hold what an earlier evaluation found.
+    [_insertionContainer autorelease];
+    _insertionContainer = [container retain];
+    [_insertionKey autorelease];
+    _insertionKey = [key copy];
+    _insertionIndex = index;
+}
+
+// A failed evaluation leaves no container. GUESS for every case that fails here; only another call of this
+// method tries again.
+- (void)evaluate
+{
+    _evaluated = YES;
+    _insertionReplaces = NO;
+    [self _insertInto:nil key:nil index:0];
+
+    NSScriptObjectSpecifier *specifier = _objectSpecifier;
+    [specifier setEvaluationErrorNumber:NSNoSpecifierError];
+    NSScriptObjectSpecifier *outer = [specifier containerSpecifier];
+    id container = outer != nil ? [outer objectsByEvaluatingSpecifier] : [specifier _containerFromContext];
+    // An insertion point is in one container.
+    if (container == nil) {
+        // The errors -objectsByEvaluatingSpecifier gives the specifier.
+        NSScriptObjectSpecifier *failed = [outer evaluationErrorSpecifier];
+        if (outer != nil)
+            [specifier _setEvaluationError:NSContainerSpecifierError specifier:failed ? failed : outer];
+        else
+            [specifier setEvaluationErrorNumber:NSNoTopLevelContainersSpecifierError];
+        return;
+    }
+    if ([container isKindOfClass:[NSArray class]])
+        return;
+    BOOL found;
+
+    if (_position == NSPositionBeginning || _position == NSPositionEnd) {
+        id named = [specifier objectsByEvaluatingWithContainers:container];
+        if (named == nil)
+            return;
+        BOOL several = [named isKindOfClass:[NSArray class]];
+        NSString *key;
+        NSArray *elements;
+        // GUESS: a property specifier with several values names the collection itself; any other single
+        // object is the container, and the class to insert says which of its collections is meant.
+        if (several && [specifier isKindOfClass:[NSPropertySpecifier class]]) {
+            key = [specifier key];
+            elements = elementsOfValue([specifier _valueInContainer:container found:&found]);
+        } else if (!several && (key = [self _insertionKeyForObject:named]) != nil) {
+            container = named;
+            // GUESS: an object without the key its class description declares is a failure like the others.
+            @try {
+                elements = elementsOfValue([container valueForKey:key]);
+            } @catch (NSException *exception) {
+                if (![[exception name] isEqualToString:NSUndefinedKeyException])
+                    @throw;
+                return;
+            }
+        } else {
+            return;
+        }
+        [self _insertInto:container key:key index:_position == NSPositionEnd ? [elements count] : 0];
+        return;
+    }
+
+    if (_position != NSPositionBefore && _position != NSPositionAfter && _position != NSPositionReplace)
+        return;
+    NSArray *elements = elementsOfValue([specifier _valueInContainer:container found:&found]);
+    if (!found)
+        return;
+    NSUInteger first, last;
+    NSUInteger number = [specifier _getFirst:&first last:&last ofElements:elements inContainer:container];
+    // One index cannot stand for replacing several objects.
+    if (number == 0 || (_position == NSPositionReplace && number != 1))
+        return;
+    _insertionReplaces = _position == NSPositionReplace;
+    [self _insertInto:container key:[specifier key] index:_position == NSPositionAfter ? last + 1 : first];
+}
+
+// The accessors keep what the first evaluation found.
+- (void)_evaluateOnce
+{
+    if (!_evaluated)
+        [self evaluate];
+}
+
+- (id)insertionContainer
+{
+    [self _evaluateOnce];
+    return _insertionContainer;
+}
+
+- (NSString *)insertionKey
+{
+    [self _evaluateOnce];
+    return _insertionKey;
+}
+
+- (NSInteger)insertionIndex
+{
+    [self _evaluateOnce];
+    // GUESS: -1 when there is no insertion point.
+    return _insertionContainer != nil ? _insertionIndex : -1;
+}
+
+- (BOOL)insertionReplaces
+{
+    [self _evaluateOnce];
+    return _insertionReplaces;
 }
 
 @end
