@@ -124,7 +124,8 @@ struct _NSScriptSuiteRegistryState {
     return nil;
 }
 
-- (NSScriptClassDescription *)_superclassDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+                                           excluding:(NSScriptClassDescription *)excluded
 {
     NSString *suiteName = [referrer suiteName];
     NSRange dot = [name rangeOfString:@"." options:NSBackwardsSearch];
@@ -138,10 +139,10 @@ struct _NSScriptSuiteRegistryState {
     @synchronized (self) {
         description = [[[[_state->classesBySuite objectForKey:suiteName] objectForKey:name] retain] autorelease];
     }
-    if (description != nil && description != referrer)
+    if (description != nil && description != excluded)
         return description;
     // GUESS: an unqualified name not found in the referrer's suite takes the latest one of any suite.
-    return qualified ? nil : [self _latestClassDescriptionNamed:name excluding:referrer];
+    return qualified ? nil : [self _latestClassDescriptionNamed:name excluding:excluded];
 }
 
 - (NSScriptClassDescription *)classDescriptionWithAppleEventCode:(FourCharCode)appleEventCode

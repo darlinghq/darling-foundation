@@ -28,6 +28,10 @@
 - (instancetype)initWithSuiteName:(NSString *)suiteName className:(NSString *)className dictionary:(NSDictionary *)classDeclaration;
 + (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass;
 - (BOOL)matchesAppleEventCode:(FourCharCode)appleEventCode;
+- (NSString *)typeForKey:(NSString *)key;
+- (NSScriptClassDescription *)classDescriptionForKey:(NSString *)key;
+- (FourCharCode)appleEventCodeForKey:(NSString *)key;
+- (NSString *)keyWithAppleEventCode:(FourCharCode)appleEventCode;
 
 @property (copy, readonly) NSString *suiteName;
 @property (copy, readonly) NSString *className;

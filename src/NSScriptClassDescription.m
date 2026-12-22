@@ -24,6 +24,7 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSMethodSignature.h>
+#import <Foundation/NSValue.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSString.h>
 
@@ -33,12 +34,18 @@
 
 #import "NSScriptSuitesPrivate.h"
 
+// The property sections of a class declaration, in the order in which they are searched.
+// GUESS: a key listed in two sections of one declaration counts as the first of these.
+enum { kSectionCount = 3 };
+static NSString *const kSections[kSectionCount] = { @"Attributes", @"ToOneRelationships", @"ToManyRelationships" };
+
 struct _NSScriptClassDescriptionState {
     NSString *suiteName;
     NSString *className;
     FourCharCode appleEventCode;
     NSString *superclassName;
     NSString *defaultSubcontainerAttributeKey;
+    NSDictionary *properties[kSectionCount]; // key -> parsed entry
 };
 
 FourCharCode _NSScriptFourCharCode(id string)
@@ -64,9 +71,8 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     if (subcontainer != nil && ![subcontainer isKindOfClass:[NSString class]])
         return NO;
 
-    NSArray *sections = [NSArray arrayWithObjects:@"Attributes", @"ToOneRelationships", @"ToManyRelationships", nil];
-    for (NSString *section in sections) {
-        NSDictionary *entries = [declaration objectForKey:section];
+    for (NSUInteger section = 0; section < kSectionCount; section++) {
+        NSDictionary *entries = [declaration objectForKey:kSections[section]];
         if (entries == nil)
             continue;
         if (![entries isKindOfClass:[NSDictionary class]])
@@ -78,6 +84,26 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     }
     id commands = [declaration objectForKey:@"SupportedCommands"];
     return commands == nil || [commands isKindOfClass:[NSDictionary class]];
+}
+
+// Copies what is used, so that the caller may change its dictionaries and strings afterwards.
+static NSDictionary *parseProperties(NSDictionary *entries, NSString *className)
+{
+    NSMutableDictionary *properties = [NSMutableDictionary dictionary];
+    for (id key in entries) {
+        NSDictionary *entry = [entries objectForKey:key];
+        id type = [entry objectForKey:@"Type"];
+        FourCharCode code = _NSScriptFourCharCode([entry objectForKey:@"AppleEventCode"]);
+        // GUESS: a key that is not a string and an incomplete entry are skipped; the class is still created.
+        if (![key isKindOfClass:[NSString class]] || ![type isKindOfClass:[NSString class]] || code == 0) {
+            NSLog(@"NSScriptClassDescription: skipped property %@ of class %@", key, className);
+            continue;
+        }
+        NSDictionary *property = [NSDictionary dictionaryWithObjectsAndKeys:[[type copy] autorelease], @"Type",
+                                      [NSNumber numberWithUnsignedInt:code], @"AppleEventCode", nil];
+        [properties setObject:property forKey:key];
+    }
+    return properties;
 }
 
 @implementation NSScriptClassDescription
@@ -104,6 +130,8 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     _state->appleEventCode = code;
     _state->superclassName = [[classDeclaration objectForKey:@"Superclass"] copy];
     _state->defaultSubcontainerAttributeKey = [[classDeclaration objectForKey:@"DefaultSubcontainerAttribute"] copy];
+    for (NSUInteger section = 0; section < kSectionCount; section++)
+        _state->properties[section] = [parseProperties([classDeclaration objectForKey:kSections[section]], className) retain];
 
     // Last, so that a failed init registers nothing.
     [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:self];
@@ -117,6 +145,8 @@ static BOOL hasValidTypes(NSDictionary *declaration)
         [_state->className release];
         [_state->superclassName release];
         [_state->defaultSubcontainerAttributeKey release];
+        for (NSUInteger section = 0; section < kSectionCount; section++)
+            [_state->properties[section] release];
         free(_state);
     }
     [super dealloc];
@@ -158,8 +188,9 @@ static BOOL hasValidTypes(NSDictionary *declaration)
 {
     if (_state == NULL || _state->superclassName == nil)
         return nil;
-    return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _superclassDescriptionNamed:_state->superclassName
-                                                                                 referrer:self];
+    return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _classDescriptionNamed:_state->superclassName
+                                                                            referrer:self
+                                                                           excluding:self];
 }
 
 - (NSArray *)_superclassChain
@@ -180,6 +211,84 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     if ([chain count] < 2 || [[chain lastObject] _namedSuperclassDescription] == self)
         return nil;
     return [chain objectAtIndex:1];
+}
+
+- (NSDictionary *)_ownPropertyForKey:(NSString *)key
+{
+    if (_state == NULL)
+        return nil;
+    for (NSUInteger section = 0; section < kSectionCount; section++) {
+        NSDictionary *property = [_state->properties[section] objectForKey:key];
+        if (property != nil)
+            return property;
+    }
+    return nil;
+}
+
+// The entry of the first description in a superclass chain that lists the key.
+static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
+{
+    for (NSScriptClassDescription *description in chain) {
+        NSDictionary *property = [description _ownPropertyForKey:key];
+        if (property != nil)
+            return property;
+    }
+    return nil;
+}
+
+- (NSDictionary *)_propertyForKey:(NSString *)key
+{
+    return propertyInChain([self _superclassChain], key);
+}
+
+- (NSString *)typeForKey:(NSString *)key
+{
+    return [[self _propertyForKey:key] objectForKey:@"Type"];
+}
+
+- (FourCharCode)appleEventCodeForKey:(NSString *)key
+{
+    return [[[self _propertyForKey:key] objectForKey:@"AppleEventCode"] unsignedIntValue];
+}
+
+- (NSString *)keyWithAppleEventCode:(FourCharCode)appleEventCode
+{
+    // One chain for the whole walk: another thread may register a superclass again.
+    NSArray *chain = [self _superclassChain];
+    for (NSScriptClassDescription *description in chain) {
+        if (description->_state == NULL)
+            continue;
+        // GUESS: of two keys with one code, attributes come before to-one and to-many, then keys in order.
+        for (NSUInteger section = 0; section < kSectionCount; section++) {
+            NSDictionary *properties = description->_state->properties[section];
+            for (NSString *key in [[properties allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+                NSDictionary *property = [properties objectForKey:key];
+                // An entry hidden by a nearer one does not count.
+                if ([[property objectForKey:@"AppleEventCode"] unsignedIntValue] == appleEventCode
+                    && propertyInChain(chain, key) == property)
+                    return key;
+            }
+        }
+    }
+    return nil;
+}
+
+- (NSScriptClassDescription *)classDescriptionForKey:(NSString *)key
+{
+    for (NSScriptClassDescription *description in [self _superclassChain]) {
+        NSString *type = [[description _ownPropertyForKey:key] objectForKey:@"Type"];
+        if (type == nil)
+            continue;
+        // GUESS: what follows "<" does not belong to the class name.
+        NSRange bracket = [type rangeOfString:@"<"];
+        if (bracket.location != NSNotFound)
+            type = [type substringToIndex:bracket.location];
+        // GUESS: an inherited Type is looked up starting with the suite of the class that declares the key.
+        return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _classDescriptionNamed:type
+                                                                                referrer:description
+                                                                               excluding:nil];
+    }
+    return nil;
 }
 
 + (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass

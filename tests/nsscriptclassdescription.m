@@ -183,6 +183,94 @@ static void testClassDescriptionForClass(void)
           @"registering the same object again changes nothing");
 }
 
+static NSDictionary *property(NSString *type, NSString *code)
+{
+    return [NSDictionary dictionaryWithObjectsAndKeys:type, @"Type", code, @"AppleEventCode", nil];
+}
+
+// A class description with the given property sections; a nil section is left out.
+static NSScriptClassDescription *withProperties(NSString *suite, NSString *name, NSString *superclassName,
+                                                NSDictionary *attributes, NSDictionary *toOne, NSDictionary *toMany)
+{
+    NSMutableDictionary *declaration = [NSMutableDictionary dictionaryWithObject:@"cdPr" forKey:@"AppleEventCode"];
+    if (superclassName)
+        [declaration setObject:superclassName forKey:@"Superclass"];
+    if (attributes)
+        [declaration setObject:attributes forKey:@"Attributes"];
+    if (toOne)
+        [declaration setObject:toOne forKey:@"ToOneRelationships"];
+    if (toMany)
+        [declaration setObject:toMany forKey:@"ToManyRelationships"];
+    return describe(suite, name, declaration);
+}
+
+static void testTypedLookups(void)
+{
+    NSScriptClassDescription *part = withProperties(@"CDP", @"CDPart", nil, nil, nil, nil);
+    NSScriptClassDescription *otherPart = withProperties(@"CDQ", @"CDPart", nil, nil, nil, nil);
+    NSScriptClassDescription *base = withProperties(@"CDP", @"CDHolder", nil,
+        [NSDictionary dictionaryWithObjectsAndKeys:property(@"NSNumber<Bool>", @"cdFl"), @"flag",
+            property(@"NSString", @"cdSm"), @"zeta", property(@"NSString", @"cdSm"), @"alpha",
+            property(@"NSString", @"cdOv"), @"hidden", nil],
+        [NSDictionary dictionaryWithObjectsAndKeys:property(@"CDPart<Extra>", @"cdOn"), @"one",
+            property(@"CDQ.CDPart", @"cdQu"), @"qualified", property(@"CDHolder", @"cdSm"), @"again",
+            property(@"CDNothing", @"cdNo"), @"unknown", nil],
+        [NSDictionary dictionaryWithObject:property(@"CDPart", @"cdMa") forKey:@"many"]);
+    CHECK([[base typeForKey:@"flag"] isEqual:@"NSNumber<Bool>"], @"the declared type, unchanged");
+    CHECK([[base typeForKey:@"many"] isEqual:@"CDPart"], @"the type of a to-many key");
+    CHECK([base appleEventCodeForKey:@"one"] == 'cdOn' && [base appleEventCodeForKey:@"many"] == 'cdMa', @"codes");
+    CHECK([[base keyWithAppleEventCode:'cdFl'] isEqual:@"flag"], @"the key of an attribute");
+    CHECK([[base keyWithAppleEventCode:'cdMa'] isEqual:@"many"], @"the key of a to-many relationship");
+    CHECK([[base keyWithAppleEventCode:'cdSm'] isEqual:@"alpha"], @"one code: attributes first, keys in order");
+    CHECK([base typeForKey:@"none"] == nil && [base appleEventCodeForKey:@"none"] == 0, @"unknown key");
+    CHECK([base keyWithAppleEventCode:'cdXX'] == nil, @"unknown code");
+    CHECK([base classDescriptionForKey:@"one"] == part, @"own suite first, without what follows <");
+    CHECK([base classDescriptionForKey:@"qualified"] == otherPart, @"Suite.Class");
+    CHECK([base classDescriptionForKey:@"again"] == base, @"a key may have the class's own type");
+    CHECK([base classDescriptionForKey:@"unknown"] == nil && [base classDescriptionForKey:@"none"] == nil,
+          @"no class description");
+
+    NSScriptClassDescription *twice = withProperties(@"CDP", @"CDTwice", nil,
+        [NSDictionary dictionaryWithObject:property(@"NSString", @"cdAt") forKey:@"both"], nil,
+        [NSDictionary dictionaryWithObject:property(@"CDPart", @"cdTm") forKey:@"both"]);
+    CHECK([[twice typeForKey:@"both"] isEqual:@"NSString"] && [twice appleEventCodeForKey:@"both"] == 'cdAt',
+          @"a key in two sections counts as the attribute");
+    CHECK([twice keyWithAppleEventCode:'cdTm'] == nil, @"the other entry's code is not found");
+
+    NSScriptClassDescription *sub = withProperties(@"CDQ", @"CDSubHolder", @"CDP.CDHolder",
+        [NSDictionary dictionaryWithObject:property(@"NSDate", @"cdNw") forKey:@"hidden"], nil, nil);
+    CHECK([[sub typeForKey:@"flag"] isEqual:@"NSNumber<Bool>"], @"an inherited key");
+    CHECK([[sub keyWithAppleEventCode:'cdOn'] isEqual:@"one"], @"an inherited code");
+    CHECK([[sub typeForKey:@"hidden"] isEqual:@"NSDate"] && [sub appleEventCodeForKey:@"hidden"] == 'cdNw',
+          @"a subclass entry hides the inherited one");
+    CHECK([sub keyWithAppleEventCode:'cdOv'] == nil, @"the hidden code is gone");
+    CHECK([sub classDescriptionForKey:@"one"] == part, @"an inherited type is read in the declaring suite");
+}
+
+static void testParsing(void)
+{
+    NSMutableString *type = [NSMutableString stringWithString:@"NSString"];
+    NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithObjectsAndKeys:type, @"Type", @"cdKp", @"AppleEventCode", nil];
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithObjectsAndKeys:entry, @"kept",
+        [NSDictionary dictionaryWithObject:@"cdB1" forKey:@"AppleEventCode"], @"noType",
+        [NSDictionary dictionaryWithObject:@"NSString" forKey:@"Type"], @"noCode",
+        property(@"NSString", @"cd"), @"shortCode",
+        [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithInt:1], @"Type", @"cdB2", @"AppleEventCode", nil], @"badType",
+        property(@"NSString", @"cdB3"), [NSNumber numberWithInt:7], nil];
+    NSScriptClassDescription *d = withProperties(@"CDP", @"CDParsed", nil, attributes, nil, nil);
+    CHECK(d != nil, @"bad entries do not fail init");
+    CHECK([d typeForKey:@"noType"] == nil && [d typeForKey:@"noCode"] == nil && [d typeForKey:@"shortCode"] == nil
+          && [d typeForKey:@"badType"] == nil, @"incomplete entries are skipped");
+    CHECK([d keyWithAppleEventCode:'cdB3'] == nil, @"a key that is not a string is skipped");
+
+    [type setString:@"NSDate"];
+    [entry setObject:@"cdCh" forKey:@"AppleEventCode"];
+    [attributes setObject:property(@"NSString", @"cdAd") forKey:@"added"];
+    CHECK([[d typeForKey:@"kept"] isEqual:@"NSString"] && [d appleEventCodeForKey:@"kept"] == 'cdKp',
+          @"later changes of the entry have no effect");
+    CHECK([d typeForKey:@"added"] == nil, @"nor do later entries");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -192,6 +280,8 @@ int main(void)
             testSuperclass();
             testOwnEntries();
             testClassDescriptionForClass();
+            testTypedLookups();
+            testParsing();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

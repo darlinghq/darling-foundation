@@ -14,6 +14,7 @@ FourCharCode _NSScriptFourCharCode(id string);
 @interface NSScriptSuiteRegistry (NSScriptSuitesPrivate)
 // The latest registered description of a class name in any suite, other than the excluded one.
 - (NSScriptClassDescription *)_latestClassDescriptionNamed:(NSString *)name excluding:(NSScriptClassDescription *)excluded;
-// Resolves "Suite.Class" or an unqualified superclass name; never returns the referrer.
-- (NSScriptClassDescription *)_superclassDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer;
+// Resolves "Suite.Class" or an unqualified name as written in the referrer's declaration.
+- (NSScriptClassDescription *)_classDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+                                           excluding:(NSScriptClassDescription *)excluded;
 @end
