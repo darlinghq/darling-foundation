@@ -1,5 +1,6 @@
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
@@ -24,6 +25,8 @@ struct _NSScriptSuiteRegistryState {
     NSMutableArray *suiteNames;          // in first-seen order
     NSMutableDictionary *classesBySuite; // suite name -> class name -> description
     NSMutableArray *descriptions;        // the same descriptions, in registration order
+    NSMutableDictionary *commandsBySuite; // suite name -> command name -> description
+    NSMutableArray *commands;             // the same command descriptions, in registration order
     NSMutableDictionary *suiteCodes;     // suite name -> code, for loaded definitions
     NSMutableDictionary *suiteBundles;   // suite name -> bundle it was loaded from, if any
     NSMutableArray *deferred;            // during the first load: registrations NSClassDescription has yet to get
@@ -122,6 +125,8 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
         _state->suiteNames = [[NSMutableArray alloc] init];
         _state->classesBySuite = [[NSMutableDictionary alloc] init];
         _state->descriptions = [[NSMutableArray alloc] init];
+        _state->commandsBySuite = [[NSMutableDictionary alloc] init];
+        _state->commands = [[NSMutableArray alloc] init];
         _state->suiteCodes = [[NSMutableDictionary alloc] init];
         _state->suiteBundles = [[NSMutableDictionary alloc] init];
     }
@@ -135,6 +140,8 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
         [_state->suiteNames release];
         [_state->classesBySuite release];
         [_state->descriptions release];
+        [_state->commandsBySuite release];
+        [_state->commands release];
         [_state->suiteCodes release];
         [_state->suiteBundles release];
         free(_state);
@@ -149,6 +156,7 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
     if (classes == nil) {
         classes = [NSMutableDictionary dictionary];
         [_state->classesBySuite setObject:classes forKey:suiteName];
+        [_state->commandsBySuite setObject:[NSMutableDictionary dictionary] forKey:suiteName];
         [_state->suiteNames addObject:suiteName];
     }
     return classes;
@@ -376,6 +384,59 @@ static void registerWithClassDescription(NSScriptClassDescription *description)
             result = candidate;
     }
     return result;
+}
+
+// The documented installation of an Apple event handler is left out: nothing dispatches events to commands yet.
+- (void)registerCommandDescription:(NSScriptCommandDescription *)commandDescription
+{
+    NSString *suiteName = nil, *commandName = nil;
+    if ([commandDescription isKindOfClass:[NSScriptCommandDescription class]]) {
+        suiteName = [commandDescription suiteName];
+        commandName = [commandDescription commandName];
+    }
+    if (suiteName == nil || commandName == nil) {
+        // GUESS: ignore what is not an initialized command description.
+        NSLog(@"-[NSScriptSuiteRegistry registerCommandDescription:] ignored %@", commandDescription);
+        return;
+    }
+
+    @synchronized (self) {
+        [self _classesOfSuite:suiteName];
+        NSMutableDictionary *commands = [_state->commandsBySuite objectForKey:suiteName];
+        // GUESS: another description of the same suite and name replaces the earlier one.
+        NSScriptCommandDescription *replaced = [commands objectForKey:commandName];
+        if (replaced == commandDescription)
+            return;
+        if (replaced != nil)
+            [_state->commands removeObjectIdenticalTo:replaced];
+        [commands setObject:commandDescription forKey:commandName];
+        [_state->commands addObject:commandDescription];
+    }
+}
+
+- (NSDictionary *)commandDescriptionsInSuite:(NSString *)suiteName
+{
+    @synchronized (self) {
+        return [[[_state->commandsBySuite objectForKey:suiteName] copy] autorelease];
+    }
+}
+
+- (NSScriptCommandDescription *)commandDescriptionWithAppleEventClass:(FourCharCode)appleEventClassCode
+                                                    andAppleEventCode:(FourCharCode)appleEventIDCode
+{
+    if (appleEventClassCode == 0 || appleEventIDCode == 0)
+        return nil;
+    NSArray *commands;
+    @synchronized (self) {
+        commands = [[_state->commands copy] autorelease];
+    }
+    // Unlocked: a description without its own class code asks the shared registry for its suite's.
+    // GUESS: of two commands with the same codes, the latest registered.
+    for (NSScriptCommandDescription *description in [commands reverseObjectEnumerator]) {
+        if ([description appleEventCode] == appleEventIDCode && [description appleEventClassCode] == appleEventClassCode)
+            return description;
+    }
+    return nil;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
