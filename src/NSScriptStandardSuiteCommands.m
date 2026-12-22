@@ -20,12 +20,13 @@
 #import <Foundation/NSScriptStandardSuiteCommands.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import "NSStubSignature.h"
 
 @implementation NSCreateCommand
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
@@ -42,7 +43,7 @@
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
@@ -56,7 +57,7 @@
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
@@ -70,7 +71,7 @@
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
