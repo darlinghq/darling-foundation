@@ -292,7 +292,8 @@ static void testWhoseSpecifiers(void)
     // The places 0, 2, 4 and 5 are red.
     NSArray *s = [NSArray arrayWithObjects:shape(1, @"red"), shape(2, @"blue"), shape(3, @"red"), shape(4, @"blue"),
         shape(5, @"red"), shape(6, @"red"), nil];
-    doc->shapes = s; NSWhoseSpecifier *red = whose(@"shapes", colorIs(@"red"));
+    doc->shapes = s;
+    NSWhoseSpecifier *red = whose(@"shapes", colorIs(@"red"));
     report("whose: defaults", [red startSubelementIdentifier] == NSEverySubelement
         && [red endSubelementIdentifier] == NSNoSubelement && [red test] != nil);
     report("whose: sub-element numbers", NSIndexSubelement == 0 && NSEverySubelement == 1 && NSMiddleSubelement == 2
@@ -389,6 +390,17 @@ static void testWhoseSpecifiers(void)
     [range setContainerIsObjectBeingTested:YES];
     report("whose: a range inside a test",
         gives(whose(@"shapes", compare(range, NSEqualToComparison, holder->parts)), doc, doc->shapes, 1, -1, -1));
+
+    // Several containers: each answers for itself, and one without the key leaves NSNull in its place.
+    WTDoc *front = [[[WTDoc alloc] init] autorelease], *back = [[[WTDoc alloc] init] autorelease];
+    front->shapes = [NSArray arrayWithObjects:shape(1, @"red"), shape(2, @"blue"), nil];
+    back->shapes = [NSArray arrayWithObjects:shape(3, @"red"), shape(4, @"red"), nil];
+    NSWhoseSpecifier *each = whose(@"shapes", colorIs(@"red"));
+    id results = [each objectsByEvaluatingWithContainers:
+        [NSArray arrayWithObjects:front, [[[WTItem alloc] init] autorelease], back, nil]];
+    NSArray *wanted = [NSArray arrayWithObjects:[front->shapes objectAtIndex:0], [NSNull null], back->shapes, nil];
+    report("whose: several containers", [results isEqual:wanted]
+        && [each evaluationErrorNumber] == NSUnknownKeySpecifierError);
 
     NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
     WTWatching *watching = [[[WTWatching alloc] init] autorelease];
