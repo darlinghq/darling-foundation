@@ -4,8 +4,10 @@ typedef NS_OPTIONS(NSUInteger, NSComparisonPredicateOptions) {
     NSCaseInsensitivePredicateOption      = 0x01,
     NSDiacriticInsensitivePredicateOption = 0x02,
     NSNormalizedPredicateOption           = 0x04,
-    NSLocaleSensitivePredicateOption      = 0x08,
 };
+
+// Outside the options type: swift-foundation builds the option from this constant as an integer (UInt(NSLocaleSensitivePredicateOption)).
+enum { NSLocaleSensitivePredicateOption = 0x08 };
 
 typedef NS_ENUM(NSUInteger, NSComparisonPredicateModifier) {
     NSDirectPredicateModifier = 0,

@@ -49,7 +49,8 @@ func shapes(_ e: NSExpression, _ other: NSExpression, _ p: NSPredicate) {
         .lessThan, .lessThanOrEqualTo, .greaterThan, .greaterThanOrEqualTo, .equalTo, .notEqualTo,
         .matches, .like, .beginsWith, .endsWith, .in, .customSelector, .contains, .between,
     ]
-    let options: NSComparisonPredicate.Options = [.caseInsensitive, .diacriticInsensitive, .normalized, .localeSensitive]
+    let options: NSComparisonPredicate.Options = [.caseInsensitive, .diacriticInsensitive, .normalized]
+    let _ = UInt(NSLocaleSensitivePredicateOption)   // swift-foundation: Options(rawValue: UInt(NSLocaleSensitivePredicateOption))
     for type in all {
         let cmp = NSComparisonPredicate(leftExpression: e, rightExpression: other, modifier: modifier, type: type)
         let cmpOptions = NSComparisonPredicate(leftExpression: e, rightExpression: other, modifier: modifier, type: type, options: options)

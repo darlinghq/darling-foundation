@@ -9,7 +9,7 @@ func comparisonShapes(_ l: NSExpression, _ r: NSExpression) {
         .lessThan, .lessThanOrEqualTo, .greaterThan, .greaterThanOrEqualTo, .equalTo, .notEqualTo,
         .matches, .like, .beginsWith, .endsWith, .in, .customSelector, .contains, .between,
     ]
-    let options: NSComparisonPredicate.Options = [.caseInsensitive, .diacriticInsensitive, .normalized, .localeSensitive]
+    let options: NSComparisonPredicate.Options = [.caseInsensitive, .diacriticInsensitive, .normalized]
 
     // the designated initializer is non-failable and options defaults to []
     let defaulted = NSComparisonPredicate(leftExpression: l, rightExpression: r, modifier: direct, type: .equalTo)

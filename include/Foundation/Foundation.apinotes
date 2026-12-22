@@ -453,8 +453,6 @@ Enumerators:
   SwiftName: diacriticInsensitive
 - Name: NSNormalizedPredicateOption
   SwiftName: normalized
-- Name: NSLocaleSensitivePredicateOption
-  SwiftName: localeSensitive
 - Name: NSDirectPredicateModifier
   SwiftName: direct
 - Name: NSAllPredicateModifier
