@@ -22,6 +22,7 @@
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSIndexSet.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptExecutionContext.h>
@@ -389,6 +390,52 @@ static NSUInteger indexOfElement(NSArray *elements, id object)
     if (number != NSNoSpecifierError && _state->errorNumber == NSNoSpecifierError)
         [self _setEvaluationError:number specifier:[other evaluationErrorSpecifier]];
     return index;
+}
+
+static BOOL addContainers(id value, NSMutableArray *list)
+{
+    if (value == nil || value == [NSNull null])
+        return NO;
+    if (![value isKindOfClass:[NSArray class]]) {
+        [list addObject:value];
+        return YES;
+    }
+    for (id element in value) {
+        if (!addContainers(element, list))
+            return NO;
+    }
+    return YES;
+}
+
+- (NSArray *)_containers
+{
+    id value = _state->container != nil ? [_state->container objectsByEvaluatingSpecifier]
+                                        : [self _containerFromContext];
+    NSMutableArray *list = [NSMutableArray array];
+    if ([_state->container evaluationErrorNumber] != NSNoSpecifierError || !addContainers(value, list))
+        return nil;
+    return list;
+}
+
+- (NSIndexSet *)_placesInElements:(NSArray *)elements ofContainer:(id)container
+{
+    [self setEvaluationErrorNumber:NSNoSpecifierError];
+    id object = [self _objectFromAccessorOfContainer:container];
+    if (object != nil) {
+        NSUInteger index = indexOfElement(elements, object);
+        if (index != NSNotFound)
+            return [NSIndexSet indexSetWithIndex:index];
+        [self _fail:NSInvalidIndexSpecifierError];
+        return nil;
+    }
+    NSInteger count;
+    NSInteger *indices = [self _checkedIndicesInElements:elements ofContainer:container count:&count];
+    if (count < 0) // every element
+        return [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, [elements count])];
+    NSMutableIndexSet *places = [NSMutableIndexSet indexSet];
+    for (NSInteger i = 0; i < count; i++)
+        [places addIndex:indices[i]];
+    return count != 0 || _state->errorNumber == NSNoSpecifierError ? places : nil;
 }
 
 - (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen

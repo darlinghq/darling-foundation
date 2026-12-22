@@ -90,7 +90,7 @@ static void addReceivers(id value, NSMutableArray *list)
 }
 
 // The receivers one by one: those of several containers come as nested arrays, with NSNull where one had none.
-static NSArray *flatReceivers(id receivers)
+NSArray *_NSScriptFlatList(id receivers)
 {
     NSMutableArray *list = [NSMutableArray array];
     addReceivers(receivers, list);
@@ -380,7 +380,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
             != [NSScriptCommand instanceMethodForSelector:@selector(performDefaultImplementation)])
         return receivers;
     // GUESS: a receiver accepts the command if its script class lists it, and all of several must.
-    for (id receiver in flatReceivers(receivers)) {
+    for (id receiver in _NSScriptFlatList(receivers)) {
         if (![[NSScriptClassDescription classDescriptionForClass:[receiver class]]
                 supportsCommand:_state->description]) {
             [self _fail:NSReceiversCantHandleCommandScriptError reason:@"The receivers do not support the command."];
@@ -395,7 +395,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
 {
     BOOL several = [receivers isKindOfClass:[NSArray class]];
     // A list of its own, so that a handler that removes a later receiver from its collection does not free it.
-    NSArray *list = flatReceivers(receivers);
+    NSArray *list = _NSScriptFlatList(receivers);
     NSMutableArray *invocations = [NSMutableArray array];
     for (id receiver in list) {
         SEL selector = [[NSScriptClassDescription classDescriptionForClass:[receiver class]]

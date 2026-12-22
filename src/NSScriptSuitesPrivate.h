@@ -15,6 +15,10 @@ FourCharCode _NSScriptFourCharCode(id string);
 __attribute__((visibility("hidden")))
 SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 
+// The objects of a value that may be nested arrays with NSNull for nothing, one by one.
+__attribute__((visibility("hidden")))
+NSArray *_NSScriptFlatList(id value);
+
 @interface NSScriptClassDescription (NSScriptSuitesPrivate)
 // The receiver followed by its superclass descriptions, ending before the first repeat.
 - (NSArray *)_superclassChain;
@@ -38,6 +42,11 @@ SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 // Whether the receiver is the target or refers to it, directly or through other specifiers and tests.
 @interface NSScriptObjectSpecifier (NSScriptSuitesPrivate)
 - (BOOL)_refersTo:(id)target seen:(NSMutableSet *)seen;
+// The containers the receiver is evaluated in, one by one; nil if they cannot all be found.
+- (NSArray *)_containers;
+// The places among the elements under the receiver's key of what it names in a container; nil if it names
+// nothing there.
+- (NSIndexSet *)_placesInElements:(NSArray *)elements ofContainer:(id)container;
 @end
 
 @interface NSScriptWhoseTest (NSScriptSuitesPrivate)
@@ -48,4 +57,6 @@ SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 // The part of the specifier given to a standard command that names what it works on in the receivers.
 - (NSScriptObjectSpecifier *)_keySpecifier;
 - (void)_setKeySpecifier:(NSScriptObjectSpecifier *)specifier;
+// Records a failure unless the command has one.
+- (void)_fail:(NSInteger)number reason:(NSString *)reason;
 @end
