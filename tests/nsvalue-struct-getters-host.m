@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Runs NSValue's struct getters against a mock -objCType and -getValue:. Each case runs in a child, so an
  * AddressSanitizer report fails that case alone. tests/nsvalue-struct-getters-host.sh cuts the getters at build time. */
-#include <objc/encoding.h>
 #include <objc/runtime.h>
+#include <objc/encoding.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>

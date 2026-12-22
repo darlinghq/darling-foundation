@@ -2,8 +2,8 @@
 /* Runs the KVC struct setters against mock NSValue, NSException and NSInvocation classes and the runtime's real
  * methods and ivars. Each case runs in a child, so an AddressSanitizer report fails that case alone.
  * tests/kvc-struct-value-size-host.sh cuts the setters from the source at build time. */
-#include <objc/encoding.h>
 #include <objc/runtime.h>
+#include <objc/encoding.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,6 +143,15 @@ SINK(Size, CGSize)
 SINK(Rect, CGRect)
 static void *sink;
 #define method_invoke sink
+
+/* The documented index: 0 is self, 1 is _cmd. libobjc2 does not skip the return type, so its own function
+ * answers ":" for index 2. */
+static char *argumentType(Method method, unsigned int index) {
+    const char *type = method_getTypeEncoding(method);
+    for (unsigned int i = 0; i <= index; i++) type = objc_skip_argspec(type);
+    return strndup(type, objc_skip_typespec(type) - type);
+}
+#define method_copyArgumentType argumentType
 
 #include SETTERS_INC
 
