@@ -14,6 +14,7 @@
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSDecimalNumber.h>
 #import "NSFormatterInternal.h"
 #include <math.h>
