@@ -201,6 +201,20 @@ static DarlingScriptChange *change(int kind, DarlingScriptPlace *place, NSUInteg
     return result;
 }
 
+// Whether every entry of a record that was set changed, or is now what was given; nil counts as NSNull.
+static BOOL recordTaken(NSDictionary *value, id before, NSDictionary *after)
+{
+    for (id key in value) {
+        id old = [before isKindOfClass:[NSDictionary class]] ? [before objectForKey:key] : nil;
+        id now = [after objectForKey:key];
+        if (now == nil)
+            now = [NSNull null];
+        if ([now isEqual:old != nil ? old : [NSNull null]] && ![now isEqual:[value objectForKey:key]])
+            return NO;
+    }
+    return YES;
+}
+
 // The one way a collection is changed, through the scripting key-value coding methods, so that accessors run and
 // observers are told: reads it, checks what the change expects, calls the accessor, reads it again and compares.
 // *failure is set if the command must fail: the change did not do what was asked, raised, or got the command an
@@ -268,7 +282,11 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
     BOOL done;
     BOOL same = one->kind == DarlingScriptSet ? before == after || [before isEqual:after]
                                                : sameObjects(before, after);
-    if (one->kind == DarlingScriptSet) {
+    if (one->kind == DarlingScriptSet && [one->place->key isEqualToString:@"scriptingProperties"]
+        && [after isKindOfClass:[NSDictionary class]]) {
+        // A record names only some properties, so it never equals the whole one read back.
+        done = recordTaken(one->value, before, after);
+    } else if (one->kind == DarlingScriptSet) {
         // A setter may store something else than it was given; storing nothing new is what tells.
         done = !same || one->value == after || [one->value isEqual:after];
     } else if (one->kind == DarlingScriptReplace) {
@@ -540,7 +558,10 @@ static BOOL setProperties(NSScriptCommand *command, id object, NSDictionary *pro
         [command _fail:NSOperationNotSupportedForKeyScriptError reason:@"The properties cannot be set."];
         return NO;
     }
-    [object performSelector:setter withObject:properties];
+    NSDictionary *values = _NSScriptCoercedProperties(object, properties, command);
+    if (values == nil)
+        return NO;
+    [object performSelector:setter withObject:values];
     return [command scriptErrorNumber] == NSNoScriptError;
 }
 
@@ -1018,19 +1039,6 @@ SPLITS_RECEIVERS_SPECIFIER
 
 @end
 
-// Whether a value may be set on a property declared with the type. A list is a value only where the declared class
-// is an array: _NSScriptValueConformsToType takes one for any class if its elements fit, so an empty one always.
-static BOOL fitsProperty(id value, NSString *type)
-{
-    if ([value isKindOfClass:[NSArray class]]) {
-        NSRange bracket = [type rangeOfString:@"<"];
-        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
-        if (![NSClassFromString(name) isSubclassOfClass:[NSArray class]])
-            return NO;
-    }
-    return type == nil || _NSScriptValueConformsToType(value, type);
-}
-
 @implementation NSSetCommand
 
 SPLITS_RECEIVERS_SPECIFIER
@@ -1086,8 +1094,11 @@ SPLITS_RECEIVERS_SPECIFIER
             [self _fail:NSOperationNotSupportedForKeyScriptError reason:@"The property cannot be changed."];
             return nil;
         }
-        id coerced = [container coerceValue:value forKey:key];
-        if (coerced == nil || !fitsProperty(coerced, [description typeForKey:key])) {
+        // The record of all properties is coerced entry by entry.
+        BOOL record = [key isEqualToString:@"scriptingProperties"];
+        id coerced = record ? _NSScriptCoercedProperties(container, value, self)
+                            : [container coerceValue:value forKey:key];
+        if (coerced == nil || (!record && !_NSScriptValueFitsProperty(coerced, [description typeForKey:key]))) {
             [self _fail:NSArgumentsWrongScriptError reason:@"The value is of the wrong type."];
             return nil;
         }

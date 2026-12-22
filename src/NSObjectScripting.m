@@ -1,0 +1,149 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling Team
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The defaults of the scripting methods every object has.
+
+#import <Foundation/NSObjectScripting.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
+#import <Foundation/NSKeyValueCoding.h>
+#import <Foundation/NSNull.h>
+#import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptCommand.h>
+#import <Foundation/NSScriptKeyValueCoding.h>
+#import <Foundation/NSScriptObjectSpecifiers.h>
+#import <Foundation/NSString.h>
+
+#import "NSScriptSuitesPrivate.h"
+
+// The failure goes to the command. Without one there is nobody to tell, so it raises (GUESS).
+static void refuse(NSScriptCommand *command, NSInteger number, NSString *reason)
+{
+    if (command == nil)
+        [NSException raise:NSInvalidArgumentException format:@"%@", reason];
+    [command _fail:number reason:reason];
+}
+
+// Documented: every attribute and to-one relationship, inherited ones included, but not scriptingProperties.
+static NSArray *propertyKeys(NSScriptClassDescription *description)
+{
+    if (description == nil)
+        return [NSArray array];
+    NSMutableArray *keys = [NSMutableArray arrayWithArray:[description attributeKeys]];
+    [keys addObjectsFromArray:[description toOneRelationshipKeys]];
+    [keys removeObject:@"scriptingProperties"];
+    return keys;
+}
+
+// NO, and refused, unless every key is a writable property of the class.
+static BOOL writableKeys(NSScriptClassDescription *description, NSDictionary *properties, NSScriptCommand *command)
+{
+    NSArray *keys = propertyKeys(description);
+    for (id key in properties) {
+        if (![keys containsObject:key] || ![description hasWritablePropertyForKey:key]) {
+            refuse(command, NSOperationNotSupportedForKeyScriptError, @"The properties cannot all be set.");
+            return NO;
+        }
+    }
+    return YES;
+}
+
+// A list is a value only where the declared class is an array: _NSScriptValueConformsToType takes one for any
+// class if its elements fit, so an empty one always.
+BOOL _NSScriptValueFitsProperty(id value, NSString *type)
+{
+    if ([value isKindOfClass:[NSArray class]]) {
+        NSRange bracket = [type rangeOfString:@"<"];
+        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
+        if (![NSClassFromString(name) isSubclassOfClass:[NSArray class]])
+            return NO;
+    }
+    return type == nil || _NSScriptValueConformsToType(value, type);
+}
+
+// Documented: what a command passes to -setScriptingProperties: is coerced already. GUESS: one bad key or value
+// refuses them all.
+NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NSScriptCommand *command)
+{
+    if (![properties isKindOfClass:[NSDictionary class]]) {
+        refuse(command, NSArgumentsWrongScriptError, @"The properties are not a record.");
+        return nil;
+    }
+    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[object class]];
+    if (!writableKeys(description, properties, command))
+        return nil;
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    for (NSString *key in properties) {
+        id value = [properties objectForKey:key];
+        if (value != [NSNull null]) {
+            value = [object coerceValue:value forKey:key];
+            if (value == nil || !_NSScriptValueFitsProperty(value, [description typeForKey:key])) {
+                refuse(command, NSArgumentsWrongScriptError, @"A property value is of the wrong type.");
+                return nil;
+            }
+        }
+        [values setObject:value forKey:key];
+    }
+    return values;
+}
+
+@implementation NSObject (NSScripting)
+
+// GUESS: a property without a value is NSNull, as -dictionaryWithValuesForKeys: has it, and an object without a
+// script class description has no dictionary. Documented: exceptions from the getters pass through.
+// https://developer.apple.com/documentation/objectivec/nsobject-swift.class/scriptingproperties
+// https://developer.apple.com/library/archive/releasenotes/Foundation/RN-FoundationOlderNotes/index.html
+- (NSDictionary *)scriptingProperties
+{
+    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[self class]];
+    if (description == nil)
+        return nil;
+    NSMutableDictionary *properties = [NSMutableDictionary dictionary];
+    for (NSString *key in propertyKeys(description)) {
+        id value = [self valueForKey:key];
+        [properties setObject:value != nil ? value : [NSNull null] forKey:key];
+    }
+    return properties;
+}
+
+// Documented (release notes): the values are coerced already and are set as they are, NSNull as nil. GUESS: one
+// key that is no writable property, and nothing is set. A setter that raises leaves the earlier ones set; the
+// pages say nothing about all or nothing.
+// https://developer.apple.com/library/archive/releasenotes/Foundation/RN-FoundationOlderNotes/index.html
+- (void)setScriptingProperties:(NSDictionary *)properties
+{
+    NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[self class]];
+    if (!writableKeys(description, properties, [NSScriptCommand currentCommand]))
+        return;
+    for (NSString *key in properties) {
+        id value = [properties objectForKey:key];
+        [self setValue:value != [NSNull null] ? value : nil forKey:key];
+    }
+}
+
+// The specifier is evaluated with the receiver as its container, and records its own errors. Specifier
+// evaluation here does not send this method, so an override is used only by callers that send it.
+// https://developer.apple.com/documentation/objectivec/nsobject-swift.class/scriptingvalue(for:)
+- (id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)objectSpecifier
+{
+    return [objectSpecifier objectsByEvaluatingWithContainers:self];
+}
+
+@end

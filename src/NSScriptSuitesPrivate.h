@@ -23,6 +23,15 @@ BOOL _NSScriptValueConformsToType(id value, NSString *type);
 __attribute__((visibility("hidden")))
 NSArray *_NSScriptFlatList(id value);
 
+// Whether a coerced value may be set on a property declared with the type.
+__attribute__((visibility("hidden")))
+BOOL _NSScriptValueFitsProperty(id value, NSString *type);
+
+// The properties of an object with their values coerced to the declared types, or nil with the failure recorded on
+// the command, or raised without one.
+__attribute__((visibility("hidden")))
+NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NSScriptCommand *command);
+
 @interface NSScriptClassDescription (NSScriptSuitesPrivate)
 // The receiver followed by its superclass descriptions, ending before the first repeat.
 - (NSArray *)_superclassChain;
