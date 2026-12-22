@@ -21,6 +21,13 @@
 
 @class NSDictionary, NSScriptClassDescription;
 
+// The numbers follow the declaration in Apple's archived class reference.
+typedef NS_ENUM(NSUInteger, NSSaveOptions) {
+    NSSaveOptionsYes = 0,
+    NSSaveOptionsNo,
+    NSSaveOptionsAsk
+};
+
 @interface NSCreateCommand : NSScriptCommand
 
 @property (retain, readonly) NSScriptClassDescription *createClassDescription;
@@ -61,5 +68,17 @@
 @end
 
 @interface NSGetCommand : NSScriptCommand
+
+@end
+
+@interface NSCloseCommand : NSScriptCommand
+
+@property (readonly) NSSaveOptions saveOptions;
+
+@end
+
+@interface NSQuitCommand : NSScriptCommand
+
+@property (readonly) NSSaveOptions saveOptions;
 
 @end

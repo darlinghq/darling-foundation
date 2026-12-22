@@ -1233,3 +1233,56 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
 }
 
 @end
+
+// The saving argument, found by the key the Cocoa Scripting Guide gives it. Asking is the default, and the
+// answer for anything not understood, as it discards nothing. GUESS: the value may be an NSSaveOptions number or
+// the code of one of the three enumerators of the save options enumeration.
+// https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ScriptableCocoaApplications/SAppsCreateSdef/SAppsCreateSdef.html
+static NSSaveOptions saveOptionsOf(NSScriptCommand *command)
+{
+    id value = [[command arguments] objectForKey:@"SaveOptions"];
+    if (![value isKindOfClass:[NSNumber class]])
+        return NSSaveOptionsAsk;
+    switch ([value unsignedIntValue]) {
+    case NSSaveOptionsYes:
+    case 'yes ':
+        return NSSaveOptionsYes;
+    case NSSaveOptionsNo:
+    case 'no  ':
+        return NSSaveOptionsNo;
+    default:
+        return NSSaveOptionsAsk;
+    }
+}
+
+// Windows, documents and the application belong to AppKit, which handles these commands with methods the classes
+// name for them. Foundation alone can close and quit nothing, and says so.
+@implementation NSCloseCommand
+
+- (NSSaveOptions)saveOptions
+{
+    return saveOptionsOf(self);
+}
+
+- (id)performDefaultImplementation
+{
+    [self _fail:NSReceiversCantHandleCommandScriptError reason:@"The receivers cannot be closed."];
+    return nil;
+}
+
+@end
+
+@implementation NSQuitCommand
+
+- (NSSaveOptions)saveOptions
+{
+    return saveOptionsOf(self);
+}
+
+- (id)performDefaultImplementation
+{
+    [self _fail:NSReceiversCantHandleCommandScriptError reason:@"There is no application to quit."];
+    return nil;
+}
+
+@end

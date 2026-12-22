@@ -509,6 +509,24 @@ static void testQuestions(void)
     CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"no receivers");
 }
 
+static void testCloseAndQuit(void)
+{
+    reset();
+    for (NSString *className in [NSArray arrayWithObjects:@"NSCloseCommand", @"NSQuitCommand", nil]) {
+        id command = make(className, nil, documentAt(0));
+        CHECK([command saveOptions] == NSSaveOptionsAsk, @"asking is the default");
+        [command setArguments:[NSDictionary dictionaryWithObject:[NSNumber numberWithUnsignedInt:'no  ']
+                                                          forKey:@"SaveOptions"]];
+        CHECK([command saveOptions] == NSSaveOptionsNo, @"a code");
+        [command setArguments:[NSDictionary dictionaryWithObject:[NSNumber numberWithInt:NSSaveOptionsYes]
+                                                          forKey:@"SaveOptions"]];
+        CHECK([command saveOptions] == NSSaveOptionsYes, @"a number");
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == NSReceiversCantHandleCommandScriptError && [root->documents count] == 2,
+              @"nothing is claimed to be done");
+    }
+}
+
 static void testDeleteFailures(void)
 {
     for (int raises = 0; raises < 2; raises++) {
@@ -814,6 +832,7 @@ int main(void)
             testCreate();
             testCreateSeveral();
             testQuestions();
+            testCloseAndQuit();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
