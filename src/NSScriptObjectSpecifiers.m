@@ -400,11 +400,14 @@ static NSUInteger onlyPlaceOfElement(NSArray *elements, id object)
         else if ([objects count] != 0)
             index = onlyPlaceOfElement(elements, [objects objectAtIndex:last ? [objects count] - 1 : 0]);
     }
-    // GUESS: a failure of the other specifier becomes the receiver's, unless the receiver has one already.
+    // GUESS: a failure of the other specifier, also one for only some of several objects, leaves it no place and
+    // becomes the receiver's, unless the receiver has one already.
     NSInteger number = [other evaluationErrorNumber];
-    if (number != NSNoSpecifierError && _state->errorNumber == NSNoSpecifierError)
+    if (number == NSNoSpecifierError)
+        return index;
+    if (_state->errorNumber == NSNoSpecifierError)
         [self _setEvaluationError:number specifier:[other evaluationErrorSpecifier]];
-    return index;
+    return NSNotFound;
 }
 
 static BOOL addContainers(id value, NSMutableArray *list)

@@ -860,6 +860,12 @@ static void testRangeEnds(void)
     command = make(@"NSDeleteCommand", nil, after);
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"tcstd"], @"a base from another document");
+
+    // The third shape of every document is found in the first only.
+    reset();
+    command = make(@"NSDeleteCommand", nil, run(0, shapeAt(everyDocument(), 2), shapeAt(documentAt(0), 2)));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"an end that is only partly found");
 }
 
 int main(void)
