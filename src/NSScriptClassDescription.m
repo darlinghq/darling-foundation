@@ -26,6 +26,7 @@
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
+#import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
 
 #import <objc/runtime.h>
@@ -46,6 +47,7 @@ struct _NSScriptClassDescriptionState {
     NSString *superclassName;
     NSString *defaultSubcontainerAttributeKey;
     NSDictionary *properties[kSectionCount]; // key -> parsed entry
+    NSMutableSet *synonymCodes;              // guarded by @synchronized on the description
 };
 
 FourCharCode _NSScriptFourCharCode(id string)
@@ -157,6 +159,7 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
         [_state->defaultSubcontainerAttributeKey release];
         for (NSUInteger section = 0; section < kSectionCount; section++)
             [_state->properties[section] release];
+        [_state->synonymCodes release];
         free(_state);
     }
     [super dealloc];
@@ -190,7 +193,27 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
 
 - (BOOL)matchesAppleEventCode:(FourCharCode)appleEventCode
 {
-    return appleEventCode != 0 && appleEventCode == [self appleEventCode];
+    if (appleEventCode == 0)
+        return NO;
+    // Through the accessor, which a subclass may override; only synonyms need the state.
+    if (appleEventCode == [self appleEventCode])
+        return YES;
+    if (_state == NULL)
+        return NO;
+    @synchronized (self) {
+        return [_state->synonymCodes containsObject:[NSNumber numberWithUnsignedInt:appleEventCode]];
+    }
+}
+
+- (void)_addSynonymCode:(FourCharCode)code
+{
+    if (_state == NULL)
+        return;
+    @synchronized (self) {
+        if (_state->synonymCodes == nil)
+            _state->synonymCodes = [[NSMutableSet alloc] init];
+        [_state->synonymCodes addObject:[NSNumber numberWithUnsignedInt:code]];
+    }
 }
 
 // Looked up on every call: the superclass may be registered after the receiver.
@@ -199,7 +222,7 @@ static NSDictionary *parseProperties(NSDictionary *entries, NSUInteger section, 
     if (_state == NULL || _state->superclassName == nil)
         return nil;
     return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _classDescriptionNamed:_state->superclassName
-                                                                            referrer:self
+                                                                             inSuite:_state->suiteName
                                                                            excluding:self];
 }
 
@@ -295,7 +318,7 @@ static NSDictionary *propertyInChain(NSArray *chain, NSString *key)
             type = [type substringToIndex:bracket.location];
         // GUESS: an inherited Type is looked up starting with the suite of the class that declares the key.
         return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _classDescriptionNamed:type
-                                                                                referrer:description
+                                                                                 inSuite:[description suiteName]
                                                                                excluding:nil];
     }
     return nil;
