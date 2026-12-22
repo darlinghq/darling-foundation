@@ -9,6 +9,8 @@
 
 #include <stdlib.h>
 
+#import "NSScriptSuitesPrivate.h"
+
 static NSScriptSuiteRegistry *sSharedScriptSuiteRegistry = nil;
 
 // Guarded by @synchronized on the registry. NSClassDescription must not be called while it is held: it has
@@ -16,20 +18,22 @@ static NSScriptSuiteRegistry *sSharedScriptSuiteRegistry = nil;
 struct _NSScriptSuiteRegistryState {
     NSMutableArray *suiteNames;          // in first-seen order
     NSMutableDictionary *classesBySuite; // suite name -> class name -> description
+    NSMutableArray *descriptions;        // the same descriptions, in registration order
 };
 
 @implementation NSScriptSuiteRegistry
 
 + (void) setSharedScriptSuiteRegistry:(NSScriptSuiteRegistry *) registry {
-    @synchronized (self) {
-        if (sSharedScriptSuiteRegistry != nil)
-            [sSharedScriptSuiteRegistry release];
-        sSharedScriptSuiteRegistry = [registry retain];
+    @synchronized ([NSScriptSuiteRegistry class]) {
+        // Retain first: the new registry may be the current one.
+        [registry retain];
+        [sSharedScriptSuiteRegistry release];
+        sSharedScriptSuiteRegistry = registry;
     }
 }
 
 + (NSScriptSuiteRegistry *) sharedScriptSuiteRegistry {
-    @synchronized (self) {
+    @synchronized ([NSScriptSuiteRegistry class]) {
         if (sSharedScriptSuiteRegistry == nil) {
             sSharedScriptSuiteRegistry = [NSScriptSuiteRegistry new];
         }
@@ -43,6 +47,7 @@ struct _NSScriptSuiteRegistryState {
         _state = calloc(1, sizeof(*_state));
         _state->suiteNames = [[NSMutableArray alloc] init];
         _state->classesBySuite = [[NSMutableDictionary alloc] init];
+        _state->descriptions = [[NSMutableArray alloc] init];
     }
     return self;
 }
@@ -53,6 +58,7 @@ struct _NSScriptSuiteRegistryState {
     if (_state != NULL) {
         [_state->suiteNames release];
         [_state->classesBySuite release];
+        [_state->descriptions release];
         free(_state);
     }
     [super dealloc];
@@ -79,9 +85,13 @@ struct _NSScriptSuiteRegistryState {
             // GUESS: a suite known only through a class description's init is listed too.
             [_state->suiteNames addObject:suiteName];
         }
-        if ([classes objectForKey:className] == classDescription)
+        NSScriptClassDescription *replaced = [classes objectForKey:className];
+        if (replaced == classDescription)
             return;
+        if (replaced != nil)
+            [_state->descriptions removeObjectIdenticalTo:replaced];
         [classes setObject:classDescription forKey:className];
+        [_state->descriptions addObject:classDescription];
     }
 
     Class implementation = NSClassFromString([classDescription implementationClassName]);
@@ -101,6 +111,60 @@ struct _NSScriptSuiteRegistryState {
     @synchronized (self) {
         return [[_state->suiteNames copy] autorelease];
     }
+}
+
+- (NSScriptClassDescription *)_latestClassDescriptionNamed:(NSString *)name excluding:(NSScriptClassDescription *)excluded
+{
+    @synchronized (self) {
+        for (NSScriptClassDescription *description in [_state->descriptions reverseObjectEnumerator]) {
+            if (description != excluded && [[description className] isEqualToString:name])
+                return [[description retain] autorelease];
+        }
+    }
+    return nil;
+}
+
+- (NSScriptClassDescription *)_superclassDescriptionNamed:(NSString *)name referrer:(NSScriptClassDescription *)referrer
+{
+    NSString *suiteName = [referrer suiteName];
+    NSRange dot = [name rangeOfString:@"." options:NSBackwardsSearch];
+    BOOL qualified = dot.location != NSNotFound;
+    if (qualified) {
+        suiteName = [name substringToIndex:dot.location];
+        name = [name substringFromIndex:NSMaxRange(dot)];
+    }
+
+    NSScriptClassDescription *description;
+    @synchronized (self) {
+        description = [[[[_state->classesBySuite objectForKey:suiteName] objectForKey:name] retain] autorelease];
+    }
+    if (description != nil && description != referrer)
+        return description;
+    // GUESS: an unqualified name not found in the referrer's suite takes the latest one of any suite.
+    return qualified ? nil : [self _latestClassDescriptionNamed:name excluding:referrer];
+}
+
+- (NSScriptClassDescription *)classDescriptionWithAppleEventCode:(FourCharCode)appleEventCode
+{
+    if (appleEventCode == 0)
+        return nil;
+
+    NSMutableArray *candidates = [NSMutableArray array];
+    @synchronized (self) {
+        for (NSScriptClassDescription *description in _state->descriptions) {
+            if ([description appleEventCode] == appleEventCode)
+                [candidates addObject:description];
+        }
+    }
+
+    // Unlocked, because following superclasses takes the shared registry's lock. A subclass wins over its
+    // superclass; GUESS: between unrelated classes the latest registered wins.
+    NSScriptClassDescription *result = nil;
+    for (NSScriptClassDescription *candidate in [candidates reverseObjectEnumerator]) {
+        if (result == nil || [[candidate _superclassChain] indexOfObjectIdenticalTo:result] != NSNotFound)
+            result = candidate;
+    }
+    return result;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

@@ -3,6 +3,31 @@
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
+@interface CDBase : NSObject
+@end
+@implementation CDBase
+@end
+@interface CDDerived : CDBase
+@end
+@implementation CDDerived
+@end
+@interface CDUndescribed : CDDerived
+@end
+@implementation CDUndescribed
+@end
+@interface CDPlain : CDBase
+@end
+@implementation CDPlain
+@end
+@interface CDElsewhere : CDBase
+@end
+@implementation CDElsewhere
+@end
+@interface CDBoth : CDBase
+@end
+@implementation CDBoth
+@end
+
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, [(what) UTF8String]); } } while (0)
 
@@ -82,12 +107,91 @@ static void testRejections(void)
     CHECK([[registry suiteNames] isEqual:before], @"no suite appears for a rejected declaration");
 }
 
+// A description whose "Superclass" is the given name, or none.
+static NSScriptClassDescription *subclassOf(NSString *suite, NSString *name, NSString *superclassName)
+{
+    NSMutableDictionary *declaration = [NSMutableDictionary dictionaryWithObject:@"cdSu" forKey:@"AppleEventCode"];
+    if (superclassName)
+        [declaration setObject:superclassName forKey:@"Superclass"];
+    return describe(suite, name, declaration);
+}
+
+static void testSuperclass(void)
+{
+    NSScriptClassDescription *derived = subclassOf(@"CDApp", @"CDDerived", @"CDBase");
+    CHECK([derived superclassDescription] == nil, @"an unregistered superclass");
+    NSScriptClassDescription *base = subclassOf(@"CDApp", @"CDBase", nil);
+    CHECK([derived superclassDescription] == base, @"resolved at call time");
+
+    // The same name in two suites.
+    NSScriptClassDescription *x = subclassOf(@"CDX", @"CDThing", nil);
+    NSScriptClassDescription *y = subclassOf(@"CDY", @"CDThing", nil);
+    CHECK([subclassOf(@"CDX", @"CDNear", @"CDThing") superclassDescription] == x, @"own suite first");
+    CHECK([subclassOf(@"CDZ", @"CDFar", @"CDThing") superclassDescription] == y, @"else the latest of any suite");
+    CHECK([subclassOf(@"CDY", @"CDQualified", @"CDX.CDThing") superclassDescription] == x, @"Suite.Class");
+    CHECK([subclassOf(@"CDX", @"CDMissing", @"CDNone.CDThing") superclassDescription] == nil,
+          @"a qualified name is looked up in that suite only");
+    CHECK([subclassOf(@"CDW", @"CDThing", @"CDThing") superclassDescription] == y,
+          @"a class naming its own name gets another suite's class");
+
+    CHECK([subclassOf(@"CDApp", @"CDSelf", @"CDSelf") superclassDescription] == nil, @"a class naming itself");
+    NSScriptClassDescription *first = subclassOf(@"CDApp", @"CDCycleA", @"CDCycleB");
+    NSScriptClassDescription *second = subclassOf(@"CDApp", @"CDCycleB", @"CDCycleA");
+    CHECK([first superclassDescription] == nil && [second superclassDescription] == nil, @"a two class cycle");
+    CHECK([subclassOf(@"CDApp", @"CDBelowCycle", @"CDCycleA") superclassDescription] == first,
+          @"a class below a cycle keeps its superclass");
+}
+
+static void testOwnEntries(void)
+{
+    NSScriptClassDescription *base = describe(@"CDOwn", @"CDOwnBase", declarationWith(@"Superclass", nil));
+    CHECK([[base defaultSubcontainerAttributeKey] isEqual:@"name"], @"defaultSubcontainerAttributeKey");
+    CHECK([subclassOf(@"CDOwn", @"CDOwnSub", @"CDOwnBase") defaultSubcontainerAttributeKey] == nil,
+          @"defaultSubcontainerAttributeKey is not inherited");
+    CHECK([base matchesAppleEventCode:'abcd'], @"matches its own code");
+    CHECK(![base matchesAppleEventCode:'abce'], @"does not match another code");
+    CHECK(![base matchesAppleEventCode:0], @"code 0 matches nothing");
+}
+
+static void testClassDescriptionForClass(void)
+{
+    NSScriptClassDescription *base = subclassOf(@"CDLookup", @"CDBase", nil);
+    NSScriptClassDescription *derived = subclassOf(@"CDLookup", @"CDDerived", @"CDBase");
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == derived, @"the class's own");
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDUndescribed class]] == derived,
+          @"the first scriptable superclass");
+    CHECK([NSScriptClassDescription classDescriptionForClass:[NSValue class]] == nil, @"no scriptable class");
+
+    [NSClassDescription registerClassDescription:[[[NSClassDescription alloc] init] autorelease] forClass:[CDPlain class]];
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDPlain class]] == base,
+          @"a description that is not a script class description is passed over");
+    NSScriptClassDescription *elsewhere = subclassOf(@"CDLookup", @"CDNotAClassName", nil);
+    [NSClassDescription registerClassDescription:elsewhere forClass:[CDElsewhere class]];
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDElsewhere class]] == elsewhere,
+          @"one registered with NSClassDescription only");
+
+    NSScriptClassDescription *older = subclassOf(@"CDLookup", @"CDNeitherAClassName", nil);
+    NSScriptClassDescription *known = subclassOf(@"CDLookup", @"CDBoth", nil);
+    [NSClassDescription registerClassDescription:older forClass:[CDBoth class]];
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDBoth class]] == known,
+          @"the registry's description comes before one registered with NSClassDescription");
+
+    NSScriptClassDescription *later = subclassOf(@"CDLater", @"CDDerived", nil);
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == later, @"the latest registered");
+    [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:derived];
+    CHECK([NSScriptClassDescription classDescriptionForClass:[CDDerived class]] == later,
+          @"registering the same object again changes nothing");
+}
+
 int main(void)
 {
     @autoreleasepool {
         @try {
             testAccessors();
             testRejections();
+            testSuperclass();
+            testOwnEntries();
+            testClassDescriptionForClass();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

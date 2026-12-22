@@ -26,10 +26,14 @@
 }
 
 - (instancetype)initWithSuiteName:(NSString *)suiteName className:(NSString *)className dictionary:(NSDictionary *)classDeclaration;
++ (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass;
+- (BOOL)matchesAppleEventCode:(FourCharCode)appleEventCode;
 
 @property (copy, readonly) NSString *suiteName;
 @property (copy, readonly) NSString *className;
 @property (copy, readonly) NSString *implementationClassName;
 @property (readonly) FourCharCode appleEventCode;
+@property (retain, readonly) NSScriptClassDescription *superclassDescription;
+@property (copy, readonly) NSString *defaultSubcontainerAttributeKey;
 
 @end

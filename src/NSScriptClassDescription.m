@@ -23,8 +23,11 @@
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSString.h>
+
+#import <objc/runtime.h>
 
 #include <stdlib.h>
 
@@ -34,6 +37,8 @@ struct _NSScriptClassDescriptionState {
     NSString *suiteName;
     NSString *className;
     FourCharCode appleEventCode;
+    NSString *superclassName;
+    NSString *defaultSubcontainerAttributeKey;
 };
 
 FourCharCode _NSScriptFourCharCode(id string)
@@ -97,6 +102,8 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     _state->suiteName = [suiteName copy];
     _state->className = [className copy];
     _state->appleEventCode = code;
+    _state->superclassName = [[classDeclaration objectForKey:@"Superclass"] copy];
+    _state->defaultSubcontainerAttributeKey = [[classDeclaration objectForKey:@"DefaultSubcontainerAttribute"] copy];
 
     // Last, so that a failed init registers nothing.
     [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] registerClassDescription:self];
@@ -108,6 +115,8 @@ static BOOL hasValidTypes(NSDictionary *declaration)
     if (_state != NULL) {
         [_state->suiteName release];
         [_state->className release];
+        [_state->superclassName release];
+        [_state->defaultSubcontainerAttributeKey release];
         free(_state);
     }
     [super dealloc];
@@ -132,6 +141,62 @@ static BOOL hasValidTypes(NSDictionary *declaration)
 - (FourCharCode)appleEventCode
 {
     return _state ? _state->appleEventCode : 0;
+}
+
+- (NSString *)defaultSubcontainerAttributeKey
+{
+    return _state ? _state->defaultSubcontainerAttributeKey : nil;
+}
+
+- (BOOL)matchesAppleEventCode:(FourCharCode)appleEventCode
+{
+    return appleEventCode != 0 && appleEventCode == [self appleEventCode];
+}
+
+// Looked up on every call: the superclass may be registered after the receiver.
+- (NSScriptClassDescription *)_namedSuperclassDescription
+{
+    if (_state == NULL || _state->superclassName == nil)
+        return nil;
+    return [[NSScriptSuiteRegistry sharedScriptSuiteRegistry] _superclassDescriptionNamed:_state->superclassName
+                                                                                 referrer:self];
+}
+
+- (NSArray *)_superclassChain
+{
+    NSMutableArray *chain = [NSMutableArray array];
+    NSScriptClassDescription *description = self;
+    while (description != nil && [chain indexOfObjectIdenticalTo:description] == NSNotFound) {
+        [chain addObject:description];
+        description = [description _namedSuperclassDescription];
+    }
+    return chain;
+}
+
+- (NSScriptClassDescription *)superclassDescription
+{
+    NSArray *chain = [self _superclassChain];
+    // GUESS: a chain that comes back to the receiver counts as no superclass.
+    if ([chain count] < 2 || [[chain lastObject] _namedSuperclassDescription] == self)
+        return nil;
+    return [chain objectAtIndex:1];
+}
+
++ (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass
+{
+    // No lock is held here: NSClassDescription posts its notification under its own lock.
+    NSScriptSuiteRegistry *registry = [NSScriptSuiteRegistry sharedScriptSuiteRegistry];
+    for (; aClass != Nil; aClass = class_getSuperclass(aClass)) {
+        // GUESS: the registry is asked before NSClassDescription.
+        NSScriptClassDescription *description = [registry _latestClassDescriptionNamed:NSStringFromClass(aClass)
+                                                                            excluding:nil];
+        if (description != nil)
+            return description;
+        NSClassDescription *other = [NSClassDescription classDescriptionForClass:aClass];
+        if ([other isKindOfClass:[NSScriptClassDescription class]])
+            return (NSScriptClassDescription *)other;
+    }
+    return nil;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

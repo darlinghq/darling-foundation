@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#include <MacTypes.h>
 
 @class NSArray, NSDictionary, NSString, NSScriptClassDescription;
 
@@ -12,6 +13,7 @@
 
 - (void)registerClassDescription:(NSScriptClassDescription *)classDescription;
 - (NSDictionary *)classDescriptionsInSuite:(NSString *)suiteName;
+- (NSScriptClassDescription *)classDescriptionWithAppleEventCode:(FourCharCode)appleEventCode;
 
 @property (copy, readonly) NSArray *suiteNames;
 
