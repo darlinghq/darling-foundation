@@ -358,7 +358,8 @@ void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, c
 void _parsePredicateError(const char *error)
 {
     NSString *reason = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", currentFormat ?: @""];
-    NSDictionary *info = @{ @"_NSPredicateParserErrorDescription": [NSString stringWithUTF8String:error] };
+    NSDictionary *info = [NSDictionary dictionaryWithObject:[NSString stringWithUTF8String:error]
+                                                     forKey:@"_NSPredicateParserErrorDescription"];
     [[NSException exceptionWithName:NSInvalidArgumentException reason:reason userInfo:info] raise];
 }
 
