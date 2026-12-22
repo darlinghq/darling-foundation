@@ -33,18 +33,6 @@
 
 #import "NSScriptSuitesPrivate.h"
 
-// The informal protocol NSScriptingComparisonMethods, which objects may implement.
-@interface NSObject (DarlingScriptingComparisonsSent)
-- (BOOL)scriptingIsEqualTo:(id)object;
-- (BOOL)scriptingIsLessThanOrEqualTo:(id)object;
-- (BOOL)scriptingIsLessThan:(id)object;
-- (BOOL)scriptingIsGreaterThanOrEqualTo:(id)object;
-- (BOOL)scriptingIsGreaterThan:(id)object;
-- (BOOL)scriptingBeginsWith:(id)object;
-- (BOOL)scriptingEndsWith:(id)object;
-- (BOOL)scriptingContains:(id)object;
-@end
-
 // Only keyed archives are supported. GUESS: the keys are Darling's own, as the format macOS writes is not
 // documented.
 static void requireKeyedCoding(NSCoder *coder)
@@ -221,24 +209,115 @@ static id plainString(id object)
     return [object isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)object string] : object;
 }
 
-// Whether a string or list begins with, ends with or contains another. A list also begins with, ends with and
-// contains a single element of it, which is a GUESS. GUESS: case matters, and an empty string or list is nowhere.
+// Documented: Cocoa gives NSString and NSAttributedString these methods, and no other class. GUESS: case and
+// every other difference matter, as in compare:; what compare: raises for an argument it cannot order passes
+// through; nothing begins with, ends with or contains an empty string or what is no string.
+// https://developer.apple.com/documentation/objectivec/nsscriptingcomparisonmethods
+@implementation NSString (NSScriptingComparisonMethods)
+
+- (BOOL)scriptingIsEqualTo:(id)object
+{
+    return [self isEqualTo:plainString(object)];
+}
+
+- (BOOL)scriptingIsLessThanOrEqualTo:(id)object
+{
+    return [self isLessThanOrEqualTo:plainString(object)];
+}
+
+- (BOOL)scriptingIsLessThan:(id)object
+{
+    return [self isLessThan:plainString(object)];
+}
+
+- (BOOL)scriptingIsGreaterThanOrEqualTo:(id)object
+{
+    return [self isGreaterThanOrEqualTo:plainString(object)];
+}
+
+- (BOOL)scriptingIsGreaterThan:(id)object
+{
+    return [self isGreaterThan:plainString(object)];
+}
+
+// The string an affix test looks for, or nil for one that is nowhere.
+static NSString *soughtString(id object)
+{
+    id other = plainString(object);
+    return [other isKindOfClass:[NSString class]] && [other length] != 0 ? other : nil;
+}
+
+- (BOOL)scriptingBeginsWith:(id)object
+{
+    NSString *other = soughtString(object);
+    return other != nil && [self hasPrefix:other];
+}
+
+- (BOOL)scriptingEndsWith:(id)object
+{
+    NSString *other = soughtString(object);
+    return other != nil && [self hasSuffix:other];
+}
+
+- (BOOL)scriptingContains:(id)object
+{
+    NSString *other = soughtString(object);
+    return other != nil && [self rangeOfString:other].location != NSNotFound;
+}
+
+@end
+
+@implementation NSAttributedString (NSScriptingComparisonMethods)
+
+- (BOOL)scriptingIsEqualTo:(id)object
+{
+    return [[self string] scriptingIsEqualTo:object];
+}
+
+- (BOOL)scriptingIsLessThanOrEqualTo:(id)object
+{
+    return [[self string] scriptingIsLessThanOrEqualTo:object];
+}
+
+- (BOOL)scriptingIsLessThan:(id)object
+{
+    return [[self string] scriptingIsLessThan:object];
+}
+
+- (BOOL)scriptingIsGreaterThanOrEqualTo:(id)object
+{
+    return [[self string] scriptingIsGreaterThanOrEqualTo:object];
+}
+
+- (BOOL)scriptingIsGreaterThan:(id)object
+{
+    return [[self string] scriptingIsGreaterThan:object];
+}
+
+- (BOOL)scriptingBeginsWith:(id)object
+{
+    return [[self string] scriptingBeginsWith:object];
+}
+
+- (BOOL)scriptingEndsWith:(id)object
+{
+    return [[self string] scriptingEndsWith:object];
+}
+
+- (BOOL)scriptingContains:(id)object
+{
+    return [[self string] scriptingContains:object];
+}
+
+@end
+
+// Whether a list begins with, ends with or contains another, or a single element, which is a GUESS. GUESS: an
+// empty list is nowhere.
 static BOOL contains(id value, id other, NSTestComparisonOperation operation)
 {
-    value = plainString(value);
-    other = plainString(other);
-    if ([value isKindOfClass:[NSString class]])
-    {
-        if (![other isKindOfClass:[NSString class]] || [other length] == 0)
-            return NO;
-        if (operation == NSBeginsWithComparison)
-            return [value hasPrefix:other];
-        if (operation == NSEndsWithComparison)
-            return [value hasSuffix:other];
-        return [value rangeOfString:other].location != NSNotFound;
-    }
     if (![value isKindOfClass:[NSArray class]])
         return NO;
+    other = plainString(other);
     NSArray *part = [other isKindOfClass:[NSArray class]] ? other : [NSArray arrayWithObject:other];
     NSUInteger size = [value count], length = [part count];
     if (length == 0 || length > size)
@@ -344,9 +423,8 @@ static BOOL contains(id value, id other, NSTestComparisonOperation operation)
     if (other == nil)
         return NO;
 
-    // GUESS: Cocoa gives NSString and NSAttributedString scripting comparison methods; Darling has none, so strings
-    // are equal and ordered as NSComparisonMethods has it, and case matters for =, <, <=, > and >=. GUESS: what
-    // compare: raises for two values that cannot be ordered passes through and ends the evaluation.
+    // Documented order: the value's scripting method, else the test object's inverse, else NSComparisonMethods.
+    // GUESS: what compare: raises for two values that cannot be ordered passes through and ends the evaluation.
     switch (_comparisonOperator)
     {
         case NSEqualToComparison:
@@ -354,7 +432,7 @@ static BOOL contains(id value, id other, NSTestComparisonOperation operation)
                 return [value scriptingIsEqualTo:other];
             if ([other respondsToSelector:@selector(scriptingIsEqualTo:)])
                 return [other scriptingIsEqualTo:value];
-            return [plainString(value) isEqualTo:plainString(other)];
+            return [value isEqualTo:other];
         // GUESS: the message goes to the specified object, as the isLessThan: page says; read literally, the pages of
         // the constants compare the other way round, the test object against it. GUESS: the inverse of "less than" is
         // "greater than", as the description of the informal protocol has it, though the pages of all four ordering
@@ -364,25 +442,25 @@ static BOOL contains(id value, id other, NSTestComparisonOperation operation)
                 return [value scriptingIsLessThanOrEqualTo:other];
             if ([other respondsToSelector:@selector(scriptingIsGreaterThanOrEqualTo:)])
                 return [other scriptingIsGreaterThanOrEqualTo:value];
-            return [plainString(value) isLessThanOrEqualTo:plainString(other)];
+            return [value isLessThanOrEqualTo:other];
         case NSLessThanComparison:
             if ([value respondsToSelector:@selector(scriptingIsLessThan:)])
                 return [value scriptingIsLessThan:other];
             if ([other respondsToSelector:@selector(scriptingIsGreaterThan:)])
                 return [other scriptingIsGreaterThan:value];
-            return [plainString(value) isLessThan:plainString(other)];
+            return [value isLessThan:other];
         case NSGreaterThanOrEqualToComparison:
             if ([value respondsToSelector:@selector(scriptingIsGreaterThanOrEqualTo:)])
                 return [value scriptingIsGreaterThanOrEqualTo:other];
             if ([other respondsToSelector:@selector(scriptingIsLessThanOrEqualTo:)])
                 return [other scriptingIsLessThanOrEqualTo:value];
-            return [plainString(value) isGreaterThanOrEqualTo:plainString(other)];
+            return [value isGreaterThanOrEqualTo:other];
         case NSGreaterThanComparison:
             if ([value respondsToSelector:@selector(scriptingIsGreaterThan:)])
                 return [value scriptingIsGreaterThan:other];
             if ([other respondsToSelector:@selector(scriptingIsLessThan:)])
                 return [other scriptingIsLessThan:value];
-            return [plainString(value) isGreaterThan:plainString(other)];
+            return [value isGreaterThan:other];
         // These three have no inverse and no counterpart in NSComparisonMethods.
         case NSBeginsWithComparison:
             if ([value respondsToSelector:@selector(scriptingBeginsWith:)])

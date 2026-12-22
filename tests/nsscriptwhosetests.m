@@ -80,6 +80,13 @@ static BOOL notOf(NSScriptWhoseTest *test)
 - (BOOL)scriptingBeginsWith:(id)object { return [object isEqual:[NSNumber numberWithInt:7]]; }
 @end
 
+// Takes any string for itself and has no scripting comparisons.
+@interface WTAlias : NSObject
+@end
+@implementation WTAlias
+- (BOOL)isEqual:(id)object { return self == object || [object isKindOfClass:[NSString class]]; }
+@end
+
 // Only the ordering methods, about its own rank and a number.
 @interface WTRank : NSObject
 @end
@@ -163,12 +170,27 @@ static void testSpecifierTests(void)
     report("list contains", passes(list, NSContainsComparison, tail) && passes(list, NSContainsComparison, @"b")
         && !passes(list, NSContainsComparison, gap) && !passes(list, NSContainsComparison, [NSArray array]));
 
+    NSAttributedString *start = [[[NSAttributedString alloc] initWithString:@"ab"] autorelease];
+    report("NSString's scripting comparisons", [@"abc" scriptingIsEqualTo:@"abc"]
+        && ![@"abc" scriptingIsEqualTo:@"ABC"] && [@"abc" scriptingIsLessThan:@"abd"]
+        && [@"abc" scriptingIsLessThanOrEqualTo:@"abc"] && [@"abd" scriptingIsGreaterThan:@"abc"]
+        && ![@"abc" scriptingIsGreaterThanOrEqualTo:@"abd"] && [@"abc" scriptingBeginsWith:start]
+        && [@"abc" scriptingEndsWith:@"bc"] && ![@"abc" scriptingContains:@"B"] && ![@"abc" scriptingContains:one]);
+    report("NSAttributedString's scripting comparisons", [styled scriptingIsEqualTo:@"abc"]
+        && [styled scriptingIsLessThan:@"abd"] && [styled scriptingContains:start] && ![styled scriptingEndsWith:start]);
+    report("no other object has them", ![NSObject instancesRespondToSelector:@selector(scriptingIsEqualTo:)]
+        && ![one respondsToSelector:@selector(scriptingContains:)]
+        && ![[NSArray array] respondsToSelector:@selector(scriptingBeginsWith:)]);
+
     WTWord *word = [[[WTWord alloc] init] autorelease];
     NSNumber *seven = [NSNumber numberWithInt:7];
     report("the value's scripting comparison", passes(word, NSEqualToComparison, seven)
         && !passes(word, NSEqualToComparison, word) && passes(word, NSBeginsWithComparison, seven));
     report("the test object's inverse", passes(seven, NSEqualToComparison, word)
         && passes(seven, NSGreaterThanComparison, word) && !passes(one, NSGreaterThanComparison, word));
+
+    report("a string test object decides by its own method",
+        !passes([[[WTAlias alloc] init] autorelease], NSEqualToComparison, @"abc"));
 
     // Whether 1, 2 and 3 pass against the rank 2: a different answer for each operator, so no inverse can stand in
     // for another.
