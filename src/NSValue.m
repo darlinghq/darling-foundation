@@ -503,6 +503,21 @@ static id newDecodedValue(NSCoder *aCoder)
 
 @end
 
+// The typed getters copy into a local of their own type, so a longer value must not reach
+// -getValue:. Raising is not checked against a Mac.
+void _NSGetStructValue(NSValue *value, void *buffer, NSUInteger size)
+{
+    NSUInteger length = 0;
+    NSGetSizeAndAlignment([value objCType], &length, NULL);
+    if (length > size)
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Cannot get a value of %lu bytes as one of %lu",
+                           (unsigned long)length, (unsigned long)size];
+    }
+    [value getValue:buffer];
+}
+
 @implementation NSValue (NSValueExtensionMethods)
 
 + (NSValue *)valueWithNonretainedObject:(id)anObject
@@ -533,42 +548,42 @@ static id newDecodedValue(NSCoder *aCoder)
 - (id)nonretainedObjectValue
 {
     id obj = nil;
-    [self getValue:&obj];
+    _NSGetStructValue(self, &obj, sizeof(obj));
     return obj;
 }
 
 - (NSRange)rangeValue
 {
     NSRange r = {0, 0};
-    [self getValue:&r];
+    _NSGetStructValue(self, &r, sizeof(r));
     return r;
 }
 
 - (CGRect)rectValue
 {
     CGRect r = {{0.0f, 0.0f}, {0.0f, 0.0f}};
-    [self getValue:&r];
+    _NSGetStructValue(self, &r, sizeof(r));
     return r;
 }
 
 - (CGSize)sizeValue
 {
     CGSize sz = {0.0f, 0.0f};
-    [self getValue:&sz];
+    _NSGetStructValue(self, &sz, sizeof(sz));
     return sz;
 }
 
 - (CGPoint)pointValue
 {
     CGPoint pt = {0.0f, 0.0f};
-    [self getValue:&pt];
+    _NSGetStructValue(self, &pt, sizeof(pt));
     return pt;
 }
 
 - (void *)pointerValue
 {
     void *ptr = NULL;
-    [self getValue:&ptr];
+    _NSGetStructValue(self, &ptr, sizeof(ptr));
     return ptr;
 }
 
@@ -657,28 +672,28 @@ static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
 - (CGPoint)CGPointValue
 {
 	CGPoint pt = {0,0};
-    [self getValue:&pt];
+    _NSGetStructValue(self, &pt, sizeof(pt));
     return pt;
 }
 
 - (CGRect)CGRectValue
 {
     CGRect r = {{0,0},{0,0}};
-    [self getValue:&r];
+    _NSGetStructValue(self, &r, sizeof(r));
     return r;
 }
 
 - (CGSize)CGSizeValue
 {
 	CGSize sz = {0,0};
-    [self getValue:&sz];
+    _NSGetStructValue(self, &sz, sizeof(sz));
     return sz;
 }
 
 - (CGAffineTransform)CGAffineTransformValue
 {
     CGAffineTransform transform = {1,0,0,1,0,0};
-    [self getValue:&transform];
+    _NSGetStructValue(self, &transform, sizeof(transform));
     return transform;
 }
 

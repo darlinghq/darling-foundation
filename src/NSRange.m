@@ -54,11 +54,4 @@ NSRange NSIntersectionRange(NSRange range1, NSRange range2)
     return [NSValue valueWithBytes:&range objCType:@encode(NSRange)];
 }
 
-- (NSRange)rangeValue
-{
-    NSRange r;
-    [self getValue:&r];
-    return r;
-}
-
 @end
