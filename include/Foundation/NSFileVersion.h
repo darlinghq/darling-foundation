@@ -10,26 +10,27 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
     NSFileVersionReplacingByMoving = 1 << 0
 };
 
-@interface NSFileVersion : NSObject
+// If both spellings of a name, precomposed and decomposed, exist as two files, the decomposed one is
+// used. A path that mixes the spellings is reported as missing.
+// macOS keeps versions in a store of its own. Darling keeps copies in the user's Application Support
+// directory, which is not shared with macOS. Versions follow the path, not the file: they stay
+// behind when an item is moved or renamed, and a new file at the path of a deleted one inherits its
+// versions. Copies of deleted documents stay on disk, and nothing reclaims discardable ones.
+@interface NSFileVersion : NSObject {
+@private
+    struct NSFileVersionPrivate *_private;
+}
 
 @property (readonly) NSURL *URL;
 @property (readonly) NSString *localizedName;
 @property (readonly) NSString *localizedNameOfSavingComputer;
 @property (readonly) NSDate *modificationDate;
 @property (readonly) id<NSCoding> persistentIdentifier;
-@property (readonly, getter=isConflict) BOOL conflict;
-@property (getter=isResolved) BOOL resolved;
-@property (getter=isDiscardable) BOOL discardable;
+@property (readonly, getter=isDiscardable) BOOL discardable;
+@property (readonly) BOOL hasLocalContents;
 
 + (NSFileVersion *)currentVersionOfItemAtURL:(NSURL *)url;
 + (NSArray *)otherVersionsOfItemAtURL:(NSURL *)url;
-+ (NSArray *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
 + (NSFileVersion *)versionOfItemAtURL:(NSURL *)url forPersistentIdentifier:(id)persistentIdentifier;
-+ (NSFileVersion *)addVersionOfItemAtURL:(NSURL *)url withContentsOfURL:(NSURL *)contentsURL options:(NSFileVersionAddingOptions)options error:(NSError **)outError;
-+ (NSURL *)temporaryDirectoryURLForNewVersionOfItemAtURL:(NSURL *)url;
-+ (BOOL)removeOtherVersionsOfItemAtURL:(NSURL *)url error:(NSError **)outError;
-
-- (NSURL *)replaceItemAtURL:(NSURL *)url options:(NSFileVersionReplacingOptions)options error:(NSError **)error;
-- (BOOL)removeAndReturnError:(NSError **)outError;
 
 @end

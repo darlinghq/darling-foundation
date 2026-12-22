@@ -265,6 +265,7 @@ set(foundation_sources
 
 	src/NSSpellServer.m
 	src/NSSpellEngine.m
+	src/NSFileVersion.m
 	src/NSFileWrapper.m
 	src/NSFileWrapperSerialization.m
 	src/NSAppleEventDescriptor.m
