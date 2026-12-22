@@ -199,6 +199,20 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
 #pragma mark -
 #pragma mark _NSSetXXXValueForKeyWithMethod static functions
 
+// -getValue:, -rectValue and the like copy as many bytes as the value's own type holds, so a longer
+// value is refused; a shorter one is zero-filled. Sizes, not type strings: names may differ.
+static void _NSCheckStructValueSize(id value, NSUInteger expected, NSString *key)
+{
+    NSUInteger size = 0;
+    NSGetSizeAndAlignment([value objCType], &size, NULL);
+    if (size > expected)
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Cannot set %@: the value has %lu bytes and the key takes %lu",
+                           key, (unsigned long)size, (unsigned long)expected];
+    }
+}
+
 static void _NSSetObjectValueForKeyWithMethod(id obj, SEL cmd, id value, NSString *key, Method method)
 {
     // Not used.
@@ -216,12 +230,15 @@ static void _NSSetStructValueForKeyWithMethod(id obj, SEL cmd, id value, NSStrin
         char *type = method_copyArgumentType(method, 2);
         NSUInteger size;
         NSUInteger align;
-        if (NSGetSizeAndAlignment(type, &size, &align))
+        BOOL parsed = NSGetSizeAndAlignment(type, &size, &align) != NULL;
+        free(type);
+        if (parsed)
         {
-            void *buffer = (void *)malloc(size);
+            _NSCheckStructValueSize(value, size, key);
+            void *buffer = calloc(1, size);
             if (buffer == NULL)
             {
-                // fault?
+                [NSException raise:NSMallocException format:@"Cannot set %@: out of memory", key];
             }
             [value getValue:buffer];
             NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(method)];
@@ -237,7 +254,6 @@ static void _NSSetStructValueForKeyWithMethod(id obj, SEL cmd, id value, NSStrin
         {
             // fault?
         }
-        free(type);
     }
 }
 
@@ -259,6 +275,7 @@ static void _NSSet ## INFIX ##ValueForKeyWithMethod(id obj, SEL cmd, id value, N
 { \
     if (value) \
     { \
+        _NSCheckStructValueSize(value, sizeof(TYPE), key); \
         ((void(*)(id, Method, TYPE))method_invoke)(obj, method, WRAPPER([value GETTER])); \
     } \
     else \
@@ -281,7 +298,7 @@ DEFINE_SET_WITH_METHOD(UnsignedLongLong, unsigned long long, unsignedLongLongVal
 DEFINE_SET_WITH_METHOD(Float, float, floatValue)
 DEFINE_SET_WITH_METHOD(Double, double, doubleValue)
 DEFINE_SET_WITH_METHOD(Bool, BOOL, boolValue)
-DEFINE_SET_WITH_METHOD(Range, NSRange, rangeValue)
+DEFINE_SET_WITH_METHOD2(Range, NSRange, rangeValue, )
 DEFINE_SET_WITH_METHOD2(Point, CGPoint, pointValue, NSPointToCGPoint)
 DEFINE_SET_WITH_METHOD2(Size, CGSize, sizeValue, NSSizeToCGSize)
 DEFINE_SET_WITH_METHOD2(Rect, CGRect, rectValue, NSRectToCGRect)
@@ -367,11 +384,19 @@ static void _NSSetObjectValueForKeyInIvar(id obj, SEL cmd, id value, NSString *k
 
 static void _NSSetStructValueForKeyInIvar(id obj, SEL cmd, id value, NSString *key, Ivar ivar)
 {
+    if (value == nil)
+    {
+        [obj setNilValueForKey:key];
+        return;
+    }
     NSUInteger size = 0;
     NSUInteger align = 0;
-    if (NSGetSizeAndAlignment([value objCType], &size, &align))
+    if (NSGetSizeAndAlignment(ivar_getTypeEncoding(ivar), &size, &align))
     {
-        [value getValue:(void *)((char *)obj + ivar_getOffset(ivar))];
+        _NSCheckStructValueSize(value, size, key);
+        void *destination = (char *)obj + ivar_getOffset(ivar);
+        memset(destination, 0, size);
+        [value getValue:destination];
     }
     else
     {
@@ -397,6 +422,7 @@ static void _NSSet ## INFIX ##ValueForKeyInIvar(id obj, SEL cmd, id value, NSStr
 { \
     if (value) \
     { \
+        _NSCheckStructValueSize(value, sizeof(TYPE), key); \
         *(TYPE*)((char*)obj + ivar_getOffset(ivar)) = WRAPPER([value GETTER]); \
     } \
     else \
@@ -419,7 +445,7 @@ DEFINE_SET_IN_IVAR(UnsignedLongLong, unsigned long long, unsignedLongLongValue)
 DEFINE_SET_IN_IVAR(Float, float, floatValue)
 DEFINE_SET_IN_IVAR(Double, double, doubleValue)
 DEFINE_SET_IN_IVAR(Bool, BOOL, boolValue)
-DEFINE_SET_IN_IVAR(Range, NSRange, rangeValue)
+DEFINE_SET_IN_IVAR2(Range, NSRange, rangeValue, )
 DEFINE_SET_IN_IVAR2(Point, CGPoint, pointValue, NSPointToCGPoint)
 DEFINE_SET_IN_IVAR2(Size, CGSize, sizeValue, NSSizeToCGSize)
 DEFINE_SET_IN_IVAR2(Rect, CGRect, rectValue, NSRectToCGRect)
@@ -431,6 +457,13 @@ static void _NSSetValueAndNotifyForKeyInIvar(id obj, SEL cmd, id value, NSString
     const char *type = ivar_getTypeEncoding(ivar);
     IMP imp = NULL;
     TYPE_TO_IMP(_NSSet, ValueForKeyInIvar);
+    // a refused value must raise before -willChangeValueForKey:, which would otherwise stay unpaired
+    if (value != nil && *type == _C_STRUCT_B)
+    {
+        NSUInteger size = 0;
+        NSGetSizeAndAlignment(type, &size, NULL);
+        _NSCheckStructValueSize(value, size, key);
+    }
     [obj willChangeValueForKey:key];
     ((void (*)(id, SEL, id, void*, void*))imp)(obj, cmd, value, key, ivar);
     [obj didChangeValueForKey:key];
