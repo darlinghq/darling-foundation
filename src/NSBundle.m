@@ -99,6 +99,11 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     return filePath;
 };
 
+// Optional hook a class can implement to name its own bundle
+@interface NSObject (NSBundleForClassHook)
++ (NSBundle *)bundleForClass;
+@end
+
 @implementation NSBundle
 
 + (void)initialize

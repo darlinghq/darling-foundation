@@ -20,6 +20,7 @@
 #import <Foundation/NSAppleScript.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSDictionary.h>
 
 NSString *const NSAppleScriptErrorMessage = @"NSAppleScriptErrorMessage";
 NSString *const NSAppleScriptErrorNumber = @"NSAppleScriptErrorNumber";

@@ -42,6 +42,7 @@
 #import "NSProgressInternal.h"
 #import "NSXPCCoderInternal.h"
 #import <CoreFoundation/NSObjCRuntimeInternal.h>
+#import <CoreFoundation/NSInvocationInternal.h>
 
 CF_PRIVATE
 os_log_t nsxpc_get_log(void) {

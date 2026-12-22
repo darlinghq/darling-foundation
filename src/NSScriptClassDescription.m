@@ -20,6 +20,7 @@
 #import <Foundation/NSScriptClassDescription.h>
 
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSMethodSignature.h>
 
 @implementation NSScriptClassDescription
 
