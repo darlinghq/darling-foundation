@@ -795,7 +795,7 @@ static NSData *keyedMagic;
                version: (NSInteger) version
 {
     @synchronized (_classVersions) {
-        [_classVersions setObject:[NSNumber numberWithInt:version] forKeyedSubscript:[NSNumber numberWithInt:className]];
+        [_classVersions setObject:[NSNumber numberWithInteger:version] forKeyedSubscript:[NSString stringWithUTF8String:className]];
     }
 }
 
