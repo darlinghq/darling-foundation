@@ -379,11 +379,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 - (void)getValue:(void *)buffer
 {
     double d = [self doubleValue];
-    memset(buffer, 0, sizeof(buffer));
-    if ((unsigned long long)d & ULONG_LONG_MAX)
-    {
-        memcpy(buffer, &d, sizeof(d));
-    }
+    memcpy(buffer, &d, sizeof(d));
 }
 
 - (NSDecimalNumber *)decimalNumberByAdding:(NSDecimalNumber *)decimalNumber
