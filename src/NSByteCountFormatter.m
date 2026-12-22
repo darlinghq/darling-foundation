@@ -6,14 +6,78 @@
 //
 
 #import <Foundation/NSByteCountFormatter.h>
-#include "CFOnce.h"
 #import <Foundation/NSNumberFormatter.h>
 #import "NSObjectInternal.h"
 #import <Foundation/NSLocale.h>
-
-@implementation NSByteCountFormatter
+#include <math.h>
 
 static NSArray *_NSByteCountFormatterUnits;
+
+static NSString *formatNumber(NSNumber *number, NSUInteger fractionDigits, BOOL zeroPads)
+{
+    NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
+    [formatter setLocale:[NSLocale currentLocale]];
+    [formatter setNumberStyle:NSNumberFormatterDecimalStyle];
+    [formatter setUsesGroupingSeparator:YES];
+    [formatter setMaximumFractionDigits:fractionDigits];
+    [formatter setMinimumFractionDigits:zeroPads ? fractionDigits : 0];
+    NSString *string = [formatter stringFromNumber:number];
+    [formatter release];
+    return string;
+}
+
+static NSString *unitName(NSUInteger unit, double magnitude)
+{
+    // GUESS: exactly one byte is singular.
+    if (unit == 0 && magnitude == 1)
+    {
+        return @"byte";
+    }
+    return [_NSByteCountFormatterUnits objectAtIndex:unit];
+}
+
+static double roundedValue(double value, NSUInteger digits)
+{
+    return rint(value * pow(10, digits)) / pow(10, digits);
+}
+
+// The number of fraction digits for a value expressed in the unit with this index.
+static NSUInteger fractionDigitsForValue(NSUInteger unit, double magnitude, BOOL adaptive)
+{
+    if (unit == 0 || magnitude == 0)
+    {
+        return 0;
+    }
+
+    // Enough for three significant digits.
+    NSInteger significant = 2 - (NSInteger)floor(log10(magnitude));
+    if (significant < 0)
+    {
+        significant = 0;
+    }
+    if (!adaptive)
+    {
+        return significant;
+    }
+
+    NSUInteger digits = unit == 1 ? 0 : (unit == 2 ? 1 : 2);
+    // GUESS: a value too small for the adaptive digits (a large unit that
+    // allowedUnits forces) keeps three significant digits instead of showing 0.
+    if (rint(magnitude * pow(10, digits)) == 0)
+    {
+        return significant;
+    }
+    return digits;
+}
+
+// The digits are those of the number as shown: 9.999 is shown as 10.0, not 10.00.
+static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adaptive)
+{
+    NSUInteger digits = fractionDigitsForValue(unit, magnitude, adaptive);
+    return fractionDigitsForValue(unit, roundedValue(magnitude, digits), adaptive);
+}
+
+@implementation NSByteCountFormatter
 
 + (void)initialize
 {
@@ -102,117 +166,98 @@ static NSArray *_NSByteCountFormatterUnits;
     return NO;
 }
 
-#warning TODO localization
-- (NSString *)stringFromByteCount:(long long)byteCount
+- (BOOL)_allowsUnit:(NSUInteger)unit
 {
-    unsigned long long unsignedByteCount = (unsigned long long)byteCount;
+    NSUInteger units = _allowedUnits & NSByteCountFormatterUseAll;
+    // GUESS: a mask without any known unit is the default.
+    if (units == NSByteCountFormatterUseDefault)
+    {
+        return YES;
+    }
+    // The units after ZB share NSByteCountFormatterUseYBOrHigher.
+    return (units & (unit < 8 ? 1UL << unit : NSByteCountFormatterUseYBOrHigher)) != 0;
+}
 
-    if (unsignedByteCount == 0 && _allowsNonnumericFormatting && _includesUnit && _includesCount)
+// The only formatting path. exactCount is the byte count as bytes has it, but
+// without the rounding of a double.
+#warning TODO localization
+- (NSString *)_stringFromBytes:(double)bytes exactCount:(NSNumber *)exactCount
+{
+    // The includesUnit page wins over allowsNonnumericFormatting's "ignoring all other flags" for zero.
+    if (!_includesUnit && !_includesCount)
+    {
+        return @"";
+    }
+
+    if (bytes == 0 && _allowsNonnumericFormatting)
     {
         NSString *zero = _formattingContext == NSFormattingContextMiddleOfSentence ? @"zero" : @"Zero";
-        // Use "Zero KB" for default or all style, or if KB is allowed and bytes isn't.
-        if (_allowedUnits == NSByteCountFormatterUseAll ||
-            _allowedUnits == NSByteCountFormatterUseDefault ||
-            (_allowedUnits & NSByteCountFormatterUseKB && !(_allowedUnits & NSByteCountFormatterUseBytes)))
-        {
-            return [zero stringByAppendingString:@" KB"];
-        }
-        else
-        {
-            return [zero stringByAppendingString:@" bytes"];
-        }
+        // GUESS: UseAll, which has the bytes bit, counts as the default.
+        BOOL useBytes = _allowedUnits != NSByteCountFormatterUseAll && (_allowedUnits & NSByteCountFormatterUseBytes);
+        return [zero stringByAppendingString:useBytes ? @" bytes" : @" KB"];
     }
 
-    unsigned long long thousand = 0;
-    switch (_countStyle)
+    double base = 1000;
+    if (_countStyle == NSByteCountFormatterCountStyleBinary || _countStyle == NSByteCountFormatterCountStyleMemory)
     {
-        case NSByteCountFormatterCountStyleBinary:
-        case NSByteCountFormatterCountStyleMemory:
-            thousand = 1024;
+        base = 1024;
+    }
+
+    // GUESS: the largest allowed unit that the value reaches, or the smallest
+    // allowed one. A negative count is formatted like the positive one.
+    double size = fabs(bytes);
+    NSUInteger unitCount = [_NSByteCountFormatterUnits count];
+    NSUInteger unit = unitCount;
+    NSUInteger next = unitCount;
+    for (NSUInteger i = 0; i < unitCount; i++)
+    {
+        if (![self _allowsUnit:i])
+        {
+            continue;
+        }
+        if (unit != unitCount && size < pow(base, i))
+        {
+            next = i;
             break;
-        default:
-            thousand = 1000;
-            break;
+        }
+        unit = i;
     }
 
-    NSString *countString = @"";
-    NSString *unitString = @"";
-    NSString *spaceString = @"";
-
-    NSUInteger unitIdx = 0;
-    unsigned long long unitMax = thousand;
-    unsigned long long unitMin = 1;
-
-    if (_allowedUnits == NSByteCountFormatterUseDefault || _allowedUnits == NSByteCountFormatterUseAll)
+    double magnitude = size / pow(base, unit);
+    NSUInteger digits = fractionDigitsFor(unit, magnitude, _adaptive);
+    // GUESS: a value that rounds up to the next allowed unit is shown in it.
+    if (next != unitCount && roundedValue(magnitude, digits) * pow(base, unit) >= pow(base, next))
     {
-        while (unitMax < unsignedByteCount)
-        {
-            unitIdx++;
-            unitMin = unitMax;
-
-            if (byteCount / unitMin < thousand)
-            {
-                break;
-            }
-            else
-            {
-                unitMax *= thousand;
-            }
-        }
-
-        if (_includesCount)
-        {
-            countString = [NSString stringWithFormat:@"%llu", unsignedByteCount / unitMin];
-        }
-
-        if (_includesUnit)
-        {
-            unitString = [_NSByteCountFormatterUnits objectAtIndex:unitIdx];
-        }
-
-        if (_includesCount && _includesUnit)
-        {
-            spaceString = @" ";
-        }
+        unit = next;
+        magnitude = size / pow(base, unit);
+        digits = fractionDigitsFor(unit, magnitude, _adaptive);
     }
-    else
+
+    NSString *string = nil;
+    if (_includesCount)
     {
-#warning TODO figure out these other cases
+        NSNumber *count = unit == 0 ? exactCount : [NSNumber numberWithDouble:bytes < 0 ? -magnitude : magnitude];
+        string = formatNumber(count, digits, _zeroPadsFractionDigits);
     }
-
-    NSUInteger fractionDigits = 2;
-    if (_adaptive)
+    if (_includesUnit)
     {
-        if (unitIdx <= 1)
-        {
-            fractionDigits = 0;
-        }
-        else if (unitIdx == 2)
-        {
-            fractionDigits = 1;
-        }
+        NSString *name = unitName(unit, magnitude);
+        string = _includesCount ? [NSString stringWithFormat:@"%@ %@", string, name] : name;
     }
-
-    NSString *actualCountString = @"";
-    if (_includesActualByteCount)
+    // GUESS: every unit but bytes hides the exact count, even when it is exact
+    // (3000 gives "3 KB (3,000 bytes)"). The page does not say which that is:
+    // "This will happen only if needed, that is, the first part is already not
+    // showing the exact byte count."
+    if (_includesActualByteCount && _includesCount && _includesUnit && unit != 0)
     {
-        static NSNumberFormatter *fileSizeFormatter = nil;
-        static __CFOnceToken once = 0L;
-        CF_ONCE_BEGIN(once)
-            fileSizeFormatter = [[NSNumberFormatter alloc] init];
-            [fileSizeFormatter setLocale:[NSLocale currentLocale]];
-            [fileSizeFormatter setFormatterBehavior:NSNumberFormatterBehavior10_4];
-            [fileSizeFormatter setNumberStyle:NSNumberFormatterDecimalStyle];
-            [fileSizeFormatter setUsesGroupingSeparator:YES];
-            [fileSizeFormatter setRoundingMode:NSNumberFormatterRoundUp];
-            [fileSizeFormatter setMaximumFractionDigits:0];
-            [fileSizeFormatter setGroupingSize:3];
-        CF_ONCE_END(once);
-        actualCountString = [NSString stringWithFormat:@" (%@ %@)", [fileSizeFormatter stringFromNumber:[NSNumber numberWithUnsignedLongLong:unsignedByteCount]],
-                             [_NSByteCountFormatterUnits objectAtIndex:0]];
+        string = [NSString stringWithFormat:@"%@ (%@ %@)", string, formatNumber(exactCount, 0, NO), unitName(0, size)];
     }
+    return string;
+}
 
-    return [NSString stringWithFormat:@"%@%@%@%@", countString, spaceString, unitString, actualCountString];
+- (NSString *)stringFromByteCount:(long long)byteCount
+{
+    return [self _stringFromBytes:(double)byteCount exactCount:[NSNumber numberWithLongLong:byteCount]];
 }
 
 - (NSString *)stringForObjectValue:(id)obj
