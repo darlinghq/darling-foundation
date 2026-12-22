@@ -11,8 +11,44 @@ static int fails;
 @implementation OSShape
 @end
 @interface OSDoc : NSObject
+{
+@public
+    NSArray *shapes;
+    NSString *title;
+    NSArray *chosen; // what the container hook answers; nil leaves the choice to the specifier
+}
 @end
 @implementation OSDoc
+- (NSArray *)shapes { return shapes; }
+- (NSString *)title { return title; }
+- (NSArray *)indicesOfObjectsByEvaluatingObjectSpecifier:(NSScriptObjectSpecifier *)specifier { return chosen; }
+@end
+
+@interface OSRoot : NSObject
+{
+@public
+    NSArray *documents;
+    OSDoc *front;
+}
+@end
+@implementation OSRoot
+- (NSArray *)documents { return documents; }
+- (OSDoc *)front { return front; }
+@end
+
+@interface OSOverride : NSPropertySpecifier
+{
+@public
+    NSInteger answer[2];
+    NSInteger answers;
+}
+@end
+@implementation OSOverride
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = answers;
+    return answers > 0 ? answer : NULL;
+}
 @end
 
 static NSScriptClassDescription *describe(NSString *name, NSString *code, NSString *elementKey, NSString *type)
@@ -92,12 +128,158 @@ static void testExecutionContext(void)
     [object release];
 }
 
+static NSScriptClassDescription *rootDescription, *docDescription;
+
+// A registered class description whose keys have the given types.
+static NSScriptClassDescription *declare(NSString *name, NSDictionary *types)
+{
+    NSMutableDictionary *keys = [NSMutableDictionary dictionary];
+    for (NSString *key in types)
+        [keys setObject:[NSDictionary dictionaryWithObjectsAndKeys:[types objectForKey:key], @"Type", @"cshp",
+                             @"AppleEventCode", nil] forKey:key];
+    NSDictionary *declaration = [NSDictionary dictionaryWithObjectsAndKeys:@"cfix", @"AppleEventCode",
+        keys, @"ToManyRelationships", nil];
+    return [[[NSScriptClassDescription alloc] initWithSuiteName:@"OSSuite" className:name dictionary:declaration]
+        autorelease];
+}
+
+static void declareFixtures(void)
+{
+    declare(@"OSShape", [NSDictionary dictionary]);
+    docDescription = declare(@"OSDoc", [NSDictionary dictionaryWithObjectsAndKeys:
+        @"OSShape", @"shapes", @"NSString", @"title", nil]);
+    rootDescription = declare(@"OSRoot", [NSDictionary dictionaryWithObjectsAndKeys:
+        @"OSDoc", @"documents", @"OSDoc", @"front", nil]);
+}
+
+// The class description of what a container specifier names, or the root's at the top.
+static NSScriptClassDescription *containerDescription(NSScriptObjectSpecifier *container)
+{
+    if (container == nil)
+        return rootDescription;
+    NSScriptClassDescription *description = [container keyClassDescription];
+    return description != nil ? description : docDescription;
+}
+
+static NSPropertySpecifier *property(NSScriptObjectSpecifier *container, NSString *key)
+{
+    return [[[NSPropertySpecifier alloc] initWithContainerClassDescription:containerDescription(container)
+                                                        containerSpecifier:container key:key] autorelease];
+}
+
+static BOOL failed(NSScriptObjectSpecifier *specifier, NSInteger number, NSScriptObjectSpecifier *where)
+{
+    return [specifier evaluationErrorNumber] == number && [specifier evaluationErrorSpecifier] == where;
+}
+
+static void testEvaluation(void)
+{
+    NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+    doc->title = @"one";
+    OSDoc *other = [[[OSDoc alloc] init] autorelease];
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->documents = [NSArray arrayWithObjects:doc, other, nil];
+    root->front = doc;
+
+    NSPropertySpecifier *front = property(nil, @"front");
+    NSPropertySpecifier *title = property(front, @"title");
+    CHECK([title objectsByEvaluatingSpecifier] == nil, @"no top level object");
+    CHECK(failed(front, NSNoTopLevelContainersSpecifierError, front), @"the top specifier's error");
+    CHECK(failed(title, NSContainerSpecifierError, front), @"the container that failed");
+
+    [context setTopLevelObject:root];
+    CHECK([[title objectsByEvaluatingSpecifier] isEqual:@"one"], @"nested specifiers");
+    CHECK(failed(title, NSNoSpecifierError, nil) && failed(front, NSNoSpecifierError, nil), @"errors are cleared");
+    CHECK([property(front, @"shapes") objectsByEvaluatingSpecifier] == doc->shapes, @"every element");
+
+    NSPropertySpecifier *unknown = property(front, @"noSuchKey");
+    CHECK([unknown objectsByEvaluatingSpecifier] == nil, @"unknown key");
+    CHECK(failed(unknown, NSUnknownKeySpecifierError, unknown), @"unknown key error");
+    CHECK([property(front, nil) objectsByEvaluatingSpecifier] == nil, @"nil key");
+    CHECK([property(unknown, @"title") objectsByEvaluatingSpecifier] == nil, @"failed container");
+
+    root->front = nil;
+    CHECK([title objectsByEvaluatingSpecifier] == nil && failed(title, NSContainerSpecifierError, front),
+          @"a container without a value");
+    root->front = doc;
+
+    CHECK([title objectsByEvaluatingWithContainers:nil] == nil
+          && failed(title, NSNoTopLevelContainersSpecifierError, title), @"nil containers");
+    NSArray *nested = [NSArray arrayWithObjects:doc, [NSArray arrayWithObjects:other, [NSNull null], nil], nil];
+    NSArray *titles = [NSArray arrayWithObjects:@"one", [NSArray arrayWithObjects:[NSNull null], [NSNull null], nil], nil];
+    CHECK([[title objectsByEvaluatingWithContainers:nested] isEqual:titles], @"nested arrays, NSNull for nil");
+
+    NSScriptObjectSpecifier *tested = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:nil key:@"title"] autorelease];
+    [tested setContainerIsObjectBeingTested:YES];
+    [context setObjectBeingTested:doc];
+    CHECK([[tested objectsByEvaluatingSpecifier] isEqual:@"one"], @"object being tested");
+    [tested setContainerIsObjectBeingTested:NO];
+    [tested setContainerIsRangeContainerObject:YES];
+    [context setRangeContainerObject:doc];
+    CHECK([[tested objectsByEvaluatingSpecifier] isEqual:@"one"], @"range container object");
+    [context setObjectBeingTested:nil];
+    [context setRangeContainerObject:nil];
+
+    NSPropertySpecifier *shapes = property(front, @"shapes");
+    NSNumber *zero = [NSNumber numberWithInt:0], *two = [NSNumber numberWithInt:2];
+    doc->chosen = [NSArray arrayWithObject:two];
+    CHECK([[shapes objectsByEvaluatingSpecifier] isEqual:@"c"], @"one chosen element");
+    doc->chosen = [NSArray arrayWithObjects:two, zero, nil];
+    CHECK(([[shapes objectsByEvaluatingSpecifier] isEqual:[NSArray arrayWithObjects:@"c", @"a", nil]]), @"two");
+    doc->chosen = [NSArray arrayWithObject:[NSNumber numberWithInt:-1]];
+    CHECK([shapes objectsByEvaluatingSpecifier] == doc->shapes, @"-1 is every element");
+    doc->chosen = [NSArray array];
+    CHECK([shapes objectsByEvaluatingSpecifier] == nil && failed(shapes, NSInvalidIndexSpecifierError, shapes),
+          @"no element chosen");
+    doc->chosen = [NSArray arrayWithObject:[NSNumber numberWithInt:3]];
+    CHECK([shapes objectsByEvaluatingSpecifier] == nil && failed(shapes, NSInternalSpecifierError, shapes),
+          @"a chosen index outside the collection");
+    doc->chosen = nil;
+
+    OSOverride *override = [[[OSOverride alloc] initWithContainerSpecifier:front key:@"shapes"] autorelease];
+    override->answers = 2;
+    override->answer[0] = 1;
+    override->answer[1] = 2;
+    CHECK(([[override objectsByEvaluatingSpecifier] isEqual:[NSArray arrayWithObjects:@"b", @"c", nil]]),
+          @"an override of the primitive method");
+    override->answers = 0;
+    CHECK([override objectsByEvaluatingSpecifier] == nil, @"the override matches nothing");
+
+    [title setEvaluationErrorNumber:NSOperationNotSupportedForKeySpecifierError];
+    CHECK(failed(title, NSOperationNotSupportedForKeySpecifierError, title), @"a set error number");
+    [context setTopLevelObject:nil];
+}
+
+// The forms Darling has not written yet, so not for macOS.
+static void testUnfinishedForms(void)
+{
+    OSDoc *doc = [[[OSDoc alloc] init] autorelease];
+    doc->shapes = [NSArray arrayWithObject:@"a"];
+    NSArray *classes = [NSArray arrayWithObjects:[NSMiddleSpecifier class], [NSRandomSpecifier class],
+        [NSRangeSpecifier class], [NSRelativeSpecifier class], [NSWhoseSpecifier class], nil];
+    for (Class class in classes) {
+        NSScriptObjectSpecifier *specifier = [[[class alloc] initWithContainerClassDescription:docDescription
+            containerSpecifier:nil key:@"shapes"] autorelease];
+        CHECK([specifier objectsByEvaluatingWithContainers:doc] == nil
+              && failed(specifier, NSInternalSpecifierError, specifier), NSStringFromClass(class));
+    }
+    CHECK([NSPositionalSpecifier instanceMethodForSelector:@selector(objectSpecifier)]
+          != [NSObject instanceMethodForSelector:@selector(objectSpecifier)], @"positional keeps its own stub");
+    CHECK([[[[NSPositionalSpecifier alloc] init] autorelease] objectSpecifier] == nil, @"and answers nil");
+}
+
 int main(void)
 {
     @autoreleasepool {
         @try {
             testExecutionContext();
             testContainment();
+            declareFixtures();
+            testEvaluation();
+            testUnfinishedForms();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

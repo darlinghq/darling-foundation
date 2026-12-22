@@ -19,10 +19,16 @@
 
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSData.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSMethodSignature.h>
+#import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptExecutionContext.h>
+#import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSValue.h>
 
 #include <stdlib.h>
 
@@ -33,6 +39,8 @@ struct _NSScriptObjectSpecifierState {
     NSString *key;
     BOOL containerIsObjectBeingTested;
     BOOL containerIsRangeContainerObject;
+    NSInteger errorNumber;
+    NSScriptObjectSpecifier *errorSpecifier; // retained container; nil stands for the receiver
 };
 
 @implementation NSScriptObjectSpecifier
@@ -68,6 +76,7 @@ struct _NSScriptObjectSpecifierState {
 {
     if (_state != NULL) {
         [self setContainerSpecifier:nil];
+        [_state->errorSpecifier release];
         [_state->containerClassDescription release];
         [_state->key release];
         free(_state);
@@ -150,6 +159,157 @@ struct _NSScriptObjectSpecifierState {
     _state->containerIsRangeContainerObject = flag;
 }
 
+- (NSInteger)evaluationErrorNumber
+{
+    return _state->errorNumber;
+}
+
+- (NSScriptObjectSpecifier *)evaluationErrorSpecifier
+{
+    if (_state->errorSpecifier != nil)
+        return _state->errorSpecifier;
+    return _state->errorNumber != NSNoSpecifierError ? self : nil;
+}
+
+- (void)_setEvaluationError:(NSInteger)number specifier:(NSScriptObjectSpecifier *)failed
+{
+    // The receiver is not retained: it would never be deallocated.
+    NSScriptObjectSpecifier *other = failed == self ? nil : [failed retain];
+    [_state->errorSpecifier release];
+    _state->errorSpecifier = other;
+    _state->errorNumber = number;
+}
+
+- (void)setEvaluationErrorNumber:(NSInteger)number
+{
+    [self _setEvaluationError:number specifier:self];
+}
+
+- (id)objectsByEvaluatingSpecifier
+{
+    [self setEvaluationErrorNumber:NSNoSpecifierError];
+
+    id containers;
+    NSScriptObjectSpecifier *container = _state->container;
+    if (container != nil) {
+        containers = [container objectsByEvaluatingSpecifier];
+        if (containers == nil) {
+            // GUESS: a container that yields nothing, with or without an error of its own, is a container error
+            // of the receiver, which names the specifier that failed first.
+            NSScriptObjectSpecifier *failed = [container evaluationErrorSpecifier];
+            [self _setEvaluationError:NSContainerSpecifierError specifier:failed ? failed : container];
+            return nil;
+        }
+    } else {
+        NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
+        if (_state->containerIsObjectBeingTested)
+            containers = [context objectBeingTested];
+        else if (_state->containerIsRangeContainerObject)
+            containers = [context rangeContainerObject];
+        else
+            containers = [context topLevelObject];
+    }
+    return [self objectsByEvaluatingWithContainers:containers];
+}
+
+// The value of the key, or nil with an error if the container does not have the key.
+- (id)_valueInContainer:(id)container found:(BOOL *)found
+{
+    *found = NO;
+    if (_state->key != nil) {
+        @try {
+            id value = [container valueForKey:_state->key];
+            *found = YES;
+            return value;
+        } @catch (NSException *exception) {
+            if (![[exception name] isEqualToString:NSUndefinedKeyException])
+                @throw;
+        }
+    }
+    [self setEvaluationErrorNumber:NSUnknownKeySpecifierError];
+    return nil;
+}
+
+// A value that is not an array counts as the only element; nil has none. GUESS for both.
+static NSArray *elementsOfValue(id value)
+{
+    if ([value isKindOfClass:[NSArray class]])
+        return value;
+    return value != nil ? [NSArray arrayWithObject:value] : [NSArray array];
+}
+
+- (id)_objectsInContainer:(id)container
+{
+    NSInteger count = -1;
+    NSInteger *indices = NULL;
+    // The container may choose the elements itself; a single -1 stands for all of them.
+    NSArray *chosen = [container indicesOfObjectsByEvaluatingObjectSpecifier:self];
+    if (chosen == nil) {
+        indices = [self indicesOfObjectsByEvaluatingWithContainer:container count:&count];
+    } else if ([chosen count] != 1 || [[chosen objectAtIndex:0] integerValue] != -1) {
+        count = [chosen count];
+        indices = [[NSMutableData dataWithLength:count * sizeof(NSInteger)] mutableBytes];
+        for (NSInteger i = 0; i < count; i++)
+            indices[i] = [[chosen objectAtIndex:i] integerValue];
+    }
+
+    if (count == 0) {
+        // Documented for an index out of bounds. GUESS for any other way of matching nothing.
+        if (_state->errorNumber == NSNoSpecifierError)
+            [self setEvaluationErrorNumber:NSInvalidIndexSpecifierError];
+        return nil;
+    }
+
+    BOOL found;
+    id value = [self _valueInContainer:container found:&found];
+    if (!found || count < 0)
+        return value;
+
+    NSArray *elements = elementsOfValue(value);
+    NSMutableArray *objects = [NSMutableArray arrayWithCapacity:count];
+    for (NSInteger i = 0; i < count; i++) {
+        if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
+            // GUESS: an index outside the collection from an override is an internal error.
+            [self setEvaluationErrorNumber:NSInternalSpecifierError];
+            return nil;
+        }
+        [objects addObject:[elements objectAtIndex:indices[i]]];
+    }
+    return count == 1 ? [objects objectAtIndex:0] : objects;
+}
+
+- (id)_objectsInContainers:(id)containers
+{
+    // GUESS: NSNull stands for an object that was not found; it gives nothing and no new error.
+    if (containers == [NSNull null])
+        return nil;
+    if (![containers isKindOfClass:[NSArray class]])
+        return [self _objectsInContainer:containers];
+
+    NSMutableArray *objects = [NSMutableArray arrayWithCapacity:[containers count]];
+    for (id container in containers) {
+        id object = [self _objectsInContainers:container];
+        [objects addObject:object != nil ? object : [NSNull null]];
+    }
+    return objects;
+}
+
+- (id)objectsByEvaluatingWithContainers:(id)containers
+{
+    [self setEvaluationErrorNumber:NSNoSpecifierError];
+    if (containers == nil) {
+        [self setEvaluationErrorNumber:NSNoTopLevelContainersSpecifierError];
+        return nil;
+    }
+    return [self _objectsInContainers:containers];
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    *count = -1;
+    return NULL;
+}
+
 - (instancetype)initWithCoder:(NSCoder *)aDecoder
 {
 	return [self init];
@@ -165,6 +325,16 @@ struct _NSScriptObjectSpecifierState {
 }
 
 @end
+
+// For the subclasses whose reference form is not implemented yet: without this they would inherit the base
+// class's "every element", a wrong answer.
+static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSInteger *count)
+{
+    NSLog(@"%@ cannot be evaluated yet", [specifier class]);
+    [specifier setEvaluationErrorNumber:NSInternalSpecifierError];
+    *count = 0;
+    return NULL;
+}
 
 @implementation NSObject (NSScriptObjectSpecifiers)
 
@@ -191,6 +361,10 @@ struct _NSScriptObjectSpecifierState {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
+}
+
 @end
 
 @implementation NSMiddleSpecifier
@@ -203,6 +377,10 @@ struct _NSScriptObjectSpecifierState {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
+}
+
 @end
 
 @implementation NSNameSpecifier
@@ -213,6 +391,10 @@ struct _NSScriptObjectSpecifierState {
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
 }
 
 @end
@@ -248,6 +430,10 @@ struct _NSScriptObjectSpecifierState {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
+}
+
 @end
 
 @implementation NSRangeSpecifier
@@ -258,6 +444,10 @@ struct _NSScriptObjectSpecifierState {
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
 }
 
 @end
@@ -272,6 +462,10 @@ struct _NSScriptObjectSpecifierState {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
+}
+
 @end
 
 @implementation NSUniqueIDSpecifier
@@ -284,6 +478,10 @@ struct _NSScriptObjectSpecifierState {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
+}
+
 @end
 
 @implementation NSWhoseSpecifier
@@ -294,6 +492,10 @@ struct _NSScriptObjectSpecifierState {
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
     NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
+    return unimplementedForm(self, count);
 }
 
 @end

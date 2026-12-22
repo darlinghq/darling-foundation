@@ -21,6 +21,16 @@
 
 @class NSArray, NSScriptClassDescription, NSString;
 
+enum {
+    NSNoSpecifierError = 0,
+    NSNoTopLevelContainersSpecifierError,
+    NSContainerSpecifierError,
+    NSUnknownKeySpecifierError,
+    NSInvalidIndexSpecifierError,
+    NSInternalSpecifierError,
+    NSOperationNotSupportedForKeySpecifierError
+};
+
 @interface NSScriptObjectSpecifier : NSObject <NSSecureCoding>
 {
     struct _NSScriptObjectSpecifierState *_state;
@@ -31,6 +41,9 @@
                                               key:(NSString *)property;
 - (instancetype)initWithContainerSpecifier:(NSScriptObjectSpecifier *)container key:(NSString *)property;
 
+- (id)objectsByEvaluatingWithContainers:(id)containers;
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count;
+
 @property (assign) NSScriptObjectSpecifier *childSpecifier;
 @property (retain) NSScriptObjectSpecifier *containerSpecifier;
 @property (retain) NSScriptClassDescription *containerClassDescription;
@@ -38,6 +51,9 @@
 @property (retain, readonly) NSScriptClassDescription *keyClassDescription;
 @property BOOL containerIsObjectBeingTested;
 @property BOOL containerIsRangeContainerObject;
+@property (retain, readonly) id objectsByEvaluatingSpecifier;
+@property NSInteger evaluationErrorNumber;
+@property (retain, readonly) NSScriptObjectSpecifier *evaluationErrorSpecifier;
 
 @end
 
