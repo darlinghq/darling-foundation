@@ -21,9 +21,12 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
+
+#import <objc/runtime.h>
 
 #include <stdlib.h>
 
@@ -204,6 +207,27 @@ static NSDictionary *parseArguments(id declared)
 - (BOOL)isOptionalArgumentWithName:(NSString *)argumentName
 {
     return [[[self _argumentWithName:argumentName] objectForKey:@"Optional"] boolValue];
+}
+
+- (NSScriptCommand *)createCommandInstance
+{
+    return [self createCommandInstanceWithZone:NULL];
+}
+
+// GUESS: autoreleased, as the name is not one that gives the caller ownership. A class name that names no
+// NSScriptCommand or subclass gives nil.
+- (NSScriptCommand *)createCommandInstanceWithZone:(NSZone *)zone
+{
+    Class commandClass = NSClassFromString([self commandClassName]);
+    Class ancestor = commandClass;
+    // Asked of the runtime, as an unrelated class may not answer messages.
+    while (ancestor != Nil && ancestor != [NSScriptCommand class])
+        ancestor = class_getSuperclass(ancestor);
+    if (ancestor == Nil) {
+        NSLog(@"NSScriptCommandDescription: %@ is not a script command class", [self commandClassName]);
+        return nil;
+    }
+    return [[[commandClass allocWithZone:zone] initWithCommandDescription:self] autorelease];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)aDecoder

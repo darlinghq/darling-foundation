@@ -20,7 +20,7 @@
 #import <Foundation/NSObject.h>
 #include <MacTypes.h>
 
-@class NSArray, NSDictionary, NSString;
+@class NSArray, NSDictionary, NSScriptCommand, NSString;
 
 @interface NSScriptCommandDescription : NSObject <NSCoding>
 {
@@ -31,6 +31,8 @@
 - (NSString *)typeForArgumentWithName:(NSString *)argumentName;
 - (FourCharCode)appleEventCodeForArgumentWithName:(NSString *)argumentName;
 - (BOOL)isOptionalArgumentWithName:(NSString *)argumentName;
+- (NSScriptCommand *)createCommandInstance;
+- (NSScriptCommand *)createCommandInstanceWithZone:(NSZone *)zone;
 
 @property (copy, readonly) NSString *suiteName;
 @property (copy, readonly) NSString *commandName;
