@@ -14,6 +14,7 @@
 #import <Foundation/NSData.h>
 #import "NSObjectInternal.h"
 #import <stdlib.h>
+#import <errno.h>
 #import <pwd.h>
 #import <unistd.h>
 
@@ -430,7 +431,32 @@ NSString *NSHomeDirectory(void)
 
 NSString *NSHomeDirectoryForUser(NSString *userName)
 {
-    return NSHomeDirectory();
+    // GUESS: no name means the current user, as NSHomeDirectory() has it.
+    if (userName == nil) {
+        return NSHomeDirectory();
+    }
+    const char *name = [userName UTF8String];
+    struct passwd entry, *account = NULL;
+    char *buffer = NULL;
+    size_t size = 1024;
+    int err;
+    do {
+        char *bigger = realloc(buffer, size);
+        if (bigger == NULL) {
+            free(buffer);
+            return nil;
+        }
+        buffer = bigger;
+        err = getpwnam_r(name, &entry, buffer, size, &account);
+        size *= 2;
+    } while (err == ERANGE);
+    // nil for an unknown user, and for one whose database entry has no home directory
+    NSString *home = nil;
+    if (err == 0 && account != NULL && account->pw_dir != NULL && account->pw_dir[0] != '\0') {
+        home = [NSString stringWithUTF8String:account->pw_dir];
+    }
+    free(buffer);
+    return home;
 }
 
 NSString *NSTemporaryDirectory(void)

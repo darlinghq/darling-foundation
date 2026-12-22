@@ -17,10 +17,33 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// TODO: NSScriptClassDescription
 #import <Foundation/NSClassDescription.h>
+#include <MacTypes.h>
 
 @interface NSScriptClassDescription : NSClassDescription
 {
+    struct _NSScriptClassDescriptionState *_state;
 }
+
+- (instancetype)initWithSuiteName:(NSString *)suiteName className:(NSString *)className dictionary:(NSDictionary *)classDeclaration;
++ (NSScriptClassDescription *)classDescriptionForClass:(Class)aClass;
+- (BOOL)matchesAppleEventCode:(FourCharCode)appleEventCode;
+- (NSString *)typeForKey:(NSString *)key;
+- (NSScriptClassDescription *)classDescriptionForKey:(NSString *)key;
+- (FourCharCode)appleEventCodeForKey:(NSString *)key;
+- (NSString *)keyWithAppleEventCode:(FourCharCode)appleEventCode;
+- (BOOL)hasPropertyForKey:(NSString *)key;
+- (BOOL)hasReadablePropertyForKey:(NSString *)key;
+- (BOOL)hasWritablePropertyForKey:(NSString *)key;
+- (BOOL)hasOrderedToManyRelationshipForKey:(NSString *)key;
+- (BOOL)isReadOnlyKey:(NSString *)key;
+- (BOOL)isLocationRequiredToCreateForKey:(NSString *)toManyRelationshipKey;
+
+@property (copy, readonly) NSString *suiteName;
+@property (copy, readonly) NSString *className;
+@property (copy, readonly) NSString *implementationClassName;
+@property (readonly) FourCharCode appleEventCode;
+@property (retain, readonly) NSScriptClassDescription *superclassDescription;
+@property (copy, readonly) NSString *defaultSubcontainerAttributeKey;
+
 @end

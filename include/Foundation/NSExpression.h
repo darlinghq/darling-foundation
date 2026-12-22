@@ -17,6 +17,8 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
     ,
     NSBlockExpressionType = 19
 #endif
+    ,
+    NSConditionalExpressionType = 20
 };
 
 @interface NSExpression : NSObject <NSSecureCoding, NSCopying>
@@ -35,6 +37,7 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 + (NSExpression *)expressionForVariable:(NSString *)string;
 + (NSExpression *)expressionForKeyPath:(NSString *)keyPath;
 + (NSExpression *)expressionForFunction:(NSString *)name arguments:(NSArray *)parameters;
++ (NSExpression *)expressionForConditional:(NSPredicate *)predicate trueExpression:(NSExpression *)trueExpression falseExpression:(NSExpression *)falseExpression;
 + (NSExpression *)expressionForAggregate:(NSArray *)subexpressions;
 + (NSExpression *)expressionForUnionSet:(NSExpression *)left with:(NSExpression *)right;
 + (NSExpression *)expressionForIntersectSet:(NSExpression *)left with:(NSExpression *)right;
@@ -56,6 +59,8 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 - (NSArray *)arguments;
 - (id)collection;
 - (NSPredicate *)predicate;
+- (NSExpression *)trueExpression;
+- (NSExpression *)falseExpression;
 - (NSExpression *)leftExpression;
 - (NSExpression *)rightExpression;
 #if NS_BLOCKS_AVAILABLE

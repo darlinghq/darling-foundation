@@ -5,7 +5,7 @@
 typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
     NSDecodingFailurePolicyRaiseException,
     NSDecodingFailurePolicySetErrorAndReturn,
-} API_AVAILABLE(macos(10.13), ios(11.0), watchos(4.0), tvos(11.0));
+} API_AVAILABLE(macos(10.11), ios(9.0), watchos(2.0), tvos(9.0));
 
 @interface NSCoder : NSObject
 
@@ -73,7 +73,7 @@ typedef NS_ENUM(NSInteger, NSDecodingFailurePolicy) {
 @end
 
 @interface NSCoder (NSCoderFailureAndBytes)
-@property (readonly) NSDecodingFailurePolicy decodingFailurePolicy;
+@property (readonly) NSDecodingFailurePolicy decodingFailurePolicy API_AVAILABLE(macos(10.11), ios(9.0), watchos(2.0), tvos(9.0));
 @property (nullable, readonly, copy) NSError *error;
 - (void)failWithError:(NSError *)error;
 - (nullable void *)decodeBytesWithMinimumLength:(NSUInteger)length NS_RETURNS_INNER_POINTER;

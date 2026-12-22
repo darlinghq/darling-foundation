@@ -1,0 +1,2 @@
+add_darling_executable(foundation_expression_conditional ExpressionConditional.m)
+target_link_libraries(foundation_expression_conditional Foundation)
