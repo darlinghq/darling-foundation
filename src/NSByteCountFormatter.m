@@ -80,6 +80,17 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
 
 @implementation NSByteCountFormatter
 
+// The i386 runtime does not synthesize properties by itself.
+@synthesize allowedUnits = _allowedUnits;
+@synthesize countStyle = _countStyle;
+@synthesize allowsNonnumericFormatting = _allowsNonnumericFormatting;
+@synthesize includesUnit = _includesUnit;
+@synthesize includesCount = _includesCount;
+@synthesize includesActualByteCount = _includesActualByteCount;
+@synthesize adaptive = _adaptive;
+@synthesize zeroPadsFractionDigits = _zeroPadsFractionDigits;
+@synthesize formattingContext = _formattingContext;
+
 + (void)initialize
 {
     if ([self class] == [NSByteCountFormatter class])
