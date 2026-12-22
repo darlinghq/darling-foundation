@@ -2201,18 +2201,34 @@ static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpre
 
 static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs)
 {
-    NSString *keyPath;
+    NSExpression *operand = lhs;
+    NSString *keyPath = [rhs keyPath];
 
     if ([lhs isKindOfClass:[NSSelfExpression class]])
     {
-        keyPath = [rhs keyPath];
+        operand = nil;
     }
-    else
+    else if ([lhs isKindOfClass:[NSKeyPathExpression class]])
     {
-        keyPath = [NSString stringWithFormat:@"%@.%@", [lhs keyPath], [rhs keyPath]];
+        // Extend an existing key path; it keeps its own operand (self, or e.g. a variable).
+        operand = [lhs operand];
+        keyPath = [NSString stringWithFormat:@"%@.%@", [[(NSKeyPathExpression *)lhs pathExpression] keyPath], keyPath];
+        if ([operand isKindOfClass:[NSSelfExpression class]])
+        {
+            operand = nil;
+        }
     }
 
-    return [NSExpression expressionForKeyPath:keyPath];
+    if (operand == nil)
+    {
+        return [NSExpression expressionForKeyPath:keyPath];
+    }
+
+    // Any other left side (variable, function, constant, ...) is the operand the key path applies to.
+    NSExpression *pathExpression = [NSExpression _newKeyPathExpressionForString:keyPath];
+    NSExpression *result = [[[NSKeyPathExpression alloc] initWithOperand:operand andKeyPath:pathExpression] autorelease];
+    [pathExpression release];
+    return result;
 }
 
 static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
@@ -2241,6 +2257,8 @@ static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
     return NSSelectorFromString(name);
 }
 
+static __thread NSString *currentFormat;
+
 void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, const char *error)
 {
     _parsePredicateError(error);
@@ -2248,7 +2266,10 @@ void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, c
 
 void _parsePredicateError(const char *error)
 {
-    [NSException raise:NSInvalidArgumentException format:@"Error parsing predicate format: %s", error];
+    NSString *reason = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", currentFormat ?: @""];
+    NSDictionary *info = [NSDictionary dictionaryWithObject:[NSString stringWithUTF8String:error]
+                                                     forKey:@"_NSPredicateParserErrorDescription"];
+    [[NSException exceptionWithName:NSInvalidArgumentException reason:reason userInfo:info] raise];
 }
 
 static NSPredicate *parsePredicate(NSString *format, argBlock args)
@@ -2284,9 +2305,14 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
     _predicate_lexer_create(formatBytes, &lexer, &state);
 
     NSPredicate *predicate = nil;
-    predicate_parse(lexer, args, &predicate);
-
-    _predicate_lexer_destroy(lexer, state);
+    NSString *previousFormat = currentFormat;
+    currentFormat = format;
+    @try {
+        predicate_parse(lexer, args, &predicate);
+    } @finally {
+        currentFormat = previousFormat;
+        _predicate_lexer_destroy(lexer, state);
+    }
 
     return predicate;
 }

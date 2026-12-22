@@ -20,6 +20,8 @@
 #import <Foundation/NSURL.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSFileManager.h>
+#import <Foundation/NSNotification.h>
+#include <dlfcn.h>
 
 NSString *const NSBundleDidLoadNotification = @"NSBundleDidLoadNotification";
 NSString *const NSLoadedClasses = @"NSLoadedClasses";
@@ -771,6 +773,63 @@ static void __NSBundleMainBundleDealloc()
     return CFBundlePreflightExecutable(_cfBundle, (CFErrorRef *)error);
 }
 
+// CFBundleIsExecutableLoaded only knows about loads that went through this
+// CFBundle (and the main bundle), not about images dyld already has, such as
+// linked frameworks, so dyld is asked too.
+- (BOOL)_isExecutableInProcess
+{
+    if (CFBundleIsExecutableLoaded(_cfBundle))
+    {
+        return YES;
+    }
+
+    NSString *executablePath = [self executablePath];
+    if (executablePath == nil)
+    {
+        return NO;
+    }
+    void *handle = dlopen([executablePath fileSystemRepresentation], RTLD_LAZY | RTLD_NOLOAD);
+    if (handle == NULL)
+    {
+        return NO;
+    }
+    dlclose(handle);
+    return YES;
+}
+
+// The names of the classes in the executable's image, to be freed by the caller.
+- (const char **)_copyExecutableClassNames:(unsigned int *)classCount
+{
+    *classCount = 0;
+    NSString *executablePath = [self executablePath];
+    const char **classNames = objc_copyClassNamesForImage([executablePath fileSystemRepresentation], classCount);
+    if (classNames == NULL)
+    {
+        NSString *resolvedPath = [executablePath stringByResolvingSymlinksInPath];
+        if (![resolvedPath isEqualToString:executablePath])
+        {
+            classNames = objc_copyClassNamesForImage([resolvedPath fileSystemRepresentation], classCount);
+        }
+    }
+    return classNames;
+}
+
+- (void)_postDidLoadNotification
+{
+    unsigned int classCount = 0;
+    const char **classNames = [self _copyExecutableClassNames:&classCount];
+    NSMutableArray *loadedClasses = [NSMutableArray arrayWithCapacity:classCount];
+    for (unsigned int i = 0; i < classCount; i++)
+    {
+        [loadedClasses addObject:[NSString stringWithUTF8String:classNames[i]]];
+    }
+    free(classNames);
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSBundleDidLoadNotification
+                                                        object:self
+                                                      userInfo:[NSDictionary dictionaryWithObject:loadedClasses forKey:NSLoadedClasses]];
+}
+
 - (BOOL)loadAndReturnError:(NSError **)error
 {
     if (error != NULL)
@@ -779,17 +838,28 @@ static void __NSBundleMainBundleDealloc()
     }
     // Already-loaded code counts as success, as on macOS.
     Boolean loaded = true;
+    BOOL loadedByThisCall = NO;
     // synchronize this entire block to prevent simultaneous loads
     @synchronized(self)
     {
         if (![self isLoaded])
         {
+            BOOL wasInProcess = [self _isExecutableInProcess];
             loaded = CFBundleLoadExecutableAndReturnError(_cfBundle, (CFErrorRef *)error);
             if (loaded)
             {
                 [self _setIsLoaded: YES];
+                loadedByThisCall = !wasInProcess;
             }
         }
+    }
+
+    // GUESS: nothing is posted when the code was already in the process, as this
+    // call loaded nothing.
+    // Posted outside the lock, so that observers can use the bundle from other threads.
+    if (loadedByThisCall)
+    {
+        [self _postDidLoadNotification];
     }
 
     return loaded;
@@ -797,6 +867,10 @@ static void __NSBundleMainBundleDealloc()
 
 - (Class)classNamed:(NSString *)className
 {
+    if (![self load])
+    {
+        return Nil;
+    }
 #warning TODO: classNamed should lookup by images
     return NSClassFromString(className);
 }
@@ -810,17 +884,8 @@ static void __NSBundleMainBundleDealloc()
         return Nil;
     }
 
-    NSString *executablePath = [self executablePath];
     unsigned int classCount = 0;
-    const char **classNames = objc_copyClassNamesForImage([executablePath fileSystemRepresentation], &classCount);
-    if (classNames == NULL)
-    {
-        NSString *resolvedPath = [executablePath stringByResolvingSymlinksInPath];
-        if (![resolvedPath isEqualToString:executablePath])
-        {
-            classNames = objc_copyClassNamesForImage([resolvedPath fileSystemRepresentation], &classCount);
-        }
-    }
+    const char **classNames = [self _copyExecutableClassNames:&classCount];
 
     Class firstClass = classCount > 0 ? objc_lookUpClass(classNames[0]) : Nil;
     free(classNames);

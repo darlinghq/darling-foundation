@@ -125,12 +125,61 @@ static void test_file_copy(void)
     [[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
 }
 
+// The suggested name names a file in the private temporary directory made for the load, whatever it holds.
+static void test_file_suggested_name(void)
+{
+    char bytes[256];
+    memset(bytes, 'n', sizeof(bytes));
+    NSString *longest = [[[NSString alloc] initWithBytes:bytes length:255 encoding:NSASCIIStringEncoding] autorelease];
+    NSString *tooLong = [[[NSString alloc] initWithBytes:bytes length:256 encoding:NSASCIIStringEncoding] autorelease];
+    const unichar trailingNul[] = {'.', '.', 0}, innerNul[] = {'a', 0, 'b'};
+    // Keep the name with a NUL inside last: without the fix it aborts the process.
+    NSString *names[][2] = {
+        {nil, @"item"}, {@"notes.txt", @"notes.txt"}, {@"a/b", @"b"}, {@"../escape", @"escape"},
+        {@"/", @"item"}, {@"", @"item"}, {@".", @"item"}, {@"..", @"item"}, {@"a/..", @"item"},
+        {longest, longest}, {tooLong, @"item"},
+        {[NSString stringWithCharacters:trailingNul length:3], @"item"},
+        {[NSString stringWithCharacters:innerNul length:3], @"item"},
+    };
+    NSUInteger depth = [[[NSTemporaryDirectory() stringByAppendingPathComponent:@"x"] pathComponents] count] + 1;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+    {
+        NSItemProvider *p = [[NSItemProvider alloc] init];
+        p.suggestedName = names[i][0];
+        [p registerDataRepresentationForTypeIdentifier:kUTF8Text visibility:NSItemProviderRepresentationVisibilityAll loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
+            done([@"named" dataUsingEncoding:NSUTF8StringEncoding], nil);
+            return nil;
+        }];
+        __block NSURL *got = nil;
+        __block NSString *body = nil;
+        __block NSNumber *mode = nil;
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        [p loadFileRepresentationForTypeIdentifier:kUTF8Text completionHandler:^(NSURL *url, NSError *error) {
+            got = [url retain];
+            if (url)
+            {
+                body = [[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] retain];
+                NSString *directory = [[url path] stringByDeletingLastPathComponent];
+                mode = [[[[NSFileManager defaultManager] attributesOfItemAtPath:directory error:NULL] objectForKey:NSFilePosixPermissions] retain];
+            }
+            dispatch_semaphore_signal(sem);
+        }];
+        CK(waitFor(sem), "the file handler is called");
+        NSArray *components = [[got path] pathComponents];
+        CK([body isEqualToString:@"named"] && [[components lastObject] isEqualToString:names[i][1]] &&
+           [components count] == depth && ![components containsObject:@".."],
+           "suggested name %zu \"%s\" gives %s", i, [names[i][0] UTF8String] ?: "(nil)", [[got path] UTF8String] ?: "no file");
+        CK(mode != nil && ([mode intValue] & 077) == 0, "suggested name %zu: the directory is private, mode %o", i, [mode intValue]);
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
         test_load_string();
         test_missing_type();
         test_file_copy();
+        test_file_suggested_name();
     }
     printf("%s: %d checks, %d failures\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;

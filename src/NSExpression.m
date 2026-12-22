@@ -132,6 +132,11 @@ static NSString * const NSExpressionTypeKey = @"NSExpressionType";
     return [[[NSTernaryExpression alloc] initWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression] autorelease];
 }
 
++ (NSExpression *)expressionForConditional:(NSPredicate *)predicate trueExpression:(NSExpression *)trueExpression falseExpression:(NSExpression *)falseExpression
+{
+    return [self expressionForTernaryWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression];
+}
+
 + (NSExpression *)expressionForVariableNameAssignment:(NSString *)name expression:(NSExpression *)expression
 {
     return [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:name expression:expression] autorelease];
