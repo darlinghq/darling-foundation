@@ -11,9 +11,15 @@ static int fails;
 @public
     NSString *name;
     NSMutableArray *parts;
+    NSNumber *sides;
+    NSString *note;
 }
 @end
 @implementation STShape
+- (NSNumber *)sides { return sides; }
+- (void)setSides:(NSNumber *)value { [sides autorelease]; sides = [value retain]; }
+- (NSString *)note { return note; }
+- (void)setNote:(NSString *)value { [note autorelease]; note = [value copy]; }
 - (NSArray *)parts { return parts; }
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -22,7 +28,7 @@ static int fails;
     return copy;
 }
 - (NSString *)name { return name; }
-- (void)dealloc { [name release]; [parts release]; [super dealloc]; }
+- (void)dealloc { [name release]; [parts release]; [sides release]; [note release]; [super dealloc]; }
 @end
 
 @interface STDocument : NSObject
@@ -153,8 +159,8 @@ static NSScriptClassDescription *declare(NSString *name, NSString *code, NSDicti
 
 static void declareClasses(void)
 {
-    declare(@"STShape", @"stsh", [NSDictionary dictionaryWithObject:property(@"NSString", @"pnam", nil)
-        forKey:@"name"], [NSDictionary dictionaryWithObject:property(@"STShape", @"stpa", nil) forKey:@"parts"]);
+    declare(@"STShape", @"stsh", [NSDictionary dictionaryWithObjectsAndKeys:property(@"NSString", @"pnam", nil),
+        @"name", property(@"NSNumber", @"sdes", nil), @"sides", property(@"NSString", @"note", nil), @"note", nil], [NSDictionary dictionaryWithObject:property(@"STShape", @"stpa", nil) forKey:@"parts"]);
     documentClass = declare(@"STDocument", @"stdo", [NSDictionary dictionaryWithObject:
         property(@"STShape", @"stco", nil) forKey:@"cover"], [NSDictionary dictionaryWithObjectsAndKeys:
         property(@"STShape", @"stsh", nil), @"shapes", property(@"STShape", @"stlk", @"Yes"), @"locked", nil]);
@@ -339,6 +345,51 @@ static void testClone(void)
     command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
     [command executeCommand];
     CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"properties that cannot be set");
+}
+
+static void testSet(void)
+{
+    reset();
+    NSScriptObjectSpecifier *nameOfAll = [[[NSPropertySpecifier alloc] initWithContainerSpecifier:
+        under(documentAt(0), @"shapes") key:@"name"] autorelease];
+    id command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:@"x" forKey:@"Value"], nameOfAll);
+    CHECK([[command executeCommand] isEqual:@"x"] && [names(first) isEqual:@"xxx"], @"a property of several");
+
+    reset();
+    nameOfAll = [[[NSPropertySpecifier alloc] initWithContainerSpecifier:shapeAt(documentAt(0), 0) key:@"name"]
+        autorelease];
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:[NSData data] forKey:@"Value"], nameOfAll);
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"],
+          @"a value of the wrong class");
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:[NSNumber numberWithInt:1] forKey:@"Value"],
+                   nameOfAll);
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"1bc"], @"a value that can be coerced");
+
+    NSArray *lists = [NSArray arrayWithObjects:[NSArray arrayWithObject:@"x"], [NSArray array],
+        [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:documentClass containerSpecifier:documentAt(0)
+            key:@"shapes" test:nil] autorelease], nil];
+    for (id list in lists) {
+        reset();
+        command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:list forKey:@"Value"], nameOfAll);
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"],
+              @"a list, or every one of none, is no name");
+    }
+
+    reset();
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:shape(@"z") forKey:@"Value"],
+                   shapeAt(documentAt(0), 1));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"azc"], @"an element");
+
+    reset();
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:shape(@"z") forKey:@"Value"],
+                   under(documentAt(0), @"locked"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSOperationNotSupportedForKeyScriptError
+          && [[[first->locked objectAtIndex:0] name] isEqual:@"l"], @"read-only");
 }
 
 static void testDeleteFailures(void)
@@ -558,6 +609,27 @@ static void testCloneMoved(void)
     CHECK([names(first) isEqual:@"bacC"] && says(command, @"1 of 3 changes"), @"an original that was moved");
 }
 
+// A string, a number and a property without a value, each over its old value.
+static void testSetKinds(void)
+{
+    reset();
+    STShape *target = [first->shapes objectAtIndex:0];
+    [target setSides:[NSNumber numberWithInt:3]];
+    NSArray *keys = [NSArray arrayWithObjects:@"name", @"sides", @"sides", @"note", nil];
+    NSArray *values = [NSArray arrayWithObjects:@"x", [NSNumber numberWithInt:4], [NSNumber numberWithInt:4],
+        @"y", nil];
+    for (NSUInteger i = 0; i < [keys count]; i++) {
+        NSString *key = [keys objectAtIndex:i];
+        NSScriptObjectSpecifier *property = [[[NSPropertySpecifier alloc]
+            initWithContainerSpecifier:shapeAt(documentAt(0), 0) key:key] autorelease];
+        id command = make(@"NSSetCommand",
+                          [NSDictionary dictionaryWithObject:[values objectAtIndex:i] forKey:@"Value"], property);
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] == 0 && [[target valueForKey:key] isEqual:[values objectAtIndex:i]],
+              @"a value set over the old one");
+    }
+}
+
 static void testSplit(void)
 {
     NSScriptObjectSpecifier *document = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
@@ -597,6 +669,8 @@ int main(void)
             testClone();
             testCloneFailures();
             testCloneMoved();
+            testSet();
+            testSetKinds();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

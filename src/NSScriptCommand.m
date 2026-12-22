@@ -60,7 +60,7 @@ static void setObject(id *slot, id object)
 }
 
 // Whether a value is of a declared argument type, or is a list of such values.
-static BOOL conformsToType(id value, NSString *type)
+BOOL _NSScriptValueConformsToType(id value, NSString *type)
 {
     // GUESS: what follows "<" does not belong to the class name, and a type that names no class, as a
     // "Suite.Class" name does not, accepts any value.
@@ -73,7 +73,7 @@ static BOOL conformsToType(id value, NSString *type)
     if (![value isKindOfClass:[NSArray class]])
         return NO;
     for (id element in value) {
-        if (!conformsToType(element, type))
+        if (!_NSScriptValueConformsToType(element, type))
             return NO;
     }
     return YES;
@@ -281,7 +281,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
         id value = [arguments objectForKey:key];
         // A specifier's type is checked once it has been evaluated.
         if (type == nil
-            || (![value isKindOfClass:[NSScriptObjectSpecifier class]] && !conformsToType(value, type)))
+            || (![value isKindOfClass:[NSScriptObjectSpecifier class]] && !_NSScriptValueConformsToType(value, type)))
             return NSArgumentsWrongScriptError;
     }
     for (NSString *key in [description argumentNames]) {
@@ -340,7 +340,7 @@ static NSString *const kCurrentCommandKey = @"org.darlinghq.Foundation.NSScriptC
                 return nil;
             }
             if (![key isEqualToString:@""]
-                && !conformsToType(value, [_state->description typeForArgumentWithName:key])) {
+                && !_NSScriptValueConformsToType(value, [_state->description typeForArgumentWithName:key])) {
                 [self _fail:NSArgumentsWrongScriptError
                      reason:[NSString stringWithFormat:@"The argument \"%@\" is of the wrong type.", key]];
                 return nil;

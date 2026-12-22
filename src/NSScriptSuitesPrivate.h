@@ -15,6 +15,10 @@ FourCharCode _NSScriptFourCharCode(id string);
 __attribute__((visibility("hidden")))
 SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
 
+// Whether a value is of a declared type, or is a list of such values. A type that names no class takes anything.
+__attribute__((visibility("hidden")))
+BOOL _NSScriptValueConformsToType(id value, NSString *type);
+
 // The objects of a value that may be nested arrays with NSNull for nothing, one by one.
 __attribute__((visibility("hidden")))
 NSArray *_NSScriptFlatList(id value);

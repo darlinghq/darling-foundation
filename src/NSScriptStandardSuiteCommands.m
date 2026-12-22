@@ -27,6 +27,7 @@
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
+#import <Foundation/NSScriptCoercionHandler.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
@@ -79,7 +80,9 @@
 
 enum {
     DarlingScriptRemove,
-    DarlingScriptInsert
+    DarlingScriptInsert,
+    DarlingScriptReplace,
+    DarlingScriptSet
 };
 
 // What a step did to its collection. Only DarlingScriptDone is success.
@@ -151,7 +154,7 @@ static BOOL readList(DarlingScriptPlace *place, id *list)
 // A collection to work on, or with nil elements the key of a property. It is read a second time, once and before
 // anything changes, to see whether it gives the same objects each time. Where it does not, as with wrappers made
 // on each read, identity says nothing: changes are made by index and judged by the count alone. Nothing is
-// moved there.
+// moved and no element replaced there.
 static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *elements)
 {
     DarlingScriptPlace *place = [[[DarlingScriptPlace alloc] init] autorelease];
@@ -173,7 +176,7 @@ static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *element
     BOOL happened; // the object itself left the collection or got into it
     BOOL restores; // an insertion that takes a removal back, tried even if the collection cannot be read
     id value; // the object removed or inserted
-    id previous; // the original a copy goes after
+    id previous; // the original a copy goes after, or the element a replacement takes the place of
 }
 @end
 
@@ -205,7 +208,8 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
 {
     id before = nil, after = nil;
     *failure = @"The collection could not be read.";
-    if (!readList(one->place, &before) && !one->restores)
+    if (!(one->kind == DarlingScriptSet ? readKey(one->place->container, one->place->key, &before)
+                                        : readList(one->place, &before)) && !one->restores)
         return DarlingScriptUnchanged;
     *failure = @"The collection changed while the command ran.";
     // A copy goes right after its original.
@@ -218,10 +222,23 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
     if (one->kind == DarlingScriptRemove && (one->index >= [before count]
                                              || (one->place->stable && [before objectAtIndex:one->index] != one->value)))
         return DarlingScriptUnchanged;
+    if (one->kind == DarlingScriptReplace) {
+        if (!one->place->stable) {
+            *failure = @"An element cannot be replaced where each read gives other objects.";
+            return DarlingScriptUnchanged;
+        }
+        if (one->index >= [before count] || [before objectAtIndex:one->index] != one->previous)
+            return DarlingScriptUnchanged;
+    }
     *failure = nil;
     NSInteger number = [command scriptErrorNumber];
     @try {
-        if (one->kind == DarlingScriptInsert) {
+        if (one->kind == DarlingScriptSet) {
+            [one->place->container setValue:one->value forKey:one->place->key];
+        } else if (one->kind == DarlingScriptReplace) {
+            [one->place->container replaceValueAtIndex:one->index inPropertyWithKey:one->place->key
+                                               withValue:one->value];
+        } else if (one->kind == DarlingScriptInsert) {
             [one->place->container insertValue:one->value atIndex:one->index inPropertyWithKey:one->place->key];
         } else {
             [one->place->container removeValueAtIndex:one->index fromPropertyWithKey:one->place->key];
@@ -231,7 +248,8 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
     }
     if (*failure == nil && [command scriptErrorNumber] != number)
         *failure = @"A change was refused.";
-    if (!readList(one->place, &after)) {
+    if (!(one->kind == DarlingScriptSet ? readKey(one->place->container, one->place->key, &after)
+                                        : readList(one->place, &after))) {
         *failure = @"The collection could not be read after a change.";
         one->happened = one->kind == DarlingScriptRemove;
         return DarlingScriptChangedOtherwise;
@@ -247,7 +265,17 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
         }
     }
     BOOL done;
-    if (one->kind == DarlingScriptInsert) {
+    BOOL same = one->kind == DarlingScriptSet ? before == after || [before isEqual:after]
+                                               : sameObjects(before, after);
+    if (one->kind == DarlingScriptSet) {
+        // A setter may store something else than it was given; storing nothing new is what tells.
+        done = !same || one->value == after || [one->value isEqual:after];
+    } else if (one->kind == DarlingScriptReplace) {
+        done = one->value == one->previous ? same
+            : [after count] == [before count]
+                && occurrences(after, one->value) == occurrences(before, one->value) + 1
+                && occurrences(after, one->previous) + 1 == occurrences(before, one->previous);
+    } else if (one->kind == DarlingScriptInsert) {
         // A sorted collection may choose the place.
         done = [after count] == [before count] + 1
             && (!one->place->stable || occurrences(after, one->value) == occurrences(before, one->value) + 1);
@@ -258,8 +286,8 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
     if (done)
         return DarlingScriptDone;
     if (*failure == nil)
-        *failure = sameObjects(before, after) ? @"A change was ignored." : @"A change did something else than asked.";
-    return sameObjects(before, after) ? DarlingScriptUnchanged : DarlingScriptChangedOtherwise;
+        *failure = same ? @"A change was ignored." : @"A change did something else than asked.";
+    return same ? DarlingScriptUnchanged : DarlingScriptChangedOtherwise;
 }
 
 // The same with its own autorelease pool, as each attempt copies the collection.
@@ -396,7 +424,8 @@ static void addRemovals(NSArray *sources, NSMutableArray *changes)
 // Manager reference.
 enum {
     DarlingInsertHereKeyword = 'insh',
-    DarlingPropertiesKeyword = 'prdt'
+    DarlingPropertiesKeyword = 'prdt',
+    DarlingDataKeyword = 'data'
 };
 
 @interface NSScriptCommand (DarlingStandardCommands)
@@ -874,8 +903,105 @@ SPLITS_RECEIVERS_SPECIFIER
 
 @end
 
+// Whether a value may be set on a property declared with the type. A list is a value only where the declared class
+// is an array: _NSScriptValueConformsToType takes one for any class if its elements fit, so an empty one always.
+static BOOL fitsProperty(id value, NSString *type)
+{
+    if ([value isKindOfClass:[NSArray class]]) {
+        NSRange bracket = [type rangeOfString:@"<"];
+        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
+        if (![NSClassFromString(name) isSubclassOfClass:[NSArray class]])
+            return NO;
+    }
+    return type == nil || _NSScriptValueConformsToType(value, type);
+}
+
+// A value of another class than declared, by the container's -coerceValueFor<Key>: or else by the coercion
+// handler.
+static id coercedValue(id container, NSString *key, id value, NSString *type)
+{
+    SEL own = DarlingScriptingSelector(container, @"coerceValueFor%@:", key);
+    id result;
+    if (own != NULL) {
+        result = [container performSelector:own withObject:value];
+    } else {
+        NSRange bracket = [type rangeOfString:@"<"];
+        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
+        result = [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:value toClass:NSClassFromString(name)];
+    }
+    return result;
+}
+
 @implementation NSSetCommand
 
 SPLITS_RECEIVERS_SPECIFIER
+
+// Sets a property of the receivers, or each element the key specifier names, to the value. A value of another
+// class than declared is coerced, by the receiver's -coerceValue:forKey: if it has one, which Foundation here
+// does not give every object, and refused if that fails. Everything is checked before the first change, and the
+// first change that fails ends the command.
+// https://developer.apple.com/documentation/foundation/nssetcommand
+- (id)performDefaultImplementation
+{
+    NSArray *containers = containersOf(self);
+    if (containers == nil)
+        return nil;
+    id value = [self _argumentWithCode:DarlingDataKeyword];
+    if (value == nil) {
+        [self _fail:NSRequiredArgumentsMissingScriptError reason:@"There is no value to set."];
+        return nil;
+    }
+    NSScriptObjectSpecifier *specifier = [self _keySpecifier];
+    NSString *key = [specifier key];
+    SEL coercion = NSSelectorFromString(@"coerceValue:forKey:");
+    NSMutableArray *changes = [NSMutableArray array];
+
+    for (id container in containers) {
+        NSScriptClassDescription *description =
+            [NSScriptClassDescription classDescriptionForClass:[container class]];
+        if (![specifier isKindOfClass:[NSPropertySpecifier class]]
+            || [[description toManyRelationshipKeys] containsObject:key]) {
+            DarlingScriptPlace *place = placeIn(self, container);
+            if (place == nil)
+                return nil;
+            // GUESS: each element gets the one value; a list is not spread over them or put in each.
+            if ([value isKindOfClass:[NSArray class]] || !accepts(self, place, [NSArray arrayWithObject:value])) {
+                [self _fail:NSArgumentsWrongScriptError reason:@"The value cannot be an element."];
+                return nil;
+            }
+            for (NSUInteger i = [place->indices firstIndex]; i != NSNotFound;
+                 i = [place->indices indexGreaterThanIndex:i]) {
+                DarlingScriptChange *one = change(DarlingScriptReplace, place, i, value);
+                one->previous = [[place->elements objectAtIndex:i] retain];
+                [changes addObject:one];
+            }
+            continue;
+        }
+        @try {
+            [container valueForKey:key];
+        } @catch (NSException *exception) {
+            BOOL unknown = [[exception name] isEqualToString:NSUndefinedKeyException];
+            [self _fail:unknown ? NSUnknownKeyScriptError : NSInternalScriptError
+                 reason:unknown ? @"The object does not have the property." : @"The property could not be read."];
+            return nil;
+        }
+        if ([description isReadOnlyKey:key]) {
+            [self _fail:NSOperationNotSupportedForKeyScriptError reason:@"The property cannot be changed."];
+            return nil;
+        }
+        id coerced = value;
+        NSString *type = [description typeForKey:key];
+        if ([container respondsToSelector:coercion])
+            coerced = [container performSelector:coercion withObject:value withObject:key];
+        else if (!fitsProperty(value, type))
+            coerced = coercedValue(container, key, value, type);
+        if (coerced == nil || !fitsProperty(coerced, type)) {
+            [self _fail:NSArgumentsWrongScriptError reason:@"The value is of the wrong type."];
+            return nil;
+        }
+        [changes addObject:change(DarlingScriptSet, placeOf(container, key, nil), 0, coerced)];
+    }
+    return applyChanges(self, changes) ? value : nil;
+}
 
 @end
