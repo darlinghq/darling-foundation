@@ -9,6 +9,7 @@
 #import <Foundation/NSNumberFormatter.h>
 #import "NSObjectInternal.h"
 #import <Foundation/NSLocale.h>
+#import <Foundation/NSException.h>
 #include <math.h>
 
 static NSArray *_NSByteCountFormatterUnits;
@@ -97,6 +98,14 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
     [formatter release];
 
     return string;
+}
+
++ (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement countStyle:(NSByteCountFormatterCountStyle)style
+{
+    NSByteCountFormatter *formatter = [[[NSByteCountFormatter alloc] init] autorelease];
+    formatter->_countStyle = style;
+
+    return [formatter stringFromMeasurement:measurement];
 }
 
 - (NSByteCountFormatter *)init
@@ -260,12 +269,45 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
     return [self _stringFromBytes:(double)byteCount exactCount:[NSNumber numberWithLongLong:byteCount]];
 }
 
+// Also behind -stringForObjectValue:, which has no availability restriction.
+- (NSString *)_stringFromMeasurement:(NSMeasurement *)measurement
+{
+    // GUESS: the docs do not name the exception; this is the one NSMeasurement
+    // raises for a unit of another dimension.
+    if (![[measurement unit] isKindOfClass:[NSUnitInformationStorage class]])
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"A measurement in %@ is not an amount of information", [[measurement unit] symbol]];
+    }
+
+    double bytes = [[measurement measurementByConvertingToUnit:[NSUnitInformationStorage bytes]] doubleValue];
+    // GUESS: NaN and infinity are no byte count, so they raise like a wrong unit.
+    if (!isfinite(bytes))
+    {
+        [NSException raise:NSInvalidArgumentException format:@"A measurement is not a finite number"];
+    }
+
+    // GUESS: a fraction of a byte is rounded to the nearest byte. Adding zero
+    // turns -0.0 into 0.0.
+    bytes = round(bytes) + 0.0;
+    return [self _stringFromBytes:bytes exactCount:[NSNumber numberWithDouble:bytes]];
+}
+
+- (NSString *)stringFromMeasurement:(NSMeasurement<NSUnitInformationStorage *> *)measurement
+{
+    return [self _stringFromMeasurement:measurement];
+}
+
 - (NSString *)stringForObjectValue:(id)obj
 {
     if ([obj isNSNumber__])
     {
         long long byteCount = [obj longLongValue];
         return [self stringFromByteCount:byteCount];
+    }
+    else if ([obj isKindOfClass:[NSMeasurement class]])
+    {
+        return [self _stringFromMeasurement:obj];
     }
     else
     {
