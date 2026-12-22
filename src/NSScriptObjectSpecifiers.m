@@ -26,11 +26,14 @@
 #import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptExecutionContext.h>
+#import <Foundation/NSScriptKeyValueCoding.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
 
 #include <stdlib.h>
+
+#import "NSScriptSuitesPrivate.h"
 
 struct _NSScriptObjectSpecifierState {
     NSScriptObjectSpecifier *container; // retained
@@ -43,12 +46,17 @@ struct _NSScriptObjectSpecifierState {
     NSScriptObjectSpecifier *errorSpecifier; // retained container; nil stands for the receiver
     // The subclasses' values are here: their instances must stay the size of the base class.
     NSInteger index;
+    id value; // the name or the unique ID
 };
 
 // What the subclasses in this file use.
 @interface NSScriptObjectSpecifier (NSScriptObjectSpecifierSubclasses)
 - (void)_fail:(NSInteger)number;
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
+- (id)_objectFromAccessorOfContainer:(id)container;
+- (void)_setValue:(id)value;
+- (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
+                             inContainer:(id)container count:(NSInteger *)count;
 @end
 
 @implementation NSScriptObjectSpecifier
@@ -263,6 +271,19 @@ static NSArray *elementsOfValue(id value)
     return value != nil ? [NSArray arrayWithObject:value] : [NSArray array];
 }
 
+// Name and unique ID specifiers ask the container's scripting accessor before anything else.
+- (id)_objectFromAccessorOfContainer:(id)container
+{
+    return nil;
+}
+
+- (void)_setValue:(id)value
+{
+    id copy = [value copy];
+    [_state->value release];
+    _state->value = copy;
+}
+
 // Memory that lasts as long as the autorelease pool, as the primitive method's callers do not free it.
 static NSInteger *indexBuffer(NSInteger index)
 {
@@ -271,10 +292,46 @@ static NSInteger *indexBuffer(NSInteger index)
     return indices;
 }
 
+// The first element whose property with the given code has the value.
+- (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
+                             inContainer:(id)container count:(NSInteger *)count
+{
+    *count = 0;
+    BOOL found;
+    id value = [self _valueInContainer:container found:&found];
+    // GUESS: a nil name or unique ID matches nothing.
+    if (!found || _state->value == nil)
+        return NULL;
+    // GUESS: without a declared property of that code the usual key is used.
+    NSString *declared = [[self keyClassDescription] keyWithAppleEventCode:code];
+    if (declared != nil)
+        key = declared;
+    NSArray *elements = elementsOfValue(value);
+    for (NSUInteger i = 0; i < [elements count]; i++) {
+        id property = nil;
+        @try {
+            property = [[elements objectAtIndex:i] valueForKey:key];
+        } @catch (NSException *exception) {
+            // GUESS: an element without the key does not match.
+            if (![[exception name] isEqualToString:NSUndefinedKeyException])
+                @throw;
+        }
+        if ([property isEqual:_state->value]) {
+            *count = 1;
+            return indexBuffer(i);
+        }
+    }
+    return NULL;
+}
+
 - (id)_objectsInContainer:(id)container
 {
     NSInteger count = -1;
     NSInteger *indices = NULL;
+    // The steps go on until the object is found, so an accessor that answers nil does not end them.
+    id object = [self _objectFromAccessorOfContainer:container];
+    if (object != nil)
+        return object;
     // The container may choose the elements itself; a single -1 stands for all of them.
     NSArray *chosen = [container indicesOfObjectsByEvaluatingObjectSpecifier:self];
     if (chosen == nil) {
@@ -383,6 +440,12 @@ static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSIntege
 
 @end
 
+// NO unless there is a key and a value to look for and the container has the accessor.
+static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
+{
+    return [key length] != 0 && value != nil && DarlingScriptingSelector(container, format, key) != NULL;
+}
+
 @implementation NSIndexSpecifier
 
 - (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
@@ -443,16 +506,37 @@ static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSIntege
 
 @implementation NSNameSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             name:(NSString *)name
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil)
+        [self _setValue:name];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (NSString *)name
+{
+    return _state->value;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (void)setName:(NSString *)name
+{
+    [self _setValue:name];
+}
+
+- (id)_objectFromAccessorOfContainer:(id)container
+{
+    if (!hasAccessor(container, @"valueIn%@WithName:", _state->key, _state->value))
+        return nil;
+    return [container valueWithName:_state->value inPropertyWithKey:_state->key];
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    return [self _indicesOfElementWithCode:'pnam' otherwiseKey:@"name" inContainer:container count:count];
 }
 
 @end
@@ -528,16 +612,37 @@ static NSInteger *unimplementedForm(NSScriptObjectSpecifier *specifier, NSIntege
 
 @implementation NSUniqueIDSpecifier
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             uniqueID:(id)uniqueID
+{
+    self = [super initWithContainerClassDescription:classDesc containerSpecifier:container key:property];
+    if (self != nil)
+        [self _setValue:uniqueID];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+- (id)uniqueID
+{
+    return _state->value;
 }
 
-- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count {
-    return unimplementedForm(self, count);
+- (void)setUniqueID:(id)uniqueID
+{
+    [self _setValue:uniqueID];
+}
+
+- (id)_objectFromAccessorOfContainer:(id)container
+{
+    if (!hasAccessor(container, @"valueIn%@WithUniqueID:", _state->key, _state->value))
+        return nil;
+    return [container valueWithUniqueID:_state->value inPropertyWithKey:_state->key];
+}
+
+- (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
+{
+    return [self _indicesOfElementWithCode:'ID  ' otherwiseKey:@"uniqueID" inContainer:container count:count];
 }
 
 @end

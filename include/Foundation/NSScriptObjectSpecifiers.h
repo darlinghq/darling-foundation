@@ -77,6 +77,14 @@ enum {
 @end
 
 @interface NSNameSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             name:(NSString *)name;
+
+@property (copy) NSString *name;
+
 @end
 
 @interface NSPositionalSpecifier : NSObject
@@ -95,6 +103,14 @@ enum {
 @end
 
 @interface NSUniqueIDSpecifier : NSScriptObjectSpecifier
+
+- (instancetype)initWithContainerClassDescription:(NSScriptClassDescription *)classDesc
+                               containerSpecifier:(NSScriptObjectSpecifier *)container
+                                              key:(NSString *)property
+                                             uniqueID:(id)uniqueID;
+
+@property (copy) id uniqueID;
+
 @end
 
 @interface NSWhoseSpecifier : NSScriptObjectSpecifier

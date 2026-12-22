@@ -6,6 +6,10 @@
 __attribute__((visibility("hidden")))
 FourCharCode _NSScriptFourCharCode(id string);
 
+// The selector the object implements for a scripting accessor pattern such as @"valueIn%@WithName:", or NULL.
+__attribute__((visibility("hidden")))
+SEL DarlingScriptingSelector(id object, NSString *format, NSString *key);
+
 @interface NSScriptClassDescription (NSScriptSuitesPrivate)
 // The receiver followed by its superclass descriptions, ending before the first repeat.
 - (NSArray *)_superclassChain;

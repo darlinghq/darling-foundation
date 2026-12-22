@@ -311,6 +311,112 @@ static void testIndex(void)
     [context setTopLevelObject:nil];
 }
 
+// Elements found by their properties, and a container with the two scripting accessors.
+@interface OSItem : NSObject
+{
+@public
+    NSString *name;
+    NSString *label;
+    id uniqueID;
+}
+@end
+@implementation OSItem
+@end
+
+@interface OSBin : NSObject
+{
+@public
+    NSArray *items;
+}
+@end
+@implementation OSBin
+- (NSArray *)items { return items; }
+@end
+
+@interface OSAccessorBin : OSBin
+{
+@public
+    NSArray *chosen;
+}
+@end
+@implementation OSAccessorBin
+- (id)valueInItemsWithName:(NSString *)name { return [name isEqual:@"made"] ? @"by name" : nil; }
+- (id)valueInItemsWithUniqueID:(id)uniqueID { return [uniqueID isEqual:@"made"] ? @"by ID" : nil; }
+- (NSArray *)indicesOfObjectsByEvaluatingObjectSpecifier:(NSScriptObjectSpecifier *)specifier
+{
+    return chosen;
+}
+@end
+
+static void testNameAndUniqueID(void)
+{
+    OSItem *a = [[[OSItem alloc] init] autorelease], *b = [[[OSItem alloc] init] autorelease];
+    a->name = @"first";
+    a->uniqueID = [NSNumber numberWithInt:7];
+    b->name = @"second";
+    b->label = @"labelled";
+    b->uniqueID = @"seven";
+    OSBin *bin = [[[OSBin alloc] init] autorelease];
+    bin->items = [NSArray arrayWithObjects:a, b, nil];
+    declare(@"OSItem", [NSDictionary dictionary]);
+    NSScriptClassDescription *plain = declare(@"OSBin", [NSDictionary dictionaryWithObject:@"OSItem" forKey:@"items"]);
+
+    NSMutableString *wanted = [NSMutableString stringWithString:@"second"];
+    NSNameSpecifier *byName = [[[NSNameSpecifier alloc] initWithContainerClassDescription:plain
+        containerSpecifier:nil key:@"items" name:wanted] autorelease];
+    [wanted setString:@"other"];
+    CHECK([[byName name] isEqual:@"second"] && [byName objectsByEvaluatingWithContainers:bin] == b, @"by name");
+    [byName setName:@"third"];
+    CHECK([byName objectsByEvaluatingWithContainers:bin] == nil
+          && failed(byName, NSInvalidIndexSpecifierError, byName), @"unknown name");
+    [byName setName:nil];
+    CHECK([byName name] == nil && [byName objectsByEvaluatingWithContainers:bin] == nil, @"nil name");
+    [byName setKey:@"noSuchKey"];
+    [byName setName:@"first"];
+    CHECK([byName objectsByEvaluatingWithContainers:bin] == nil
+          && failed(byName, NSUnknownKeySpecifierError, byName), @"unknown key");
+
+    NSUniqueIDSpecifier *byID = [[[NSUniqueIDSpecifier alloc] initWithContainerClassDescription:plain
+        containerSpecifier:nil key:@"items" uniqueID:[NSNumber numberWithInt:7]] autorelease];
+    CHECK([byID objectsByEvaluatingWithContainers:bin] == a, @"by number");
+    [byID setUniqueID:@"seven"];
+    CHECK([[byID uniqueID] isEqual:@"seven"] && [byID objectsByEvaluatingWithContainers:bin] == b, @"by string");
+    [byID setUniqueID:nil];
+    CHECK([byID objectsByEvaluatingWithContainers:bin] == nil, @"nil unique ID");
+
+    // The class description says which key holds the name.
+    NSDictionary *label = [NSDictionary dictionaryWithObjectsAndKeys:@"NSString", @"Type", @"pnam", @"AppleEventCode", nil];
+    NSDictionary *declaration = [NSDictionary dictionaryWithObjectsAndKeys:@"cite", @"AppleEventCode",
+        [NSDictionary dictionaryWithObject:label forKey:@"label"], @"Attributes", nil];
+    [[[NSScriptClassDescription alloc] initWithSuiteName:@"OSSuite" className:@"OSLabelled" dictionary:declaration] release];
+    NSScriptClassDescription *binDescription = describe(@"OSLabelledBin", @"cbin", @"items", @"OSLabelled");
+    byName = [[[NSNameSpecifier alloc] initWithContainerClassDescription:binDescription
+        containerSpecifier:nil key:@"items" name:@"labelled"] autorelease];
+    CHECK([byName objectsByEvaluatingWithContainers:bin] == b, @"the key declared with 'pnam'");
+
+    OSAccessorBin *accessorBin = [[[OSAccessorBin alloc] init] autorelease];
+    accessorBin->items = bin->items;
+    NSNameSpecifier *asked = [[[NSNameSpecifier alloc] initWithContainerClassDescription:plain
+        containerSpecifier:nil key:@"items" name:@"made"] autorelease];
+    CHECK([[asked objectsByEvaluatingWithContainers:accessorBin] isEqual:@"by name"], @"the name accessor comes first");
+    [asked setName:@"second"];
+    CHECK([asked objectsByEvaluatingWithContainers:accessorBin] == b, @"a nil accessor goes on to the search");
+    accessorBin->chosen = [NSArray arrayWithObject:[NSNumber numberWithInt:0]];
+    CHECK([asked objectsByEvaluatingWithContainers:accessorBin] == a, @"with the container hook before it");
+    accessorBin->chosen = [NSArray array];
+    CHECK([asked objectsByEvaluatingWithContainers:accessorBin] == nil
+          && failed(asked, NSInvalidIndexSpecifierError, asked), @"and nothing found at all");
+    accessorBin->chosen = nil;
+    [byID setUniqueID:@"made"];
+    CHECK([[byID objectsByEvaluatingWithContainers:accessorBin] isEqual:@"by ID"], @"the unique ID accessor");
+    [byID setUniqueID:@"seven"];
+    CHECK([byID objectsByEvaluatingWithContainers:accessorBin] == b, @"by ID after a nil accessor");
+
+    bin->items = [NSArray arrayWithObjects:[[[OSShape alloc] init] autorelease], a, nil];
+    [asked setName:@"first"];
+    CHECK([asked objectsByEvaluatingWithContainers:bin] == a, @"an element without the name key is passed over");
+}
+
 // An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
 static void testPartialFailure(void)
 {
@@ -399,6 +505,7 @@ int main(void)
             testErrorLifetime();
             testUnfinishedForms();
             testIndex();
+            testNameAndUniqueID();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

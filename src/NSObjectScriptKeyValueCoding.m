@@ -34,6 +34,8 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 
+#import "NSScriptSuitesPrivate.h"
+
 // The string is the one macOS 26.7.3 has for this constant (it lacks the "Exception" suffix of the name).
 NSString * const NSOperationNotSupportedForKeyException = @"NSOperationNotSupportedForKey";
 
@@ -42,7 +44,7 @@ static NSString *DarlingCapitalised(NSString *key)
     return [key length] ? [[[key substringToIndex:1] uppercaseString] stringByAppendingString:[key substringFromIndex:1]] : key;
 }
 
-static SEL DarlingScriptingSelector(id object, NSString *format, NSString *key)
+SEL DarlingScriptingSelector(id object, NSString *format, NSString *key)
 {
     SEL sel = NSSelectorFromString([NSString stringWithFormat:format, DarlingCapitalised(key)]);
     return [object respondsToSelector:sel] ? sel : NULL;
