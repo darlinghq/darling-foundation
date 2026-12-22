@@ -23,6 +23,10 @@ BOOL _NSScriptValueConformsToType(id value, NSString *type);
 __attribute__((visibility("hidden")))
 NSArray *_NSScriptFlatList(id value);
 
+// Whether two lists hold the very same objects in the same order.
+__attribute__((visibility("hidden")))
+BOOL sameObjects(NSArray *a, NSArray *b);
+
 // Whether a coerced value may be set on a property declared with the type.
 __attribute__((visibility("hidden")))
 BOOL _NSScriptValueFitsProperty(id value, NSString *type);
@@ -63,6 +67,8 @@ NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NS
 // The places among the elements under the receiver's key of what it names in a container; nil if it names
 // nothing there.
 - (NSIndexSet *)_placesInElements:(NSArray *)elements ofContainer:(id)container;
+// What -objectsByEvaluatingWithContainers: gives without sending the container -scriptingValueForSpecifier:.
+- (id)_objectsWithoutAskingContainer:(id)container;
 @end
 
 @interface NSScriptWhoseTest (NSScriptSuitesPrivate)

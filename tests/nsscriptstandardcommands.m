@@ -868,6 +868,158 @@ static void testRangeEnds(void)
     CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"an end that is only partly found");
 }
 
+// What a chooser does with a specifier for its shapes.
+enum { STSuper, STAgain, STLast, STNothing, STRaise, STTwo, STStranger, STStrangers, STFlagged, STCommandError };
+
+// A document that evaluates specifiers itself.
+@interface STChooser : STDocument
+{
+@public
+    int mode, asked;
+    STShape *stranger;
+}
+@end
+@implementation STChooser
+- (id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)specifier
+{
+    asked++;
+    if (mode == STSuper || ![[specifier key] isEqual:@"shapes"])
+        return [super scriptingValueForSpecifier:specifier];
+    if (mode == STAgain)
+        return [specifier objectsByEvaluatingWithContainers:self];
+    if (mode == STLast)
+        return [shapes lastObject];
+    if (mode == STTwo)
+        return [NSArray arrayWithObjects:[shapes lastObject], [shapes objectAtIndex:0], nil];
+    if (mode == STStranger)
+        return stranger;
+    if (mode == STStrangers)
+        return [NSArray arrayWithObjects:stranger, stranger, nil];
+    if (mode == STFlagged) {
+        [specifier setEvaluationErrorNumber:NSInternalSpecifierError];
+        return shapes;
+    }
+    if (mode == STRaise)
+        [NSException raise:@"STRefused" format:@"refused"];
+    if (mode == STCommandError) {
+        [[NSScriptCommand currentCommand] setScriptErrorNumber:NSInternalScriptError];
+        return [shapes objectAtIndex:0];
+    }
+    return nil;
+}
+@end
+
+// The first document made a chooser of the shapes a, b and c.
+static STChooser *chooser(int mode)
+{
+    reset();
+    STChooser *result = [[[STChooser alloc] init] autorelease];
+    result->shapes = [[NSMutableArray alloc] initWithArray:first->shapes];
+    result->mode = mode;
+    result->stranger = shape(@"z");
+    [root->documents replaceObjectAtIndex:0 withObject:result];
+    first = result;
+    return result;
+}
+
+static void testOverrideEvaluation(void)
+{
+    STChooser *c = chooser(STSuper);
+    NSScriptObjectSpecifier *one = shapeAt(documentAt(0), 0);
+    CHECK([one objectsByEvaluatingSpecifier] == [c->shapes objectAtIndex:0] && c->asked == 1, @"super, asked once");
+    c = chooser(STAgain);
+    CHECK([one objectsByEvaluatingSpecifier] == [c->shapes objectAtIndex:0] && c->asked == 1,
+          @"evaluating again for the same container");
+    c = chooser(STLast);
+    CHECK([one objectsByEvaluatingSpecifier] == [c->shapes lastObject], @"a substitute");
+    c = chooser(STNothing);
+    CHECK([one objectsByEvaluatingSpecifier] == nil && [one evaluationErrorNumber] == NSNoSpecifierError,
+          @"nil is an answer");
+    CHECK([under(one, @"name") objectsByEvaluatingSpecifier] == nil, @"nil container");
+    c = chooser(STRaise);
+    CHECK([one objectsByEvaluatingSpecifier] == nil && [one evaluationErrorNumber] == NSInternalSpecifierError,
+          @"an exception");
+    c = chooser(STTwo);
+    NSArray *got = [shapeAt(everyDocument(), 0) objectsByEvaluatingSpecifier];
+    NSArray *wanted = [NSArray arrayWithObjects:[NSArray arrayWithObjects:[c->shapes lastObject],
+        [c->shapes objectAtIndex:0], nil], [other->shapes objectAtIndex:0], nil];
+    CHECK([got isEqual:wanted], @"several, over several containers");
+
+    chooser(STCommandError);
+    id command = make(@"NSGetCommand", nil, one);
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSInternalScriptError
+              && [one evaluationErrorNumber] == NSInternalSpecifierError, @"an error of the command");
+}
+
+static void testOverrideCommands(void)
+{
+    int modes[] = { STSuper, STLast, STTwo, STStranger, STNothing, STRaise };
+    NSString *left[] = { @"bc", @"ab", @"b", @"abc", @"abc", @"abc" };
+    for (int i = 0; i < 6; i++) {
+        STChooser *c = chooser(modes[i]);
+        id command = make(@"NSDeleteCommand", nil, shapeAt(documentAt(0), 0));
+        [command executeCommand];
+        CHECK(([names(first) isEqual:left[i]] && ([command scriptErrorNumber] != 0) == (i > 2) && c->asked != 0),
+              ([NSString stringWithFormat:@"delete, mode %d", modes[i]]));
+    }
+
+    chooser(STLast);
+    id command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")),
+                      shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"ab"] && [names(other) isEqual:@"dec"], @"move the substitute");
+
+    chooser(STStranger);
+    command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(1), @"shapes")), shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"],
+          @"move refused");
+
+    chooser(STLast);
+    command = make(@"NSMoveCommand", at(NSPositionBefore, shapeAt(documentAt(0), 0)), shapeAt(documentAt(1), 0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abdc"], @"before the substitute");
+
+    chooser(STStranger);
+    command = make(@"NSMoveCommand", at(NSPositionBefore, shapeAt(documentAt(0), 0)), shapeAt(documentAt(1), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"no place before a stranger");
+
+    chooser(STLast);
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:shape(@"y") forKey:@"Value"],
+                   shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"aby"], @"set the substitute");
+
+    chooser(STLast);
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:@"y" forKey:@"Value"],
+                   under(shapeAt(documentAt(0), 0), @"name"));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"aby"], @"set a property of the substitute");
+
+    chooser(STStranger);
+    command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:shape(@"y") forKey:@"Value"],
+                   shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"set refused");
+
+    int unplaced[] = { STStrangers, STFlagged };
+    for (int i = 0; i < 2; i++) {
+        chooser(unplaced[i]);
+        command = make(@"NSMoveCommand", at(NSPositionEnd, under(documentAt(0), @"shapes")),
+                       shapeAt(documentAt(1), 0));
+        [command executeCommand];
+        CHECK(([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"] && [names(other) isEqual:@"de"]),
+              ([NSString stringWithFormat:@"no end, mode %d", unplaced[i]]));
+    }
+
+    chooser(STLast);
+    command = make(@"NSCloneCommand", nil, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK([names(first) isEqual:@"abcC"], @"duplicate the substitute");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -890,6 +1042,8 @@ int main(void)
             testQuestions();
             testCloseAndQuit();
             testRangeEnds();
+            testOverrideEvaluation();
+            testOverrideCommands();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

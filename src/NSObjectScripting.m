@@ -177,12 +177,12 @@ static id newCopy(id object, NSDictionary *properties)
     }
 }
 
-// The specifier is evaluated with the receiver as its container, and records its own errors. Specifier
-// evaluation here does not send this method, so an override is used only by callers that send it.
+// The specifier is evaluated with the receiver as its container, and records its own errors. Evaluation sends
+// this method only to a class that overrides it, and this default does not send it again.
 // https://developer.apple.com/documentation/objectivec/nsobject-swift.class/scriptingvalue(for:)
 - (id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)objectSpecifier
 {
-    return [objectSpecifier objectsByEvaluatingWithContainers:self];
+    return [objectSpecifier _objectsWithoutAskingContainer:self];
 }
 
 // Documented: copyWithZone:, sent to the value or to each object of a list, then the properties are set.

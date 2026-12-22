@@ -103,7 +103,7 @@ static BOOL readKey(id container, NSString *key, id *value)
     return YES;
 }
 
-static BOOL sameObjects(NSArray *a, NSArray *b)
+BOOL sameObjects(NSArray *a, NSArray *b)
 {
     if ([a count] != [b count])
         return NO;

@@ -24,6 +24,8 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSNull.h>
+#import <Foundation/NSObjCRuntime.h>
+#import <Foundation/NSObjectScripting.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptExecutionContext.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
@@ -47,6 +49,10 @@ struct _NSScriptObjectSpecifierState {
     BOOL containerIsRangeContainerObject;
     NSInteger errorNumber;
     NSScriptObjectSpecifier *errorSpecifier; // retained container; nil stands for the receiver
+    // Neither is retained, and both are set only while a container's own method runs: that container, and the list
+    // that takes what the default evaluation answers it, for a caller that works on places.
+    id askedContainer;
+    NSMutableArray *answers;
     // The subclasses' values are here: their instances must stay the size of the base class.
     NSInteger index;
     id value; // the name or the unique ID
@@ -66,6 +72,11 @@ struct _NSScriptObjectSpecifierState {
 - (NSArray *)_elementsInContainer:(id)container;
 - (id)_valueInContainer:(id)container found:(BOOL *)found;
 - (id)_objectFromAccessorOfContainer:(id)container;
+- (BOOL)_asks:(id)container;
+- (id)_askContainer:(id)container remembering:(NSMutableArray *)answers;
+- (void)_remember:(id)answer from:(id)value indices:(const NSInteger *)indices count:(NSInteger)count
+        container:(id)container;
+- (NSArray *)_placesNamedByContainer:(id)container inElements:(NSArray *)elements;
 - (void)_setValue:(id)value;
 - (NSInteger *)_indicesInContainer:(id)container count:(NSInteger *)count;
 - (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
@@ -347,12 +358,146 @@ static NSUInteger onlyPlaceOfElement(NSArray *elements, id object)
     return indices;
 }
 
+// Whether evaluation sends the container -scriptingValueForSpecifier:, as its class has its own. Not while the
+// receiver is already being evaluated for it, so that the method can fall back on the default evaluation.
+// GUESS: it comes before the name and unique ID accessors and -indicesOfObjectsByEvaluatingObjectSpecifier:,
+// which only the default evaluation uses.
+// https://developer.apple.com/library/archive/releasenotes/Foundation/RN-FoundationOlderNotes/index.html
+- (BOOL)_asks:(id)container
+{
+    return container != _state->askedContainer
+        && [container methodForSelector:@selector(scriptingValueForSpecifier:)]
+            != [NSObject instanceMethodForSelector:@selector(scriptingValueForSpecifier:)];
+}
+
+// What the container's own method gives, or nil if it failed. It reports a failure by setting the receiver's
+// error number. GUESS: a raised exception, or an error set only on the current command, is an internal specifier
+// error.
+- (id)_askContainer:(id)container remembering:(NSMutableArray *)answers
+{
+    NSInteger earlier = _state->errorNumber;
+    NSScriptObjectSpecifier *earlierSpecifier = [[_state->errorSpecifier retain] autorelease];
+    [self setEvaluationErrorNumber:NSNoSpecifierError];
+    NSScriptCommand *command = [NSScriptCommand currentCommand];
+    NSInteger scriptError = [command scriptErrorNumber];
+    id previous = _state->askedContainer;
+    NSMutableArray *outerAnswers = _state->answers;
+    _state->askedContainer = container;
+    _state->answers = answers;
+    id result = nil;
+    @try {
+        result = [container scriptingValueForSpecifier:self];
+        if ([command scriptErrorNumber] != scriptError)
+            [self _fail:NSInternalSpecifierError];
+    } @catch (NSException *exception) {
+        NSLog(@"-scriptingValueForSpecifier: raised: %@", exception);
+        [self _fail:NSInternalSpecifierError];
+    } @finally {
+        _state->askedContainer = previous;
+        _state->answers = outerAnswers;
+    }
+    if (_state->errorNumber != NSNoSpecifierError)
+        result = nil;
+    // Over several containers the first failure is the one reported.
+    if (earlier != NSNoSpecifierError)
+        [self _setEvaluationError:earlier specifier:earlierSpecifier];
+    return result;
+}
+
+- (id)_objectsWithoutAskingContainer:(id)container
+{
+    id previous = _state->askedContainer;
+    _state->askedContainer = container;
+    @try {
+        return [self objectsByEvaluatingWithContainers:container];
+    } @finally {
+        _state->askedContainer = previous;
+    }
+}
+
+// Notes where the default evaluation found an answer: at the indices, or with a negative count everywhere.
+- (void)_remember:(id)answer from:(id)value indices:(const NSInteger *)indices count:(NSInteger)count
+        container:(id)container
+{
+    if (_state->answers == nil || answer == nil)
+        return;
+    NSArray *elements = [NSArray arrayWithArray:elementsOfValue(value)];
+    NSUInteger number = count < 0 ? [elements count] : (NSUInteger)count;
+    NSMutableArray *places = [NSMutableArray arrayWithCapacity:number];
+    for (NSUInteger i = 0; i < number; i++)
+        [places addObject:[NSNumber numberWithUnsignedInteger:count < 0 ? i : (NSUInteger)indices[i]]];
+    // A copy of the answer too, as the method can change a list it is given.
+    [_state->answers addObject:[NSArray arrayWithObjects:answer, container, _state->key, elements, places,
+        [NSArray arrayWithArray:elementsOfValue(answer)], nil]];
+}
+
+// The places among the elements, read before the call, of what the container's own method names, in its order;
+// nil with an error. An answer of the default evaluation keeps the places it came from. Any other is looked for,
+// and refused rather than taken for another object.
+- (NSArray *)_placesNamedByContainer:(id)container inElements:(NSArray *)elements
+{
+    // A copy, as the collection given can be the container's own.
+    elements = [NSArray arrayWithArray:elements];
+    NSMutableArray *answers = [NSMutableArray array];
+    id value = [self _askContainer:container remembering:answers];
+    if (_state->errorNumber != NSNoSpecifierError)
+        return nil;
+    // The method may have changed the collection. One that gives other objects on each read, such as wrappers,
+    // can only be judged by its count.
+    NSArray *now = [self _elementsInContainer:container];
+    if (now == nil)
+        return nil;
+    BOOL stable = sameObjects(now, [self _elementsInContainer:container]);
+    for (NSArray *answer in [answers reverseObjectEnumerator]) {
+        if ([answer objectAtIndex:0] != value || [answer objectAtIndex:1] != container
+            || ![[answer objectAtIndex:2] isEqual:_state->key]
+            || !sameObjects([answer objectAtIndex:5], elementsOfValue(value)))
+            continue;
+        NSArray *then = [answer objectAtIndex:3];
+        if (stable ? sameObjects(then, elements) && sameObjects(elements, now)
+                   : [then count] == [elements count] && [elements count] == [now count])
+            return [answer objectAtIndex:4];
+        [self _fail:NSInternalSpecifierError];
+        return nil;
+    }
+    if (!sameObjects(elements, now)) {
+        [self _fail:NSInternalSpecifierError];
+        return nil;
+    }
+    NSArray *named = elementsOfValue(value);
+    NSMutableArray *places = [NSMutableArray arrayWithCapacity:[named count]];
+    for (id object in named) {
+        NSUInteger index = onlyPlaceOfElement(elements, object);
+        if (index == NSNotFound) {
+            [self _fail:NSInvalidIndexSpecifierError];
+            return nil;
+        }
+        [places addObject:[NSNumber numberWithUnsignedInteger:index]];
+    }
+    // An empty list is an answer where several objects could have been named.
+    BOOL several = [value isKindOfClass:[NSArray class]] && ([self isKindOfClass:[NSPropertySpecifier class]]
+        || [self isKindOfClass:[NSRangeSpecifier class]] || [self isKindOfClass:[NSWhoseSpecifier class]]);
+    if ([places count] == 0 && !several && ![self _mayNameNothing]) {
+        [self _fail:NSInvalidIndexSpecifierError];
+        return nil;
+    }
+    return places;
+}
+
 // The places of what the receiver names among the elements, which are those under its key in the container.
 // Answers how many it names; 0 leaves first and last alone.
 - (NSUInteger)_getFirst:(NSUInteger *)first last:(NSUInteger *)last
              ofElements:(NSArray *)elements inContainer:(id)container
 {
     [self setEvaluationErrorNumber:NSNoSpecifierError];
+    if ([self _asks:container]) {
+        NSArray *places = [self _placesNamedByContainer:container inElements:elements];
+        if ([places count] != 0) {
+            *first = [[places objectAtIndex:0] unsignedIntegerValue];
+            *last = [[places lastObject] unsignedIntegerValue];
+        }
+        return [places count];
+    }
     id object = [self _objectFromAccessorOfContainer:container];
     if (object != nil) {
         // An accessor gives no index, so its object has to be looked for.
@@ -438,6 +583,13 @@ static BOOL addContainers(id value, NSMutableArray *list)
 - (NSIndexSet *)_placesInElements:(NSArray *)elements ofContainer:(id)container
 {
     [self setEvaluationErrorNumber:NSNoSpecifierError];
+    if ([self _asks:container]) {
+        NSArray *named = [self _placesNamedByContainer:container inElements:elements];
+        NSMutableIndexSet *places = named != nil ? [NSMutableIndexSet indexSet] : nil;
+        for (NSNumber *place in named)
+            [places addIndex:[place unsignedIntegerValue]];
+        return places;
+    }
     id object = [self _objectFromAccessorOfContainer:container];
     if (object != nil) {
         NSUInteger index = indexOfElement(elements, object);
@@ -540,10 +692,21 @@ static NSInteger *indexBuffer(NSInteger index)
 
 - (id)_objectsInContainer:(id)container
 {
+    if ([self _asks:container])
+        return [self _askContainer:container remembering:nil];
     // The steps go on until the object is found, so an accessor that answers nil does not end them.
     id object = [self _objectFromAccessorOfContainer:container];
-    if (object != nil)
+    if (object != nil) {
+        // Without an override an accessor's object is taken at the first place it is at.
+        if (_state->answers != nil) {
+            BOOL found;
+            id value = [self _valueInContainer:container found:&found];
+            NSInteger index = indexOfElement(elementsOfValue(value), object);
+            if (found && index != NSNotFound)
+                [self _remember:object from:value indices:&index count:1 container:container];
+        }
         return object;
+    }
     NSInteger count;
     NSInteger *indices = [self _indicesInContainer:container count:&count];
 
@@ -555,8 +718,11 @@ static NSInteger *indexBuffer(NSInteger index)
 
     BOOL found;
     id value = [self _valueInContainer:container found:&found];
-    if (!found || count < 0)
+    if (!found || count < 0) {
+        if (found)
+            [self _remember:value from:value indices:NULL count:-1 container:container];
         return value;
+    }
 
     NSArray *elements = elementsOfValue(value);
     NSMutableArray *objects = [NSMutableArray arrayWithCapacity:count];
@@ -568,7 +734,9 @@ static NSInteger *indexBuffer(NSInteger index)
         }
         [objects addObject:[elements objectAtIndex:indices[i]]];
     }
-    return count == 1 ? [objects objectAtIndex:0] : objects;
+    id answer = count == 1 ? [objects objectAtIndex:0] : objects;
+    [self _remember:answer from:value indices:indices count:count container:container];
+    return answer;
 }
 
 - (id)_objectsInContainers:(id)containers
@@ -918,6 +1086,17 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     BOOL found;
 
     if (_position == NSPositionBeginning || _position == NSPositionEnd) {
+        // A container's own method speaks of the collection, also when it answers one object of it: what it names
+        // has to be there, or this is not its beginning or end.
+        id value;
+        if ([specifier _asks:container] && [specifier isKindOfClass:[NSPropertySpecifier class]]
+            && [(value = [specifier _valueInContainer:container found:&found]) isKindOfClass:[NSArray class]]) {
+            NSArray *elements = [NSArray arrayWithArray:value];
+            if ([specifier _placesNamedByContainer:container inElements:elements] != nil)
+                [self _insertInto:container key:[specifier key]
+                            index:_position == NSPositionEnd ? [elements count] : 0];
+            return;
+        }
         id named = [specifier objectsByEvaluatingWithContainers:container];
         if (named == nil)
             return;
