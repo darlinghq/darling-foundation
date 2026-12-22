@@ -22,6 +22,7 @@ static const NSMFCategory *categoryNamed(const char *name)
 }
 
 // Stands in for ICU's lookup, with the CLDR preferences of the 001 and US locales that are used here.
+// A variant a category does not have, as a large temperature, gets 001's general unit.
 int32_t uameasfmt_getUnitsForUsage(const char *locale, const char *category, const char *usage,
                                    UAMeasureUnit *units, int32_t capacity, UErrorCode *status)
 {
@@ -36,6 +37,7 @@ int32_t uameasfmt_getUnitsForUsage(const char *locale, const char *category, con
         {"mass", "", UAMEASUNIT_MASS_KILOGRAM, UAMEASUNIT_MASS_POUND},
         {"mass", "large", UAMEASUNIT_MASS_METRIC_TON, UAMEASUNIT_MASS_TON},
         {"mass", "small", UAMEASUNIT_MASS_GRAM, UAMEASUNIT_MASS_OUNCE},
+        {"temperature", "", UAMEASUNIT_TEMPERATURE_CELSIUS, UAMEASUNIT_TEMPERATURE_FAHRENHEIT},
         {"volume", "", UAMEASUNIT_VOLUME_LITER, UAMEASUNIT_VOLUME_GALLON},
         {"volume", "large", UAMEASUNIT_VOLUME_CUBIC_KILOMETER, UAMEASUNIT_VOLUME_CUBIC_MILE},
         {"speed", "road-travel", UAMEASUNIT_SPEED_KILOMETER_PER_HOUR, UAMEASUNIT_SPEED_MILE_PER_HOUR},
@@ -43,13 +45,27 @@ int32_t uameasfmt_getUnitsForUsage(const char *locale, const char *category, con
         {"consumption", "vehicle-fuel", UAMEASUNIT_CONSUMPTION_LITER_PER_100_KILOMETERs,
          UAMEASUNIT_CONSUMPTION_MILE_PER_GALLON},
     };
+    int general = -1;
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++)
     {
-        if (strcmp(table[i].category, category) == 0 && strcmp(table[i].usage, usage ? usage : "") == 0)
+        if (strcmp(table[i].category, category) != 0)
+        {
+            continue;
+        }
+        if (strcmp(table[i].usage, usage ? usage : "") == 0)
         {
             units[0] = strcmp(locale, "en_US") == 0 ? table[i].us : table[i].world;
             return 1;
         }
+        if (table[i].usage[0] == '\0')
+        {
+            general = (int)i;
+        }
+    }
+    if (general >= 0 && usage != NULL)
+    {
+        units[0] = table[general].world;
+        return 1;
     }
     *status = U_ILLEGAL_ARGUMENT_ERROR;
     return 0;
@@ -95,7 +111,8 @@ int main(void)
     EXPECT(preferred("speed", "en_US", UAMEASUNIT_SPEED_KILOMETER_PER_HOUR, 1) == UAMEASUNIT_SPEED_MILE_PER_HOUR);
     EXPECT(preferred("energy", "en_US", UAMEASUNIT_ENERGY_KILOCALORIE, 4184) == UAMEASUNIT_ENERGY_FOODCALORIE);
     EXPECT(preferred("consumption", "de_DE", -1, 1) == UAMEASUNIT_CONSUMPTION_LITER_PER_100_KILOMETERs);
-    EXPECT(preferred("temperature", "de_DE", -1, 1) == -1);
+    EXPECT(preferred("temperature", "de_DE", -1, 1) == UAMEASUNIT_TEMPERATURE_CELSIUS);
+    EXPECT(preferred("temperature", "en_US", UAMEASUNIT_TEMPERATURE_CELSIUS, 1) == UAMEASUNIT_TEMPERATURE_FAHRENHEIT);
 
     EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, 12000) == UAMEASUNIT_LENGTH_KILOMETER);
     EXPECT(NSMFNaturalUnit(UAMEASUNIT_LENGTH_METER, -12000) == UAMEASUNIT_LENGTH_KILOMETER);

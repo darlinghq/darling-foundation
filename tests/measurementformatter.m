@@ -67,6 +67,7 @@ static void testFormatting(void)
     expectString(format(@"en_US", medium, 0, 1, [NSUnitMass poundsMass]), @"1 lb");
     expectString(format(@"en_US", medium, 0, 1, [NSUnitLength feet]), @"1 ft");
     expectString(format(@"en_US", medium, 0, 1, [NSUnitLength yards]), @"3 ft");
+    expectString(format(@"en_US", medium, 0, 20, [NSUnitTemperature celsius]), @"68\u00b0F");
     expectString(format(@"en_US", medium, 0, 100, [NSUnitEnergy kilocalories]), @"100 Cal");
     expectString(format(@"en_US", medium, provided, 100, [NSUnitEnergy kilocalories]), @"100 kcal");
     expectString(format(@"ja_JP", medium, 0, 30, [NSUnitFuelEfficiency milesPerGallon]),

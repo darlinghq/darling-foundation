@@ -207,7 +207,10 @@ static inline int NSMFPreferredUnit(const NSMFCategory *category, const char *lo
     if (usage == NULL)
     {
         const char *usages[] = {NULL, "large", "small"};
-        for (int i = 0; i < 3; i++)
+        // A dimension without sizes, as temperature, has no large or small preference. ICU answers
+        // such a query with another region's general unit, so it must not be asked.
+        int count = category->large > 0 || category->small > 0 ? 3 : 1;
+        for (int i = 0; i < count; i++)
         {
             if (NSMFUsageUnit(locale, category->category, usages[i], preferred) && *preferred == provided)
             {
