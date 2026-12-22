@@ -6,10 +6,51 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSValue.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSCharacterSet.h>
+#include <errno.h>
+#include <math.h>
+#include <stdlib.h>
+#include <xlocale.h>
 #if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
 #endif
 #include <objc/message.h>
+
+// The number that a text is, or nil if it is not wholly one or is out of the range of a double: the page says nil
+// for an error. GUESS for what counts, which the page leaves open: decimal digits with an optional sign, "."
+// and exponent, white space around them, no locale; no hexadecimal, infinity or NaN. An integer keeps every digit
+// if it fits long long or unsigned long long, else it is rounded to the nearest double.
+// https://developer.apple.com/documentation/foundation/nsscriptcoercionhandler/coercevalue(_:to:)
+static NSNumber *numberFromText(NSString *string)
+{
+    NSString *text = [string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSCharacterSet *other = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789+-.eE"] invertedSet];
+    if ([text length] == 0 || [text rangeOfCharacterFromSet:other].location != NSNotFound)
+        return nil;
+    const char *chars = [text UTF8String];
+    if (chars == NULL)
+        return nil;
+    char *end = NULL;
+    errno = 0;
+    long long integer = strtoll(chars, &end, 10);
+    if (*end == '\0') {
+        if (errno != ERANGE)
+            return [NSNumber numberWithLongLong:integer];
+        // strtoull takes a minus sign and negates, so it gets no negative text.
+        if (chars[0] != '-') {
+            errno = 0;
+            unsigned long long big = strtoull(chars, &end, 10);
+            if (errno != ERANGE)
+                return [NSNumber numberWithUnsignedLongLong:big];
+        }
+    }
+    errno = 0;
+    // A NULL locale is the C locale.
+    double number = strtod_l(chars, &end, NULL);
+    if (*end != '\0' || errno == ERANGE || !isfinite(number))
+        return nil;
+    return [NSNumber numberWithDouble:number];
+}
 
 @implementation NSScriptCoercionHandler
 
@@ -81,7 +122,7 @@ struct NSScriptCoercer {
         return [value stringValue];
     }
     if ([toClass isSubclassOfClass:[NSNumber class]] && [value isKindOfClass:[NSString class]]) {
-        return [NSNumber numberWithDouble:[(NSString *)value doubleValue]];
+        return numberFromText(value);
     }
     return nil;
 }
