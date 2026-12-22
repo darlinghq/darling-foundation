@@ -26,16 +26,14 @@
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSNull.h>
+#import <Foundation/NSObjectScripting.h>
 #import <Foundation/NSScriptClassDescription.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
 #import <Foundation/NSScriptSuiteRegistry.h>
 #import <Foundation/NSScriptExecutionContext.h>
-#import <Foundation/NSScriptCoercionHandler.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSValue.h>
-
-#import <objc/message.h>
 
 #import "NSScriptSuitesPrivate.h"
 
@@ -547,27 +545,14 @@ static NSDictionary *resolvedProperties(id properties, NSScriptClassDescription 
     return resolved;
 }
 
-// Sets the properties of a new object with its own -setScriptingProperties:, which Foundation here does not give
-// every object. Without it, properties that were asked for are a failure rather than left out.
-static BOOL setProperties(NSScriptCommand *command, id object, NSDictionary *properties)
+// The reason a hook or a setter gave by raising.
+static NSString *reasonOf(NSException *exception)
 {
-    if ([properties count] == 0)
-        return YES;
-    SEL setter = NSSelectorFromString(@"setScriptingProperties:");
-    if (![object respondsToSelector:setter]) {
-        [command _fail:NSOperationNotSupportedForKeyScriptError reason:@"The properties cannot be set."];
-        return NO;
-    }
-    NSDictionary *values = _NSScriptCoercedProperties(object, properties, command);
-    if (values == nil)
-        return NO;
-    [object performSelector:setter withObject:values];
-    return [command scriptErrorNumber] == NSNoScriptError;
+    return [exception reason] != nil ? [exception reason] : [exception name];
 }
 
-// Copies for a collection of a container: by its -copyScriptingValue:forKey:withProperties: if it has one,
-// else by -copyWithZone:. The properties are resolved for the class of each object before any is copied. nil with
-// the command failed.
+// Copies for a collection of a container, by its -copyScriptingValue:forKey:withProperties:. The properties are
+// resolved for the class of each object before any is copied. nil with the command failed.
 static NSArray *copiesOf(NSScriptCommand *command, NSArray *objects, id container, NSString *key, id argument)
 {
     if ([objects count] == 0)
@@ -582,34 +567,26 @@ static NSArray *copiesOf(NSScriptCommand *command, NSArray *objects, id containe
         }
         [properties addObject:resolved];
     }
-    SEL hook = NSSelectorFromString(@"copyScriptingValue:forKey:withProperties:");
-    if ([container respondsToSelector:hook]) {
-        // It takes one dictionary for all.
-        for (NSDictionary *other in properties) {
-            if (![other isEqual:[properties objectAtIndex:0]]) {
-                [command _fail:NSArgumentsWrongScriptError reason:@"The properties differ between the classes."];
-                return nil;
-            }
-        }
-        id result = [((id (*)(id, SEL, id, id, id))objc_msgSend)(container, hook, objects, key,
-                                                                [properties objectAtIndex:0]) autorelease];
-        if (![result isKindOfClass:[NSArray class]] || [result count] != [objects count]) {
-            [command _fail:NSInternalScriptError reason:@"The container did not copy the objects."];
+    // It takes one dictionary for all.
+    for (NSDictionary *other in properties) {
+        if (![other isEqual:[properties objectAtIndex:0]]) {
+            [command _fail:NSArgumentsWrongScriptError reason:@"The properties differ between the classes."];
             return nil;
         }
-        return result;
     }
-    NSMutableArray *result = [NSMutableArray array];
-    for (id object in objects) {
-        id copy = [object respondsToSelector:@selector(copyWithZone:)]
-            ? [[object copyWithZone:NULL] autorelease] : nil;
-        if (copy == nil) {
-            [command _fail:NSInternalScriptError reason:@"An object cannot be copied."];
-            return nil;
-        }
-        if (!setProperties(command, copy, [properties objectAtIndex:[result count]]))
-            return nil;
-        [result addObject:copy];
+    id result = nil;
+    @try {
+        result = [[container copyScriptingValue:objects forKey:key
+                                 withProperties:[properties objectAtIndex:0]] autorelease];
+    } @catch (NSException *exception) {
+        [command _fail:NSInternalScriptError reason:reasonOf(exception)];
+    }
+    // It may have recorded a failure and still returned objects.
+    if ([command scriptErrorNumber] != NSNoScriptError)
+        return nil;
+    if (![result isKindOfClass:[NSArray class]] || [result count] != [objects count]) {
+        [command _fail:NSInternalScriptError reason:@"The container did not copy the objects."];
+        return nil;
     }
     return result;
 }
@@ -667,28 +644,23 @@ static id oneOrSeveral(NSArray *objects)
     return elements != nil ? placeOf(container, key, elements) : nil;
 }
 
-// Documented: the container's -newScriptingObjectOfClass:forValueForKey:withContentsValue:properties: makes the
-// object; Foundation here has no such method on NSObject, so without one the object is made with alloc and init,
-// or from the contents by the coercion handler, and then given the properties.
+// The container's -newScriptingObjectOfClass:forValueForKey:withContentsValue:properties: makes the object, or
+// several. nil with the command failed.
 // https://developer.apple.com/documentation/foundation/nscreatecommand
 - (id)_newObjectOfClass:(Class)objectClass for:(DarlingScriptPlace *)place properties:(NSDictionary *)properties
 {
-    id contents = [self _argumentWithCode:DarlingDataKeyword];
-    SEL hook = NSSelectorFromString(@"newScriptingObjectOfClass:forValueForKey:withContentsValue:properties:");
-    id object;
-    if ([place->container respondsToSelector:hook]) {
-        object = [((id (*)(id, SEL, Class, id, id, id))objc_msgSend)(place->container, hook, objectClass,
-                                                                     place->key, contents, properties) autorelease];
-    } else {
-        object = contents != nil
-            ? [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:contents toClass:objectClass]
-            : [[[objectClass allocWithZone:NULL] init] autorelease];
-        if (object != nil && !setProperties(self, object, properties))
-            return nil;
+    id object = nil;
+    @try {
+        object = [[place->container newScriptingObjectOfClass:objectClass forValueForKey:place->key
+                                            withContentsValue:[self _argumentWithCode:DarlingDataKeyword]
+                                                   properties:properties] autorelease];
+    } @catch (NSException *exception) {
+        [self _fail:NSInternalScriptError reason:reasonOf(exception)];
     }
     if (object == nil)
         [self _fail:NSInternalScriptError reason:@"The object could not be made."];
-    return object;
+    // It may have recorded a failure and still returned an object.
+    return [self scriptErrorNumber] == NSNoScriptError ? object : nil;
 }
 
 // Makes an object, or takes the several that -newScriptingObjectOfClass:... gives, and inserts at the location.

@@ -40,12 +40,31 @@ static BOOL ignoresSides;
     }
 }
 - (void)dealloc { [name release]; [sides release]; [price release]; [super dealloc]; }
+- (id)copyWithZone:(NSZone *)zone
+{
+    OSShape *copy = [[[self class] allocWithZone:zone] init];
+    [copy setName:name];
+    [copy setSides:sides];
+    return copy;
+}
 @end
 
 // A subclass without a description of its own.
 @interface OSSquare : OSShape
 @end
 @implementation OSSquare
+@end
+
+// Overrides the setter of the record and keeps what it was given.
+@interface OSRecorder : OSShape
+{
+@public
+    NSDictionary *received;
+}
+@end
+@implementation OSRecorder
+- (void)setScriptingProperties:(NSDictionary *)properties { [received autorelease]; received = [properties retain]; }
+- (void)dealloc { [received release]; [super dealloc]; }
 @end
 
 // A subclass with a description that adds a property.
@@ -208,6 +227,52 @@ static void testValueForSpecifier(void)
         && [second evaluationErrorNumber] != NSNoSpecifierError);
 }
 
+static void testCopyAndNew(void)
+{
+    OSShape *a = shape(@"a"), *b = shape(@"b");
+    id box = [[[NSObject alloc] init] autorelease];
+    NSDictionary *properties = record(@"sides", [NSNumber numberWithInt:2]);
+    OSShape *copy = [box copyScriptingValue:a forKey:@"shapes" withProperties:properties];
+    report("a copy with properties", copy != nil && copy != a && [[copy name] isEqual:@"a"]
+        && [[copy sides] intValue] == 2 && [a sides] == nil);
+    [copy release];
+    NSArray *copies = [box copyScriptingValue:[NSArray arrayWithObjects:a, b, nil] forKey:@"shapes"
+        withProperties:[NSDictionary dictionary]];
+    report("copies of a list", [copies count] == 2 && [copies objectAtIndex:1] != b
+        && [[[copies objectAtIndex:1] name] isEqual:@"b"]);
+    [copies release];
+    report("an object that cannot be copied", [box copyScriptingValue:box forKey:@"shapes"
+        withProperties:[NSDictionary dictionary]] == nil);
+    report("an object that is its own copy", [box copyScriptingValue:@"x" forKey:@"names"
+        withProperties:properties] == nil);
+
+    OSShape *made = [box newScriptingObjectOfClass:[OSShape class] forValueForKey:@"shapes" withContentsValue:nil
+        properties:properties];
+    report("a new object with properties", [made class] == [OSShape class] && [[made sides] intValue] == 2);
+    [made release];
+    id text = [box newScriptingObjectOfClass:[NSString class] forValueForKey:@"names"
+        withContentsValue:[NSNumber numberWithInt:5] properties:[NSDictionary dictionary]];
+    report("a new object from contents", [text isEqual:@"5"]);
+    [text release];
+    report("contents that cannot be converted", [box newScriptingObjectOfClass:[NSString class]
+        forValueForKey:@"names" withContentsValue:[NSData data] properties:[NSDictionary dictionary]] == nil);
+    report("contents that are the object take no properties", [box newScriptingObjectOfClass:[OSShape class]
+        forValueForKey:@"shapes" withContentsValue:a properties:record(@"name", @"z")] == nil
+        && [[a name] isEqual:@"a"]);
+
+    OSRecorder *given = [box newScriptingObjectOfClass:[OSRecorder class] forValueForKey:@"shapes"
+        withContentsValue:nil properties:record(@"name", [NSNumber numberWithInt:5])];
+    report("an override is given coerced values", [[given->received objectForKey:@"name"] isEqual:@"5"]);
+    [given release];
+    BOOL raised = NO;
+    @try {
+        [box copyScriptingValue:a forKey:@"shapes" withProperties:record(@"sides", [NSData data])];
+    } @catch (NSException *exception) {
+        raised = [[exception name] isEqualToString:NSInvalidArgumentException];
+    }
+    report("a wrong value without a command raises", raised);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -217,6 +282,7 @@ int main(void)
             testProperties();
             testSetCommand();
             testValueForSpecifier();
+            testCopyAndNew();
         } @catch (id exception) {
             failures++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);

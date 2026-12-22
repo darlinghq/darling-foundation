@@ -6,8 +6,6 @@
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, [(what) UTF8String]); } } while (0)
 
-// Whether new shapes can be given properties.
-static BOOL takesProperties;
 // Whether a document makes its own objects, two at a time.
 static BOOL makesTwo;
 
@@ -33,16 +31,12 @@ static BOOL makesTwo;
     return copy;
 }
 - (NSString *)name { return name; }
-- (BOOL)respondsToSelector:(SEL)selector
+- (void)setName:(NSString *)value
 {
-    if (selector == NSSelectorFromString(@"setScriptingProperties:"))
-        return takesProperties;
-    return [super respondsToSelector:selector];
-}
-- (void)setScriptingProperties:(NSDictionary *)properties
-{
-    [name release];
-    name = [[properties objectForKey:@"name"] copy];
+    if ([value isEqual:@"boom"])
+        [NSException raise:@"STRefused" format:@"boom"];
+    [name autorelease];
+    name = [value copy];
 }
 - (void)dealloc { [name release]; [parts release]; [sides release]; [note release]; [super dealloc]; }
 @end
@@ -83,15 +77,12 @@ static BOOL makesTwo;
         return;
     [shapes insertObject:shape atIndex:index];
 }
-- (BOOL)respondsToSelector:(SEL)selector
-{
-    if (selector == NSSelectorFromString(@"newScriptingObjectOfClass:forValueForKey:withContentsValue:properties:"))
-        return makesTwo;
-    return [super respondsToSelector:selector];
-}
 - (id)newScriptingObjectOfClass:(Class)objectClass forValueForKey:(NSString *)key
     withContentsValue:(id)contents properties:(NSDictionary *)properties
 {
+    if (!makesTwo)
+        return [super newScriptingObjectOfClass:objectClass forValueForKey:key withContentsValue:contents
+                                     properties:properties];
     STShape *x = [[[objectClass alloc] init] autorelease], *y = [[[objectClass alloc] init] autorelease];
     x->name = @"x";
     y->name = @"y";
@@ -386,7 +377,23 @@ static void testClone(void)
         [NSDictionary dictionaryWithObject:@"z" forKey:@"name"] forKey:@"KeyDictionary"];
     command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
     [command executeCommand];
-    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"properties that cannot be set");
+    CHECK(([command scriptErrorNumber] == 0 && [names(first) isEqual:@"azbc"]), @"with properties");
+
+    reset();
+    arguments = [NSDictionary dictionaryWithObject:
+        [NSDictionary dictionaryWithObject:[NSData data] forKey:@"name"] forKey:@"KeyDictionary"];
+    command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK(([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"]),
+          @"a property value of the wrong class");
+
+    reset();
+    arguments = [NSDictionary dictionaryWithObject:
+        [NSDictionary dictionaryWithObject:@"boom" forKey:@"name"] forKey:@"KeyDictionary"];
+    command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
+    [command executeCommand];
+    CHECK(([command scriptErrorNumber] == NSInternalScriptError && [names(first) isEqual:@"abc"]),
+          @"a setter that raises");
 }
 
 static void testSet(void)
@@ -437,7 +444,6 @@ static void testSet(void)
 static void testCreate(void)
 {
     reset();
-    takesProperties = YES;
     NSDictionary *properties = [NSDictionary dictionaryWithObject:@"n"
                                                            forKey:[NSNumber numberWithUnsignedInt:'pnam']];
     NSMutableDictionary *arguments = [NSMutableDictionary dictionaryWithObjectsAndKeys:
@@ -458,10 +464,17 @@ static void testCreate(void)
     CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSRequiredArgumentsMissingScriptError,
           @"no collection of the top level object takes it");
 
-    takesProperties = NO;
+    [arguments setObject:[NSDictionary dictionaryWithObject:[NSData data] forKey:@"name"] forKey:@"KeyDictionary"];
     command = make(@"NSCreateCommand", arguments, documentAt(1));
     [command executeCommand];
-    CHECK([command scriptErrorNumber] != 0 && [names(other) isEqual:@"den"], @"properties that cannot be set");
+    CHECK(([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(other) isEqual:@"den"]),
+          @"a property value of the wrong class");
+
+    [arguments setObject:[NSDictionary dictionaryWithObject:@"boom" forKey:@"name"] forKey:@"KeyDictionary"];
+    command = make(@"NSCreateCommand", arguments, documentAt(1));
+    [command executeCommand];
+    CHECK(([command scriptErrorNumber] == NSInternalScriptError && [names(other) isEqual:@"den"]),
+          @"a setter that raises");
 }
 
 static void testQuestions(void)

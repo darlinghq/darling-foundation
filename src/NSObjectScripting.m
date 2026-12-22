@@ -26,6 +26,7 @@
 #import <Foundation/NSKeyValueCoding.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSScriptClassDescription.h>
+#import <Foundation/NSScriptCoercionHandler.h>
 #import <Foundation/NSScriptCommand.h>
 #import <Foundation/NSScriptKeyValueCoding.h>
 #import <Foundation/NSScriptObjectSpecifiers.h>
@@ -104,6 +105,44 @@ NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NS
     return values;
 }
 
+// Gives an object just made its properties, coerced here as these hooks get them uncoerced, and says whether it
+// may be used.
+static BOOL takeProperties(id object, NSDictionary *properties)
+{
+    NSScriptCommand *command = [NSScriptCommand currentCommand];
+    if ([properties count] != 0) {
+        NSDictionary *values = _NSScriptCoercedProperties(object, properties, command);
+        if (values == nil)
+            return NO;
+        [object setScriptingProperties:values];
+    }
+    return [command scriptErrorNumber] == NSNoScriptError;
+}
+
+// An object that was there before the properties were asked for must not be changed by them.
+static void refuseExisting(void)
+{
+    [[NSScriptCommand currentCommand] _fail:NSOperationNotSupportedForKeyScriptError
+                                     reason:@"The object cannot be given properties without changing another."];
+}
+
+// A copy the caller owns, or nil with the current command failed. It is autoreleased until it is returned, so a
+// setter that raises leaks nothing.
+static id newCopy(id object, NSDictionary *properties)
+{
+    id copy = [object respondsToSelector:@selector(copyWithZone:)] ? [[object copyWithZone:NULL] autorelease] : nil;
+    if (copy == nil) {
+        [[NSScriptCommand currentCommand] _fail:NSInternalScriptError reason:@"An object cannot be copied."];
+        return nil;
+    }
+    // GUESS: an immutable object is its own copy, and giving that properties would change the original.
+    if (copy == object && [properties count] != 0) {
+        refuseExisting();
+        return nil;
+    }
+    return takeProperties(copy, properties) ? [copy retain] : nil;
+}
+
 @implementation NSObject (NSScripting)
 
 // GUESS: a property without a value is NSNull, as -dictionaryWithValuesForKeys: has it, and an object without a
@@ -144,6 +183,50 @@ NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NS
 - (id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)objectSpecifier
 {
     return [objectSpecifier objectsByEvaluatingWithContainers:self];
+}
+
+// Documented: copyWithZone:, sent to the value or to each object of a list, then the properties are set.
+// GUESS: one object that fails gives nil for the whole list.
+// https://developer.apple.com/documentation/objectivec/nsobject-swift.class/copyscriptingvalue(_:forkey:withproperties:)
+// https://developer.apple.com/library/archive/releasenotes/Foundation/RN-FoundationOlderNotes/index.html
+- (id)copyScriptingValue:(id)value forKey:(NSString *)key withProperties:(NSDictionary *)properties
+{
+    if (![value isKindOfClass:[NSArray class]])
+        return newCopy(value, properties);
+    NSMutableArray *copies = [NSMutableArray array];
+    for (id object in value) {
+        id copy = newCopy(object, properties);
+        if (copy == nil)
+            return nil;
+        [copies addObject:copy];
+        [copy release];
+    }
+    return [copies retain];
+}
+
+// Documented: alloc and init, or with a contents value the coercion handler's conversion of it to the class, then
+// the properties are set. GUESS: a contents value that is already of the class is the object itself, so it takes
+// no properties.
+// https://developer.apple.com/documentation/objectivec/nsobject-swift.class/newscriptingobject(of:forvalueforkey:withcontentsvalue:properties:)
+// https://developer.apple.com/documentation/foundation/nscreatecommand
+- (id)newScriptingObjectOfClass:(Class)objectClass forValueForKey:(NSString *)key withContentsValue:(id)contentsValue
+                     properties:(NSDictionary *)properties
+{
+    id object = nil;
+    // The handler returns the value itself for no class.
+    if (objectClass != Nil)
+        object = contentsValue != nil
+            ? [[NSScriptCoercionHandler sharedCoercionHandler] coerceValue:contentsValue toClass:objectClass]
+            : [[[objectClass allocWithZone:NULL] init] autorelease];
+    if (object == nil) {
+        [[NSScriptCommand currentCommand] _fail:NSInternalScriptError reason:@"The object could not be made."];
+        return nil;
+    }
+    if (object == contentsValue && [properties count] != 0) {
+        refuseExisting();
+        return nil;
+    }
+    return takeProperties(object, properties) ? [object retain] : nil;
 }
 
 @end

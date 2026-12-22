@@ -27,6 +27,11 @@ NS_ASSUME_NONNULL_BEGIN
 // The attributes and to-one relationships of the receiver's script class description, by key.
 @property (copy, nullable) NSDictionary *scriptingProperties;
 - (nullable id)scriptingValueForSpecifier:(NSScriptObjectSpecifier *)objectSpecifier;
+// Both return objects the caller owns, or nil.
+- (nullable id)copyScriptingValue:(nullable id)value forKey:(NSString *)key
+                   withProperties:(NSDictionary *)properties;
+- (nullable id)newScriptingObjectOfClass:(Class)objectClass forValueForKey:(NSString *)key
+                       withContentsValue:(nullable id)contentsValue properties:(NSDictionary *)properties;
 @end
 
 NS_ASSUME_NONNULL_END
