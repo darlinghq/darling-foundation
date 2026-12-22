@@ -98,7 +98,7 @@ enum {
 // exist only in the spelling of the caller. Evidence: black-box observation of NSFileManager on
 // macOS 26.7.3 (tier 2, MAC-EVIDENCE "Unicode normalization of paths").
 // Test: tests/filemanager-unicode-normalization.m
-static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
+const char *_NSFileManagerExistingSpelling(NSString *path, struct stat *s, BOOL followLinks)
 {
     const char *representation = [path fileSystemRepresentation];
     int err = followLinks ? stat(representation, s) : lstat(representation, s);
@@ -109,10 +109,16 @@ static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
 
         if (literal != NULL && strcmp(literal, representation) != 0)
         {
+            representation = literal;
             err = followLinks ? stat(literal, s) : lstat(literal, s);
         }
     }
-    return err;
+    return err == 0 ? representation : NULL;
+}
+
+static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
+{
+    return _NSFileManagerExistingSpelling(path, s, followLinks) != NULL ? 0 : -1;
 }
 
 @implementation NSFileManager
