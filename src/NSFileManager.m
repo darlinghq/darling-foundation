@@ -592,12 +592,196 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
     return [NSURL fileURLWithPath:NSHomeDirectory() isDirectory:YES];
 }
 
+- (NSURL *)homeDirectoryForUser:(NSString *)userName
+{
+    NSString *home = NSHomeDirectoryForUser(userName);
+    return home != nil ? [NSURL fileURLWithPath:home isDirectory:YES] : nil;
+}
+
+static NSError *_NSCocoaErrorForErrno(int err, NSString *path, BOOL reading);
+static NSString *_NSTrashPathForItem(NSString *item, BOOL create, int *outErrno);
+
+static BOOL _NSSameFile(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+// How the item stands to the directory, by the identity of the files and not the spelling of the paths. Returns 0 and
+// sets *relationship, or returns an errno and sets *failed to the path it concerns.
+static int _NSFileRelationship(const char *directory, const char *item, NSURLRelationship *relationship, const char **failed)
+{
+    struct stat directoryInfo, directoryLink, itemInfo, info;
+    *failed = directory;
+    if (stat(directory, &directoryInfo) != 0 || lstat(directory, &directoryLink) != 0)
+    {
+        return errno;
+    }
+    *failed = item;
+    if (lstat(item, &itemInfo) != 0)
+    {
+        return errno;
+    }
+    // what is no directory neither contains anything nor is "Same", not even as itself
+    if (!S_ISDIR(directoryInfo.st_mode))
+    {
+        *relationship = NSURLRelationshipOther;
+        return 0;
+    }
+    // GUESS: a symbolic link given as the item is the link itself, as its resource identifier is; one given as the
+    // directory stands for the directory it names.
+    if (_NSSameFile(&itemInfo, &directoryInfo) || _NSSameFile(&itemInfo, &directoryLink))
+    {
+        *relationship = NSURLRelationshipSame;
+        return 0;
+    }
+
+    // The directories above the item, from its canonical path: a link's own are those of the directory holding it.
+    char path[PATH_MAX];
+    BOOL isLink = S_ISLNK(itemInfo.st_mode);
+    if (isLink)
+    {
+        char parent[PATH_MAX];
+        strlcpy(parent, item, sizeof(parent)); // lstat() has taken it, so it fits
+        char *slash = strrchr(parent, '/');
+        if (slash != NULL)
+        {
+            slash[slash == parent] = '\0';
+        }
+        if (realpath(slash != NULL ? parent : ".", path) == NULL)
+        {
+            return errno;
+        }
+    }
+    else if (realpath(item, path) == NULL)
+    {
+        return errno;
+    }
+    if (isLink)
+    {
+        strlcat(path, "/", sizeof(path)); // so that the first step up gives the directory holding the link
+    }
+    // GUESS: a directory contains what is mounted below it. swift-foundation (FileManager+Directories.swift,
+    // getRelationship) differs: it gives Other when the directory and the item are on different volumes.
+    do
+    {
+        char *slash = strrchr(path, '/');
+        slash[slash == path] = '\0';
+        if (stat(path, &info) != 0)
+        {
+            return errno;
+        }
+        if (_NSSameFile(&info, &directoryInfo))
+        {
+            *relationship = NSURLRelationshipContains;
+            return 0;
+        }
+    } while (strcmp(path, "/") != 0);
+    *relationship = NSURLRelationshipOther;
+    return 0;
+}
+
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectoryAtURL:(NSURL *)directoryURL toItemAtURL:(NSURL *)otherURL error:(NSError **)error
+{
+    if (![directoryURL isFileURL] || ![otherURL isFileURL])
+    {
+        if (error)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnsupportedSchemeError userInfo:nil];
+        }
+        return NO;
+    }
+    const char *failed;
+    int err = _NSFileRelationship([[directoryURL path] fileSystemRepresentation], [[otherURL path] fileSystemRepresentation], outRelationship, &failed);
+    if (err != 0 && error)
+    {
+        *error = _NSCocoaErrorForErrno(err, [self stringWithFileSystemRepresentation:failed length:strlen(failed)], YES);
+    }
+    return err == 0;
+}
+
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domainMask toItemAtURL:(NSURL *)url error:(NSError **)error
+{
+    if (![url isFileURL])
+    {
+        if (error)
+        {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnsupportedSchemeError userInfo:nil];
+        }
+        return NO;
+    }
+    // The item has to exist, whether or not any of the directories does.
+    const char *item = [[url path] fileSystemRepresentation];
+    struct stat st;
+    if (lstat(item, &st) != 0)
+    {
+        if (error)
+        {
+            *error = _NSCocoaErrorForErrno(errno, [url path], YES);
+        }
+        return NO;
+    }
+    // GUESS: 0 asks for every domain, and the item's relationship is to the first of their directories that is it or
+    // holds it.
+    if (domainMask == 0)
+    {
+        domainMask = NSAllDomainsMask;
+    }
+    NSArray *directories;
+    if (directory == NSTrashDirectory)
+    {
+        // The trash of the volume the item's parent is on, as trashItemAtURL: takes it, so that a link is in the trash
+        // whatever it points to. URLsForDirectory: does not give the trashes of other volumes.
+        NSString *trash = nil;
+        if (domainMask & NSUserDomainMask)
+        {
+            int err;
+            trash = _NSTrashPathForItem([[url path] stringByDeletingLastPathComponent], NO, &err);
+            // a volume that has no trash yet has nothing in it
+            if (trash == nil && err != ENOENT && err != ENOTDIR)
+            {
+                if (error)
+                {
+                    *error = _NSCocoaErrorForErrno(err, [url path], YES);
+                }
+                return NO;
+            }
+        }
+        directories = trash != nil ? [NSArray arrayWithObjects:(id[]){ [NSURL fileURLWithPath:trash isDirectory:YES] } count:1] : [NSArray array];
+    }
+    else
+    {
+        directories = [self URLsForDirectory:directory inDomains:domainMask];
+    }
+
+    NSURLRelationship relationship = NSURLRelationshipOther;
+    for (NSURL *candidate in directories)
+    {
+        const char *failed;
+        int err = _NSFileRelationship([[candidate path] fileSystemRepresentation], item, &relationship, &failed);
+        // GUESS: a directory that does not exist holds nothing. Both Swift versions differ and throw:
+        // swift-corelibs-foundation (FileManager.swift) cannot canonicalize its path, swift-foundation
+        // (FileManager+Directories.swift) cannot read its resource values.
+        if (err != 0 && err != ENOENT && err != ENOTDIR)
+        {
+            if (error)
+            {
+                *error = _NSCocoaErrorForErrno(err, [self stringWithFileSystemRepresentation:failed length:strlen(failed)], YES);
+            }
+            return NO;
+        }
+        if (relationship != NSURLRelationshipOther)
+        {
+            break;
+        }
+    }
+    *outRelationship = relationship;
+    return YES;
+}
+
 - (NSURL *)temporaryDirectory
 {
     return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
 }
-
-static NSError *_NSCocoaErrorForErrno(int err, NSString *path, BOOL reading);
 
 // The trash of the volume an item is on, with a POSIX error number when it can't be had: ~/.Trash on the home volume
 // (and for no item), <mount point>/.Trashes/<uid> on any other. With `create`, missing directories are made: ~/.Trash
