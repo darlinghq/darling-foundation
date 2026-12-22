@@ -90,17 +90,6 @@ static NSUInteger fractionDigitsFor(NSUInteger unit, double magnitude, BOOL adap
 @synthesize zeroPadsFractionDigits = _zeroPadsFractionDigits;
 @synthesize formattingContext = _formattingContext;
 
-// The instance variable is narrower than the property type, so @synthesize cannot use it.
-- (NSByteCountFormatterCountStyle)countStyle
-{
-    return _countStyle;
-}
-
-- (void)setCountStyle:(NSByteCountFormatterCountStyle)countStyle
-{
-    _countStyle = countStyle;
-}
-
 + (void)initialize
 {
     if ([self class] == [NSByteCountFormatter class])
