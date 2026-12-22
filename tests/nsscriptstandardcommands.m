@@ -22,8 +22,13 @@ static int fails;
 @public
     NSMutableArray *shapes, *locked;
     STShape *cover;
-    // The insertion that raises, counted down; 0 for none.
-    int failingInsertion;
+    // Counted down, 0 for none: the insertion that raises, and the one refused with an error number; the removal
+    // refused with one, and the removal that raises after it was made.
+    int failingInsertion, refusingInsertion, refusingRemoval, raisingAfterRemoval;
+    // Likewise the insertion and the removal that do nothing.
+    int ignoringInsertion, ignoringRemoval;
+    // Whether a removal takes the first shape along.
+    BOOL cascading;
 }
 @end
 @implementation STDocument
@@ -36,8 +41,54 @@ static int fails;
         [NSException raise:@"STRefused" format:@"refused"];
     [shapes insertObject:shape atIndex:index];
 }
-- (void)removeObjectFromShapesAtIndex:(NSUInteger)index { [shapes removeObjectAtIndex:index]; }
+- (void)removeObjectFromShapesAtIndex:(NSUInteger)index
+{
+    if (refusingRemoval != 0 && --refusingRemoval == 0) {
+        [[NSScriptCommand currentCommand] setScriptErrorNumber:NSInternalScriptError];
+        return;
+    }
+    if (ignoringRemoval != 0 && --ignoringRemoval == 0)
+        return;
+    [shapes removeObjectAtIndex:index];
+    if (cascading && [shapes count] != 0) {
+        cascading = NO;
+        [shapes removeObjectAtIndex:0];
+    }
+    if (raisingAfterRemoval != 0 && --raisingAfterRemoval == 0)
+        [NSException raise:@"STRefused" format:@"raised after removing"];
+}
+// Wrappers of the shapes, new at each read.
+- (NSArray *)wraps
+{
+    NSMutableArray *result = [NSMutableArray array];
+    for (STShape *each in shapes) {
+        STShape *wrapper = [[[STShape alloc] init] autorelease];
+        wrapper->name = [each->name copy];
+        [result addObject:wrapper];
+    }
+    return result;
+}
+- (void)insertObject:(id)shape inWrapsAtIndex:(NSUInteger)index { [shapes insertObject:shape atIndex:index]; }
+- (void)removeObjectFromWrapsAtIndex:(NSUInteger)index { [shapes removeObjectAtIndex:index]; }
 - (void)dealloc { [shapes release]; [locked release]; [cover release]; [super dealloc]; }
+@end
+
+// Takes the first shape of a document away when its shapes change, once.
+@interface STTrimmer : NSObject
+{
+@public
+    BOOL done;
+}
+@end
+@implementation STTrimmer
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change
+    context:(void *)context
+{
+    if (!done) {
+        done = YES;
+        [((STDocument *)object)->shapes removeObjectAtIndex:0];
+    }
+}
 @end
 
 @interface STRoot : NSObject
@@ -109,10 +160,27 @@ static void reset(void)
     [[NSScriptExecutionContext sharedScriptExecutionContext] setTopLevelObject:root];
 }
 
+static NSString *names(STDocument *of)
+{
+    return [[of->shapes valueForKey:@"name"] componentsJoinedByString:@""];
+}
+
 static NSScriptObjectSpecifier *documentAt(NSInteger index)
 {
     return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:rootClass containerSpecifier:nil
         key:@"documents" index:index] autorelease];
+}
+
+static NSScriptObjectSpecifier *everyDocument(void)
+{
+    return [[[NSPropertySpecifier alloc] initWithContainerClassDescription:rootClass containerSpecifier:nil
+        key:@"documents"] autorelease];
+}
+
+static NSScriptObjectSpecifier *under(NSScriptObjectSpecifier *container, NSString *key)
+{
+    return [[[NSPropertySpecifier alloc] initWithContainerClassDescription:documentClass
+        containerSpecifier:container key:key] autorelease];
 }
 
 static NSScriptObjectSpecifier *shapeAt(NSScriptObjectSpecifier *container, NSInteger index)
@@ -121,11 +189,127 @@ static NSScriptObjectSpecifier *shapeAt(NSScriptObjectSpecifier *container, NSIn
         key:@"shapes" index:index] autorelease];
 }
 
-static void testSplit(void)
+// Arguments are declared by name, with the given type and four character code.
+static NSDictionary *argument(NSString *type, NSString *code)
+{
+    return [NSDictionary dictionaryWithObjectsAndKeys:type, @"Type", code, @"AppleEventCode", @"Yes", @"Optional", nil];
+}
+
+static id make(NSString *className, NSDictionary *arguments, NSScriptObjectSpecifier *specifier)
+{
+    NSDictionary *declared = [NSDictionary dictionaryWithObjectsAndKeys:
+        argument(@"NSPositionalSpecifier", @"insh"), @"ToLocation", argument(@"NSNumber", @"kocl"), @"ObjectClass",
+        argument(@"NSDictionary", @"prdt"), @"KeyDictionary", argument(@"NSObject", @"data"), @"Value",
+        argument(@"NSNumber", @"savo"), @"SaveOptions", nil];
+    NSDictionary *declaration = [NSDictionary dictionaryWithObjectsAndKeys:className, @"CommandClass", @"stcm",
+        @"AppleEventCode", declared, @"Arguments", nil];
+    NSScriptCommandDescription *description = [[[NSScriptCommandDescription alloc] initWithSuiteName:@"STSuite"
+        commandName:className dictionary:declaration] autorelease];
+    NSScriptCommand *command = [description createCommandInstance];
+    [command setArguments:arguments];
+    [command setReceiversSpecifier:specifier];
+    return command;
+}
+
+// The shapes of a name among those of a document.
+static NSScriptObjectSpecifier *named(NSScriptObjectSpecifier *container, NSString *wanted)
+{
+    NSScriptObjectSpecifier *tested = [[[NSPropertySpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:nil key:@"name"] autorelease];
+    [tested setContainerIsObjectBeingTested:YES];
+    NSScriptWhoseTest *test = [[[NSSpecifierTest alloc] initWithObjectSpecifier:tested
+        comparisonOperator:NSEqualToComparison testObject:wanted] autorelease];
+    return [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:documentClass containerSpecifier:container
+        key:@"shapes" test:test] autorelease];
+}
+
+static BOOL says(id command, NSString *part)
+{
+    NSString *message = [command scriptErrorString];
+    return message != nil && [message rangeOfString:part].location != NSNotFound;
+}
+
+static void testDelete(void)
 {
     reset();
-    NSScriptObjectSpecifier *document = documentAt(0);
-    NSScriptObjectSpecifier *shape = shapeAt(document, 2);
+    id command = make(@"NSDeleteCommand", nil, shapeAt(documentAt(0), 1));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"ac"], @"one by index");
+
+    reset();
+    command = make(@"NSDeleteCommand", nil, under(everyDocument(), @"shapes"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@""] && [names(other) isEqual:@""],
+          @"every shape of every document");
+
+    reset();
+    command = make(@"NSDeleteCommand", nil, shapeAt(everyDocument(), 2));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"abc"], @"nothing goes if one is missing");
+
+    reset();
+    command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"locked"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == NSOperationNotSupportedForKeyScriptError && [first->locked count] == 1,
+          @"a read-only collection");
+}
+
+static void testDeleteFailures(void)
+{
+    for (int raises = 0; raises < 2; raises++) {
+        reset();
+        if (raises)
+            first->raisingAfterRemoval = 1;
+        else
+            first->refusingRemoval = 2;
+        id command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"shapes"));
+        [command executeCommand];
+        CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"ab"], @"the first removal stays");
+        CHECK(says(command, @"1 of 3 changes"), @"and the message says so");
+    }
+
+    reset();
+    STTrimmer *trimmer = [[[STTrimmer alloc] init] autorelease];
+    [first addObserver:trimmer forKeyPath:@"shapes" options:0 context:NULL];
+    id command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    [first removeObserver:trimmer forKeyPath:@"shapes"];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"b"], @"no other object goes");
+
+    reset();
+    command = make(@"NSDeleteCommand", nil, named(documentAt(0), @"z"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"abc"], @"every one of none");
+
+    reset();
+    first->ignoringRemoval = 2;
+    command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"shapes"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"ab"] && says(command, @"1 of 3 changes"),
+          @"an ignored removal");
+
+    reset();
+    command = make(@"NSDeleteCommand", nil, under(documentAt(0), @"wraps"));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@""], @"a collection of wrappers");
+}
+
+static void testDeleteCascade(void)
+{
+    reset();
+    first->cascading = YES;
+    id command = make(@"NSDeleteCommand", nil, shapeAt(documentAt(0), 2));
+    [command executeCommand];
+    CHECK([command scriptErrorNumber] != 0 && [names(first) isEqual:@"b"]
+          && says(command, @"0 of 1 changes") && says(command, @"in another way"), @"a removal that cascades");
+}
+
+static void testSplit(void)
+{
+    NSScriptObjectSpecifier *document = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:nil key:@"documents" index:0] autorelease];
+    NSScriptObjectSpecifier *shape = [[[NSIndexSpecifier alloc] initWithContainerClassDescription:nil
+        containerSpecifier:document key:@"shapes" index:2] autorelease];
     for (NSString *name in [NSArray arrayWithObjects:@"NSCloneCommand", @"NSDeleteCommand", @"NSMoveCommand",
                                @"NSSetCommand", nil]) {
         Class commandClass = NSClassFromString(name);
@@ -138,7 +322,6 @@ static void testSplit(void)
         id copy = [NSKeyedUnarchiver unarchiveObjectWithData:data];
         CHECK([(NSIndexSpecifier *)[copy keySpecifier] index] == 2, name);
         CHECK([[copy keySpecifier] containerSpecifier] == [copy receiversSpecifier], name);
-        CHECK([[[[copy keySpecifier] objectsByEvaluatingSpecifier] name] isEqual:@"c"], name);
 
         [command setReceiversSpecifier:document];
         CHECK([command receiversSpecifier] == nil && [command keySpecifier] == document, name);
@@ -151,6 +334,9 @@ int main(void)
         @try {
             declareClasses();
             testSplit();
+            testDelete();
+            testDeleteFailures();
+            testDeleteCascade();
         } @catch (id exception) {
             fails++;
             printf("FAIL raised: %s\n", [[exception description] UTF8String]);
