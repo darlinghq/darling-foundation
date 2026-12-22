@@ -570,7 +570,9 @@ static void waiterCallback(void* info) {
 			size_t index = 1;
 			for (NSString* arg in args) {
 				// NOTE: this assumes that the string will live long enough for posix_spawn to see it.
-				cArgs[index++] = arg.fileSystemRepresentation;
+				// GUESS: Apple documents that arguments are converted with fileSystemRepresentation, which raises for a
+				// string with no characters. An empty one is passed as an empty argument, as swift-corelibs-foundation does.
+				cArgs[index++] = arg.length == 0 ? "" : arg.fileSystemRepresentation;
 			}
 			cArgs[index] = NULL;
 		} else {
