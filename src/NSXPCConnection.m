@@ -1150,27 +1150,44 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 
     [decoder setConnection: self];
 
-    invocation = [decoder _decodeReplyFromXPCObject: event forSelector: replyInfo.selector interface: replyInfo.interface];
+    // The reply is the peer's data: one that does not decode costs this connection, not the process.
+    @try {
+        invocation = [decoder _decodeReplyFromXPCObject: event forSelector: replyInfo.selector interface: replyInfo.interface];
+    } @catch (NSException* exception) {
+        os_log_error(nsxpc_get_log(), "could not decode a reply: %{public}@: %{public}@", exception.name, exception.reason);
+        invocation = nil;
+    }
+
+    if (!invocation) {
+        [self invalidate];
+        if (replyInfo.errorBlock) {
+            NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: NSXPCConnectionReplyInvalid userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The reply could not be decoded" } forKeys:(id[]){ (__bridge NSString*)kCFErrorDescriptionKey } count:1]];
+            __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
+        }
+        if (replyInfo.cleanupBlock) {
+            replyInfo.cleanupBlock();
+        }
+        return;
+    }
 
     [self _setPeerBplistVersion: [decoder _bplistVersion]];
 
     os_log_debug(nsxpc_get_log(), "decoded reply invocation %@ for selector %s", invocation, sel_getName(replyInfo.selector));
 
-    if (!invocation) {
-        [NSException raise: NSInvalidArgumentException format: @"Failed to decode incoming reply invocation"];
-    }
-
     invocation.target = replyInfo.replyBlock;
 
+    void* previousConnection = _CFGetTSD(__CFTSDKeyNSXPCCurrentConnection);
     _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, self, NULL);
 
-    __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(invocation);
-
-    if (replyInfo.cleanupBlock) {
-        replyInfo.cleanupBlock();
+    // no @catch: what the caller's reply block raises stays with the caller
+    @try {
+        __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(invocation);
+    } @finally {
+        _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, previousConnection, NULL);
+        if (replyInfo.cleanupBlock) {
+            replyInfo.cleanupBlock();
+        }
     }
-
-    _CFSetTSD(__CFTSDKeyNSXPCCurrentConnection, nil, NULL);
 }
 
 #if __BLOCKS__

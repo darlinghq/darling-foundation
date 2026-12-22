@@ -20,6 +20,7 @@
 #import <Foundation/NSExtensionContext.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import "NSStubSignature.h"
 
 NSString * const NSExtensionItemsAndErrorsKey = @"NSExtensionItemsAndErrorsKey";
 
@@ -30,7 +31,7 @@ NSString * const NSExtensionPointName = @"NSExtensionPointName";
 @implementation NSExtensionContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
@@ -46,7 +47,7 @@ NSString * const NSExtensionPointName = @"NSExtensionPointName";
 @implementation NSExtension
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {

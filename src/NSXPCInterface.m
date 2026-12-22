@@ -249,6 +249,17 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     return [[info.replyBlockSignature retain] autorelease];
 }
 
+// GUESS: NSNull is not in the set (the header does not mention it); needs a Mac probe.
+static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
+{
+    static NSSet<Class>* classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [[NSSet alloc] initWithObjects: [NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class], [NSDictionary class], nil];
+    });
+    return classes;
+}
+
 - (NSSet<Class>*)classesForSelector: (SEL)selector argumentIndex: (NSUInteger)argumentIndex ofReply: (BOOL)isReply
 {
     _NSXPCInterfaceMethodInfo* info = nil;
@@ -269,7 +280,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     }
 
     @synchronized(target) {
-        return (target[argumentIndex] == [NSNull null]) ? nil : target[argumentIndex];
+        NSSet<Class>* classes = target[argumentIndex];
+        // The header allows property list types by default, and callers do get, setByAddingObject:, set. The stored
+        // value stays NSNull so the decoder still treats an unset argument as allow-all.
+        return (classes == (NSSet<Class>*)[NSNull null]) ? _NSXPCInterfaceDefaultClasses() : classes;
     }
 }
 
@@ -343,6 +357,11 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
     if (argumentIndex >= target.count) {
         [NSException raise: NSInvalidArgumentException format: @"Given argument index (%lu) is greater than or equal to number of parameters (%lu)", (long)argumentIndex, (long)target.count];
+    }
+
+    if (classes == nil) {
+        // GUESS: macOS behaviour for a nil set is unprobed; fail loudly rather than store nil.
+        [NSException raise: NSInvalidArgumentException format: @"-[NSXPCInterface setClasses:forSelector:argumentIndex:ofReply:]: nil classes for selector %s", sel_getName(selector)];
     }
 
     @synchronized(target) {

@@ -31,7 +31,8 @@ FOUNDATION_EXPORT NSString *const NSAppleScriptErrorRange;
 @interface NSAppleScript : NSObject<NSCopying> {
     NSString *_source;
     NSURL *_url;
-    BOOL _compiled;
+    // the script in the generic scripting component, 0 until compiled or loaded
+    unsigned long _scriptID;
 }
 
 - (instancetype)initWithSource:(NSString *)source;
