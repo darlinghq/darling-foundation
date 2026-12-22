@@ -81,13 +81,14 @@
      TRUE_TOK = 297,
      FALSE_TOK = 298,
      SELF = 299,
-     FIRST = 300,
-     LAST = 301,
-     SIZE = 302,
-     AT = 303,
-     NUMBER = 304,
-     STRING = 305,
-     IDENTIFIER = 306
+     SUBQUERY = 300,
+     FIRST = 301,
+     LAST = 302,
+     SIZE = 303,
+     AT = 304,
+     NUMBER = 305,
+     STRING = 306,
+     IDENTIFIER = 307
    };
 #endif
 /* Tokens.  */
@@ -133,20 +134,21 @@
 #define TRUE_TOK 297
 #define FALSE_TOK 298
 #define SELF 299
-#define FIRST 300
-#define LAST 301
-#define SIZE 302
-#define AT 303
-#define NUMBER 304
-#define STRING 305
-#define IDENTIFIER 306
+#define SUBQUERY 300
+#define FIRST 301
+#define LAST 302
+#define SIZE 303
+#define AT 304
+#define NUMBER 305
+#define STRING 306
+#define IDENTIFIER 307
 
 
 
 
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 typedef union YYSTYPE
-#line 66 "NSPredicateParser.ym"
+#line 75 "NSPredicateParser.ym"
 {
     NSPredicate *predicate;
     NSExpression *expression;
@@ -166,8 +168,8 @@ typedef union YYSTYPE
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
 }
-/* Line 1529 of yacc.c.  */
-#line 171 "NSPredicateParser.tab.h"
+/* Line 1489 of yacc.c.  */
+#line 173 "NSPredicateParser.tab.h"
 	YYSTYPE;
 # define yystype YYSTYPE /* obsolescent; will be withdrawn */
 # define YYSTYPE_IS_DECLARED 1
