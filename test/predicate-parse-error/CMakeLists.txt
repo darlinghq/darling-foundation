@@ -1,0 +1,2 @@
+add_darling_executable(foundation_predicate_parse_error PredicateParseError.m)
+target_link_libraries(foundation_predicate_parse_error Foundation)

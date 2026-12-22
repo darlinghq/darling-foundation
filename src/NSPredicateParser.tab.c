@@ -2257,6 +2257,8 @@ static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount)
     return NSSelectorFromString(name);
 }
 
+static __thread NSString *currentFormat;
+
 void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, const char *error)
 {
     _parsePredicateError(error);
@@ -2264,7 +2266,10 @@ void predicate_error(yyscan_t scanner, argBlock args, NSPredicate **predicate, c
 
 void _parsePredicateError(const char *error)
 {
-    [NSException raise:NSInvalidArgumentException format:@"Error parsing predicate format: %s", error];
+    NSString *reason = [NSString stringWithFormat:@"Unable to parse the format string \"%@\"", currentFormat ?: @""];
+    NSDictionary *info = [NSDictionary dictionaryWithObject:[NSString stringWithUTF8String:error]
+                                                     forKey:@"_NSPredicateParserErrorDescription"];
+    [[NSException exceptionWithName:NSInvalidArgumentException reason:reason userInfo:info] raise];
 }
 
 static NSPredicate *parsePredicate(NSString *format, argBlock args)
@@ -2300,9 +2305,14 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
     _predicate_lexer_create(formatBytes, &lexer, &state);
 
     NSPredicate *predicate = nil;
-    predicate_parse(lexer, args, &predicate);
-
-    _predicate_lexer_destroy(lexer, state);
+    NSString *previousFormat = currentFormat;
+    currentFormat = format;
+    @try {
+        predicate_parse(lexer, args, &predicate);
+    } @finally {
+        currentFormat = previousFormat;
+        _predicate_lexer_destroy(lexer, state);
+    }
 
     return predicate;
 }
