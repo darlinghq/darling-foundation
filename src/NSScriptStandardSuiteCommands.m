@@ -20,6 +20,8 @@
 #import <Foundation/NSScriptStandardSuiteCommands.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSAutoreleasePool.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSScriptCommandDescription.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSKeyValueCoding.h>
@@ -73,7 +75,8 @@
 @end
 
 enum {
-    DarlingScriptRemove
+    DarlingScriptRemove,
+    DarlingScriptInsert
 };
 
 // What a step did to its collection. Only DarlingScriptDone is success.
@@ -125,6 +128,14 @@ static NSUInteger stepPosition(NSArray *shorter, NSArray *longer, NSUInteger hin
     return hint <= first && i == first ? hint : first;
 }
 
+static NSUInteger occurrences(NSArray *list, id object)
+{
+    NSUInteger count = 0;
+    for (id element in list)
+        count += element == object ? 1 : 0;
+    return count;
+}
+
 // The collection of a place as a copy. NO, with nil, if it cannot be read or is no array.
 static BOOL readList(DarlingScriptPlace *place, id *list)
 {
@@ -136,7 +147,8 @@ static BOOL readList(DarlingScriptPlace *place, id *list)
 
 // A collection to work on, or with nil elements the key of a property. It is read a second time, once and before
 // anything changes, to see whether it gives the same objects each time. Where it does not, as with wrappers made
-// on each read, identity says nothing: a removal is made by index and judged by the count alone.
+// on each read, identity says nothing: changes are made by index and judged by the count alone. Nothing is
+// moved there.
 static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *elements)
 {
     DarlingScriptPlace *place = [[[DarlingScriptPlace alloc] init] autorelease];
@@ -155,7 +167,9 @@ static DarlingScriptPlace *placeOf(id container, NSString *key, NSArray *element
     int kind;
     DarlingScriptPlace *place;
     NSUInteger index;
-    id value; // the object removed
+    BOOL happened; // the object itself left the collection or got into it
+    BOOL restores; // an insertion that takes a removal back, tried even if the collection cannot be read
+    id value; // the object removed or inserted
 }
 @end
 
@@ -186,16 +200,22 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
 {
     id before = nil, after = nil;
     *failure = @"The collection could not be read.";
-    if (!readList(one->place, &before))
+    if (!readList(one->place, &before) && !one->restores)
         return DarlingScriptUnchanged;
     *failure = @"The collection changed while the command ran.";
+    if (one->kind == DarlingScriptInsert && before != nil && one->index > [before count])
+        return DarlingScriptUnchanged;
     if (one->kind == DarlingScriptRemove && (one->index >= [before count]
                                              || (one->place->stable && [before objectAtIndex:one->index] != one->value)))
         return DarlingScriptUnchanged;
     *failure = nil;
     NSInteger number = [command scriptErrorNumber];
     @try {
-        [one->place->container removeValueAtIndex:one->index fromPropertyWithKey:one->place->key];
+        if (one->kind == DarlingScriptInsert) {
+            [one->place->container insertValue:one->value atIndex:one->index inPropertyWithKey:one->place->key];
+        } else {
+            [one->place->container removeValueAtIndex:one->index fromPropertyWithKey:one->place->key];
+        }
     } @catch (NSException *exception) {
         *failure = [exception reason] != nil ? [exception reason] : [exception name];
     }
@@ -203,10 +223,28 @@ static int attemptChange(NSScriptCommand *command, DarlingScriptChange *one, NSS
         *failure = @"A change was refused.";
     if (!readList(one->place, &after)) {
         *failure = @"The collection could not be read after a change.";
+        one->happened = one->kind == DarlingScriptRemove;
         return DarlingScriptChangedOtherwise;
     }
-    BOOL done = one->place->stable ? stepPosition(after, before, one->index) == one->index
-                            : [after count] + 1 == [before count];
+    // Whether the object itself left the collection or got into it, whatever else happened.
+    if (one->kind == DarlingScriptRemove) {
+        one->happened = occurrences(after, one->value) < occurrences(before, one->value);
+    } else if (one->kind == DarlingScriptInsert) {
+        one->happened = occurrences(after, one->value) > occurrences(before, one->value);
+        if (one->happened) {
+            NSUInteger landed = stepPosition(before, after, one->index);
+            one->index = landed != NSNotFound ? landed : [after indexOfObjectIdenticalTo:one->value];
+        }
+    }
+    BOOL done;
+    if (one->kind == DarlingScriptInsert) {
+        // A sorted collection may choose the place.
+        done = [after count] == [before count] + 1
+            && (!one->place->stable || occurrences(after, one->value) == occurrences(before, one->value) + 1);
+    } else {
+        done = one->place->stable ? stepPosition(after, before, one->index) == one->index
+                           : [after count] + 1 == [before count];
+    }
     if (done)
         return DarlingScriptDone;
     if (*failure == nil)
@@ -343,6 +381,88 @@ static void addRemovals(NSArray *sources, NSMutableArray *changes)
     }
 }
 
+// Keywords of the core events, which tell the arguments of a command apart whatever names its description gives
+// them. GUESS: that the commands find their arguments by these; the values are in the archived Apple Event
+// Manager reference.
+enum {
+    DarlingInsertHereKeyword = 'insh'
+};
+
+@interface NSScriptCommand (DarlingStandardCommands)
+- (id)_argumentWithCode:(FourCharCode)code;
+@end
+
+@implementation NSScriptCommand (DarlingStandardCommands)
+- (id)_argumentWithCode:(FourCharCode)code
+{
+    NSDictionary *arguments = [self evaluatedArguments];
+    for (NSString *name in arguments) {
+        if ([[self commandDescription] appleEventCodeForArgumentWithName:name] == code)
+            return [arguments objectForKey:name];
+    }
+    return nil;
+}
+@end
+
+// Where a location argument points; nil with the command failed.
+static DarlingScriptPlace *destination(NSScriptCommand *command, id location,
+                                       NSScriptClassDescription *inserted, NSUInteger *index, BOOL *replaces)
+{
+    if (![location isKindOfClass:[NSPositionalSpecifier class]]) {
+        [command _fail:NSArgumentsWrongScriptError reason:@"The location is not an insertion location."];
+        return nil;
+    }
+    [location setInsertionClassDescription:inserted];
+    [location evaluate];
+    id container = [location insertionContainer];
+    NSString *key = [location insertionKey];
+    if (container == nil) {
+        [command _fail:NSArgumentEvaluationScriptError reason:@"The location could not be found."];
+        return nil;
+    }
+    NSArray *elements = changeableElements(command, container, key);
+    if (elements == nil)
+        return nil;
+    DarlingScriptPlace *place = placeOf(container, key, elements);
+    *index = [location insertionIndex];
+    *replaces = [location insertionReplaces];
+    if (*index > [place->elements count] || (*replaces && *index == [place->elements count])) {
+        [command _fail:NSArgumentEvaluationScriptError reason:@"The location is out of range."];
+        return nil;
+    }
+    return place;
+}
+
+// Whether the objects are of the class a collection declares, as far as both are described. Nothing is coerced.
+static BOOL accepts(NSScriptCommand *command, DarlingScriptPlace *place, NSArray *objects)
+{
+    NSScriptClassDescription *wanted = [[NSScriptClassDescription classDescriptionForClass:
+        [place->container class]] classDescriptionForKey:place->key];
+    for (id object in objects) {
+        NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[object class]];
+        if (wanted != nil && description != nil && ![[description _superclassChain] containsObject:wanted]) {
+            [command _fail:NSArgumentsWrongScriptError reason:@"The collection does not take these objects."];
+            return NO;
+        }
+    }
+    return YES;
+}
+
+// The objects the places name, in order.
+static NSArray *namedObjects(NSArray *sources)
+{
+    NSMutableArray *objects = [NSMutableArray array];
+    for (DarlingScriptPlace *place in sources)
+        [objects addObjectsFromArray:[place->elements objectsAtIndexes:place->indices]];
+    return objects;
+}
+
+// One object by itself, several as their array.
+static id oneOrSeveral(NSArray *objects)
+{
+    return [objects count] == 1 ? [objects objectAtIndex:0] : objects;
+}
+
 @implementation NSCreateCommand
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
@@ -396,18 +516,218 @@ SPLITS_RECEIVERS_SPECIFIER
 
 @end
 
+enum {
+    DarlingNotHeld,
+    DarlingHeld,
+    DarlingCannotTell // a getter raised, or there was more to look through than the bound
+};
+
+// Whether the target is one of the objects or is held by one, through the to-many keys their class descriptions
+// list, ordered or not.
+static int holds(NSArray *objects, id target)
+{
+    NSMutableArray *found = [NSMutableArray arrayWithArray:objects];
+    for (NSUInteger i = 0; i < [found count]; i++) {
+        id object = [found objectAtIndex:i];
+        if (object == target)
+            return DarlingHeld;
+        for (NSString *key in
+             [[NSScriptClassDescription classDescriptionForClass:[object class]] toManyRelationshipKeys]) {
+            id held = nil;
+            if (!readKey(object, key, &held))
+                return DarlingCannotTell;
+            if (![held isKindOfClass:[NSArray class]] && ![held isKindOfClass:[NSSet class]])
+                continue;
+            for (id element in held) {
+                if ([found indexOfObjectIdenticalTo:element] != NSNotFound)
+                    continue;
+                if ([found count] >= 10000)
+                    return DarlingCannotTell;
+                [found addObject:element];
+            }
+        }
+    }
+    return DarlingNotHeld;
+}
+
+// Takes back the steps of a failed move, last first, going on after one that fails.
+static void takeBack(NSScriptCommand *command, NSArray *journal)
+{
+    for (NSUInteger i = [journal count]; i-- > 0;) {
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+        DarlingScriptChange *one = [journal objectAtIndex:i];
+        BOOL removed = one->kind == DarlingScriptRemove;
+        id now = nil;
+        BOOL readable = readList(one->place, &now);
+        // Only what is missing is put back.
+        if (!removed || !readable
+            || occurrences(now, one->value) < occurrences(one->place->elements, one->value)) {
+            DarlingScriptChange *back = change(removed ? DarlingScriptInsert : DarlingScriptRemove, one->place,
+                removed && readable ? MIN(one->index, [now count]) : one->index, one->value);
+            back->restores = removed;
+            NSString *failure = nil;
+            performChange(command, back, &failure);
+            // The object stays out, so those removed before it from further on come back one place earlier.
+            for (NSUInteger j = 0; removed && failure != nil && !back->happened && j < i; j++) {
+                DarlingScriptChange *earlier = [journal objectAtIndex:j];
+                if (earlier->kind == DarlingScriptRemove && earlier->place->container == one->place->container
+                    && [earlier->place->key isEqualToString:one->place->key] && earlier->index > one->index)
+                    earlier->index--;
+            }
+        }
+        [pool drain];
+    }
+}
+
+// An object for a message: its name, or else where it is.
+static NSString *label(id object, NSString *key, NSUInteger index)
+{
+    id name = nil;
+    readKey(object, @"name", &name);
+    return [name isKindOfClass:[NSString class]] ? name
+        : [NSString stringWithFormat:@"%@ %lu", key, (unsigned long)index];
+}
+
+// Adds what one list holds more often than the other.
+static void addUnmatched(NSArray *list, NSArray *other, NSString *word, NSString *key, NSMutableArray *parts)
+{
+    for (NSUInteger i = 0; i < [list count]; i++) {
+        id object = [list objectAtIndex:i];
+        if ([list indexOfObjectIdenticalTo:object] == i && occurrences(list, object) > occurrences(other, object))
+            [parts addObject:[NSString stringWithFormat:@"%@ %@", word, label(object, key, i)]];
+    }
+}
+
+// What the message of a failed move says: how the collections differ from what they were before the command.
+static NSString *differences(NSArray *places)
+{
+    NSMutableArray *parts = [NSMutableArray array];
+    for (DarlingScriptPlace *place in places) {
+        id now = nil;
+        if (!readList(place, &now)) {
+            [parts addObject:[NSString stringWithFormat:@"%@ cannot be read", place->key]];
+        } else if (!sameObjects(place->elements, now)) {
+            NSUInteger found = [parts count];
+            addUnmatched(place->elements, now, @"missing", place->key, parts);
+            addUnmatched(now, place->elements, @"extra", place->key, parts);
+            if ([parts count] == found)
+                [parts addObject:[NSString stringWithFormat:@"%@ is in another order", place->key]];
+        }
+    }
+    return [parts count] == 0 ? @"The objects were put back."
+        : [NSString stringWithFormat:@"Could not be put back: %@.", [parts componentsJoinedByString:@", "]];
+}
+
 @implementation NSMoveCommand
 
 SPLITS_RECEIVERS_SPECIFIER
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+// Takes the objects out of their containers and then puts them in at the location, as documented; nothing is
+// copied. The location is found before anything is taken out. As an object is in no collection in between, a
+// step that fails has the ones before it taken back; the message names what could not be.
+// https://developer.apple.com/documentation/foundation/nsmovecommand
+- (id)performDefaultImplementation
 {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
-}
+    NSArray *sources = places(self);
+    if (sources == nil)
+        return nil;
+    // An object named twice is inserted once.
+    NSMutableArray *objects = [NSMutableArray array];
+    for (id object in namedObjects(sources)) {
+        if ([objects indexOfObjectIdenticalTo:object] == NSNotFound)
+            [objects addObject:object];
+    }
+    if ([objects count] == 0)
+        return objects;
+    id location = [self _argumentWithCode:DarlingInsertHereKeyword];
+    if (location == nil) {
+        [self _fail:NSRequiredArgumentsMissingScriptError reason:@"There is no location to move to."];
+        return nil;
+    }
+    NSUInteger wanted;
+    BOOL replaces;
+    DarlingScriptPlace *target = destination(self, location,
+        [NSScriptClassDescription classDescriptionForClass:[[objects objectAtIndex:0] class]], &wanted, &replaces);
+    if (target == nil || !accepts(self, target, objects))
+        return nil;
+    if ([self scriptErrorNumber] != NSNoScriptError)
+        return nil;
+    // Within one container nothing gets deeper than it is, so there is nothing to look for.
+    BOOL within = YES;
+    for (DarlingScriptPlace *source in sources)
+        within = within && source->container == target->container;
+    int held = within ? DarlingNotHeld : holds(objects, target->container);
+    // GUESS: both are refused.
+    if (held == DarlingHeld) {
+        [self _fail:NSArgumentsWrongScriptError reason:@"An object cannot be moved into itself."];
+        return nil;
+    }
+    if (held == DarlingCannotTell) {
+        [self _fail:NSInternalScriptError reason:@"Whether an object would be moved into itself could not be told."];
+        return nil;
+    }
+    NSMutableArray *removals = [NSMutableArray array];
+    addRemovals(sources, removals);
+    // GUESS: refused, as what was moved or taken back could not be told from anything else.
+    BOOL stable = target->stable;
+    for (DarlingScriptPlace *source in sources)
+        stable = stable && source->stable;
+    if (!stable) {
+        [self _fail:NSOperationNotSupportedForKeyScriptError
+             reason:@"A collection gives other objects each time it is read, so nothing is moved."];
+        return nil;
+    }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    // Positions in the target, corrected by each step that changes it: where the objects go, and where the object
+    // they replace is. The same collection may be under another key, so its contents tell.
+    NSUInteger index = wanted, replaced = replaces ? wanted : NSNotFound;
+    id doomed = replaces ? [target->elements objectAtIndex:wanted] : nil;
+    NSMutableArray *journal = [NSMutableArray array];
+    NSString *failure = nil;
+    for (DarlingScriptChange *one in removals) {
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+        id before = nil, after = nil;
+        readList(target, &before);
+        performChange(self, one, &failure);
+        if (one->happened)
+            [journal addObject:one];
+        readList(target, &after);
+        if (failure == nil && !sameObjects(before, after)) {
+            NSUInteger at = stepPosition(after, before, one->index);
+            if (at == NSNotFound)
+                failure = @"The location is no longer there.";
+            index -= at < index ? 1 : 0;
+            if (at == replaced)
+                replaced = NSNotFound;
+            else if (replaced != NSNotFound && at < replaced)
+                replaced--;
+        }
+        [failure retain];
+        [pool drain];
+        [failure autorelease];
+        if (failure != nil)
+            break;
+    }
+    for (NSUInteger i = 0; failure == nil && i < [objects count]; i++) {
+        DarlingScriptChange *one = change(DarlingScriptInsert, target, index + i, [objects objectAtIndex:i]);
+        performChange(self, one, &failure);
+        if (one->happened)
+            [journal addObject:one];
+        if (replaced != NSNotFound && one->index <= replaced)
+            replaced++;
+    }
+    // The replaced object goes last.
+    if (failure == nil && replaced != NSNotFound) {
+        DarlingScriptChange *one = change(DarlingScriptRemove, target, replaced, doomed);
+        performChange(self, one, &failure);
+        if (one->happened)
+            [journal addObject:one];
+    }
+    if (failure == nil)
+        return oneOrSeveral(objects);
+    takeBack(self, journal);
+    failLeaving(self, failure, differences([sources arrayByAddingObject:target]));
+    return nil;
 }
 
 @end
