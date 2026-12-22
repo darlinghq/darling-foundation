@@ -1197,7 +1197,7 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
 // The saving argument, found by the key the Cocoa Scripting Guide gives it. Asking is the default, and the
 // answer for anything not understood, as it discards nothing. GUESS: the value may be an NSSaveOptions number or
 // the code of one of the three enumerators of the save options enumeration.
-// https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ScriptableCocoaApplications/SAppsCreateSdef/SAppsCreateSdef.html
+// https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ScriptableCocoaApplications/SApps_creating_sdef/SAppsCreateSdef.html
 static NSSaveOptions saveOptionsOf(NSScriptCommand *command)
 {
     id value = [[command arguments] objectForKey:@"SaveOptions"];
