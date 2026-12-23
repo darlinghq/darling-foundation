@@ -5,19 +5,13 @@
     #import <Foundation/NSExpression.h>
     #import <Foundation/NSNull.h>
     #import "NSPredicateInternal.h"
+    #import "NSPredicateOperator.h"
     #import "NSExpressionInternal.h"
 
     #import "NSPredicateParser.tab.h"
     #import "NSPredicateLexer.h"
 
-#if __BLOCKS__
-    typedef id (^argBlock)(NSString *formatType);
-#else
-    // Without Blocks the arguments of the format come from a function and its context
-    typedef struct _PredicateArguments {
-        id (*function)(void *context, NSString *formatType);
-        void *context;
-    } *argBlock;
+#if !__BLOCKS__
 #define args(formatType) ((args)->function((args)->context, (formatType)))
 #endif
 
@@ -54,6 +48,11 @@
     static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount);
     static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatType);
     static NSComparisonPredicateOptions parseComparisonOptions(NSString *optionString);
+    static NSPredicate *comparisonPredicate(NSExpression *lhs, NSExpression *rhs, NSComparisonPredicateModifier modifier, NSPredicateOperatorType type, NSComparisonPredicateOptions options, SEL customSelector);
+
+    @interface NSComparisonPredicate (Internal)
+    + (NSPredicate *)predicateWithPredicateOperator:(NSPredicateOperator *)predicateOperator leftExpression:(NSExpression *)lhs rightExpression:(NSExpression *)rhs;
+    @end
 
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wunreachable-code"
@@ -72,6 +71,26 @@
 %parse-param { NSPredicate **predicate }
 
 
+%code requires {
+    #import <Foundation/NSPredicate.h>
+    #import <Foundation/NSComparisonPredicate.h>
+    #import <Foundation/NSExpression.h>
+
+    #ifndef YY_TYPEDEF_YY_SCANNER_T
+    #define YY_TYPEDEF_YY_SCANNER_T
+    typedef void *yyscan_t;
+    #endif
+
+#if __BLOCKS__
+    typedef id (^argBlock)(NSString *formatType);
+#else
+    typedef struct _PredicateArguments {
+        id (*function)(void *context, NSString *formatType);
+        void *context;
+    } *argBlock;
+#endif
+}
+
 %union {
     NSPredicate *predicate;
     NSExpression *expression;
@@ -83,10 +102,12 @@
         NSExpression *rhs;
         NSPredicateOperatorType type;
         NSComparisonPredicateOptions options;
+        SEL customSelector;
     } comparison;
     struct {
         NSPredicateOperatorType type;
         NSComparisonPredicateOptions options;
+        SEL customSelector;
     } operator;
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
@@ -179,6 +200,7 @@
 %token <string> STRING
 
 %token <string> IDENTIFIER
+%token <string> CUSTOM_SELECTOR
 
 %%
 
@@ -198,22 +220,23 @@ CompoundPredicate:
 | NOT Predicate           { $$ = [NSCompoundPredicate notPredicateWithSubpredicate:$2]; }
 
 ComparisonPredicate:
-  UnqualifiedComparisonPredicate      { $$ = [NSComparisonPredicate predicateWithLeftExpression:$1.lhs rightExpression:$1.rhs modifier:NSDirectPredicateModifier type:$1.type options:$1.options]; }
-| ANY UnqualifiedComparisonPredicate  { $$ = [NSComparisonPredicate predicateWithLeftExpression:$2.lhs rightExpression:$2.rhs modifier:NSAnyPredicateModifier type:$2.type options:$2.options]; }
-| SOME UnqualifiedComparisonPredicate { $$ = [NSComparisonPredicate predicateWithLeftExpression:$2.lhs rightExpression:$2.rhs modifier:NSAnyPredicateModifier type:$2.type options:$2.options]; }
-| ALL UnqualifiedComparisonPredicate  { $$ = [NSComparisonPredicate predicateWithLeftExpression:$2.lhs rightExpression:$2.rhs modifier:NSAllPredicateModifier type:$2.type options:$2.options]; }
-| NONE UnqualifiedComparisonPredicate { $$ = [NSCompoundPredicate notPredicateWithSubpredicate:[NSComparisonPredicate predicateWithLeftExpression:$2.lhs rightExpression:$2.rhs modifier:NSAnyPredicateModifier type:$2.type options:$2.options]]; }
+  UnqualifiedComparisonPredicate      { $$ = comparisonPredicate($1.lhs, $1.rhs, NSDirectPredicateModifier, $1.type, $1.options, $1.customSelector); }
+| ANY UnqualifiedComparisonPredicate  { $$ = comparisonPredicate($2.lhs, $2.rhs, NSAnyPredicateModifier, $2.type, $2.options, $2.customSelector); }
+| SOME UnqualifiedComparisonPredicate { $$ = comparisonPredicate($2.lhs, $2.rhs, NSAnyPredicateModifier, $2.type, $2.options, $2.customSelector); }
+| ALL UnqualifiedComparisonPredicate  { $$ = comparisonPredicate($2.lhs, $2.rhs, NSAllPredicateModifier, $2.type, $2.options, $2.customSelector); }
+| NONE UnqualifiedComparisonPredicate { $$ = [NSCompoundPredicate notPredicateWithSubpredicate:comparisonPredicate($2.lhs, $2.rhs, NSAnyPredicateModifier, $2.type, $2.options, $2.customSelector)]; }
 
 UnqualifiedComparisonPredicate:
-  Expression Operator Expression { $$.lhs = $1; $$.rhs = $3; $$.type = $2.type; $$.options = $2.options; }
+  Expression Operator Expression { $$.lhs = $1; $$.rhs = $3; $$.type = $2.type; $$.options = $2.options; $$.customSelector = $2.customSelector; }
 
 Operator:
-  BETWEEN             { $$.type = NSBetweenPredicateOperatorType; $$.options = 0; }
-| OperatorWithOptions { $$ = $1; }
+  BETWEEN             { $$.type = NSBetweenPredicateOperatorType; $$.options = 0; $$.customSelector = NULL; }
+| OperatorWithOptions { $$ = $1; $$.customSelector = NULL; }
+| CUSTOM_SELECTOR     { $$.type = NSCustomSelectorPredicateOperatorType; $$.options = 0; $$.customSelector = NSSelectorFromString($1); }
 
 OperatorWithOptions:
-  OperatorType                            { $$.type = $1; $$.options = 0; }
-| OperatorType LSQUARE IDENTIFIER RSQUARE { $$.type = $1; $$.options = parseComparisonOptions($3); }
+  OperatorType                            { $$.type = $1; $$.options = 0; $$.customSelector = NULL; }
+| OperatorType LSQUARE IDENTIFIER RSQUARE { $$.type = $1; $$.options = parseComparisonOptions($3); $$.customSelector = NULL; }
 
 OperatorType:
   EQUAL                 { $$ = NSEqualToPredicateOperatorType; }
@@ -284,6 +307,17 @@ Variable:
 %%
 
 #pragma clang diagnostic pop
+
+static NSPredicate *comparisonPredicate(NSExpression *lhs, NSExpression *rhs, NSComparisonPredicateModifier modifier, NSPredicateOperatorType type, NSComparisonPredicateOptions options, SEL customSelector)
+{
+    if (type == NSCustomSelectorPredicateOperatorType)
+    {
+        NSPredicateOperator *predicateOperator = [NSPredicateOperator operatorWithCustomSelector:customSelector modifier:modifier];
+        return [NSComparisonPredicate predicateWithPredicateOperator:predicateOperator leftExpression:lhs rightExpression:rhs];
+    }
+
+    return [NSComparisonPredicate predicateWithLeftExpression:lhs rightExpression:rhs modifier:modifier type:type options:options];
+}
 
 static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpression *rhs)
 {
