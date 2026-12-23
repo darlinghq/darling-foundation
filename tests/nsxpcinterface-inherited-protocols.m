@@ -44,14 +44,18 @@
 @end
 
 // Child declares an optional override with a reply block over parent's required
-// method without a reply block. Verifies both child-over-parent precedence and
-// that the declaring protocol's required/optional flag is respected.
+// method without a reply block: macOS keeps the required declaration. Among
+// declarations of the same kind the child's wins.
 @protocol XPCOverrideParent
 - (void)overridden:(NSArray *)items withHandler:(NSString *)notABlock;
 @end
 
 @protocol XPCOverrideChild <XPCOverrideParent>
 @optional
+- (void)overridden:(NSArray *)items withHandler:(void (^)(NSDictionary *))reply;
+@end
+
+@protocol XPCRequiredOverrideChild <XPCOverrideParent>
 - (void)overridden:(NSArray *)items withHandler:(void (^)(NSDictionary *))reply;
 @end
 
@@ -107,9 +111,19 @@ int main(void) {
 
     NSXPCInterface *overrideIfc = [NSXPCInterface interfaceWithProtocol:@protocol(XPCOverrideChild)];
     checkRoundTrip(overrideIfc, @selector(overridden:withHandler:), 0, NO, "override child arg 0");
-    checkRoundTrip(overrideIfc, @selector(overridden:withHandler:), 0, YES, "override child optional reply wins over parent required");
+    BOOL noReply = NO;
+    @try {
+        [overrideIfc classesForSelector:@selector(overridden:withHandler:) argumentIndex:0 ofReply:YES];
+    } @catch (NSException *e) {
+        noReply = YES;
+    }
+    CHECK(noReply, "parent required declaration wins over child optional");
+
+    NSXPCInterface *requiredIfc = [NSXPCInterface interfaceWithProtocol:@protocol(XPCRequiredOverrideChild)];
+    checkRoundTrip(requiredIfc, @selector(overridden:withHandler:), 0, YES, "child required declaration wins over parent's");
 
     // Dynamic protocols have no compiler-emitted extendedMethodTypes(), exercising fallbackTypes.
+    // (macOS refuses such a protocol; Darling accepts it.)
     SEL dynSel = sel_registerName("dynMethod:");
     Protocol *dynBase = objc_allocateProtocol("XPCDynamicBaseProto");
     Protocol *dynChild = objc_allocateProtocol("XPCDynamicEmptyChildProto");

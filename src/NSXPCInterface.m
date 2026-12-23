@@ -159,7 +159,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     return _protocol;
 }
 
-- (void)_populateMethodInfoForProtocol: (Protocol*)protocol visited: (NSMutableSet<NSValue*>*)visited
+- (void)_populateMethodInfoForProtocol: (Protocol*)protocol required: (BOOL)isRequired visited: (NSMutableSet<NSValue*>*)visited
 {
     if (!protocol) {
         return;
@@ -171,15 +171,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     }
     [visited addObject: protoKey];
 
-    // Check required then optional instance methods declared directly on protocol.
-    for (int reqPass = 0; reqPass < 2; ++reqPass) {
-        BOOL isRequired = (reqPass == 0);
-        unsigned int count = 0;
-        struct objc_method_description* methods = protocol_copyMethodDescriptionList(protocol, isRequired, YES, &count);
-        if (!methods) {
-            continue;
-        }
-
+    // Instance methods of the wanted kind declared directly on protocol.
+    unsigned int count = 0;
+    struct objc_method_description* methods = protocol_copyMethodDescriptionList(protocol, isRequired, YES, &count);
+    if (methods) {
         @try {
             for (unsigned int i = 0; i < count; ++i) {
                 SEL failedSel = NULL;
@@ -212,7 +207,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
                 if (protocol_isEqual(adopted[i], @protocol(NSObject))) {
                     continue;
                 }
-                [self _populateMethodInfoForProtocol: adopted[i] visited: visited];
+                [self _populateMethodInfoForProtocol: adopted[i] required: isRequired visited: visited];
             }
         } @finally {
             free(adopted);
@@ -222,11 +217,15 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
 - (void)_populateMethodInfo
 {
-    NSMutableSet<NSValue*>* visited = [NSMutableSet new];
-    @try {
-        [self _populateMethodInfoForProtocol: _protocol visited: visited];
-    } @finally {
-        [visited release];
+    // A required declaration anywhere in the hierarchy wins over an optional one; among
+    // declarations of the same kind the adopting protocol wins (observed on macOS 26.7.3).
+    for (int pass = 0; pass < 2; ++pass) {
+        NSMutableSet<NSValue*>* visited = [NSMutableSet new];
+        @try {
+            [self _populateMethodInfoForProtocol: _protocol required: (pass == 0) visited: visited];
+        } @finally {
+            [visited release];
+        }
     }
 }
 
