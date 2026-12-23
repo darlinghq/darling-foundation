@@ -1,6 +1,6 @@
 #import <Foundation/NSPredicate.h>
 
-@class NSArray;
+@class NSArray<ObjectType>;
 
 typedef NS_ENUM(NSUInteger, NSCompoundPredicateType) {
     NSNotPredicateType = 0,
@@ -9,6 +9,8 @@ typedef NS_ENUM(NSUInteger, NSCompoundPredicateType) {
     NSOrPredicateType,
 };
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface NSCompoundPredicate : NSPredicate
 {
     void *_reserved2;
@@ -16,11 +18,13 @@ typedef NS_ENUM(NSUInteger, NSCompoundPredicateType) {
     NSArray *_subpredicates;
 }
 
-+ (NSPredicate *)andPredicateWithSubpredicates:(NSArray *)subpredicates;
-+ (NSPredicate *)orPredicateWithSubpredicates:(NSArray *)subpredicates;
-+ (NSPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate;
-- (id)initWithType:(NSCompoundPredicateType)type subpredicates:(NSArray *)subpredicates;
-- (NSCompoundPredicateType)compoundPredicateType;
-- (NSArray *)subpredicates;
++ (NSCompoundPredicate *)andPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates;
++ (NSCompoundPredicate *)orPredicateWithSubpredicates:(NSArray<NSPredicate *> *)subpredicates;
++ (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate;
+- (instancetype)initWithType:(NSCompoundPredicateType)type subpredicates:(NSArray<NSPredicate *> *)subpredicates;
+@property (readonly) NSCompoundPredicateType compoundPredicateType;
+@property (readonly, copy) NSArray *subpredicates;
 
 @end
+
+NS_ASSUME_NONNULL_END

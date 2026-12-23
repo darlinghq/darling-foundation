@@ -10,9 +10,16 @@
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSNull.h>
+#import <Foundation/NSSet.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
+#import <Foundation/NSUUID.h>
 #import <Foundation/NSValue.h>
 
 #if !DARLING_NO_LIBDISPATCH
@@ -50,6 +57,7 @@ NSString *const NSIsNilTransformerName = @"NSIsNil";
 NSString *const NSIsNotNilTransformerName = @"NSIsNotNil";
 NSString *const NSUnarchiveFromDataTransformerName = @"NSUnarchiveFromData";
 NSString *const NSKeyedUnarchiveFromDataTransformerName = @"NSKeyedUnarchiveFromData";
+NSString *const NSSecureUnarchiveFromDataTransformerName = @"NSSecureUnarchiveFromData";
 
 @implementation NSValueTransformer
 
@@ -66,6 +74,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [transformerRegistry setObject:[_NSIsNotNilTransformer new] forKey:NSIsNotNilTransformerName];
         [transformerRegistry setObject:[_NSUnarchiveFromDataTransformer new] forKey:NSUnarchiveFromDataTransformerName];
         [transformerRegistry setObject:[_NSKeyedUnarchiveFromDataTransformer new] forKey:NSKeyedUnarchiveFromDataTransformerName];
+        [transformerRegistry setObject:[NSSecureUnarchiveFromDataTransformer new] forKey:NSSecureUnarchiveFromDataTransformerName];
     CF_ONCE_END(once);
     return transformerRegistry;
 }
@@ -297,6 +306,87 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     }
 
     return [NSUnarchiver unarchiveObjectWithData:value];
+}
+
+@end
+
+@implementation NSSecureUnarchiveFromDataTransformer
+
++ (NSArray *)allowedTopLevelClasses
+{
+    Class cls = [self transformedValueClass];
+    if (cls != Nil)
+    {
+        return [NSArray arrayWithObject:cls];
+    }
+    return [NSArray arrayWithObjects:[NSArray class], [NSDictionary class], [NSSet class], [NSString class],
+        [NSNumber class], [NSDate class], [NSData class], [NSURL class], [NSUUID class], [NSNull class], nil];
+}
+
++ (BOOL)_allowsTopLevelObject:(id)object
+{
+    for (Class cls in [self allowedTopLevelClasses])
+    {
+        if ([object isKindOfClass:cls])
+        {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// QUIRK: both directions raise for a value they refuse, which the documentation does not say. An archived plain
+// string or number is returned even if the list lacks its class, which contradicts the documentation.
+// Observed on macOS 26.7.3 with a public-API program (black box):
+// https://github.com/cristim/darling/actions/runs/51264169904.
+// Test: tests/nssecureunarchivefromdatatransformer.m.
+// GUESS: an archive of nil raises too, and archived plain data is returned like a string.
+- (id)transformedValue:(id)value
+{
+    if (value == nil)
+    {
+        return nil;
+    }
+    if (![value isKindOfClass:[NSData class]])
+    {
+        [NSException raise:NSInvalidArgumentException format:@"Cannot unarchive type from non-NSData object."];
+    }
+
+    NSError *error = nil;
+    NSSet *classes = [NSSet setWithArray:[[self class] allowedTopLevelClasses]];
+    id object = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:value error:&error];
+    if (object == nil)
+    {
+        NSLog(@"%@: refused an archive: %@", [self class], error);
+        [NSException raise:NSInvalidUnarchiveOperationException
+                    format:@"The data couldn\u2019t be read because it isn\u2019t in the correct format."];
+    }
+    return object;
+}
+
+// Nested objects are not compared with the list, as on macOS, so -transformedValue: can refuse the result.
+- (id)reverseTransformedValue:(id)value
+{
+    if (value == nil)
+    {
+        return nil;
+    }
+    if (![[self class] _allowsTopLevelObject:value])
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Object of class %@ is not among allowed top level class list %@", [value class],
+                           [[self class] allowedTopLevelClasses]];
+    }
+
+    NSError *error = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:&error];
+    if (data == nil)
+    {
+        NSLog(@"%@: cannot archive: %@", [self class], error);
+        [NSException raise:NSInvalidArchiveOperationException
+                    format:@"The data couldn\u2019t be written because it isn\u2019t in the correct format."];
+    }
+    return data;
 }
 
 @end
