@@ -1,5 +1,5 @@
-# The classes Foundation re-exports on i386: the layout classes of CoreAutoLayout and the URL loading classes of
-# CFNetwork (which are Foundation classes in the public interface). The legacy Objective-C ABI binds classes by
+# What Foundation re-exports on i386: the layout classes of CoreAutoLayout, and the URL loading classes and constants
+# of CFNetwork (which are Foundation's in the public interface). The legacy Objective-C ABI binds classes by
 # the .objc_class_name_ symbols, so a program built for it finds them only if Foundation exports them. Only these
 # are listed: the full lists of the other architectures are not applied to i386.
 .objc_class_name_NSLayoutConstraint
@@ -36,3 +36,38 @@ __NSDictionaryOfVariableBindings
 .objc_class_name_NSURLSessionTaskTransactionMetrics
 .objc_class_name_NSURLSessionWebSocketTask
 .objc_class_name_NSURLSessionWebSocketMessage
+_NSHTTPCookieComment
+_NSHTTPCookieCommentURL
+_NSHTTPCookieDiscard
+_NSHTTPCookieDomain
+_NSHTTPCookieExpires
+_NSHTTPCookieManagerAcceptPolicyChangedNotification
+_NSHTTPCookieManagerCookiesChangedNotification
+_NSHTTPCookieMaximumAge
+_NSHTTPCookieName
+_NSHTTPCookieOriginURL
+_NSHTTPCookiePath
+_NSHTTPCookiePort
+_NSHTTPCookieSecure
+_NSHTTPCookieValue
+_NSHTTPCookieVersion
+_NSURLAuthenticationMethodClientCertificate
+_NSURLAuthenticationMethodDefault
+_NSURLAuthenticationMethodHTMLForm
+_NSURLAuthenticationMethodHTTPBasic
+_NSURLAuthenticationMethodHTTPDigest
+_NSURLAuthenticationMethodNegotiate
+_NSURLAuthenticationMethodNTLM
+_NSURLAuthenticationMethodOAuth
+_NSURLAuthenticationMethodServerTrust
+_NSURLCredentialStorageChangedNotification
+_NSURLProtectionSpaceFTP
+_NSURLProtectionSpaceFTPProxy
+_NSURLProtectionSpaceHTTP
+_NSURLProtectionSpaceHTTPProxy
+_NSURLProtectionSpaceHTTPS
+_NSURLProtectionSpaceHTTPSProxy
+_NSURLProtectionSpaceSOCKSProxy
+_NSURLSessionTaskPriorityDefault
+_NSURLSessionTaskPriorityHigh
+_NSURLSessionTaskPriorityLow
