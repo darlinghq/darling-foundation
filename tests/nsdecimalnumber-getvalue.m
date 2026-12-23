@@ -6,7 +6,7 @@
 
 static int failures = 0;
 
-static void check(NSDecimalNumber *number, BOOL sized)
+static void checkValue(NSDecimalNumber *number, BOOL sized)
 {
     struct { double value; unsigned char guard[8]; } out;
     unsigned char untouched[sizeof(out.guard)];
@@ -47,8 +47,8 @@ int main(void)
         ];
         for (NSDecimalNumber *number in numbers)
         {
-            check(number, NO);
-            check(number, YES);
+            checkValue(number, NO);
+            checkValue(number, YES);
         }
         if ([numbers count] != 8 || [[numbers objectAtIndex:0] doubleValue] != 0.5)
         {
