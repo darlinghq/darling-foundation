@@ -302,32 +302,38 @@ static const NSUInteger kPathUtilStackChars = 256;
         return extension;
     }
 
-    unichar *characters = malloc(length * sizeof(*characters));
+    unichar stackBuf[kPathUtilStackChars];
+    unichar *characters = _acquireUnicharBuf(stackBuf, kPathUtilStackChars, length);
     if (characters == NULL)
     {
         return extension;
     }
 
-    [self getCharacters:characters range:NSMakeRange(0, length)];
-
-    NSUInteger idx = length;
-
-    while (--idx > 0)
+    @try
     {
-        if (characters[idx] == PATH_SEP)
-        {
-            // We have hit the beginning of the last component without finding an extension.
-            break;
-        }
+        [self getCharacters:characters range:NSMakeRange(0, length)];
 
-        if (characters[idx] == PATH_DOT)
+        NSUInteger idx = length;
+        while (--idx > 0)
         {
-            extension = [NSString stringWithCharacters:characters + idx + 1 length:length - idx - 1];
-            break;
+            if (characters[idx] == PATH_SEP)
+            {
+                break;
+            }
+            if (characters[idx] == PATH_DOT)
+            {
+                extension = [NSString stringWithCharacters:characters + idx + 1 length:length - idx - 1];
+                break;
+            }
         }
     }
-
-    free(characters);
+    @finally
+    {
+        if (characters != stackBuf)
+        {
+            free(characters);
+        }
+    }
     return extension;
 }
 
@@ -339,22 +345,39 @@ static const NSUInteger kPathUtilStackChars = 256;
         return self;
     }
 
-    unichar *buffer = malloc(length * sizeof(unichar));
-    [self getCharacters:buffer range:NSMakeRange(0, length)];
-    for (NSUInteger idx = length - 2; idx > 0; idx--)
+    unichar stackBuf[kPathUtilStackChars];
+    unichar *buffer = _acquireUnicharBuf(stackBuf, kPathUtilStackChars, length);
+    if (buffer == NULL)
     {
-        if (buffer[idx] == PATH_DOT && buffer[idx-1] != PATH_SEP)
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return nil;
+    }
+
+    NSString *str = nil;
+    @try
+    {
+        [self getCharacters:buffer range:NSMakeRange(0, length)];
+        for (NSUInteger idx = length - 2; idx > 0; idx--)
         {
-            length = idx;
-            break;
+            if (buffer[idx] == PATH_DOT && buffer[idx - 1] != PATH_SEP)
+            {
+                length = idx;
+                break;
+            }
+            if (buffer[idx] == PATH_SEP)
+            {
+                break;
+            }
         }
-        if (buffer[idx] == PATH_SEP)
+        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+    }
+    @finally
+    {
+        if (buffer != stackBuf)
         {
-            break;
+            free(buffer);
         }
     }
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
-    free(buffer);
     return str;
 }
 
@@ -368,20 +391,40 @@ static const NSUInteger kPathUtilStackChars = 256;
 
     NSUInteger len1 = [self length];
     NSUInteger len2 = [ext length];
-
-    unichar *buffer = malloc((len1 + 1 + len2)  * sizeof(unichar));
-    if (buffer == NULL)
+    if (len1 > SIZE_MAX - 1 || len1 + 1 > SIZE_MAX - len2)
     {
-        // exception?
         return nil;
     }
 
-    [self getCharacters:buffer range:NSMakeRange(0, len1)];
-    buffer[len1] = (unichar)PATH_DOT;
-    [ext getCharacters:buffer + 1 + len1 range:NSMakeRange(0, len2)];
+    NSUInteger totalLen = len1 + 1 + len2;
+    unichar stackBuf[kPathUtilStackChars];
+    unichar *buffer = _acquireUnicharBuf(stackBuf, kPathUtilStackChars, totalLen);
+    if (buffer == NULL)
+    {
+        return nil;
+    }
 
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:len1 + 1 + len2];
-    free(buffer);
+    NSString *str = nil;
+    @try
+    {
+        if (len1 > 0)
+        {
+            [self getCharacters:buffer range:NSMakeRange(0, len1)];
+        }
+        buffer[len1] = (unichar)PATH_DOT;
+        if (len2 > 0)
+        {
+            [ext getCharacters:buffer + 1 + len1 range:NSMakeRange(0, len2)];
+        }
+        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:totalLen];
+    }
+    @finally
+    {
+        if (buffer != stackBuf)
+        {
+            free(buffer);
+        }
+    }
     return str;
 }
 
@@ -391,32 +434,39 @@ static const NSUInteger kPathUtilStackChars = 256;
     NSUInteger homeLen = [homeDir length];
     NSString *path = [self _stringByStandardizingPathUsingCache:NO];
     NSUInteger length = [path length];
-    unichar *buffer = NULL;
-    if ([path hasPrefix:homeDir])
+    BOOL hasHome = [path hasPrefix:homeDir];
+    NSUInteger outLen = hasHome ? (1 + length - homeLen) : length;
+    unichar stackBuf[kPathUtilStackChars];
+    unichar *buffer = _acquireUnicharBuf(stackBuf, kPathUtilStackChars, outLen);
+    if (buffer == NULL)
     {
-        buffer = malloc((1 + length - homeLen) * sizeof(unichar));
-        if (buffer == NULL)
-        {
-            // throw?
-            return nil;
-        }
-        buffer[0] = '~';
-        [path getCharacters:buffer + 1 range:NSMakeRange(homeLen, length - homeLen)];
-        length = 1 + length - homeLen;
-    }
-    else
-    {
-        buffer = malloc(length * sizeof(unichar));
-        if (buffer == NULL)
-        {
-            // throw?
-            return nil;
-        }
-        [path getCharacters:buffer range:NSMakeRange(0, length)];
+        return nil;
     }
 
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
-    free(buffer);
+    NSString *str = nil;
+    @try
+    {
+        if (hasHome)
+        {
+            buffer[0] = '~';
+            if (length > homeLen)
+            {
+                [path getCharacters:buffer + 1 range:NSMakeRange(homeLen, length - homeLen)];
+            }
+        }
+        else if (length > 0)
+        {
+            [path getCharacters:buffer range:NSMakeRange(0, length)];
+        }
+        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:outLen];
+    }
+    @finally
+    {
+        if (buffer != stackBuf)
+        {
+            free(buffer);
+        }
+    }
     return str;
 }
 
