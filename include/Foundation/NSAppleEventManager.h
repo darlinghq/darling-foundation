@@ -5,6 +5,9 @@
 #if TARGET_OS_OSX
 #include "NSAppleEventDescriptor.h"
 
+// CoreServices.h can lead back here before the descriptor class is declared.
+@class NSAppleEventDescriptor;
+
 typedef const struct __NSAppleEventManagerSuspension *NSAppleEventManagerSuspensionID;
 
 @interface NSAppleEventManager : NSObject

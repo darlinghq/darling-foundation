@@ -7,6 +7,8 @@
 
 #import <CoreFoundation/CFNumberFormatter.h>
 #import <Foundation/NSNumberFormatter.h>
+#import <Foundation/NSAttributedString.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/FoundationErrors.h>
@@ -41,37 +43,6 @@ static NSArray *patternSegments(NSString *pattern)
     return segments;
 }
 
-// The text of a pattern without digit placeholders ("'none'", "-"), with ICU quoting
-// removed; nil when the pattern has digits and must be formatted.
-static NSString *literalPattern(NSString *pattern)
-{
-    NSMutableString *text = [NSMutableString string];
-    BOOL quoted = NO;
-    for (NSUInteger i = 0; i < [pattern length]; i++)
-    {
-        unichar c = [pattern characterAtIndex:i];
-        if (c == '\'')
-        {
-            if (i + 1 < [pattern length] && [pattern characterAtIndex:i + 1] == '\'')
-            {
-                [text appendString:@"'"];
-                i++;
-            }
-            else
-            {
-                quoted = !quoted;
-            }
-            continue;
-        }
-        if (!quoted && ((c >= '0' && c <= '9') || c == '#' || c == '@'))
-        {
-            return nil;
-        }
-        [text appendFormat:@"%C", c];
-    }
-    return text;
-}
-
 // The error for a number outside the formatter's minimum and maximum. As on macOS 26.7.3
 // (black-box), the message shows the number in the decimal style of the current locale.
 static NSError *limitError(NSNumber *number, BOOL tooSmall)
@@ -80,6 +51,83 @@ static NSError *limitError(NSNumber *number, BOOL tooSmall)
     NSString *description = [NSString stringWithFormat:tooSmall ? @"The value %@ is too small." : @"The value %@ is too large.", value];
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
+}
+
+// Copies the settings between -_attributes and the "NS.attributes" dictionary of a keyed archive.
+// The first eight archive names are those of the number formatter in cocotron's NSColorPanel.nib;
+// the others are assumed to be the public property names.
+static void copyArchivedAttributes(NSDictionary *source, NSMutableDictionary *destination, BOOL toArchive)
+{
+    // A plain array and loop: the ppc slice is built with GCC, without literals or blocks.
+    const struct { NSString *name; id key; } entries[] = {
+        { @"allowsFloats", @"allowsFloats" },
+        { @"formatterBehavior", @"formatterBehavior" },
+        { @"locale", @"locale" },
+        { @"maximumFractionDigits", (id)kCFNumberFormatterMaxFractionDigits },
+        { @"negativeInfinitySymbol", @"negativeInfinitySymbol" },
+        { @"nilSymbol", @"nilSymbol" },
+        { @"numberStyle", @"style" },
+        { @"positiveInfinitySymbol", @"positiveInfinitySymbol" },
+        // Not seen in an Apple-written archive.
+        { @"alwaysShowsDecimalSeparator", (id)kCFNumberFormatterAlwaysShowDecimalSeparator },
+        { @"currencyCode", (id)kCFNumberFormatterCurrencyCode },
+        { @"currencyDecimalSeparator", (id)kCFNumberFormatterCurrencyDecimalSeparator },
+        { @"currencyGroupingSeparator", (id)kCFNumberFormatterCurrencyGroupingSeparator },
+        { @"currencySymbol", (id)kCFNumberFormatterCurrencySymbol },
+        { @"decimalSeparator", (id)kCFNumberFormatterDecimalSeparator },
+        { @"exponentSymbol", (id)kCFNumberFormatterExponentSymbol },
+        { @"formatWidth", (id)kCFNumberFormatterFormatWidth },
+        { @"groupingSeparator", (id)kCFNumberFormatterGroupingSeparator },
+        { @"groupingSize", (id)kCFNumberFormatterGroupingSize },
+        { @"internationalCurrencySymbol", (id)kCFNumberFormatterInternationalCurrencySymbol },
+        { @"lenient", (id)kCFNumberFormatterIsLenient },
+        { @"maximumIntegerDigits", (id)kCFNumberFormatterMaxIntegerDigits },
+        { @"maximumSignificantDigits", (id)kCFNumberFormatterMaxSignificantDigits },
+        { @"minimumFractionDigits", (id)kCFNumberFormatterMinFractionDigits },
+        { @"minimumIntegerDigits", (id)kCFNumberFormatterMinIntegerDigits },
+        { @"minimumSignificantDigits", (id)kCFNumberFormatterMinSignificantDigits },
+        { @"minusSign", (id)kCFNumberFormatterMinusSign },
+        { @"multiplier", (id)kCFNumberFormatterMultiplier },
+        { @"negativePrefix", (id)kCFNumberFormatterNegativePrefix },
+        { @"negativeSuffix", (id)kCFNumberFormatterNegativeSuffix },
+        { @"notANumberSymbol", (id)kCFNumberFormatterNaNSymbol },
+        { @"paddingCharacter", (id)kCFNumberFormatterPaddingCharacter },
+        { @"paddingPosition", (id)kCFNumberFormatterPaddingPosition },
+        { @"percentSymbol", (id)kCFNumberFormatterPercentSymbol },
+        { @"perMillSymbol", (id)kCFNumberFormatterPerMillSymbol },
+        { @"plusSign", (id)kCFNumberFormatterPlusSign },
+        { @"positivePrefix", (id)kCFNumberFormatterPositivePrefix },
+        { @"positiveSuffix", (id)kCFNumberFormatterPositiveSuffix },
+        { @"roundingIncrement", (id)kCFNumberFormatterRoundingIncrement },
+        { @"roundingMode", (id)kCFNumberFormatterRoundingMode },
+        { @"secondaryGroupingSize", (id)kCFNumberFormatterSecondaryGroupingSize },
+        { @"usesGroupingSeparator", (id)kCFNumberFormatterUseGroupingSeparator },
+        { @"usesSignificantDigits", (id)kCFNumberFormatterUseSignificantDigits },
+        { @"zeroSymbol", (id)kCFNumberFormatterZeroSymbol },
+        { @"generatesDecimalNumbers", @"generatesDecimalNumbers" },
+        { @"maximum", @"maximum" },
+        { @"minimum", @"minimum" },
+        { @"negativeFormat", @"negativeFormat" },
+        { @"positiveFormat", @"positiveFormat" },
+        { @"textAttributesForNegativeInfinity", @"textAttributesForNegativeInfinity" },
+        { @"textAttributesForNegativeValues", @"textAttributesForNegativeValues" },
+        { @"textAttributesForNil", @"textAttributesForNil" },
+        { @"textAttributesForNotANumber", @"textAttributesForNotANumber" },
+        { @"textAttributesForPositiveInfinity", @"textAttributesForPositiveInfinity" },
+        { @"textAttributesForPositiveValues", @"textAttributesForPositiveValues" },
+        { @"textAttributesForZero", @"textAttributesForZero" },
+        { @"formattingContext", @"formattingContext" },
+        { @"minimumGroupingDigits", @"minimumGroupingDigits" },
+        { @"partialStringValidationEnabled", @"partialStringValidationEnabled" },
+    };
+    for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); i++)
+    {
+        id value = [source objectForKey:toArchive ? entries[i].key : entries[i].name];
+        if (value != nil)
+        {
+            [destination setObject:value forKey:toArchive ? entries[i].name : entries[i].key];
+        }
+    }
 }
 
 @implementation NSNumberFormatter
@@ -126,8 +174,25 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 - (id)initWithCoder:(NSCoder *)coder
 {
     self = [self init];
-    if (self == nil || [coder allowsKeyedCoding])
+    if (self == nil)
     {
+        return nil;
+    }
+    if ([coder allowsKeyedCoding])
+    {
+        NSDictionary *attributes = [coder decodeObjectForKey:@"NS.attributes"];
+        copyArchivedAttributes(attributes, _attributes, NO);
+        id zero = [attributes objectForKey:@"attributedStringForZero"];
+        if ([zero isKindOfClass:[NSAttributedString class]])
+        {
+            // only in archives of 10.0 behavior formatters; the others have zeroSymbol
+            [self setAttributedStringForZero:zero];
+        }
+        if ([coder containsValueForKey:@"NS.localized"])
+        {
+            [self setLocalizesFormat:[coder decodeBoolForKey:@"NS.localized"]];
+        }
+        [self _clearFormatter];
         return self;
     }
 
@@ -195,6 +260,20 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     [decimalSeparator release];
     [thousandSeparator release];
     return self;
+}
+
+// Only keyed archives are written; NSArchiver (typedstream) output is still empty.
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    if (![coder allowsKeyedCoding])
+    {
+        return;
+    }
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+    copyArchivedAttributes(_attributes, attributes, YES);
+    // macOS 26.7.3 keeps localizesFormat beside the attributes.
+    [coder encodeBool:[self localizesFormat] forKey:@"NS.localized"];
+    [coder encodeObject:attributes forKey:@"NS.attributes"];
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -389,7 +468,7 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 - (void)setNumberStyle:(NSNumberFormatterStyle)style
 {
     [_attributes setObject:[NSNumber numberWithUnsignedInt:style] forKeyedSubscript:@"style"];
-    [_attributes removeObjectsForKeys:[NSArray arrayWithObjects:(id[]){ @"positiveFormat", @"zeroFormat", @"negativeFormat" } count:3]];
+    [_attributes removeObjectsForKeys:[NSArray arrayWithObjects:(id[]){ @"positiveFormat", @"negativeFormat" } count:2]];
     [self _reset];
 }
 
@@ -444,7 +523,7 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
 
 - (NSString *)format
 {
-    NSString *zero = [_attributes objectForKey:@"zeroFormat"];
+    NSString *zero = [self zeroSymbol];
     if (zero != nil)
     {
         return [NSString stringWithFormat:@"%@;%@;%@", [self positiveFormat], zero, [self negativeFormat]];
@@ -452,7 +531,9 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     return [NSString stringWithFormat:@"%@;%@", [self positiveFormat], [self negativeFormat]];
 }
 
-// "positive", "positive;negative" or "positive;zero;negative"
+// "positive", "positive;negative" or "positive;zero;negative". The zero part is the zero symbol, not a pattern: it is
+// shown as it is, quotes included (macOS 26.7.3). A format without one drops an earlier symbol; macOS sets it to the
+// formatted zero, which looks the same.
 - (void)setFormat:(NSString *)format
 {
     NSArray *segments = patternSegments(format ?: @"");
@@ -462,7 +543,7 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
         [NSException raise:NSInvalidArgumentException format:@"-[NSNumberFormatter setFormat:]: more than three patterns in \"%@\"", format];
     }
     [self _setAttribute:@"positiveFormat" toPattern:[segments objectAtIndex:0]];
-    [self _setAttribute:@"zeroFormat" toPattern:count == 3 ? [segments objectAtIndex:1] : nil];
+    [self setZeroSymbol:count == 3 ? [segments objectAtIndex:1] : nil];
     [self _setAttribute:@"negativeFormat" toPattern:count > 1 ? [segments objectAtIndex:count - 1] : nil];
 }
 
@@ -656,13 +737,12 @@ if (_formatter != NULL) { \
     [_attributes setObject:[NSNumber numberWithBool:flag] forKeyedSubscript:@"localizesFormat"];
 }
 
-// Read back what was set: the formatter's own zero symbol may come from a zero pattern.
 - (NSString *)zeroSymbol
 {
     return [_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol];
 }
 
-// Rebuilds the formatter so that clearing the symbol brings back a zero pattern.
+// Rebuilds the formatter, whose symbol cannot be cleared.
 - (void)setZeroSymbol:(NSString *)string
 {
     if (string != nil)
@@ -1085,19 +1165,6 @@ if (_formatter != NULL) { \
         positive = positive ?: [patternSegments((NSString *)CFNumberFormatterGetFormat(_formatter)) objectAtIndex:0];
         NSString *pattern = negative != nil ? [NSString stringWithFormat:@"%@;%@", positive, negative] : positive;
         CFNumberFormatterSetFormat(_formatter, (CFStringRef)pattern);
-    }
-    NSString *zero = [_attributes objectForKey:@"zeroFormat"];
-    if (zero != nil && [_attributes objectForKey:(id)kCFNumberFormatterZeroSymbol] == nil)
-    {
-        NSString *symbol = literalPattern(zero);
-        if (symbol == nil)
-        {
-            CFNumberFormatterRef zeroFormatter = CFNumberFormatterCreate(kCFAllocatorDefault, CFNumberFormatterGetLocale(_formatter), kCFNumberFormatterNoStyle);
-            CFNumberFormatterSetFormat(zeroFormatter, (CFStringRef)zero);
-            symbol = [(NSString *)CFNumberFormatterCreateStringWithNumber(kCFAllocatorDefault, zeroFormatter, (CFNumberRef)[NSNumber numberWithInt:0]) autorelease];
-            CFRelease(zeroFormatter);
-        }
-        CFNumberFormatterSetProperty(_formatter, kCFNumberFormatterZeroSymbol, (CFStringRef)symbol);
     }
     if ([_attributes objectForKey:(id)kCFNumberFormatterCurrencyCode])
     {

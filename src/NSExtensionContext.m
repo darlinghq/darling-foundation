@@ -20,6 +20,10 @@
 #import <Foundation/NSExtensionContext.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSAutoreleasePool.h>
+#import <Foundation/NSRunLoop.h>
+#include <stdlib.h>
+#import "NSStubSignature.h"
 
 NSString * const NSExtensionItemsAndErrorsKey = @"NSExtensionItemsAndErrorsKey";
 
@@ -30,7 +34,7 @@ NSString * const NSExtensionPointName = @"NSExtensionPointName";
 @implementation NSExtensionContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
@@ -46,7 +50,7 @@ NSString * const NSExtensionPointName = @"NSExtensionPointName";
 @implementation NSExtension
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [NSMethodSignature signatureWithObjCTypes: "v@:"];
+    return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
@@ -54,3 +58,14 @@ NSString * const NSExtensionPointName = @"NSExtensionPointName";
 }
 
 @end
+
+// The entry point that app extension executables are linked with. Darling has no extension host, so no request ever
+// arrives and the principal class is not instantiated: run the main run loop, as a service waiting for work does, and
+// report failure if it has nothing to wait for.
+FOUNDATION_EXPORT int NSExtensionMain(int argc, char *argv[])
+{
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    [[NSRunLoop mainRunLoop] run];
+    [pool release];
+    return EXIT_FAILURE;
+}

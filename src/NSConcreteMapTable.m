@@ -1369,7 +1369,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
   legacy = NO;
 
   if (!keyFunctions || !valueFunctions) {
-    [NSException raise: NSInvalidArgumentException format: @"%@ requires key and value functions", _cmd];
+    [NSException raise: NSInvalidArgumentException format: @"%@ requires key and value functions", NSStringFromSelector(_cmd)];
   }
 
   self->cb.pf.k.acquireFunction = keyFunctions.acquireFunction;

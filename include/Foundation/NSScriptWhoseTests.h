@@ -21,7 +21,7 @@
 
 @class NSArray<ObjectType>, NSString, NSScriptObjectSpecifier, NSSpecifierTest;
 
-// GUESS: the numeric values are not stated in the public documentation; they follow the documented order.
+// The numbers follow the declaration in Apple's archived class reference.
 typedef NS_ENUM(NSUInteger, NSTestComparisonOperation) {
     NSEqualToComparison = 0,
     NSLessThanOrEqualToComparison,
@@ -33,7 +33,7 @@ typedef NS_ENUM(NSUInteger, NSTestComparisonOperation) {
     NSContainsComparison
 };
 
-@interface NSScriptWhoseTest : NSObject
+@interface NSScriptWhoseTest : NSObject <NSSecureCoding>
 
 - (BOOL)isTrue;
 
@@ -82,3 +82,16 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NS_ASSUME_NONNULL_END
+
+// Informal protocol: NSString and NSAttributedString have these, other classes may implement them.
+// https://developer.apple.com/documentation/objectivec/nsscriptingcomparisonmethods
+@interface NSObject (NSScriptingComparisonMethods)
+- (BOOL)scriptingIsEqualTo:(id)object;
+- (BOOL)scriptingIsLessThanOrEqualTo:(id)object;
+- (BOOL)scriptingIsLessThan:(id)object;
+- (BOOL)scriptingIsGreaterThanOrEqualTo:(id)object;
+- (BOOL)scriptingIsGreaterThan:(id)object;
+- (BOOL)scriptingBeginsWith:(id)object;
+- (BOOL)scriptingEndsWith:(id)object;
+- (BOOL)scriptingContains:(id)object;
+@end

@@ -707,7 +707,7 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
 {
     [self finishEncoding];
     if ([_stream isKindOfClass: [NSData class]])
-        return (NSData*) _stream;
+        return [[(NSData *)_stream retain] autorelease];
     return nil;
 }
 

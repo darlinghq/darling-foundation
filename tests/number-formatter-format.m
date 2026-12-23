@@ -1,6 +1,8 @@
 // NSNumberFormatter format / positiveFormat / negativeFormat: one, two and three
-// pattern forms, quoted semicolons, the zero pattern versus an explicit zeroSymbol,
+// pattern forms, quoted semicolons, the zero part, which is the zeroSymbol,
 // and the error for more than three patterns. Exits non-zero on failure.
+// The zero part follows macOS 26.7.3. These are Darling's own: two parts in format without a zero
+// symbol, a style replacing the format, quotes protecting a semicolon, and the error.
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
@@ -46,28 +48,33 @@ int main(void)
         expect(@"three format", [f format], @"0.0;'none';-0.0");
         expect(@"three negativeFormat", [f negativeFormat], @"-0.0");
         expect(@"three positive", [f stringFromNumber:@2], @"2.0");
-        expect(@"three zero", [f stringFromNumber:@0], @"none");
+        expect(@"three zero", [f stringFromNumber:@0], @"'none'");
         expect(@"three negative", [f stringFromNumber:@-2], @"-2.0");
-        expect(@"zero pattern leaves zeroSymbol unset", [f zeroSymbol], nil);
+        expect(@"the zero part is the zeroSymbol", [f zeroSymbol], @"'none'");
         [f setFormat:@"0.0;'it''s zero';-0.0"];
-        expect(@"quoted apostrophe in zero", [f stringFromNumber:@0], @"it's zero");
+        expect(@"quoted apostrophe in zero", [f stringFromNumber:@0], @"'it''s zero'");
         [f setZeroSymbol:@"nothing"];
-        expect(@"explicit zeroSymbol wins", [f stringFromNumber:@0], @"nothing");
+        expect(@"a later zeroSymbol wins", [f stringFromNumber:@0], @"nothing");
         expect(@"explicit zeroSymbol reads back", [f zeroSymbol], @"nothing");
         [f setZeroSymbol:nil];
-        expect(@"cleared zeroSymbol restores zero pattern", [f stringFromNumber:@0], @"it's zero");
+        expect(@"cleared zeroSymbol", [f stringFromNumber:@0], @"0.0");
+        [f setZeroSymbol:@"nothing"];
+        [f setFormat:@"0.0;-0.0"];
+        expect(@"a format without a zero part clears zeroSymbol", [f stringFromNumber:@0], @"0.0");
+        [f setFormat:@"0.0;;-0.0"];
+        expect(@"empty zero part", [f stringFromNumber:@0], @"");
 
         f = posixFormatter();
         [f setFormat:@"0.00;'none';(0.00)"];
         [f setNumberStyle:NSNumberFormatterDecimalStyle];
         expect(@"numberStyle replaces the format", [f stringFromNumber:@-1234.5], @"-1234.5");
-        expect(@"numberStyle drops the zero pattern", [f stringFromNumber:@0], @"0");
+        expect(@"numberStyle keeps the zero part", [f stringFromNumber:@0], @"'none'");
 
         f = posixFormatter();
         [f setFormat:@"0.0;0.000;-0.0"];
-        expect(@"zero pattern with digits", [f stringFromNumber:@0], @"0.000");
+        expect(@"zero part with digits", [f stringFromNumber:@0], @"0.000");
         [f setFormat:@"0.0"];
-        expect(@"single format clears zero pattern", [f stringFromNumber:@0], @"0.0");
+        expect(@"single format clears the zero part", [f stringFromNumber:@0], @"0.0");
         expect(@"single format after three", [f format], @"0.0;-0.0");
 
         // A format with a signed positive section, a zero section and a negative section.

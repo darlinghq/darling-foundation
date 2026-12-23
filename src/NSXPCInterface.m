@@ -5,6 +5,8 @@
 #import <Foundation/NSNull.h>
 #import <Foundation/NSMutableArray.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSSet.h>
+#import <Foundation/NSValue.h>
 #import "_NSXPCDistantObject.h"
 
 #import "NSXPCInterfaceInternal.h"
@@ -42,19 +44,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 @synthesize replyParameterXPCWhitelist = _replyParameterXPCWhitelist;
 @synthesize returnClass = _returnClass;
 
-- (instancetype)initWithProtocol: (Protocol*)protocol selector: (SEL)selector
+- (instancetype)initWithTypes: (const char*)extendedTypes
 {
     if (self = [super init]) {
-        const char* extendedTypes = NULL;
         NSUInteger parameterCount = 0;
-
-        // first, check required methods
-        extendedTypes = _protocol_getMethodTypeEncoding(protocol, selector, YES, YES);
-
-        if (!extendedTypes) {
-            // next, check optional methods
-            extendedTypes = _protocol_getMethodTypeEncoding(protocol, selector, NO, YES);
-        }
 
         if (!extendedTypes) {
             // still no type information? there's nothing more we can do;
@@ -65,6 +58,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
         // okay, we've got our main method signature
         _methodSignature = [[NSMethodSignature signatureWithObjCTypes: extendedTypes] retain];
+        if (!_methodSignature) {
+            [self release];
+            return nil;
+        }
 
         // now let's see if we can find a reply block signature
         parameterCount = _methodSignature.numberOfArguments;
@@ -109,6 +106,24 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     return self;
 }
 
+- (instancetype)initWithProtocol: (Protocol*)protocol selector: (SEL)selector
+{
+    const char* extendedTypes = _protocol_getMethodTypeEncoding(protocol, selector, YES, YES);
+    if (!extendedTypes) {
+        extendedTypes = _protocol_getMethodTypeEncoding(protocol, selector, NO, YES);
+    }
+    return [self initWithTypes: extendedTypes];
+}
+
+- (instancetype)initWithProtocol: (Protocol*)protocol selector: (SEL)selector isRequired: (BOOL)isRequired fallbackTypes: (const char*)fallbackTypes
+{
+    const char* extendedTypes = _protocol_getMethodTypeEncoding(protocol, selector, isRequired, YES);
+    if (!extendedTypes) {
+        extendedTypes = fallbackTypes;
+    }
+    return [self initWithTypes: extendedTypes];
+}
+
 - (void)dealloc
 {
     [_methodSignature release];
@@ -144,38 +159,74 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     return _protocol;
 }
 
+- (void)_populateMethodInfoForProtocol: (Protocol*)protocol required: (BOOL)isRequired visited: (NSMutableSet<NSValue*>*)visited
+{
+    if (!protocol) {
+        return;
+    }
+
+    NSValue* protoKey = [NSValue valueWithPointer: protocol];
+    if ([visited containsObject: protoKey]) {
+        return;
+    }
+    [visited addObject: protoKey];
+
+    // Instance methods of the wanted kind declared directly on protocol.
+    unsigned int count = 0;
+    struct objc_method_description* methods = protocol_copyMethodDescriptionList(protocol, isRequired, YES, &count);
+    if (methods) {
+        @try {
+            for (unsigned int i = 0; i < count; ++i) {
+                SEL failedSel = NULL;
+                NS_AUTORELEASEPOOL_BEGIN
+                    NSString* selKey = NSStringFromSelector(methods[i].name);
+                    if (![_methods objectForKey: selKey]) {
+                        _NSXPCInterfaceMethodInfo* info = [[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: protocol selector: methods[i].name isRequired: isRequired fallbackTypes: methods[i].types];
+                        if (!info) {
+                            failedSel = methods[i].name;
+                        } else {
+                            [_methods setObject: info forKey: selKey];
+                            [info release];
+                        }
+                    }
+                NS_AUTORELEASEPOOL_END
+                if (failedSel) {
+                    [NSException raise: NSInternalInconsistencyException format: @"Failed to populate method information for %s (this should be impossible)", sel_getName(failedSel)];
+                }
+            }
+        } @finally {
+            free(methods);
+        }
+    }
+
+    unsigned int protoCount = 0;
+    Protocol** adopted = protocol_copyProtocolList(protocol, &protoCount);
+    if (adopted) {
+        @try {
+            for (unsigned int i = 0; i < protoCount; ++i) {
+                if (protocol_isEqual(adopted[i], @protocol(NSObject))) {
+                    continue;
+                }
+                [self _populateMethodInfoForProtocol: adopted[i] required: isRequired visited: visited];
+            }
+        } @finally {
+            free(adopted);
+        }
+    }
+}
+
 - (void)_populateMethodInfo
 {
-    struct objc_method_description* methods = NULL;
-    unsigned int count = 0;
-
-    // first, do required methods
-    methods = protocol_copyMethodDescriptionList(_protocol, YES, YES, &count);
-
-    for (unsigned int i = 0; i < count; ++i) {
-        NS_AUTORELEASEPOOL_BEGIN
-            _methods[NSStringFromSelector(methods[i].name)] = [[[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: _protocol selector: methods[i].name] autorelease];
-            if (!_methods[NSStringFromSelector(methods[i].name)]) {
-                [NSException raise: NSInternalInconsistencyException format: @"Failed to populate method information for %s (this should be impossible)", sel_getName(methods[i].name)];
-            }
-        NS_AUTORELEASEPOOL_END
+    // A required declaration anywhere in the hierarchy wins over an optional one; among
+    // declarations of the same kind the adopting protocol wins (observed on macOS 26.7.3).
+    for (int pass = 0; pass < 2; ++pass) {
+        NSMutableSet<NSValue*>* visited = [NSMutableSet new];
+        @try {
+            [self _populateMethodInfoForProtocol: _protocol required: (pass == 0) visited: visited];
+        } @finally {
+            [visited release];
+        }
     }
-
-    free(methods);
-
-    // next, do optional methods
-    methods = protocol_copyMethodDescriptionList(_protocol, NO, YES, &count);
-
-    for (unsigned int i = 0; i < count; ++i) {
-        NS_AUTORELEASEPOOL_BEGIN
-            _methods[NSStringFromSelector(methods[i].name)] = [[[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: _protocol selector: methods[i].name] autorelease];
-            if (!_methods[NSStringFromSelector(methods[i].name)]) {
-                [NSException raise: NSInternalInconsistencyException format: @"Failed to populate method information for %s (this should be impossible)", sel_getName(methods[i].name)];
-            }
-        NS_AUTORELEASEPOOL_END
-    }
-
-    free(methods);
 }
 
 - (void) setProtocol: (Protocol *) protocol {
@@ -249,6 +300,17 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     return [[info.replyBlockSignature retain] autorelease];
 }
 
+// GUESS: NSNull is not in the set (the header does not mention it); needs a Mac probe.
+static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
+{
+    static NSSet<Class>* classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [[NSSet alloc] initWithObjects: [NSString class], [NSNumber class], [NSData class], [NSDate class], [NSArray class], [NSDictionary class], nil];
+    });
+    return classes;
+}
+
 - (NSSet<Class>*)classesForSelector: (SEL)selector argumentIndex: (NSUInteger)argumentIndex ofReply: (BOOL)isReply
 {
     _NSXPCInterfaceMethodInfo* info = nil;
@@ -269,7 +331,10 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     }
 
     @synchronized(target) {
-        return (target[argumentIndex] == [NSNull null]) ? nil : target[argumentIndex];
+        NSSet<Class>* classes = target[argumentIndex];
+        // The header allows property list types by default, and callers do get, setByAddingObject:, set. The stored
+        // value stays NSNull so the decoder still treats an unset argument as allow-all.
+        return (classes == (NSSet<Class>*)[NSNull null]) ? _NSXPCInterfaceDefaultClasses() : classes;
     }
 }
 
@@ -343,6 +408,11 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
     if (argumentIndex >= target.count) {
         [NSException raise: NSInvalidArgumentException format: @"Given argument index (%lu) is greater than or equal to number of parameters (%lu)", (long)argumentIndex, (long)target.count];
+    }
+
+    if (classes == nil) {
+        // GUESS: macOS behaviour for a nil set is unprobed; fail loudly rather than store nil.
+        [NSException raise: NSInvalidArgumentException format: @"-[NSXPCInterface setClasses:forSelector:argumentIndex:ofReply:]: nil classes for selector %s", sel_getName(selector)];
     }
 
     @synchronized(target) {
