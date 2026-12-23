@@ -57,6 +57,7 @@ NSString *const NSIsNilTransformerName = @"NSIsNil";
 NSString *const NSIsNotNilTransformerName = @"NSIsNotNil";
 NSString *const NSUnarchiveFromDataTransformerName = @"NSUnarchiveFromData";
 NSString *const NSKeyedUnarchiveFromDataTransformerName = @"NSKeyedUnarchiveFromData";
+NSString *const NSSecureUnarchiveFromDataTransformerName = @"NSSecureUnarchiveFromData";
 
 @implementation NSValueTransformer
 
@@ -73,6 +74,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [transformerRegistry setObject:[_NSIsNotNilTransformer new] forKey:NSIsNotNilTransformerName];
         [transformerRegistry setObject:[_NSUnarchiveFromDataTransformer new] forKey:NSUnarchiveFromDataTransformerName];
         [transformerRegistry setObject:[_NSKeyedUnarchiveFromDataTransformer new] forKey:NSKeyedUnarchiveFromDataTransformerName];
+        [transformerRegistry setObject:[NSSecureUnarchiveFromDataTransformer new] forKey:NSSecureUnarchiveFromDataTransformerName];
     CF_ONCE_END(once);
     return transformerRegistry;
 }
@@ -321,8 +323,6 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [NSNumber class], [NSDate class], [NSData class], [NSURL class], [NSUUID class], [NSNull class], nil];
 }
 
-// The documentation does not say how a refused value is reported.
-// GUESS: both directions answer nil and log the reason.
 + (BOOL)_allowsTopLevelObject:(id)object
 {
     for (Class cls in [self allowedTopLevelClasses])
@@ -332,25 +332,15 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
             return YES;
         }
     }
-    NSLog(@"%@: an object of class %@ is not of an allowed top-level class", self, [object class]);
     return NO;
 }
 
-// The object in an archive, or nil and a log message if the allowed classes refuse it.
-+ (id)_objectFromArchive:(NSData *)data
-{
-    NSError *error = nil;
-    NSSet *classes = [NSSet setWithArray:[self allowedTopLevelClasses]];
-    id object = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:&error];
-    if (object == nil)
-    {
-        NSLog(@"%@: cannot unarchive: %@", self, error);
-        return nil;
-    }
-    // The unarchiver does not check a root archived as a plain string, number or data.
-    return [self _allowsTopLevelObject:object] ? object : nil;
-}
-
+// QUIRK: both directions raise for a value they refuse, which the documentation does not say. An archived plain
+// string or number is returned even if the list lacks its class, which contradicts the documentation.
+// Observed on macOS 26.7.3 with a public-API program (black box):
+// https://github.com/cristim/darling/actions/runs/51264169904.
+// Test: tests/nssecureunarchivefromdatatransformer.m.
+// GUESS: an archive of nil raises too, and archived plain data is returned like a string.
 - (id)transformedValue:(id)value
 {
     if (value == nil)
@@ -359,17 +349,33 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     }
     if (![value isKindOfClass:[NSData class]])
     {
-        NSLog(@"%@: expected NSData, got %@", [self class], [value class]);
-        return nil;
+        [NSException raise:NSInvalidArgumentException format:@"Cannot unarchive type from non-NSData object."];
     }
-    return [[self class] _objectFromArchive:value];
+
+    NSError *error = nil;
+    NSSet *classes = [NSSet setWithArray:[[self class] allowedTopLevelClasses]];
+    id object = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:value error:&error];
+    if (object == nil)
+    {
+        NSLog(@"%@: refused an archive: %@", [self class], error);
+        [NSException raise:NSInvalidUnarchiveOperationException
+                    format:@"The data couldn\u2019t be read because it isn\u2019t in the correct format."];
+    }
+    return object;
 }
 
+// Nested objects are not compared with the list, as on macOS, so -transformedValue: can refuse the result.
 - (id)reverseTransformedValue:(id)value
 {
-    if (value == nil || ![[self class] _allowsTopLevelObject:value])
+    if (value == nil)
     {
         return nil;
+    }
+    if (![[self class] _allowsTopLevelObject:value])
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Object of class %@ is not among allowed top level class list %@", [value class],
+                           [[self class] allowedTopLevelClasses]];
     }
 
     NSError *error = nil;
@@ -377,11 +383,10 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     if (data == nil)
     {
         NSLog(@"%@: cannot archive: %@", [self class], error);
-        return nil;
+        [NSException raise:NSInvalidArchiveOperationException
+                    format:@"The data couldn\u2019t be written because it isn\u2019t in the correct format."];
     }
-    // The archiver does not apply the list to nested objects, so data that would be refused
-    // when read is refused here.
-    return [[self class] _objectFromArchive:data] != nil ? data : nil;
+    return data;
 }
 
 @end
