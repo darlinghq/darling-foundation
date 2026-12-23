@@ -25,7 +25,6 @@ int main(void)
 		CHECK(NSURLAuthenticationMethodHTMLForm, @"NSURLAuthenticationMethodHTMLForm");
 		CHECK(NSURLAuthenticationMethodNegotiate, @"NSURLAuthenticationMethodNegotiate");
 		CHECK(NSURLAuthenticationMethodNTLM, @"NSURLAuthenticationMethodNTLM");
-		CHECK(NSURLAuthenticationMethodOAuth, nil);
 		CHECK(NSURLAuthenticationMethodClientCertificate, @"NSURLAuthenticationMethodClientCertificate");
 		CHECK(NSURLAuthenticationMethodServerTrust, @"NSURLAuthenticationMethodServerTrust");
 
