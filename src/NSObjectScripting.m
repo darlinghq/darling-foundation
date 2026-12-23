@@ -66,19 +66,6 @@ static BOOL writableKeys(NSScriptClassDescription *description, NSDictionary *pr
     return YES;
 }
 
-// A list is a value only where the declared class is an array: _NSScriptValueConformsToType takes one for any
-// class if its elements fit, so an empty one always.
-BOOL _NSScriptValueFitsProperty(id value, NSString *type)
-{
-    if ([value isKindOfClass:[NSArray class]]) {
-        NSRange bracket = [type rangeOfString:@"<"];
-        NSString *name = bracket.location != NSNotFound ? [type substringToIndex:bracket.location] : type;
-        if (![NSClassFromString(name) isSubclassOfClass:[NSArray class]])
-            return NO;
-    }
-    return type == nil || _NSScriptValueConformsToType(value, type);
-}
-
 // Documented: what a command passes to -setScriptingProperties: is coerced already. GUESS: one bad key or value
 // refuses them all.
 NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NSScriptCommand *command)
@@ -95,7 +82,11 @@ NSDictionary *_NSScriptCoercedProperties(id object, NSDictionary *properties, NS
         id value = [properties objectForKey:key];
         if (value != [NSNull null]) {
             value = [object coerceValue:value forKey:key];
-            if (value == nil || !_NSScriptValueFitsProperty(value, [description typeForKey:key])) {
+            // QUIRK: the class of the coerced value is not checked against the declared one. Not documented.
+            // Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2) of NSSetCommand and
+            // -newScriptingObjectOfClass:..., which give the setter a number or data for a text property.
+            // Test: tests/nsobjectscripting.m
+            if (value == nil) {
                 refuse(command, NSArgumentsWrongScriptError, @"A property value is of the wrong type.");
                 return nil;
             }

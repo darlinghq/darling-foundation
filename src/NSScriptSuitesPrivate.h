@@ -29,7 +29,6 @@ BOOL sameObjects(NSArray *a, NSArray *b);
 
 // Whether a coerced value may be set on a property declared with the type.
 __attribute__((visibility("hidden")))
-BOOL _NSScriptValueFitsProperty(id value, NSString *type);
 
 // The properties of an object with their values coerced to the declared types, or nil with the failure recorded on
 // the command, or raised without one.
