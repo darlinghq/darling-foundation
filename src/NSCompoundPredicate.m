@@ -257,7 +257,7 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
 
 - (NSUInteger)hash
 {
-    return [[self subpredicates] hash];
+    return [[self subpredicates] hash] ^ (NSUInteger)[self compoundPredicateType];
 }
 
 - (BOOL)isEqual:(id)other
@@ -270,7 +270,7 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
     {
         return NO;
     }
-    if ([self compoundPredicateType] != [self compoundPredicateType])
+    if ([self compoundPredicateType] != [other compoundPredicateType])
     {
         return NO;
     }
