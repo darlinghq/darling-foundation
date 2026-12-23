@@ -102,6 +102,10 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
 
 @implementation NSMeasurementFormatter
 
+// The i386 runtime does not synthesize these by itself.
+@synthesize unitOptions = _unitOptions;
+@synthesize unitStyle = _unitStyle;
+
 + (BOOL)supportsSecureCoding
 {
     return YES;
