@@ -45,7 +45,7 @@ int main(void)
         // the subquery expression is built, and round-trips through predicateFormat
         NSComparisonPredicate *cmp = (NSComparisonPredicate *)sub;
         NSExpression *lhs = [cmp leftExpression];
-        CHECK([lhs expressionType] == NSKeyPathExpressionType);
+        CHECK([lhs expressionType] == NSFunctionExpressionType);
         NSExpression *operand = [lhs operand];
         CHECK([operand expressionType] == NSSubqueryExpressionType);
         CHECK([[(NSExpression *)operand variable] isEqualToString:@"n"]);
