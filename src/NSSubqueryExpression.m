@@ -158,8 +158,9 @@ static NSString * const NSVariableKey = @"NSVariable";
 {
     NSUInteger variableHash = [[self variable] hash];
     NSUInteger predicateHash = [_subpredicate hash];
+    NSUInteger collectionHash = [_collection hash];
 
-    return variableHash ^ predicateHash;
+    return variableHash ^ predicateHash ^ collectionHash;
 }
 
 - (BOOL)isEqual:(id)other
@@ -173,6 +174,11 @@ static NSString * const NSVariableKey = @"NSVariable";
         return NO;
     }
     if (![[other variable] isEqual:[self variable]])
+    {
+        return NO;
+    }
+    id otherCollection = [other collection];
+    if (otherCollection != _collection && ![otherCollection isEqual:_collection])
     {
         return NO;
     }
@@ -232,6 +238,12 @@ static NSString * const NSVariableKey = @"NSVariable";
     if (!_NSExpressionEvaluationCheck(self))
     {
         return nil;
+    }
+
+    if (context == nil)
+    {
+        // Plain -evaluateWithObject: passes no context, but the iterator variable needs somewhere to live.
+        context = [NSMutableDictionary dictionary];
     }
 
     id collectionValue = [[self collection] expressionValueWithObject:object context:context];
