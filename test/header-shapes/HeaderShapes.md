@@ -34,6 +34,11 @@ syntax on zero-arg methods already worked before).
 - PredicateConversion.swift: one client for every shape the NSPredicate
   conversion uses (NSExpression, NSComparisonPredicate,
   NSCompoundPredicate); empty diagnostics once all three headers are done.
+- SortDescriptor.swift: `key`, `selector`, `ascending` and `comparator`
+  must be readonly properties so Swift reads them without call syntax.
+  Baseline (plain methods): `sd.key` etc. are method references and the
+  typed bindings fail to typecheck. The SortDescriptorProperties test
+  checks the properties at runtime with `class_getProperty`.
 
 The NSNumber accessor-as-property change lives on
 fix/foundation-nsnumber-accessor-properties and must land together with

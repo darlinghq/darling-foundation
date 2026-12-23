@@ -1,3 +1,4 @@
+add_subdirectory(sortdescriptor-properties)
 add_subdirectory(expression-conditional)
 add_subdirectory(nsxpc-launchd-service)
 add_subdirectory(header-shapes)
