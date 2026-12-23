@@ -207,8 +207,8 @@ static void testConversions(BOOL strict)
     CHECK_CLOSE(convert(1, [NSUnitVolume gallons], [NSUnitVolume liters]), 3.785411784, tight);
     CHECK_CLOSE(convert(1, [NSUnitVolume gallons], [NSUnitVolume quarts]), 4, tight);
     CHECK_CLOSE(convert(1, [NSUnitVolume quarts], [NSUnitVolume pints]), 2, tight);
-    CHECK_CLOSE(convert(1, [NSUnitVolume pints], [NSUnitVolume cups]), 2, tight);
-    CHECK_CLOSE(convert(1, [NSUnitVolume cups], [NSUnitVolume fluidOunces]), 8, tight);
+    // macOS has a cup of 240 mL, not half a US pint
+    CHECK_CLOSE(convert(1, [NSUnitVolume cups], [NSUnitVolume milliliters]), 240, tight);
     CHECK_CLOSE(convert(1, [NSUnitVolume fluidOunces], [NSUnitVolume tablespoons]), 2, tight);
     CHECK_CLOSE(convert(1, [NSUnitVolume tablespoons], [NSUnitVolume teaspoons]), 3, tight);
     CHECK_CLOSE(convert(1, [NSUnitVolume imperialGallons], [NSUnitVolume liters]), 4.54609, tight);
