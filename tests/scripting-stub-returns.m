@@ -32,11 +32,7 @@ static double scale(id self, SEL _cmd, int value) { return value * 0.5; }
 
 int main(void) {
     const char *names[] = {
-        "NSScriptObjectSpecifier", "NSIndexSpecifier", "NSMiddleSpecifier", "NSNameSpecifier",
-        "NSPositionalSpecifier", "NSPropertySpecifier", "NSRandomSpecifier", "NSRangeSpecifier",
-        "NSRelativeSpecifier", "NSUniqueIDSpecifier", "NSWhoseSpecifier", "NSExtensionContext", "NSExtension",
-        "NSScriptCommand", "NSScriptCommandDescription", "NSScriptExecutionContext", "NSCloneCommand",
-        "NSCreateCommand", "NSDeleteCommand", "NSMoveCommand", "NSSocketPortNameServer",
+        "NSExtensionContext", "NSExtension", "NSSocketPortNameServer",
     };
 
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {

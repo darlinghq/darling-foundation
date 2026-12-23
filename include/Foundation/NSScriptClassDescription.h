@@ -20,6 +20,8 @@
 #import <Foundation/NSClassDescription.h>
 #include <MacTypes.h>
 
+@class NSScriptCommandDescription;
+
 @interface NSScriptClassDescription : NSClassDescription
 {
     struct _NSScriptClassDescriptionState *_state;
@@ -38,6 +40,8 @@
 - (BOOL)hasOrderedToManyRelationshipForKey:(NSString *)key;
 - (BOOL)isReadOnlyKey:(NSString *)key;
 - (BOOL)isLocationRequiredToCreateForKey:(NSString *)toManyRelationshipKey;
+- (BOOL)supportsCommand:(NSScriptCommandDescription *)commandDescription;
+- (SEL)selectorForCommand:(NSScriptCommandDescription *)commandDescription;
 
 @property (copy, readonly) NSString *suiteName;
 @property (copy, readonly) NSString *className;
@@ -46,4 +50,9 @@
 @property (retain, readonly) NSScriptClassDescription *superclassDescription;
 @property (copy, readonly) NSString *defaultSubcontainerAttributeKey;
 
+@end
+
+// Declared here for FourCharCode; the other NSObject scripting methods are in NSObjectScripting.h.
+@interface NSObject (NSScriptClassCode)
+@property (readonly) FourCharCode classCode;
 @end

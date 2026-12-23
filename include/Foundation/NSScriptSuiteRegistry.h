@@ -1,7 +1,7 @@
 #import <Foundation/NSObject.h>
 #include <MacTypes.h>
 
-@class NSArray, NSBundle, NSDictionary, NSString, NSScriptClassDescription;
+@class NSArray, NSBundle, NSDictionary, NSString, NSScriptClassDescription, NSScriptCommandDescription;
 
 @interface NSScriptSuiteRegistry : NSObject
 {
@@ -19,6 +19,10 @@
 - (FourCharCode)appleEventCodeForSuite:(NSString *)suiteName;
 - (NSBundle *)bundleForSuite:(NSString *)suiteName;
 - (NSString *)suiteForAppleEventCode:(FourCharCode)appleEventCode;
+- (void)registerCommandDescription:(NSScriptCommandDescription *)commandDescription;
+- (NSDictionary *)commandDescriptionsInSuite:(NSString *)suiteName;
+- (NSScriptCommandDescription *)commandDescriptionWithAppleEventClass:(FourCharCode)appleEventClassCode
+                                                    andAppleEventCode:(FourCharCode)appleEventIDCode;
 
 @property (copy, readonly) NSArray *suiteNames;
 

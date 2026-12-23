@@ -37,6 +37,7 @@ set(foundation_sources
 	src/NSDataCompletions.m
 	src/NSKeyValueCodingValidation.m
 	src/NSObjectScriptKeyValueCoding.m
+	src/NSObjectScripting.m
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
