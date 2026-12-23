@@ -236,6 +236,11 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)valueForKey:(id)key
 {
+    if ([key length] > 0 && [key characterAtIndex:0] == '@')
+    {
+        return [super valueForKey:[key substringFromIndex:1]];
+    }
+
     NSMutableSet *resultSet = [NSMutableSet set];
     NSEnumerator *enumerator = [self objectEnumerator];
     id anObj = nil;
