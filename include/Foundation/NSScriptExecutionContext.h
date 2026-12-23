@@ -20,5 +20,16 @@
 #import <Foundation/NSObject.h>
 
 @interface NSScriptExecutionContext : NSObject
+{
+    id _topLevelObject;
+    id _objectBeingTested;
+    id _rangeContainerObject;
+}
+
++ (NSScriptExecutionContext *)sharedScriptExecutionContext;
+
+@property (retain) id topLevelObject;
+@property (retain) id objectBeingTested;
+@property (retain) id rangeContainerObject;
 
 @end
