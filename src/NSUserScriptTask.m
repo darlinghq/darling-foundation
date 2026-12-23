@@ -1,6 +1,7 @@
 #import <Foundation/NSUserScriptTask.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSInvocation.h>
@@ -37,14 +38,14 @@ struct _NSUserScriptTaskState
     NSFileHandle *standardInput, *standardOutput, *standardError;
 };
 
-static NSError *_NSScriptError(NSInteger code, NSURL *url)
+static NSError *_NSScriptError(NSString *domain, NSInteger code, NSURL *url)
 {
     NSDictionary *info = url != nil ? [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1] : nil;
-    return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:info];
+    return [NSError errorWithDomain:domain code:code userInfo:info];
 }
 
 #if __BLOCKS__
-// The handler is never called on the caller's thread, so a caller may block while it waits for it.
+// Calls the handler on another thread, for a script that was not started.
 static void _NSScriptReport(void (^handler)(NSError *), NSError *error)
 {
     if (handler != nil)
@@ -55,20 +56,23 @@ static void _NSScriptReport(void (^handler)(NSError *), NSError *error)
     }
 }
 
-// GUESS: a script that did not exit with status 0 gives a POSIX domain error whose code is its exit status, or the
-// number of the signal that ended it. The code alone is ambiguous: exit status 2 looks like ENOENT, and exit status 15
-// and SIGTERM give the same code. Only the failure reason tells which it was.
+// QUIRK: a script that exits with a status other than 0 gives the POSIX domain code 2 whatever the status, which is
+// only in the failure reason; one ended by a signal gives the signal's number as the code and no reason of its own.
+// Undocumented; observed with NSUserUnixTask on macOS 26.7.3 by a public-API program (black box):
+// https://github.com/cristim/darling/actions/runs/51249785941. Test: tests/nsuser-script-task.m.
 static NSError *_NSScriptStatusError(NSTask *task, NSURL *url)
 {
-    BOOL signalled = [task terminationReason] == NSTaskTerminationReasonUncaughtSignal;
     int status = [task terminationStatus];
-    if (!signalled && status == 0)
+    if ([task terminationReason] == NSTaskTerminationReasonUncaughtSignal)
+    {
+        return _NSScriptError(NSPOSIXErrorDomain, status, url);
+    }
+    if (status == 0)
     {
         return nil;
     }
-    NSString *reason = signalled ? [NSString stringWithFormat:@"The script was ended by signal %d.", status]
-                                 : [NSString stringWithFormat:@"The script exited with status %d.", status];
-    return [NSError errorWithDomain:NSPOSIXErrorDomain code:status
+    NSString *reason = [NSString stringWithFormat:@"Script task exited with status %d", status];
+    return [NSError errorWithDomain:NSPOSIXErrorDomain code:2
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ reason, url } forKeys:(id[]){ NSLocalizedFailureReasonErrorKey, NSURLErrorKey } count:2]];
 }
 #endif /* __BLOCKS__ */
@@ -97,7 +101,7 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
     struct stat info;
     if (![url isFileURL])
     {
-        failure = _NSScriptError(NSFileReadUnsupportedSchemeError, url);
+        failure = _NSScriptError(NSCocoaErrorDomain, NSFileReadUnsupportedSchemeError, url);
     }
     else if (stat([[url path] fileSystemRepresentation], &info) != 0)
     {
@@ -112,7 +116,7 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
             || [extension isEqualToString:@"applescript"] || [extension isEqualToString:@"workflow"]
             || !S_ISREG(info.st_mode) || access([[url path] fileSystemRepresentation], X_OK) != 0)
         {
-            failure = _NSScriptError(NSFeatureUnsupportedError, url);
+            failure = _NSScriptError(NSCocoaErrorDomain, NSFeatureUnsupportedError, url);
         }
         else if ([self class] == [NSUserScriptTask class])
         {
@@ -121,7 +125,7 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
         }
         else if (![self isKindOfClass:[NSUserUnixTask class]])
         {
-            failure = _NSScriptError(NSFeatureUnsupportedError, url);
+            failure = _NSScriptError(NSCocoaErrorDomain, NSFeatureUnsupportedError, url);
         }
     }
     if (failure != nil)
@@ -163,7 +167,7 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
 // NSUserUnixTask overrides this; no other kind of script can be run.
 - (void)executeWithCompletionHandler:(NSUserScriptTaskCompletionHandler)handler
 {
-    _NSScriptReport(handler, _NSScriptError(NSFeatureUnsupportedError, _state->scriptURL));
+    _NSScriptReport(handler, _NSScriptError(NSCocoaErrorDomain, NSFeatureUnsupportedError, _state->scriptURL));
 }
 #endif /* __BLOCKS__ */
 
@@ -241,33 +245,42 @@ static void _NSScriptSetStream(id task, NSFileHandle **slot, NSFileHandle *handl
 
 - (void)executeWithArguments:(NSArray *)arguments completionHandler:(NSUserUnixTaskCompletionHandler)handler
 {
-    // GUESS: the script of an instance runs once; asking again only gives the handler an error.
     BOOL again;
     @synchronized(self)
     {
         again = _state->executed;
         _state->executed = YES;
     }
+    // QUIRK: a second execution raises; the handler is not called. Apple says an instance is to be executed once, not
+    // what else happens. Observed with NSUserUnixTask on macOS 26.7.3 by a public-API program (black box):
+    // https://github.com/cristim/darling/actions/runs/51249785941. Test: tests/nsuser-script-task.m.
+    // GUESS: it also raises after an execution that could not start; measured only after one that ran.
     if (again)
     {
-        _NSScriptReport(handler, _NSScriptError(NSExecutableLoadError, _state->scriptURL));
-        return;
+        [NSException raise:NSInternalInconsistencyException format:@"%@ %p has already been executed.", [self class], self];
     }
     // The directory's canonical path, as NSTask would otherwise resolve ".." by name and might run another file. The
-    // last component stays: a script that is a symbolic link sees the link's name in $0.
+    // last component stays: a script that is a symbolic link sees the link's name in $0. macOS 26.7.3 gives $0 the path
+    // as given; here it differs when the directory is named through a link, "..", or the like.
     NSString *given = [_state->scriptURL path];
     char directory[PATH_MAX];
-    if (realpath([[given stringByDeletingLastPathComponent] fileSystemRepresentation], directory) == NULL)
+    NSString *path = nil;
+    if (realpath([[given stringByDeletingLastPathComponent] fileSystemRepresentation], directory) != NULL)
     {
-        _NSScriptReport(handler, _NSFileErrorWithErrno(errno, given, YES, nil));
-        return;
+        path = [[[NSFileManager defaultManager] stringWithFileSystemRepresentation:directory length:strlen(directory)]
+            stringByAppendingPathComponent:[given lastPathComponent]];
     }
-    NSString *path = [[[NSFileManager defaultManager] stringWithFileSystemRepresentation:directory length:strlen(directory)]
-        stringByAppendingPathComponent:[given lastPathComponent]];
     struct stat info;
-    if (stat([path fileSystemRepresentation], &info) != 0)
+    if (path == nil || stat([path fileSystemRepresentation], &info) != 0)
     {
-        _NSScriptReport(handler, _NSFileErrorWithErrno(errno, given, YES, nil));
+        // QUIRK: for a script removed since -init, the handler is called on the calling thread, before this method
+        // returns, with a POSIX error that has only the URL. Undocumented; observed with NSUserUnixTask on macOS 26.7.3
+        // by a public-API program (black box): https://github.com/cristim/darling/actions/runs/51249785941.
+        // Other errors of realpath() and stat() are reported the same way (inferred). Test: tests/nsuser-script-task.m.
+        if (handler != nil)
+        {
+            handler(_NSScriptError(NSPOSIXErrorDomain, errno, _state->scriptURL));
+        }
         return;
     }
 

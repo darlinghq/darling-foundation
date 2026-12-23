@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -lobjc -DDARLING=1
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
@@ -115,6 +116,7 @@ static void testUserNotification(void)
 	expect([c.title isEqualToString:@"T"] && [c.informativeText isEqualToString:@"Body"], "copy keeps title and text");
 	expect([c.userInfo isEqualToDictionary:n.userInfo] && c.hasActionButton, "copy keeps userInfo and flags");
 
+#ifdef DARLING
 	NSUserNotificationCenter* center = [NSUserNotificationCenter defaultUserNotificationCenter];
 	[center removeAllDeliveredNotifications];
 	[center deliverNotification:n];
@@ -125,6 +127,7 @@ static void testUserNotification(void)
 	expect([[center scheduledNotifications] containsObject:n], "a scheduled notification is listed");
 	[center removeScheduledNotification:n];
 	expect(![[center scheduledNotifications] containsObject:n], "a removed scheduled notification is no longer listed");
+#endif
 }
 
 static void testAppleScript(void)

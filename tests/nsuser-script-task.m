@@ -1,8 +1,9 @@
-// CFLAGS: -framework Foundation
+// CFLAGS: -framework Foundation -DDARLING=1
 // Copyright (C) 2026 Lubos Dolezel
 //
 // NSUserScriptTask and NSUserUnixTask run a script file itself, with its arguments as they are, the streams it is
 // given (/dev/null otherwise), and call the completion handler once, with an error if the script did not exit with 0.
+// The errors, the second execution and the removed script are as observed with NSUserUnixTask on macOS 26.7.3.
 // Works in a directory of its own under the temporary directory, and removes it.
 //
 // Prints PASS or FAIL lines, then ALL PASSED or FAILED n.
@@ -42,6 +43,7 @@ static NSURL *script(NSString *name, NSString *body, mode_t mode)
     return [NSURL fileURLWithPath:path];
 }
 
+#ifdef DARLING
 static void expectNoTask(Class class, NSURL *url, NSInteger code, NSString *what)
 {
     NSError *error = nil;
@@ -49,8 +51,10 @@ static void expectNoTask(Class class, NSURL *url, NSInteger code, NSString *what
     expect(task == nil && [error.domain isEqual:NSCocoaErrorDomain] && error.code == code,
            [NSString stringWithFormat:@"no task for %@ (%@, %@)", what, task, error]);
 }
+#endif
 
-// Runs the task and waits for the handler: the number of calls it got, and the error of the last.
+// Runs the task and waits for the handler: the number of calls it got, negated if the last one was on the caller's
+// (the main) thread, and the error of the last.
 static int run(NSUserUnixTask *task, NSArray *arguments, NSError **error)
 {
     if (task == nil)
@@ -71,7 +75,7 @@ static int run(NSUserUnixTask *task, NSArray *arguments, NSError **error)
     if (error)
         *error = [got autorelease];
     dispatch_release(done);
-    return onMain ? -1 : calls;
+    return onMain ? -calls : calls;
 }
 
 static NSString *contents(NSPipe *pipe)
@@ -120,18 +124,24 @@ int main(void)
 
         // failures
         calls = run(unixTask(script(@"seven", @"#!/bin/sh\nexit 7\n", 0755)), nil, &error);
-        expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 7, [NSString stringWithFormat:@"exit status (%d, %@)", calls, error]);
+        // QUIRK: code 2 for every status
+        expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 2 && error.userInfo.count == 2
+               && [error.localizedFailureReason isEqual:@"Script task exited with status 7"] && error.userInfo[NSURLErrorKey] != nil,
+               [NSString stringWithFormat:@"exit status (%d, %@)", calls, error]);
         calls = run(unixTask(script(@"killed", @"#!/bin/sh\nkill -TERM $$\n", 0755)), nil, &error);
-        expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 15, [NSString stringWithFormat:@"signal (%d, %@)", calls, error]);
+        expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 15
+               && error.userInfo.count == 1 && error.userInfo[NSURLErrorKey] != nil, [NSString stringWithFormat:@"signal (%d, %@)", calls, error]);
         calls = run(unixTask(script(@"nointerpreter", @"#!/no/such/interpreter\n", 0755)), nil, &error);
         // not the status of a child that was started and could not execute the script
-        expect(calls == 1 && error != nil && ![[error localizedFailureReason] hasPrefix:@"The script "],
+        expect(calls == 1 && error != nil && ![[error localizedFailureReason] hasPrefix:@"Script task exited "],
                [NSString stringWithFormat:@"a script that cannot be launched (%d, %@)", calls, error]);
         NSURL *gone = script(@"gone", @"#!/bin/sh\n", 0755);
         task = unixTask(gone);
         [fm removeItemAtURL:gone error:NULL];
         calls = run(task, nil, &error);
-        expect(calls == 1 && error.code == NSFileReadNoSuchFileError, [NSString stringWithFormat:@"a script removed meanwhile (%d, %@)", calls, error]);
+        // QUIRK: one call on the calling thread, which is waiting only after execute returned, so from inside execute
+        expect(calls == -1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 2 && error.userInfo.count == 1
+               && error.userInfo[NSURLErrorKey] != nil, [NSString stringWithFormat:@"a script removed meanwhile (%d, %@)", calls, error]);
 
         // ".." after a symbolic link is the file system's: here it leads into real/, not back to the directory itself
         [fm createDirectoryAtPath:[base stringByAppendingPathComponent:@"real/sub"] withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -141,16 +151,21 @@ int main(void)
         calls = run(unixTask([NSURL fileURLWithPath:[base stringByAppendingString:@"/link/../tool"]]), nil, &error);
         expect(calls == 1 && error == nil, [NSString stringWithFormat:@"the file the URL names is run (%d, %@)", calls, error]);
 
-        // a script that is a symbolic link sees the link's name, under the canonical path of its directory
+        // a script that is a symbolic link sees the link's name: macOS under the path as given, Darling under the
+        // canonical path of its directory
         script(@"name", @"#!/bin/sh\nprintf '%s' \"$0\"\n", 0755);
         [fm createSymbolicLinkAtPath:[base stringByAppendingPathComponent:@"named"] withDestinationPath:@"name" error:NULL];
         task = unixTask([NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"named"]]);
         NSPipe *name = [NSPipe pipe];
         task.standardOutput = [name fileHandleForWriting];
         calls = run(task, nil, &error);
+#ifdef DARLING
         char canonical[PATH_MAX];
         NSString *named = realpath([base fileSystemRepresentation], canonical) != NULL
             ? [[NSString stringWithUTF8String:canonical] stringByAppendingPathComponent:@"named"] : nil;
+#else
+        NSString *named = [base stringByAppendingPathComponent:@"named"];
+#endif
         NSString *seen = calls == 1 ? contents(name) : nil;
         expect(calls == 1 && error == nil && [seen isEqual:named], [NSString stringWithFormat:@"$0 through a link (%@, %@)", seen, error]);
 
@@ -159,8 +174,16 @@ int main(void)
         NSURL *append = script(@"append", @"#!/bin/sh\necho ran >> \"$1\"\n", 0755);
         task = unixTask(append);
         run(task, [NSArray arrayWithObject:log], NULL);
-        calls = run(task, [NSArray arrayWithObject:log], &error);
-        expect(calls == 1 && error != nil, [NSString stringWithFormat:@"a second execution is refused (%d, %@)", calls, error]);
+        NSException *raised = nil;
+        @try {
+            run(task, [NSArray arrayWithObject:log], NULL);
+        } @catch (NSException *e) {
+            raised = e;
+        }
+        // QUIRK
+        expect([raised.name isEqual:NSInternalInconsistencyException]
+               && [raised.reason isEqual:[NSString stringWithFormat:@"NSUserUnixTask %p has already been executed.", task]],
+               [NSString stringWithFormat:@"a second execution raises (%@)", raised]);
         expect([[NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:NULL] isEqual:@"ran\n"], @"the script ran once");
 
         // no handler, and a task released while its script runs
@@ -186,6 +209,7 @@ int main(void)
         expect([[[own scriptURL] path] isEqual:@"/usr/bin/true"] && calls == 1 && error == nil,
                [NSString stringWithFormat:@"a subclass whose -init calls initWithURL:error: (%d, %@)", calls, error]);
 
+#ifdef DARLING
         // files that get no task
         expectNoTask([NSUserScriptTask class], [NSURL fileURLWithPath:[base stringByAppendingPathComponent:@"missing"]], NSFileReadNoSuchFileError, @"a missing file");
         expectNoTask([NSUserScriptTask class], script(@"text", @"text\n", 0644), NSFeatureUnsupportedError, @"a file that is not executable");
@@ -195,6 +219,7 @@ int main(void)
         expectNoTask([NSUserAppleScriptTask class], echo, NSFeatureUnsupportedError, @"a Unix script as AppleScript");
         expectNoTask([NSUserAutomatorTask class], echo, NSFeatureUnsupportedError, @"a Unix script as workflow");
         expectNoTask([NSUserUnixTask class], [NSURL URLWithString:@"https://example.com/a"], NSFileReadUnsupportedSchemeError, @"a web URL");
+#endif
 
         [fm removeItemAtPath:base error:NULL];
     }
