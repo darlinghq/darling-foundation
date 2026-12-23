@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 // -[NSLocale localizedStringForLanguage:context:] is undocumented. GUESS from the name: it gives the display name of
 // a language identifier. This pins Darling's behaviour: the same answer as the documented
 // -localizedStringForLocaleIdentifier:, for every kind of locale and whatever the context is.
@@ -67,7 +68,7 @@ int main(void)
 
         expectSame(english, nil, @"nil");
         expectSame(english, @"", @"empty");
-        expectSame(english, @"not-a-language", @"unknown");
+        expectSame(english, @"zzzzzzzz", @"unknown");
 
         NSLog(@"PASS: nslocale-language-context");
     }
