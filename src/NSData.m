@@ -46,6 +46,10 @@ FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorFree = ^(void *bytes,
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorNone = ^(void *bytes, NSUInteger length) {
     // do nothing
 };
+static const NSDataDeallocator NSDataDeallocatorZeroAndFree = ^(void *bytes, NSUInteger length) {
+    memset_s(bytes, length, 0, length);
+    free(bytes);
+};
 #else
 // Without Blocks (Mac OS X 10.5) a deallocator is a function: the public NSDataDeallocator constants are post-10.5, but
 // the same ways of releasing the bytes are used inside
@@ -54,10 +58,12 @@ static void NSDataDeallocatorVMFunction(void *bytes, NSUInteger length) { }
 static void NSDataDeallocatorUnmapFunction(void *bytes, NSUInteger length) { munmap(bytes, length); }
 static void NSDataDeallocatorFreeFunction(void *bytes, NSUInteger length) { free(bytes); }
 static void NSDataDeallocatorNoneFunction(void *bytes, NSUInteger length) { }
+static void NSDataDeallocatorZeroAndFreeFunction(void *bytes, NSUInteger length) { memset_s(bytes, length, 0, length); free(bytes); }
 static const NSDataDeallocator NSDataDeallocatorVM = NSDataDeallocatorVMFunction;
 static const NSDataDeallocator NSDataDeallocatorUnmap = NSDataDeallocatorUnmapFunction;
 static const NSDataDeallocator NSDataDeallocatorFree = NSDataDeallocatorFreeFunction;
 static const NSDataDeallocator NSDataDeallocatorNone = NSDataDeallocatorNoneFunction;
+static const NSDataDeallocator NSDataDeallocatorZeroAndFree = NSDataDeallocatorZeroAndFreeFunction;
 #endif /* __BLOCKS__ */
 
 @interface NSData (NSData)
@@ -1311,8 +1317,15 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 #endif /* __BLOCKS__ */
 #endif /* __BLOCKS__ */
 
+// The result is owned by the caller ("new"), and its copy of the bytes is cleared before it is freed ("zeroing")
 + (id)_newZeroingDataWithBytes:(void const*)bytes length:(size_t)len {
-     NSLog(@"Stub called: _newZeroingDataWithBytes: in NSData(NSData)");
+    void *copy = malloc(len);
+    if (copy == NULL)
+    {
+        return nil;
+    }
+    memcpy(copy, bytes, len);
+    return [[NSData alloc] initWithBytes:copy length:len copy:NO deallocator:NSDataDeallocatorZeroAndFree];
 }
 
 #if __BLOCKS__

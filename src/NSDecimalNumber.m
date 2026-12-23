@@ -53,6 +53,35 @@ CF_PRIVATE
 
 @end
 
+// A nil behavior is allowed and stands for the default one.
+static id<NSDecimalNumberBehaviors> behaviorOrDefault(id<NSDecimalNumberBehaviors> behavior)
+{
+    return behavior ?: [NSDecimalNumber defaultBehavior];
+}
+
+// A behavior that returns nil for an error accepts the computed result, which is the rounded value
+// after a loss of precision and NaN after the other errors. Its scale limits that result.
+static NSDecimalNumber *decimalNumberWithResult(id<NSDecimalNumberBehaviors> behavior, SEL operation,
+                                                NSCalculationError error, NSDecimal result,
+                                                NSDecimalNumber *leftOperand, NSDecimalNumber *rightOperand)
+{
+    NSDecimalNumber *number = nil;
+    if (error != NSCalculationNoError)
+    {
+        number = [behavior exceptionDuringOperation:operation error:error leftOperand:leftOperand rightOperand:rightOperand];
+    }
+    if (number != nil)
+    {
+        return number;
+    }
+    short scale = [behavior scale];
+    if (scale != NSDecimalNoScale)
+    {
+        NSDecimalRound(&result, &result, scale, [behavior roundingMode]);
+    }
+    return [NSDecimalNumber decimalNumberWithDecimal:result];
+}
+
 @implementation NSDecimalNumber
 
 + (BOOL)supportsSecureCoding
@@ -64,17 +93,11 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 + (id<NSDecimalNumberBehaviors>)defaultBehavior
 {
-    static id<NSDecimalNumberBehaviors> numberHandler = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
-        numberHandler = [NSDecimalNumberHandler new];
-    CF_ONCE_END(once);
-    
     NSMutableDictionary *tls = [[NSThread currentThread] threadDictionary];
     id<NSDecimalNumberBehaviors> defaultBehavior = [tls objectForKey:NSDecimalNumberBehaviors];
     if (defaultBehavior == nil)
     {
-        defaultBehavior = numberHandler;
+        defaultBehavior = [NSDecimalNumberHandler defaultDecimalNumberHandler];
     }
     return defaultBehavior;
 }
@@ -379,11 +402,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 - (void)getValue:(void *)buffer
 {
     double d = [self doubleValue];
-    memset(buffer, 0, sizeof(buffer));
-    if ((unsigned long long)d & ULONG_LONG_MAX)
-    {
-        memcpy(buffer, &d, sizeof(d));
-    }
+    memcpy(buffer, &d, sizeof(d));
 }
 
 - (NSDecimalNumber *)decimalNumberByAdding:(NSDecimalNumber *)decimalNumber
@@ -393,20 +412,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberByAdding:(NSDecimalNumber *)decimalNumber withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val1 = [self decimalValue];
     NSDecimal val2 = [decimalNumber decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalAdd(&result, &val1, &val2, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:decimalNumber];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, decimalNumber);
 }
 
 - (NSDecimalNumber *)decimalNumberBySubtracting:(NSDecimalNumber *)decimalNumber
@@ -416,20 +427,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberBySubtracting:(NSDecimalNumber *)decimalNumber withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val1 = [self decimalValue];
     NSDecimal val2 = [decimalNumber decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalSubtract(&result, &val1, &val2, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:decimalNumber];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, decimalNumber);
 }
 
 - (NSDecimalNumber *)decimalNumberByMultiplyingBy:(NSDecimalNumber *)decimalNumber
@@ -439,20 +442,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberByMultiplyingBy:(NSDecimalNumber *)decimalNumber withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val1 = [self decimalValue];
     NSDecimal val2 = [decimalNumber decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalMultiply(&result, &val1, &val2, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:decimalNumber];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, decimalNumber);
 }
 
 - (NSDecimalNumber *)decimalNumberByDividingBy:(NSDecimalNumber *)decimalNumber
@@ -462,20 +457,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberByDividingBy:(NSDecimalNumber *)decimalNumber withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val1 = [self decimalValue];
     NSDecimal val2 = [decimalNumber decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalDivide(&result, &val1, &val2, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:decimalNumber];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, decimalNumber);
 }
 
 - (NSDecimalNumber *)decimalNumberByRaisingToPower:(NSUInteger)power
@@ -485,19 +472,11 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberByRaisingToPower:(NSUInteger)power withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val = [self decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalPower(&result, &val, power, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:nil];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, nil);
 }
 
 - (NSDecimalNumber *)decimalNumberByMultiplyingByPowerOf10:(short)power
@@ -507,23 +486,16 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
 
 - (NSDecimalNumber *)decimalNumberByMultiplyingByPowerOf10:(short)power withBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val = [self decimalValue];
     NSDecimal result;
     NSCalculationError err = NSDecimalMultiplyByPowerOf10(&result, &val, power, [behavior roundingMode]);
-    NSDecimalNumber *num = nil;
-    if (err != NSCalculationNoError)
-    {
-        num = [behavior exceptionDuringOperation:_cmd error:err leftOperand:self rightOperand:nil];
-    }
-    else
-    {
-        num = [NSDecimalNumber decimalNumberWithDecimal:result];
-    }
-    return num;
+    return decimalNumberWithResult(behavior, _cmd, err, result, self, nil);
 }
 
 - (NSDecimalNumber *)decimalNumberByRoundingAccordingToBehavior:(id <NSDecimalNumberBehaviors>)behavior
 {
+    behavior = behaviorOrDefault(behavior);
     NSDecimal val = [self decimalValue];
     NSDecimal result;
     NSDecimalRound(&result, &val, [behavior scale], [behavior roundingMode]);
@@ -579,29 +551,15 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     }
 }
 
+- (NSString *)descriptionWithLocale:(id)locale
+{
+    NSDecimal decimal = [self decimalValue];
+    return NSDecimalString(&decimal, locale);
+}
+
 - (NSString *)description
 {
-    #warning NSDecimalNumber description needs a real implementation
-    NSString *string = nil;
-    if ([self isEqual:[NSDecimalNumber notANumber]])
-    {
-        string = @"NaN";
-    }
-    else
-    {
-        // add 1 for decimal point, 1 for sign, 5 for e+308 (max)
-        // and 1 for null termination  = 1 + 1 + 1 + 5 = 8
-        char buffer[DBL_DIG + 8] = {0};
-        double d = [self doubleValue];
-        int success = snprintf(buffer, sizeof(buffer), "%g", d);
-
-        if (success)
-        {
-            string = [NSString stringWithUTF8String:buffer];
-        }
-    }
-
-    return string;
+    return [self descriptionWithLocale:nil];
 }
 
 @end
@@ -817,7 +775,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     {
         double result = fabs(value);
         
-        if (result < 1.0e-110 || result  == ULONG_LONG_MAX) // weird ass edge case
+        if (result < 1.0e-110)
         {
             number = [self initWithMantissa:0x0 exponent:0x0 isNegative:0x0];
         }
@@ -835,7 +793,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
                 {
                     result *= 10.0;
                 }
-                for (; result > 1.8446744073709551616e19; i++)
+                for (; result >= 1.8446744073709551616e19; i++) // 2^64 itself does not fit in the mantissa
                 {
                     result /= 10.0;
                 }
@@ -872,16 +830,15 @@ SINGLETON_RR()
 
 // NSArchiver (typedstream) archives a handler with no fields of its own (observed on macOS
 // 10.14.4, tests/src/typedstream_numberformatter.m, which holds one in a default-behavior
-// formatter). It is read back as the default handler configuration: plain rounding, no scale
-// limit and no exceptions raised.
+// formatter). It is read back with the default handler's configuration.
 - (id)initWithCoder:(NSCoder *)coder
 {
     return [self initWithRoundingMode:NSRoundPlain
                                 scale:NSDecimalNoScale
                      raiseOnExactness:NO
-                      raiseOnOverflow:NO
-                     raiseOnUnderflow:NO
-                  raiseOnDivideByZero:NO];
+                      raiseOnOverflow:YES
+                     raiseOnUnderflow:YES
+                  raiseOnDivideByZero:YES];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
@@ -892,22 +849,46 @@ SINGLETON_RR()
                                   leftOperand:(NSDecimalNumber *)leftOperand
                                  rightOperand:(NSDecimalNumber *)rightOperand
 {
-    if (error == NSCalculationUnderflow)
+    NSExceptionName name = nil;
+    NSString *reason = nil;
+    switch (error)
     {
-        [[NSException exceptionWithName:NSDecimalNumberUnderflowException
-                                 reason:@"NSDecimalNumber underflow exception" userInfo:[NSDictionary dictionary]] raise];
+        case NSCalculationLossOfPrecision:
+            if (_raiseOnExact)
+            {
+                name = NSDecimalNumberExactnessException;
+                reason = @"NSDecimalNumber exactness exception";
+            }
+            break;
+        case NSCalculationUnderflow:
+            if (_raiseOnUnderflow)
+            {
+                name = NSDecimalNumberUnderflowException;
+                reason = @"NSDecimalNumber underflow exception";
+            }
+            break;
+        case NSCalculationOverflow:
+            if (_raiseOnOverflow)
+            {
+                name = NSDecimalNumberOverflowException;
+                reason = @"NSDecimalNumber overflow exception";
+            }
+            break;
+        case NSCalculationDivideByZero:
+            if (!_raiseOnDivideByZero)
+            {
+                return [NSDecimalNumber notANumber];
+            }
+            name = NSDecimalNumberDivideByZeroException;
+            reason = @"NSDecimalNumber divide by zero exception";
+            break;
+        case NSCalculationNoError:
+            break;
     }
-    else if (error == NSCalculationOverflow)
+    if (name != nil)
     {
-        [[NSException exceptionWithName:NSDecimalNumberOverflowException
-                                 reason:@"NSDecimalNumber overflow exception" userInfo:[NSDictionary dictionary]] raise];
+        [[NSException exceptionWithName:name reason:reason userInfo:[NSDictionary dictionary]] raise];
     }
-    else if (error == NSCalculationDivideByZero)
-    {
-        [[NSException exceptionWithName:NSDecimalNumberDivideByZeroException
-                                 reason:@"NSDecimalNumber divide by zero exception" userInfo:[NSDictionary dictionary]] raise];
-    }
-    
     return nil;
 }
 
@@ -921,9 +902,9 @@ SINGLETON_RR()
                              initWithRoundingMode:NSRoundPlain
                                             scale:NSDecimalNoScale
                                  raiseOnExactness:NO
-                                  raiseOnOverflow:NO
-                                 raiseOnUnderflow:NO
-                              raiseOnDivideByZero:NO];
+                                  raiseOnOverflow:YES
+                                 raiseOnUnderflow:YES
+                              raiseOnDivideByZero:YES];
     }
     pthread_mutex_unlock(&default_lock);
     return defaultHandler;

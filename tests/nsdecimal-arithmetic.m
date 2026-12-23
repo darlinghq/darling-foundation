@@ -298,6 +298,18 @@ static void testNormalizeCompactAndString(void)
     expect([commaString isEqualToString:@"1,5"], [NSString stringWithFormat:@"locale separator: %@", commaString]);
 }
 
+static void testNumberWithDouble(void)
+{
+    // 2^64, and 1844674407370955264, which scales up to exactly 2^64 during the conversion.
+    double values[] = {18446744073709551616.0, -18446744073709551616.0, 1844674407370955264.0};
+    for (int i = 0; i < 3; i++)
+    {
+        double actual = [[NSDecimalNumber numberWithDouble:values[i]] doubleValue];
+        expect(fabs(actual / values[i] - 1.0) < 1e-12,
+               [NSString stringWithFormat:@"numberWithDouble:%.0f gave %.0f", values[i], actual]);
+    }
+}
+
 int main(void)
 {
     @autoreleasepool
@@ -309,6 +321,7 @@ int main(void)
         testPowersAndCompare();
         testRound();
         testNormalizeCompactAndString();
+        testNumberWithDouble();
         if (failures != 0)
         {
             NSLog(@"FAIL: %d NSDecimal checks failed", failures);
