@@ -18,7 +18,29 @@
 */
 
 #import <Foundation/NSObject.h>
+#include <MacTypes.h>
+
+@class NSArray, NSDictionary, NSScriptCommand, NSString;
 
 @interface NSScriptCommandDescription : NSObject <NSCoding>
+{
+    struct _NSScriptCommandDescriptionState *_state;
+}
+
+- (instancetype)initWithSuiteName:(NSString *)suiteName commandName:(NSString *)commandName dictionary:(NSDictionary *)commandDeclaration;
+- (NSString *)typeForArgumentWithName:(NSString *)argumentName;
+- (FourCharCode)appleEventCodeForArgumentWithName:(NSString *)argumentName;
+- (BOOL)isOptionalArgumentWithName:(NSString *)argumentName;
+- (NSScriptCommand *)createCommandInstance;
+- (NSScriptCommand *)createCommandInstanceWithZone:(NSZone *)zone;
+
+@property (copy, readonly) NSString *suiteName;
+@property (copy, readonly) NSString *commandName;
+@property (copy, readonly) NSString *commandClassName;
+@property (readonly) FourCharCode appleEventClassCode;
+@property (readonly) FourCharCode appleEventCode;
+@property (copy, readonly) NSString *returnType;
+@property (readonly) FourCharCode appleEventCodeForReturnType;
+@property (copy, readonly) NSArray *argumentNames;
 
 @end

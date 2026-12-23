@@ -24,6 +24,8 @@
 
 #import "NSExternals.h"
 
+#include <math.h>
+
 // The default of the calendar format that the class page documents.
 static NSString * const NSCalendarDateDefaultFormat = @"%Y-%m-%d %H:%M:%S %z";
 

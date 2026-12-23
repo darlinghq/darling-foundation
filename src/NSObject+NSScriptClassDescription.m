@@ -19,6 +19,7 @@
 
 #import <Foundation/NSObject.h>
 #import <Foundation/NSObjCRuntime.h>
+#import <Foundation/NSScriptClassDescription.h>
 
 @implementation NSObject (NSScriptClassDescription)
 
@@ -27,3 +28,14 @@
 }
 
  @end
+
+@implementation NSObject (NSScriptClassCode)
+
+- (FourCharCode)classCode
+{
+    // GUESS: a class takes the code of its closest described superclass, and 0 stands for none.
+    // https://developer.apple.com/documentation/objectivec/nsobject-swift.class/classcode
+    return [[NSScriptClassDescription classDescriptionForClass:[self class]] appleEventCode];
+}
+
+@end

@@ -173,6 +173,24 @@ CF_PRIVATE
 @end
 
 
+@implementation NSLocale (NSLocaleLanguageContext)
+
+// Undocumented. GUESS from the name: the display name of a language identifier. The type and meaning of context are
+// not known, so it is not used.
+//
+// QUIRK: an identifier without a display name gives a string, not nil. Not documented. Evidence: black-box calls on
+// macOS 26.7.3 (tier 2), in an en_US locale: "xx" gave "xx", "qqq_QQ" gave "qqq (QQ)", "" gave "Root". Here the
+// identifier itself is returned. macOS also gives the short name of a region ("English (UK)"), and context 4
+// capitalises the first letter; neither is done here. Test: tests/nslocale-language-context.m
+- (NSString *)localizedStringForLanguage:(NSString *)language context:(NSInteger)context
+{
+    NSString *name = [self localizedStringForLocaleIdentifier:language];
+    return name != nil ? name : language;
+}
+
+@end
+
+
 @implementation NSAutoLocale
 
 + (BOOL)supportsSecureCoding

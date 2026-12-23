@@ -230,7 +230,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	NSFileManager* fm = [NSFileManager defaultManager];
 	
-	if (NSDebugEnabled) NSLog(@"NSFileWrapper", @"initWithPath: %@", path);
+	if (NSDebugEnabled) NSLog(@"initWithPath: %@", path);
 	NSDictionary* attrs = [fm fileAttributesAtPath: path traverseLink: NO];
 	
 	NSString* fileType = [attrs fileType];

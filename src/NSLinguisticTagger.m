@@ -24,6 +24,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSNull.h>
 #import <Foundation/NSString.h>
 #import <CoreFoundation/CFStringTokenizer.h>
 

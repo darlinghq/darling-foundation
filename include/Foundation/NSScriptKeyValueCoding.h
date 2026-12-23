@@ -4,7 +4,6 @@
 
 FOUNDATION_EXPORT NSString * const NSOperationNotSupportedForKeyException;
 
-// -coerceValue:forKey: is not declared: it is not implemented.
 @interface NSObject (NSScriptKeyValueCoding)
 - (id)valueAtIndex:(NSUInteger)index inPropertyWithKey:(NSString *)key;
 - (id)valueWithName:(NSString *)name inPropertyWithKey:(NSString *)key;
@@ -13,4 +12,5 @@ FOUNDATION_EXPORT NSString * const NSOperationNotSupportedForKeyException;
 - (void)removeValueAtIndex:(NSUInteger)index fromPropertyWithKey:(NSString *)key;
 - (void)replaceValueAtIndex:(NSUInteger)index inPropertyWithKey:(NSString *)key withValue:(id)value;
 - (void)insertValue:(id)value inPropertyWithKey:(NSString *)key;
+- (id)coerceValue:(id)value forKey:(NSString *)key;
 @end

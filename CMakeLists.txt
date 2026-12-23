@@ -37,6 +37,7 @@ set(foundation_sources
 	src/NSDataCompletions.m
 	src/NSKeyValueCodingValidation.m
 	src/NSObjectScriptKeyValueCoding.m
+	src/NSObjectScripting.m
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
@@ -278,6 +279,7 @@ set(foundation_sources
 	src/NSAppleScript.m
 	src/NSMetadata.m
 	src/NSExtensionContext.m
+	src/NSFileVersion.m
 	src/NSExtensionItem.m
 	src/NSISO8601DateFormatter.m
 	src/NSScriptObjectSpecifiers.m
