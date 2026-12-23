@@ -26,6 +26,11 @@
 
 #import <Foundation/NSScriptWhoseTests.h>
 
+// Not declared on NSObject: the receivers of the ordering tests below are expected to implement it
+@interface NSObject (NSComparisonMethodsCompare)
+- (NSComparisonResult)compare:(id)object;
+@end
+
 @interface NSString (NSComparisonMethods)
 - (BOOL) isCaseInsensitiveLike: (NSString *)object;
 - (BOOL) isLike: (NSString *)object;

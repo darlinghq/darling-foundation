@@ -21,6 +21,7 @@
 // range under NSRangeLocation and NSRangeLength.
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSRange.h>
+#import <Foundation/NSSet.h>
 
 static inline void NSTextCheckingResultEncodeRange(NSCoder *coder, NSRange range)
 {

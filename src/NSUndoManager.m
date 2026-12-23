@@ -20,6 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSNotificationCenter.h>
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSRunLoop.h>
@@ -27,6 +28,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSUndoGroup.h>
 #import <Foundation/NSUndoManager.h>
 #import <objc/runtime.h>
+
+// Implemented by CoreFoundation's NSInvocation, which declares it in no header
+@interface NSInvocation (NSUndoManagerPrivate)
+- (instancetype)initWithMethodSignature:(NSMethodSignature *)signature;
+@end
 
 static char UndoObjectKey;
 

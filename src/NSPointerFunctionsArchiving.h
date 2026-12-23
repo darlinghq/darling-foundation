@@ -22,6 +22,7 @@
 #import <Foundation/NSPointerFunctions.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSString.h>
 
 // QUIRK: only tables and arrays of objects can be archived: strong or weak
 // memory, object or object-pointer personality, optionally with copy-in. Any
