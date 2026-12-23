@@ -8,7 +8,7 @@
 #define NSAnyKeyExpressionType 16
 #define NSVariableAssignmentExpressionType 16
 #define NSTernaryExpressionType NSConditionalExpressionType
-#define NSSelfExpressionType 24
+#define NSSelfExpressionType NSEvaluatedObjectExpressionType
 
 #define NSSelfExpressionHash 8421
 

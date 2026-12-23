@@ -118,14 +118,15 @@ extern int predicate_debug;
     TRUE_TOK = 297,                /* TRUE_TOK  */
     FALSE_TOK = 298,               /* FALSE_TOK  */
     SELF = 299,                    /* SELF  */
-    FIRST = 300,                   /* FIRST  */
-    LAST = 301,                    /* LAST  */
-    SIZE = 302,                    /* SIZE  */
-    AT = 303,                      /* AT  */
-    NUMBER = 304,                  /* NUMBER  */
-    STRING = 305,                  /* STRING  */
-    IDENTIFIER = 306,              /* IDENTIFIER  */
-    CUSTOM_SELECTOR = 307          /* CUSTOM_SELECTOR  */
+    SUBQUERY = 300,                /* SUBQUERY  */
+    FIRST = 301,                   /* FIRST  */
+    LAST = 302,                    /* LAST  */
+    SIZE = 303,                    /* SIZE  */
+    AT = 304,                      /* AT  */
+    NUMBER = 305,                  /* NUMBER  */
+    STRING = 306,                  /* STRING  */
+    IDENTIFIER = 307,              /* IDENTIFIER  */
+    CUSTOM_SELECTOR = 308          /* CUSTOM_SELECTOR  */
   };
   typedef enum yytokentype yytoken_kind_t;
 #endif
@@ -156,7 +157,7 @@ union YYSTYPE
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
 
-#line 160 "NSPredicateParser.tab.h"
+#line 161 "NSPredicateParser.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;

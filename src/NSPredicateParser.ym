@@ -188,6 +188,7 @@
 %token TRUE_TOK
 %token FALSE_TOK
 %token SELF
+%token SUBQUERY
 
 %token FIRST
 %token LAST
@@ -256,6 +257,7 @@ Expression:
   BinaryExpression                        { $$ = $1; }
 | IDENTIFIER LPAREN RPAREN                { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, 0) argumentArray:[NSArray array]] autorelease]; }
 | IDENTIFIER LPAREN ExpressionList RPAREN { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, [$3 count]) argumentArray:$3] autorelease]; }
+| SUBQUERY LPAREN Expression COMMA Variable COMMA Predicate RPAREN { $$ = [NSExpression expressionForSubquery:$3 usingIteratorVariable:$5 predicate:$7]; }
 | Variable ASSIGN Expression              { $$ = [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:$1 expression:$3] autorelease]; }
 | KeypathExpression                       { $$ = $1; }
 | ValueExpression                         { $$ = $1; }
