@@ -44,7 +44,10 @@ static NSString * const NSConstantValueClassNameKey = @"NSConstantValueClassName
         if (constantValue == nil)
         {
             NSString *className = [decoder decodeObjectOfClass:[NSString self] forKey:NSConstantValueClassNameKey];
-            constantValue = NSClassFromString(className);
+            if (className != nil)
+            {
+                constantValue = NSClassFromString(className);
+            }
         }
     }
     return self;
@@ -86,7 +89,8 @@ static NSString * const NSConstantValueClassNameKey = @"NSConstantValueClassName
     {
         return NO;
     }
-    return [constantValue isEqual:[other constantValue]];
+    id otherValue = [other constantValue];
+    return constantValue == otherValue || [constantValue isEqual:otherValue];
 }
 
 - (id)copyWithZone:(NSZone *)zone

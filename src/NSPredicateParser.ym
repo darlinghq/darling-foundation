@@ -407,7 +407,7 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
         falsePredicate = [NSFalsePredicate defaultInstance];
 
         zeroExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithInt:0]];
-        nullExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNull null]];
+        nullExpression = [[NSConstantValueExpression alloc] initWithObject:nil];
         yesExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithBool:YES]];
         noExpression = [[NSConstantValueExpression alloc] initWithObject:[NSNumber numberWithBool:NO]];
 
