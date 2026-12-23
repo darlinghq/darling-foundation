@@ -8,13 +8,19 @@
 #import <Foundation/NSNotification.h>
 #include "CFOnce.h"
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSOperation.h>
+#import <CoreFoundation/CFDictionary.h>
 #import "NSNotificationInternal.h"
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #endif
 #import <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #import <objc/objc-internal.h>
 
 #if __BLOCKS__
@@ -169,6 +175,184 @@ static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
 
 @end
 
+@interface _NSNotificationRegistry : NSObject
+{
+@public
+    NSMutableDictionary *_byName;
+    NSMutableArray *_unnamed;
+    CFMutableDictionaryRef _byObserver;
+}
+@end
+
+@implementation _NSNotificationRegistry
+
+- (id)init
+{
+    self = [super init];
+    if (self != nil)
+    {
+        _byName = [[NSMutableDictionary alloc] init];
+        _unnamed = [[NSMutableArray alloc] init];
+        _byObserver = CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+        if (_byName == nil || _unnamed == nil || _byObserver == NULL)
+        {
+            [self release];
+            return nil;
+        }
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_byName release];
+    [_unnamed release];
+    if (_byObserver != NULL)
+        CFRelease(_byObserver);
+    [super dealloc];
+}
+
+@end
+
+static const NSUInteger kNotifStackMatches = 32;
+
+static inline _NSNotificationRegistry *_registry(NSNotificationCenter *center)
+{
+    return (_NSNotificationRegistry *)center->_observers;
+}
+
+static id *_growNotifBuf(id *buf, id *stackBuf, NSUInteger count, NSUInteger *capIO)
+{
+    if (*capIO > SIZE_MAX / 2 / sizeof(id))
+        return NULL;
+    NSUInteger newCap = (*capIO) * 2;
+    id *tmp = (buf == stackBuf)
+        ? malloc(newCap * sizeof(id))
+        : realloc(buf, newCap * sizeof(id));
+    if (tmp == NULL)
+        return NULL;
+    if (buf == stackBuf)
+        memcpy(tmp, stackBuf, count * sizeof(id));
+    *capIO = newCap;
+    return tmp;
+}
+
+static void _removeIdentical(NSMutableArray *arr, id target)
+{
+    for (NSUInteger i = [arr count]; i > 0; i--)
+    {
+        if ([arr objectAtIndex:i - 1] == target)
+        {
+            [arr removeObjectAtIndex:i - 1];
+            return;
+        }
+    }
+}
+
+static void _removeFromNameBucket(_NSNotificationRegistry *reg, _NSNotificationObserver *rec)
+{
+    NSString *name = [rec name];
+    if (name != nil)
+    {
+        NSMutableArray *bucket = [reg->_byName objectForKey:name];
+        if (bucket != nil)
+        {
+            _removeIdentical(bucket, rec);
+            if ([bucket count] == 0)
+                [reg->_byName removeObjectForKey:name];
+        }
+    }
+    else
+    {
+        _removeIdentical(reg->_unnamed, rec);
+    }
+}
+
+static void _addObserverRecord(NSNotificationCenter *center, _NSNotificationObserver *rec, const void *obsKey)
+{
+    pthread_mutex_lock(&center->_observersLock);
+    @try
+    {
+        _NSNotificationRegistry *reg = _registry(center);
+        NSString *name = [rec name];
+        if (name != nil)
+        {
+            NSMutableArray *bucket = [reg->_byName objectForKey:name];
+            if (bucket == nil)
+            {
+                bucket = [[NSMutableArray alloc] init];
+                if (bucket == nil)
+                    [NSException raise:NSMallocException format:@"unable to allocate notification bucket"];
+                @try
+                {
+                    [reg->_byName setObject:bucket forKey:name];
+                }
+                @finally
+                {
+                    [bucket release];
+                }
+            }
+            [bucket addObject:rec];
+        }
+        else
+        {
+            [reg->_unnamed addObject:rec];
+        }
+
+        @try
+        {
+            NSMutableArray *obsList = (NSMutableArray *)CFDictionaryGetValue(reg->_byObserver, obsKey);
+            if (obsList == nil)
+            {
+                obsList = [[NSMutableArray alloc] init];
+                if (obsList == nil)
+                    [NSException raise:NSMallocException format:@"unable to allocate observer record list"];
+                @try
+                {
+                    CFDictionarySetValue(reg->_byObserver, obsKey, obsList);
+                }
+                @finally
+                {
+                    [obsList release];
+                }
+            }
+            [obsList addObject:rec];
+        }
+        @catch (id e)
+        {
+            _removeFromNameBucket(reg, rec);
+            @throw;
+        }
+    }
+    @finally
+    {
+        pthread_mutex_unlock(&center->_observersLock);
+    }
+}
+
+static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *outBuf, id *stackBuf, volatile NSUInteger *outCount, NSUInteger *outCap)
+{
+    if (bucket == nil)
+        return;
+    for (_NSNotificationObserver *obs in bucket)
+    {
+        id obsObj = [obs object];
+        if (postObj == nil || obsObj == nil || obsObj == postObj)
+        {
+            if (*outCount == *outCap)
+            {
+                id *tmp = _growNotifBuf(*outBuf, stackBuf, *outCount, outCap);
+                if (tmp == NULL)
+                    [NSException raise:NSMallocException format:@"unable to allocate notification observer buffer"];
+                *outBuf = tmp;
+            }
+            id retained = [obs retain];
+            (*outBuf)[*outCount] = retained;
+            (*outCount)++;
+        }
+    }
+}
+
 @implementation NSNotificationCenter
 
 + (NSNotificationCenter *)defaultCenter
@@ -192,7 +376,12 @@ static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
         pthread_mutex_init(&_observersLock, &attrs);
         pthread_mutexattr_destroy(&attrs);
 
-        _observers = [[NSMutableArray alloc] init];
+        _observers = (NSMutableArray *)[[_NSNotificationRegistry alloc] init];
+        if (_observers == nil)
+        {
+            [self release];
+            return nil;
+        }
     }
     return self;
 }
@@ -200,41 +389,73 @@ static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
 - (void)dealloc
 {
     [_observers release];
+    pthread_mutex_destroy(&_observersLock);
     [super dealloc];
 }
 
 - (void)addObserver:(id)observer selector:(SEL)aSelector name:(NSString *)aName object:(id)anObject
 {
+    if (observer == nil)
+        return;
     _NSNotificationObserver *notifObserver = [[_NSNotificationObserver alloc] initWithObserver:observer selector:aSelector name:aName object:anObject queue:nil block:NULL];
     if (notifObserver == nil)
         return;
-    pthread_mutex_lock(&_observersLock);
-    [_observers addObject:notifObserver];
-    pthread_mutex_unlock(&_observersLock);
-    [notifObserver release];
+    @try
+    {
+        _addObserverRecord(self, notifObserver, (const void *)observer);
+    }
+    @finally
+    {
+        [notifObserver release];
+    }
 }
 
 - (void)postNotification:(NSNotification *)notification
 {
     NSString *name = [notification name];
     id object = [notification object];
-    
-    pthread_mutex_lock(&_observersLock);
-    NSArray *observers = [_observers copy];
-    pthread_mutex_unlock(&_observersLock);
 
-    for (_NSNotificationObserver *observer in observers)
+    id stackMatches[kNotifStackMatches];
+    id * volatile matches = stackMatches;
+    NSUInteger cap = kNotifStackMatches;
+    volatile NSUInteger count = 0;
+    volatile BOOL locked = YES;
+
+    pthread_mutex_lock(&_observersLock);
+    @try
     {
-        if (name == nil || observer.name == nil || [observer.name isEqualToString:name])
+        _NSNotificationRegistry *reg = _registry(self);
+        if (name != nil)
         {
-            id obj = observer.object;
-            if (object == nil || obj == nil || object == obj)
+            NSMutableArray *bucket = [reg->_byName objectForKey:name];
+            _appendMatches(bucket, object, &matches, stackMatches, &count, &cap);
+        }
+        else
+        {
+            for (NSString *bucketName in reg->_byName)
             {
-                [observer postNotification:notification];
+                _appendMatches([reg->_byName objectForKey:bucketName], object, &matches, stackMatches, &count, &cap);
             }
         }
+        _appendMatches(reg->_unnamed, object, &matches, stackMatches, &count, &cap);
+
+        pthread_mutex_unlock(&_observersLock);
+        locked = NO;
+
+        for (NSUInteger i = 0; i < count; i++)
+        {
+            [matches[i] postNotification:notification];
+        }
     }
-    [observers release];
+    @finally
+    {
+        if (locked)
+            pthread_mutex_unlock(&_observersLock);
+        for (NSUInteger i = 0; i < count; i++)
+            [matches[i] release];
+        if (matches != stackMatches)
+            free(matches);
+    }
 }
 
 - (void)postNotificationName:(NSString *)aName object:(id)anObject
@@ -251,70 +472,110 @@ static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
 
 - (void)removeObserver:(id)observer
 {
+    if (observer == nil)
+        return;
+
+    NSMutableArray * volatile obsList = nil;
     pthread_mutex_lock(&_observersLock);
-#if __BLOCKS__
-    NSIndexSet *indicies = [_observers indexesOfObjectsPassingTest:^BOOL(_NSNotificationObserver *notifObserver, NSUInteger idx, BOOL *stop) {
-        // observer may be a user controlled object, or an instance of _NSNotificationObserver if the block version of 
-        // addObserverForName was used
-        return notifObserver == observer || [notifObserver matchesObserver:observer];
-    }];
-    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
-    [_observers removeObjectsAtIndexes:indicies];
-#else
-    for (NSUInteger idx = [_observers count]; idx > 0; idx--)
+    @try
     {
-        _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
-        if (notifObserver == observer || [notifObserver matchesObserver:observer])
+        _NSNotificationRegistry *reg = _registry(self);
+        NSMutableArray *found = (NSMutableArray *)CFDictionaryGetValue(reg->_byObserver, (const void *)observer);
+        if (found != nil)
         {
-            [notifObserver markRemoved];
-            [_observers removeObjectAtIndex:idx - 1];
+            obsList = [found retain];
+            for (_NSNotificationObserver *rec in found)
+            {
+                [rec markRemoved];
+                _removeFromNameBucket(reg, rec);
+            }
+            CFDictionaryRemoveValue(reg->_byObserver, (const void *)observer);
         }
     }
-#endif
-    pthread_mutex_unlock(&_observersLock);
+    @finally
+    {
+        pthread_mutex_unlock(&_observersLock);
+        [obsList release];
+    }
 }
 
 - (void)removeObserver:(id)observer name:(NSString *)aName object:(id)anObject
 {
-    pthread_mutex_lock(&_observersLock);
-#if __BLOCKS__
-    NSIndexSet *indicies = [_observers indexesOfObjectsPassingTest:^BOOL(_NSNotificationObserver *notifObserver, NSUInteger idx, BOOL *stop) {
-        BOOL matchesObject = YES;
-        if (anObject != nil)
-        {
-            matchesObject = notifObserver.object == anObject;
-        }
-        return [notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName];
-    }];
-    [[_observers objectsAtIndexes:indicies] makeObjectsPerformSelector:@selector(markRemoved)];
-    [_observers removeObjectsAtIndexes:indicies];
-#else
-    for (NSUInteger idx = [_observers count]; idx > 0; idx--)
+    if (observer == nil)
+        return;
+    if (aName == nil && anObject == nil)
     {
-        _NSNotificationObserver *notifObserver = [_observers objectAtIndex:idx - 1];
-        BOOL matchesObject = YES;
-        if (anObject != nil)
-        {
-            matchesObject = notifObserver.object == anObject;
-        }
-        if ([notifObserver matchesObserver:observer] && matchesObject && [notifObserver.name isEqualToString:aName])
-        {
-            [notifObserver markRemoved];
-            [_observers removeObjectAtIndex:idx - 1];
-        }
+        [self removeObserver:observer];
+        return;
     }
-#endif
-    pthread_mutex_unlock(&_observersLock);
+
+    id stackDrop[kNotifStackMatches];
+    id * volatile dropped = stackDrop;
+    NSUInteger dropCap = kNotifStackMatches;
+    volatile NSUInteger dropCount = 0;
+    volatile BOOL locked = YES;
+
+    pthread_mutex_lock(&_observersLock);
+    @try
+    {
+        _NSNotificationRegistry *reg = _registry(self);
+        NSMutableArray *obsList = (NSMutableArray *)CFDictionaryGetValue(reg->_byObserver, (const void *)observer);
+        if (obsList != nil)
+        {
+            for (NSUInteger idx = [obsList count]; idx > 0; idx--)
+            {
+                _NSNotificationObserver *rec = [obsList objectAtIndex:idx - 1];
+                NSString *recName = [rec name];
+                BOOL nameMatches = (aName == nil) || (recName != nil && [recName isEqualToString:aName]);
+                BOOL objMatches = (anObject == nil) || ([rec object] == anObject);
+                if (nameMatches && objMatches)
+                {
+                    if (dropCount == dropCap)
+                    {
+                        id *tmp = _growNotifBuf(dropped, stackDrop, dropCount, &dropCap);
+                        if (tmp == NULL)
+                            [NSException raise:NSMallocException format:@"unable to allocate removed observer buffer"];
+                        dropped = tmp;
+                    }
+                    [rec markRemoved];
+                    id retained = [rec retain];
+                    dropped[dropCount] = retained;
+                    dropCount++;
+                    _removeFromNameBucket(reg, rec);
+                    [obsList removeObjectAtIndex:idx - 1];
+                }
+            }
+            if ([obsList count] == 0)
+                CFDictionaryRemoveValue(reg->_byObserver, (const void *)observer);
+        }
+        pthread_mutex_unlock(&_observersLock);
+        locked = NO;
+    }
+    @finally
+    {
+        if (locked)
+            pthread_mutex_unlock(&_observersLock);
+        for (NSUInteger i = 0; i < dropCount; i++)
+            [dropped[i] release];
+        if (dropped != stackDrop)
+            free(dropped);
+    }
 }
 
 #if __BLOCKS__
 - (id)addObserverForName:(NSString *)name object:(id)obj queue:(NSOperationQueue *)queue usingBlock:(void (^)(NSNotification *note))block
 {
     _NSNotificationObserver *notifObserver = [[_NSNotificationObserver alloc] initWithObserver:nil selector:NULL name:name object:obj queue:queue block:block];
-    pthread_mutex_lock(&_observersLock);
-    [_observers addObject:notifObserver];
-    pthread_mutex_unlock(&_observersLock);
-    [notifObserver release];
+    if (notifObserver == nil)
+        return nil;
+    @try
+    {
+        _addObserverRecord(self, notifObserver, (const void *)notifObserver);
+    }
+    @finally
+    {
+        [notifObserver release];
+    }
     return notifObserver;
 }
 #endif /* __BLOCKS__ */
