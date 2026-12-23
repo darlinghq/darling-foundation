@@ -269,6 +269,23 @@ Classes:
   - Selector: 'discreteProgressWithTotalUnitCount:'
     MethodKind: Class
     SwiftName: 'discreteProgress(totalUnitCount:)'
+# The importer renames this to forEvaluatedObject(); Apple's Swift keeps the full name.
+- Name: NSExpression
+  Methods:
+  - Selector: 'expressionForEvaluatedObject'
+    MethodKind: Class
+    SwiftName: 'expressionForEvaluatedObject()'
+- Name: NSCompoundPredicate
+  Methods:
+  - Selector: 'andPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(andPredicateWithSubpredicates:)'
+  - Selector: 'orPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(orPredicateWithSubpredicates:)'
+  - Selector: 'notPredicateWithSubpredicate:'
+    MethodKind: Class
+    SwiftName: 'init(notPredicateWithSubpredicate:)'
 Typedefs:
 # Like the macOS SDK (NS_TYPED_EXTENSIBLE_ENUM): NSURLResourceKey imports as the struct URLResourceKey, which Swift
 # mangles as `So16NSURLResourceKeya`.
@@ -335,6 +352,16 @@ Tags:
   SwiftName: DateIntervalFormatter.Style
 - Name: NSDateFormatterBehavior
   SwiftName: DateFormatter.Behavior
+- Name: NSComparisonPredicateOptions
+  SwiftName: NSComparisonPredicate.Options
+- Name: NSComparisonPredicateModifier
+  SwiftName: NSComparisonPredicate.Modifier
+- Name: NSPredicateOperatorType
+  SwiftName: NSComparisonPredicate.Operator
+- Name: NSCompoundPredicateType
+  SwiftName: NSCompoundPredicate.LogicalType
+- Name: NSExpressionType
+  SwiftName: NSExpression.ExpressionType
 Enumerators:
 # Nesting an enum does not re-derive its cases: the importer strips the common NSNumberFormatter
 # prefix but not the trailing Style, leaving .decimalStyle rather than macOS's .decimal.
@@ -419,6 +446,79 @@ Enumerators:
   SwiftName: default
 - Name: NSDateFormatterBehavior10_4
   SwiftName: behavior10_4
+# NSComparisonPredicate.Options/Modifier/Operator: the importer would keep the trailing PredicateOption, PredicateModifier and PredicateOperatorType.
+- Name: NSCaseInsensitivePredicateOption
+  SwiftName: caseInsensitive
+- Name: NSDiacriticInsensitivePredicateOption
+  SwiftName: diacriticInsensitive
+- Name: NSNormalizedPredicateOption
+  SwiftName: normalized
+- Name: NSDirectPredicateModifier
+  SwiftName: direct
+- Name: NSAllPredicateModifier
+  SwiftName: all
+- Name: NSAnyPredicateModifier
+  SwiftName: any
+- Name: NSLessThanPredicateOperatorType
+  SwiftName: lessThan
+- Name: NSLessThanOrEqualToPredicateOperatorType
+  SwiftName: lessThanOrEqualTo
+- Name: NSGreaterThanPredicateOperatorType
+  SwiftName: greaterThan
+- Name: NSGreaterThanOrEqualToPredicateOperatorType
+  SwiftName: greaterThanOrEqualTo
+- Name: NSEqualToPredicateOperatorType
+  SwiftName: equalTo
+- Name: NSNotEqualToPredicateOperatorType
+  SwiftName: notEqualTo
+- Name: NSMatchesPredicateOperatorType
+  SwiftName: matches
+- Name: NSLikePredicateOperatorType
+  SwiftName: like
+- Name: NSBeginsWithPredicateOperatorType
+  SwiftName: beginsWith
+- Name: NSEndsWithPredicateOperatorType
+  SwiftName: endsWith
+- Name: NSInPredicateOperatorType
+  SwiftName: in
+- Name: NSCustomSelectorPredicateOperatorType
+  SwiftName: customSelector
+- Name: NSContainsPredicateOperatorType
+  SwiftName: contains
+- Name: NSBetweenPredicateOperatorType
+  SwiftName: between
+# NSCompoundPredicate.LogicalType: the importer would keep the trailing PredicateType.
+- Name: NSNotPredicateType
+  SwiftName: not
+- Name: NSAndPredicateType
+  SwiftName: and
+- Name: NSOrPredicateType
+  SwiftName: or
+# NSExpression.ExpressionType: the importer would keep the trailing ExpressionType (.keyPathExpressionType).
+- Name: NSConstantValueExpressionType
+  SwiftName: constantValue
+- Name: NSEvaluatedObjectExpressionType
+  SwiftName: evaluatedObject
+- Name: NSVariableExpressionType
+  SwiftName: variable
+- Name: NSKeyPathExpressionType
+  SwiftName: keyPath
+- Name: NSFunctionExpressionType
+  SwiftName: function
+- Name: NSUnionSetExpressionType
+  SwiftName: unionSet
+- Name: NSIntersectSetExpressionType
+  SwiftName: intersectSet
+- Name: NSMinusSetExpressionType
+  SwiftName: minusSet
+- Name: NSSubqueryExpressionType
+  SwiftName: subquery
+- Name: NSAggregateExpressionType
+  SwiftName: aggregate
+- Name: NSBlockExpressionType
+  SwiftName: block
+- Name: NSConditionalExpressionType
+  SwiftName: conditional
 Globals:
 - Name: NSDefaultRunLoopMode
   SwiftName: RunLoop.Mode.default

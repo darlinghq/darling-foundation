@@ -50,17 +50,17 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
     }
 }
 
-+ (NSPredicate *)andPredicateWithSubpredicates:(NSArray *)subpredicates
++ (NSCompoundPredicate *)andPredicateWithSubpredicates:(NSArray *)subpredicates
 {
     return [[[self alloc] initWithType:NSAndPredicateType subpredicates:subpredicates] autorelease];
 }
 
-+ (NSPredicate *)orPredicateWithSubpredicates:(NSArray *)subpredicates
++ (NSCompoundPredicate *)orPredicateWithSubpredicates:(NSArray *)subpredicates
 {
     return [[[self alloc] initWithType:NSOrPredicateType subpredicates:subpredicates] autorelease];
 }
 
-+ (NSPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate
++ (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate
 {
     NSArray *subpredicates = [NSArray arrayWithObject:predicate];
     return [[[self alloc] initWithType:NSNotPredicateType subpredicates:subpredicates] autorelease];
