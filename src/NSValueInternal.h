@@ -69,6 +69,9 @@ typedef NS_ENUM(NSUInteger, NSConcreteValueSpecialType) {
 
 @end
 
+// -getValue: into a buffer of the given size, only for a value of that size
+CF_PRIVATE void _NSGetStructValue(NSValue *value, void *buffer, NSUInteger size);
+
 @interface NSValue (Internal)
 
 + (NSValue *)valueWithPoint:(CGPoint)point;
