@@ -54,30 +54,37 @@ static void testFormatting(void)
     expectString(format(@"pl_PL", wide, provided, 5, km), @"5 kilometr\u00f3w");
     expectString(format(@"fr_FR", wide, provided, 1.5, km), @"1,5\u00a0kilom\u00e8tre");
 
-    // the locale's preferred unit, unless the provided one is asked for
+    // the region's unit, unless the provided one is asked for. Expected values here and for the
+    // natural scale are what Mac OS X 10.14.4 and/or macOS 26.7.3 show.
     expectString(format(@"en_US", medium, 0, 100, [NSUnitSpeed kilometersPerHour]), @"62.137 mph");
     expectString(format(@"de_DE", medium, 0, 100, [NSUnitSpeed kilometersPerHour]), @"100 km/h");
     expectString(format(@"en_US", medium, provided, 100, [NSUnitSpeed kilometersPerHour]), @"100 km/h");
     expectString(format(@"en_US", medium, 0, 1, km), @"0.621 mi");
     expectString(format(@"de_DE", medium, 0, 100, [NSUnitTemperature fahrenheit]), @"37,778 \u00b0C");
-
-    // the unit, not the value, decides what the locale's preference replaces
-    expectString(format(@"de_DE", medium, 0, 12000, [NSUnitLength meters]), @"12.000 m");
-    expectString(format(@"de_DE", medium, 0, 0.5, [NSUnitLength meters]), @"0,5 m");
+    expectString(format(@"de_DE", medium, 0, 12000, [NSUnitLength meters]), @"12 km");
+    expectString(format(@"de_DE", medium, 0, 0.5, [NSUnitLength meters]), @"0 km");
     expectString(format(@"en_US", medium, 0, 1, [NSUnitMass poundsMass]), @"1 lb");
-    expectString(format(@"en_US", medium, 0, 1, [NSUnitLength feet]), @"1 ft");
-    expectString(format(@"en_US", medium, 0, 1, [NSUnitLength yards]), @"3 ft");
+    expectString(format(@"en_US", medium, 0, 100, [NSUnitMass kilograms]), @"220.462 lb");
+    expectString(format(@"de_DE", medium, 0, 100, [NSUnitMass grams]), @"0,1 kg");
+    expectString(format(@"en_GB", medium, 0, 100, [NSUnitMass grams]), @"100 g");
+    expectString(format(@"en_US", medium, 0, 1, [NSUnitLength feet]), @"0 mi");
+    expectString(format(@"en_US", medium, 0, 1, [NSUnitLength yards]), @"0.001 mi");
     expectString(format(@"en_US", medium, 0, 20, [NSUnitTemperature celsius]), @"68\u00b0F");
-    expectString(format(@"en_US", medium, 0, 100, [NSUnitEnergy kilocalories]), @"100 Cal");
+    expectString(format(@"en_US", medium, 0, 100, [NSUnitEnergy kilocalories]), @"418,400 J");
     expectString(format(@"en_US", medium, provided, 100, [NSUnitEnergy kilocalories]), @"100 kcal");
+    expectString(format(@"en_US", medium, 0, 100, [NSUnitVolume liters]), @"26.417 gal");
+    expectString(format(@"en_GB", medium, 0, 100, [NSUnitVolume cups]), @"24 l");
     expectString(format(@"ja_JP", medium, 0, 30, [NSUnitFuelEfficiency milesPerGallon]),
                  format(@"ja_JP", medium, provided, 30, [NSUnitFuelEfficiency milesPerGallon]));
-    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialTeaspoons]), @"1 tsp");
-    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialTablespoons]), @"1 tbsp");
-    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialPints]), @"1 pt");
-    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialQuarts]), @"1 qt");
+    expectString(format(@"en_US", medium, 0, 100, [NSUnitPressure millimetersOfMercury]), @"3.937 inHg");
+    expectString(format(@"en_US", medium, 0, 100, [NSUnitArea acres]), @"100 ac");
+    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialTeaspoons]), @"1.201 tsp");
+    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialTablespoons]), @"1.201 tbsp");
+    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialPints]), @"1.201 pt");
+    expectString(format(@"en_US", medium, provided, 1, [NSUnitVolume imperialQuarts]), @"1.201 qt");
     SmootLength *foreign = [[[SmootLength alloc] initWithSymbol:@"x" converter:[[[NSUnitConverterLinear alloc] initWithCoefficient:2] autorelease]] autorelease];
-    expectString(format(@"en_US", medium, 0, 3, foreign), @"3 x");
+    expectString(format(@"en_US", medium, 0, 3, foreign), @"0.004 mi");
+    expectString(format(@"en_US", medium, provided, 3, foreign), @"3 x");
 
     // the pattern has a number of its own before the value
     NSMeasurementFormatter *consumption = [[[NSMeasurementFormatter alloc] init] autorelease];
@@ -87,14 +94,36 @@ static void testFormatting(void)
     NSNumberFormatter *marked = [[[NSNumberFormatter alloc] init] autorelease];
     marked.numberStyle = NSNumberFormatterDecimalStyle;
     marked.positivePrefix = @"~";
+    // unit names follow the number formatter's locale
+    marked.locale = consumption.locale;
     consumption.numberFormatter = marked;
     NSMeasurement *hundred = [[[NSMeasurement alloc] initWithDoubleValue:100 unit:[NSUnitFuelEfficiency litersPer100Kilometers]] autorelease];
     expectString([consumption stringFromMeasurement:hundred], @"100 kilometr\u0259 ~100 litr");
 
+    const NSMeasurementFormatterUnitOptions scaled = NSMeasurementFormatterUnitOptionsNaturalScale;
     expectString(format(@"en_US", medium, natural, 12000, [NSUnitLength meters]), @"12 km");
-    expectString(format(@"en_US", medium, natural, 0.5, [NSUnitLength meters]), @"50 cm");
+    expectString(format(@"en_US", medium, natural, 0.5, [NSUnitLength meters]), @"0.5 m");
+    expectString(format(@"en_US", medium, natural, 0.0005, [NSUnitLength meters]), @"0.5 mm");
+    expectString(format(@"en_US", medium, natural, 0.5, [NSUnitLength feet]), @"6 in");
+    expectString(format(@"en_US", medium, natural, 900, [NSUnitLength feet]), @"300 yd");
+    expectString(format(@"en_US", medium, natural, 12000, [NSUnitLength feet]), @"2.273 mi");
+    expectString(format(@"en_US", medium, natural, 12000, [NSUnitVolume liters]), @"12 kL");
+    expectString(format(@"en_US", medium, natural, 0.0005, [NSUnitVolume liters]), @"0.05 cL");
+    expectString(format(@"en_US", medium, scaled, 0.5, [NSUnitLength meters]), @"19.685 in");
+    expectString(format(@"en_US", medium, scaled, 12, [NSUnitLength meters]), @"39.37 ft");
+    expectString(format(@"en_US", medium, scaled, 900, [NSUnitLength meters]), @"0.559 mi");
+    expectString(format(@"en_US", medium, scaled, 0.5, [NSUnitVolume liters]), @"2.083 c");
+    expectString(format(@"en_US", medium, scaled, 900, [NSUnitMass kilograms]), @"0.992 tn");
+    expectString(format(@"en_US", medium, scaled, 0.5, [NSUnitMass grams]), @"0.018 oz");
+    expectString(format(@"de_DE", medium, scaled, 0.5, [NSUnitLength feet]), @"0,152 m");
+    expectString(format(@"en_GB", medium, scaled, 0.0005, [NSUnitMass kilograms]), @"0 kg");
+    expectString(format(@"en_GB", medium, natural, 0.0005, [NSUnitMass kilograms]), @"0.5 g");
     expectString(format(@"en_US", medium, provided | NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit, 72,
                         [NSUnitTemperature fahrenheit]), @"72\u00b0");
+    expectString(format(@"en_US", medium, NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit, 72,
+                        [NSUnitTemperature celsius]), @"72\u00b0");
+    expectString(format(@"de_DE", medium, NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit, 72,
+                        [NSUnitTemperature kelvin]), @"72\u00b0");
 
     NSUnit *smoot = [[[NSUnit alloc] initWithSymbol:@"smoot"] autorelease];
     expectString(format(@"en_US", wide, 0, 3, smoot), @"3 smoot");
@@ -109,7 +138,7 @@ static void testFormatting(void)
     expectString([formatter stringFromMeasurement:measurement], @"1 kilometer");
     expectString([formatter stringForObjectValue:measurement], @"1 kilometer");
     expect([formatter stringForObjectValue:@"1 km"] == nil && [formatter stringForObjectValue:nil] == nil, @"wrong class");
-    expect([formatter stringFromMeasurement:nil] == nil && [formatter stringFromUnit:nil] == nil, @"nil");
+    expect([formatter stringFromUnit:nil] == nil, @"nil");
     expectString([formatter stringFromUnit:km], @"kilometers");
     expectString([formatter stringFromUnit:smoot], @"smoot");
 
@@ -139,6 +168,18 @@ static void testFormatting(void)
     expect([securelyDecoded.locale.localeIdentifier isEqualToString:@"en_US"], @"secure archive keeps locale");
     expect(securelyDecoded.numberFormatter.numberStyle == NSNumberFormatterDecimalStyle,
            @"a secure archive gives the default number formatter");
+
+    // unit names follow a number formatter of the caller's, the unit follows the formatter's locale
+    NSMeasurementFormatter *mixed = [[[NSMeasurementFormatter alloc] init] autorelease];
+    mixed.locale = [NSLocale localeWithLocaleIdentifier:@"de_DE"];
+    mixed.unitStyle = wide;
+    NSNumberFormatter *english = [[[NSNumberFormatter alloc] init] autorelease];
+    english.numberStyle = NSNumberFormatterDecimalStyle;
+    english.locale = [NSLocale localeWithLocaleIdentifier:@"en_US"];
+    mixed.numberFormatter = english;
+    expectString([mixed stringFromMeasurement:[[[NSMeasurement alloc] initWithDoubleValue:1000 unit:[NSUnitLength meters]] autorelease]],
+                 @"1 kilometer");
+    expect([mixed stringFromMeasurement:nil] != nil && [[mixed stringFromMeasurement:nil] length] == 0, @"nil measurement");
 
     NSMeasurementFormatter *copy = [[formatter copy] autorelease];
     copy.locale = [NSLocale localeWithLocaleIdentifier:@"de_DE"];
@@ -175,9 +216,9 @@ int main(void)
         expect(copy.unitStyle == NSFormattingUnitStyleLong && copy.unitOptions == formatter.unitOptions, @"copy keeps options");
         expect([copy.locale.localeIdentifier isEqualToString:@"de_DE"], @"copy keeps locale");
         expect(copy.numberFormatter.numberStyle == NSNumberFormatterPercentStyle, @"copy keeps number formatter");
-        expect(copy.numberFormatter != formatter.numberFormatter, @"copy has its own number formatter");
+        expect(copy.numberFormatter == formatter.numberFormatter, @"copy shares the number formatter");
         copy.numberFormatter.numberStyle = NSNumberFormatterScientificStyle;
-        expect(formatter.numberFormatter.numberStyle == NSNumberFormatterPercentStyle, @"copy is independent");
+        expect(formatter.numberFormatter.numberStyle == NSNumberFormatterScientificStyle, @"a change shows in both");
 
         formatter.locale = nil;
         formatter.numberFormatter = nil;
