@@ -1112,7 +1112,28 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
     return [found count];
 }
 
+// Whether the receivers could not be evaluated only because they are not there: an index, name or ID that
+// matches nothing, or no middle or random element.
+static BOOL namesNothing(NSScriptCommand *command, NSInteger specifierError)
+{
+    NSScriptObjectSpecifier *failed = [[command receiversSpecifier] evaluationErrorSpecifier];
+    // For the failure of a container, the reason is that of the specifier that failed first.
+    if (specifierError == NSContainerSpecifierError)
+        specifierError = [failed evaluationErrorNumber];
+    return specifierError == NSNoSpecifierError || specifierError == NSInvalidIndexSpecifierError
+        || specifierError == -1730
+        || (specifierError == NSInternalSpecifierError
+            && ([failed isKindOfClass:[NSNameSpecifier class]] || [failed isKindOfClass:[NSUniqueIDSpecifier class]]));
+}
+
 @implementation NSCountCommand
+
+// QUIRK: objects that are not there count as none, without an error. Black-box observation on macOS 10.14.4 and
+// 26.7.3. Test: testQuestions in tests/nsscriptstandardcommands.m.
+- (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
+{
+    return namesNothing(self, specifierError);
+}
 
 // The number of objects the receivers specifier names, or with a class argument, of that class in them.
 // https://developer.apple.com/documentation/foundation/nscountcommand
@@ -1122,7 +1143,7 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
         return nil;
     id receivers = [self evaluatedReceivers];
     if (receivers == nil)
-        return nil;
+        return [self scriptErrorNumber] == NSNoScriptError ? [NSNumber numberWithUnsignedInteger:0] : nil;
     NSArray *objects = _NSScriptFlatList(receivers);
     NSUInteger count = [objects count];
     id argument = [self _argumentWithCode:DarlingObjectClassKeyword];
@@ -1152,10 +1173,7 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
 // Only "not found" is an answer: an unknown key, no top level object or an internal error stays an error.
 - (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
 {
-    // For the failure of a container, the reason is that of the specifier that failed first.
-    if (specifierError == NSContainerSpecifierError)
-        specifierError = [[[self receiversSpecifier] evaluationErrorSpecifier] evaluationErrorNumber];
-    return specifierError == NSNoSpecifierError || specifierError == NSInvalidIndexSpecifierError;
+    return namesNothing(self, specifierError);
 }
 
 // Whether the receivers specifier names objects. GUESS: with several containers, an object in one of them is
@@ -1181,9 +1199,12 @@ static NSUInteger countIn(id container, NSScriptClassDescription *wanted)
 @implementation NSGetCommand
 
 // A property that has no value is not a failure.
+// QUIRK: nor, for the command itself, is an object that is not there: the answer is nil and there is no script
+// error. Black-box observation on macOS 10.14.4 and 26.7.3. Test: testQuestions in
+// tests/nsscriptstandardcommands.m.
 - (BOOL)_acceptsMissingReceivers:(NSInteger)specifierError
 {
-    return specifierError == NSNoSpecifierError;
+    return namesNothing(self, specifierError);
 }
 
 // What the receivers specifier evaluates to. https://developer.apple.com/documentation/foundation/nsgetcommand

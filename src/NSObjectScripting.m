@@ -145,15 +145,16 @@ static id newCopy(id object, NSDictionary *properties)
 
 @implementation NSObject (NSScripting)
 
-// GUESS: a property without a value is NSNull, as -dictionaryWithValuesForKeys: has it, and an object without a
-// script class description has no dictionary. Documented: exceptions from the getters pass through.
+// QUIRK: an object without a script class description has an empty dictionary, not nil. Black-box observation
+// on macOS 10.14.4 and 26.7.3. Test: "no description, no properties" in tests/nsobjectscripting.m.
+// GUESS: a property without a value is NSNull, as -dictionaryWithValuesForKeys: has it. Documented: exceptions from the getters pass through.
 // https://developer.apple.com/documentation/objectivec/nsobject-swift.class/scriptingproperties
 // https://developer.apple.com/library/archive/releasenotes/Foundation/RN-FoundationOlderNotes/index.html
 - (NSDictionary *)scriptingProperties
 {
     NSScriptClassDescription *description = [NSScriptClassDescription classDescriptionForClass:[self class]];
     if (description == nil)
-        return nil;
+        return [NSDictionary dictionary];
     NSMutableDictionary *properties = [NSMutableDictionary dictionary];
     for (NSString *key in propertyKeys(description)) {
         id value = [self valueForKey:key];

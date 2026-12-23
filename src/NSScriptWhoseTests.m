@@ -209,60 +209,75 @@ static id plainString(id object)
     return [object isKindOfClass:[NSAttributedString class]] ? [(NSAttributedString *)object string] : object;
 }
 
-// Documented: Cocoa gives NSString and NSAttributedString these methods, and no other class. GUESS: case and
-// every other difference matter, as in compare:; what compare: raises for an argument it cannot order passes
-// through; nothing begins with, ends with or contains an empty string or what is no string.
+// Documented: Cocoa gives NSString and NSAttributedString these methods, and no other class.
 // https://developer.apple.com/documentation/objectivec/nsscriptingcomparisonmethods
+// QUIRK: strings compare without regard to case (other differences, diacritics among them, matter); nil and
+// objects that are no string match nothing, and nothing begins with, ends with or contains an empty string.
+// Black-box observation on macOS 10.14.4 and 26.7.3.
+// Test: testScriptingStringCase in tests/nsscriptwhosetests.m.
 @implementation NSString (NSScriptingComparisonMethods)
+
+// How the receiver orders against the object, in *result; NO for what is no string.
+static BOOL order(NSString *string, id object, NSComparisonResult *result)
+{
+    id other = plainString(object);
+    if (![other isKindOfClass:[NSString class]])
+        return NO;
+    *result = [string caseInsensitiveCompare:other];
+    return YES;
+}
 
 - (BOOL)scriptingIsEqualTo:(id)object
 {
-    return [self isEqualTo:plainString(object)];
+    NSComparisonResult result;
+    return order(self, object, &result) && result == NSOrderedSame;
 }
 
 - (BOOL)scriptingIsLessThanOrEqualTo:(id)object
 {
-    return [self isLessThanOrEqualTo:plainString(object)];
+    NSComparisonResult result;
+    return order(self, object, &result) && result != NSOrderedDescending;
 }
 
 - (BOOL)scriptingIsLessThan:(id)object
 {
-    return [self isLessThan:plainString(object)];
+    NSComparisonResult result;
+    return order(self, object, &result) && result == NSOrderedAscending;
 }
 
 - (BOOL)scriptingIsGreaterThanOrEqualTo:(id)object
 {
-    return [self isGreaterThanOrEqualTo:plainString(object)];
+    NSComparisonResult result;
+    return order(self, object, &result) && result != NSOrderedAscending;
 }
 
 - (BOOL)scriptingIsGreaterThan:(id)object
 {
-    return [self isGreaterThan:plainString(object)];
+    NSComparisonResult result;
+    return order(self, object, &result) && result == NSOrderedDescending;
 }
 
-// The string an affix test looks for, or nil for one that is nowhere.
-static NSString *soughtString(id object)
+// Whether the object is in the string, at the place the options ask for.
+static BOOL finds(NSString *string, id object, NSStringCompareOptions options)
 {
     id other = plainString(object);
-    return [other isKindOfClass:[NSString class]] && [other length] != 0 ? other : nil;
+    return [other isKindOfClass:[NSString class]] && [other length] != 0
+        && [string rangeOfString:other options:options | NSCaseInsensitiveSearch].location != NSNotFound;
 }
 
 - (BOOL)scriptingBeginsWith:(id)object
 {
-    NSString *other = soughtString(object);
-    return other != nil && [self hasPrefix:other];
+    return finds(self, object, NSAnchoredSearch);
 }
 
 - (BOOL)scriptingEndsWith:(id)object
 {
-    NSString *other = soughtString(object);
-    return other != nil && [self hasSuffix:other];
+    return finds(self, object, NSAnchoredSearch | NSBackwardsSearch);
 }
 
 - (BOOL)scriptingContains:(id)object
 {
-    NSString *other = soughtString(object);
-    return other != nil && [self rangeOfString:other].location != NSNotFound;
+    return finds(self, object, 0);
 }
 
 @end

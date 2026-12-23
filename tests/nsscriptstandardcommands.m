@@ -487,7 +487,7 @@ static void testQuestions(void)
         forKey:@"ObjectClass"], documentAt(0));
     CHECK([[command executeCommand] integerValue] == 3, @"shapes in a document");
     command = make(@"NSCountCommand", nil, shapeAt(documentAt(0), 9));
-    CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"counting what is not there");
+    CHECK([[command executeCommand] integerValue] == 0 && [command scriptErrorNumber] == 0, @"counting what is not there");
 
     command = make(@"NSExistsCommand", nil, shapeAt(documentAt(0), 2));
     CHECK([[command executeCommand] isEqual:[NSNumber numberWithBool:YES]], @"exists");
@@ -516,8 +516,7 @@ static void testQuestions(void)
     command = make(@"NSGetCommand", nil, under(documentAt(0), @"cover"));
     CHECK([command executeCommand] == nil && [command scriptErrorNumber] == 0, @"a property without a value");
     command = make(@"NSGetCommand", nil, shapeAt(documentAt(0), 9));
-    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == NSReceiverEvaluationScriptError,
-          @"an object that is not there");
+    CHECK([command executeCommand] == nil && [command scriptErrorNumber] == 0, @"an object that is not there");
     command = make(@"NSGetCommand", nil, nil);
     CHECK([command executeCommand] == nil && [command scriptErrorNumber] != 0, @"no receivers");
 }

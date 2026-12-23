@@ -83,6 +83,9 @@ struct _NSScriptObjectSpecifierState {
              ofElements:(NSArray *)elements inContainer:(id)container;
 - (NSInteger *)_checkedIndicesInElements:(NSArray *)elements ofContainer:(id)container count:(NSInteger *)count;
 - (BOOL)_mayNameNothing;
+- (NSInteger)_errorForNothing;
+- (BOOL)_failsAsWhole;
+- (BOOL)_answersList;
 - (NSUInteger)_placeOf:(NSScriptObjectSpecifier *)other last:(BOOL)last inElements:(NSArray *)elements
            ofContainer:(id)container;
 - (NSInteger *)_indicesOfElementWithCode:(FourCharCode)code otherwiseKey:(NSString *)key
@@ -254,10 +257,15 @@ struct _NSScriptObjectSpecifierState {
     if (container != nil) {
         containers = [container objectsByEvaluatingSpecifier];
         if (containers == nil) {
-            // GUESS: a container that yields nothing, with or without an error of its own, is a container error
-            // of the receiver, which names the specifier that failed first.
+            // QUIRK: a container that failed gives the receiver its own error number, not
+            // NSContainerSpecifierError, and is named as the specifier that failed. Black-box observation on
+            // macOS 10.14.4 and 26.7.3 (invalid index, unknown key and unknown name in the container).
+            // Test: testFailedContainer in tests/nsscriptobjectspecifiers.m.
+            // GUESS: a container that yields nothing without an error is a container error.
             NSScriptObjectSpecifier *failed = [container evaluationErrorSpecifier];
-            [self _setEvaluationError:NSContainerSpecifierError specifier:failed ? failed : container];
+            NSInteger number = [failed evaluationErrorNumber];
+            [self _setEvaluationError:number != NSNoSpecifierError ? number : NSContainerSpecifierError
+                            specifier:failed ? failed : container];
             return nil;
         }
         // GUESS: a container that failed for only some of several objects passes its first failure on, and
@@ -342,13 +350,31 @@ static NSUInteger onlyPlaceOfElement(NSArray *elements, id object)
     return NO;
 }
 
+// The error for naming no object; see the overrides.
+- (NSInteger)_errorForNothing
+{
+    return NSInvalidIndexSpecifierError;
+}
+
+// Over several containers: whether one failure fails them all, rather than leaving NSNull in the answer.
+- (BOOL)_failsAsWhole
+{
+    return NO;
+}
+
+// Whether one object is answered in a list too.
+- (BOOL)_answersList
+{
+    return NO;
+}
+
 // What the container or the primitive method names among the elements: a count of -1 stands for every one, and 0
 // for none, with an error unless nothing is an answer.
 - (NSInteger *)_checkedIndicesInElements:(NSArray *)elements ofContainer:(id)container count:(NSInteger *)count
 {
     NSInteger *indices = [self _indicesInContainer:container count:count];
     if (*count == 0 && ![self _mayNameNothing])
-        [self _fail:NSInvalidIndexSpecifierError];
+        [self _fail:[self _errorForNothing]];
     for (NSInteger i = 0; i < *count; i++) {
         if (indices[i] < 0 || (NSUInteger)indices[i] >= [elements count]) {
             [self _fail:NSInternalSpecifierError];
@@ -540,7 +566,11 @@ static NSUInteger onlyPlaceOfElement(NSArray *elements, id object)
             index = last ? final : first;
     } else {
         id objects = [other objectsByEvaluatingSpecifier];
-        if (![objects isKindOfClass:[NSArray class]])
+        // Over several containers one that lacks the object leaves NSNull and no error. Such an end is only
+        // partly found, and a command must not act on it.
+        if ([objects isKindOfClass:[NSArray class]] && [objects containsObject:[NSNull null]])
+            [self _fail:NSInvalidIndexSpecifierError];
+        else if (![objects isKindOfClass:[NSArray class]])
             index = onlyPlaceOfElement(elements, objects);
         else if ([objects count] != 0)
             index = onlyPlaceOfElement(elements, [objects objectAtIndex:last ? [objects count] - 1 : 0]);
@@ -665,7 +695,12 @@ static NSInteger *indexBuffer(NSInteger index)
             if (![[exception name] isEqualToString:NSUndefinedKeyException])
                 @throw;
         }
-        if ([property isEqual:_state->value]) {
+        // QUIRK: names match without regard to case. Black-box observation on macOS 10.14.4 and 26.7.3.
+        // Test: testNothingNamed in tests/nsscriptobjectspecifiers.m.
+        BOOL matches = code == 'pnam' && [property isKindOfClass:[NSString class]]
+                && [_state->value isKindOfClass:[NSString class]]
+            ? [property caseInsensitiveCompare:_state->value] == NSOrderedSame : [property isEqual:_state->value];
+        if (matches) {
             *count = 1;
             return indexBuffer(i);
         }
@@ -711,8 +746,8 @@ static NSInteger *indexBuffer(NSInteger index)
     NSInteger *indices = [self _indicesInContainer:container count:&count];
 
     if (count == 0 && ![self _mayNameNothing]) {
-        // Documented for an index out of bounds. GUESS for any other way of matching nothing.
-        [self _fail:NSInvalidIndexSpecifierError];
+        // Documented for an index out of bounds. The other specifiers give their own number.
+        [self _fail:[self _errorForNothing]];
         return nil;
     }
 
@@ -734,7 +769,7 @@ static NSInteger *indexBuffer(NSInteger index)
         }
         [objects addObject:[elements objectAtIndex:indices[i]]];
     }
-    id answer = count == 1 ? [objects objectAtIndex:0] : objects;
+    id answer = count == 1 && ![self _answersList] ? [objects objectAtIndex:0] : objects;
     [self _remember:answer from:value indices:indices count:count container:container];
     return answer;
 }
@@ -762,7 +797,18 @@ static NSInteger *indexBuffer(NSInteger index)
         [self setEvaluationErrorNumber:NSNoTopLevelContainersSpecifierError];
         return nil;
     }
-    return [self _objectsInContainers:containers];
+    id result = [self _objectsInContainers:containers];
+    if ([containers isKindOfClass:[NSArray class]] && _state->errorNumber != NSNoSpecifierError) {
+        // QUIRK: over several containers, an element, property, range, relative or "whose" specifier that
+        // fails in some or all of them leaves NSNull there and reports no error, while a name or middle
+        // specifier that fails in one of them gives nothing and reports the error. Black-box observation on
+        // macOS 10.14.4 and 26.7.3. Unique ID and random specifiers are taken to act like these two
+        // (inference). Test: testSeveralContainers in tests/nsscriptobjectspecifiers.m.
+        if ([self _failsAsWhole])
+            return nil;
+        [self setEvaluationErrorNumber:NSNoSpecifierError];
+    }
+    return result;
 }
 
 - (NSInteger *)indicesOfObjectsByEvaluatingWithContainer:(id)container count:(NSInteger *)count
@@ -942,8 +988,21 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     if (size == 0)
         return NULL;
     *count = 1;
-    // GUESS: of the two middle elements of an even number, the first.
+    // Of the two middle elements of an even number, the first.
     return indexBuffer((size - 1) / 2);
+}
+
+// QUIRK: an empty collection has no middle and no random element, and macOS reports -1730, which is outside the
+// specifier error constants. Black-box observation on macOS 10.14.4 and 26.7.3.
+// Test: testNothingNamed in tests/nsscriptobjectspecifiers.m.
+- (NSInteger)_errorForNothing
+{
+    return -1730;
+}
+
+- (BOOL)_failsAsWhole
+{
+    return YES;
 }
 
 @end
@@ -969,6 +1028,19 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 - (void)setName:(NSString *)name
 {
     [self _setValue:name];
+}
+
+// QUIRK: a name or unique ID that matches nothing is an internal specifier error, not an invalid index.
+// Black-box observation on macOS 10.14.4 and 26.7.3.
+// Test: testNothingNamed in tests/nsscriptobjectspecifiers.m.
+- (NSInteger)_errorForNothing
+{
+    return NSInternalSpecifierError;
+}
+
+- (BOOL)_failsAsWhole
+{
+    return YES;
 }
 
 - (id)_objectFromAccessorOfContainer:(id)container
@@ -1133,6 +1205,13 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
         return;
     NSUInteger first, last;
     NSUInteger number = [specifier _getFirst:&first last:&last ofElements:elements inContainer:container];
+    // QUIRK: before "every" element of an empty collection is the start of that collection. Black-box
+    // observation on macOS 10.14.4 and 26.7.3. Test: testBeforeNothing in tests/nsscriptpositionalspecifier.m.
+    if (number == 0 && _position == NSPositionBefore && [elements count] == 0
+        && [specifier isKindOfClass:[NSPropertySpecifier class]] && [specifier evaluationErrorNumber] == 0) {
+        [self _insertInto:container key:[specifier key] index:0];
+        return;
+    }
     // One index cannot stand for replacing several objects.
     if (number == 0 || (_position == NSPositionReplace && number != 1))
         return;
@@ -1190,6 +1269,17 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     return indexBuffer(arc4random_uniform((uint32_t)size));
 }
 
+// As for the middle specifier.
+- (NSInteger)_errorForNothing
+{
+    return -1730;
+}
+
+- (BOOL)_failsAsWhole
+{
+    return YES;
+}
+
 @end
 
 @implementation NSRangeSpecifier
@@ -1238,6 +1328,12 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     NSArray *elements = [self _elementsInContainer:container];
     if (elements == nil)
         return NULL;
+    // QUIRK: a range without one of its ends is an internal error. Black-box observation on macOS 10.14.4 and
+    // 26.7.3. Test: testNothingNamed in tests/nsscriptobjectspecifiers.m.
+    if (_state->start == nil || _state->end == nil) {
+        [self _fail:NSInternalSpecifierError];
+        return NULL;
+    }
 
     // The ends are evaluated against the same container as the range: their containerIsRangeContainerObject
     // asks the context for it. A range inside a range puts the outer one back.
@@ -1345,7 +1441,13 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
         [self _fail:NSInternalSpecifierError];
         return NULL;
     }
-    // GUESS: a base that is missing, or not among the elements under this key, has no neighbour here; a
+    // QUIRK: a relative specifier without a base is an internal error. Black-box observation on macOS 10.14.4
+    // and 26.7.3. Test: testRelative in tests/nsscriptobjectspecifiers.m.
+    if (_state->base == nil) {
+        [self _fail:NSInternalSpecifierError];
+        return NULL;
+    }
+    // GUESS: a base that is not among the elements under this key has no neighbour here; a
     // container can decide otherwise in indicesOfObjectsByEvaluatingObjectSpecifier:.
     NSUInteger index = [self _placeOf:_state->base last:!before inElements:elements ofContainer:container];
     if (index == NSNotFound || (before ? index == 0 : index == [elements count] - 1))
@@ -1407,6 +1509,19 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 - (void)setUniqueID:(id)uniqueID
 {
     [self _setValue:uniqueID];
+}
+
+// QUIRK: a name or unique ID that matches nothing is an internal specifier error, not an invalid index.
+// Black-box observation on macOS 10.14.4 and 26.7.3.
+// Test: testNothingNamed in tests/nsscriptobjectspecifiers.m.
+- (NSInteger)_errorForNothing
+{
+    return NSInternalSpecifierError;
+}
+
+- (BOOL)_failsAsWhole
+{
+    return YES;
 }
 
 - (id)_objectFromAccessorOfContainer:(id)container
@@ -1548,6 +1663,13 @@ static NSInteger subelementPlace(NSWhoseSubelementIdentifier identifier, NSInteg
     _state->endSubelementIndex = index;
 }
 
+// QUIRK: "every" object that passes comes as a list, also a single one. Black-box observation on macOS 10.14.4
+// and 26.7.3. Test: testWhoseForms in tests/nsscriptobjectspecifiers.m.
+- (BOOL)_answersList
+{
+    return _state->startSubelement == NSEverySubelement;
+}
+
 // TN2106 has an "every" that names nothing give an empty list, not an error, filtered or not. GUESS: the page of
 // -objectsByEvaluatingWithContainers: gives nil for no match.
 // https://developer.apple.com/library/archive/technotes/tn2002/tn2106.html
@@ -1590,12 +1712,16 @@ static NSInteger subelementPlace(NSWhoseSubelementIdentifier identifier, NSInteg
         return NULL;
 
     // The sub-elements delimit a run of the objects that pass. With "every" as the start the end does not
-    // matter; a missing end, documented as considering all elements, goes on to the last. GUESS for both, and
-    // that reversed places delimit the same run.
+    // matter. GUESS that reversed places delimit the same run.
+    // QUIRK: with another start and no end sub-element only the start is meant, although Apple's page says of a
+    // missing end that all elements are considered. Black-box observation on macOS 10.14.4 and 26.7.3 (first,
+    // last and middle as the start). Test: testWhoseForms in tests/nsscriptobjectspecifiers.m.
     NSInteger first = 0, last = passed - 1;
     if (start != NSEverySubelement) {
         first = subelementPlace(start, _state->startSubelementIndex, passed);
-        if (end != NSNoSubelement && end != NSEverySubelement)
+        if (end == NSNoSubelement)
+            last = first;
+        else if (end != NSEverySubelement)
             last = subelementPlace(end, _state->endSubelementIndex, passed);
         if (first < 0 || last < 0)
             return NULL;

@@ -187,7 +187,7 @@ static void testEvaluation(void)
     NSPropertySpecifier *title = property(front, @"title");
     CHECK([title objectsByEvaluatingSpecifier] == nil, @"no top level object");
     CHECK(failed(front, NSNoTopLevelContainersSpecifierError, front), @"the top specifier's error");
-    CHECK(failed(title, NSContainerSpecifierError, front), @"the container that failed");
+    CHECK(failed(title, NSNoTopLevelContainersSpecifierError, front), @"the container that failed");
 
     [context setTopLevelObject:root];
     CHECK([[title objectsByEvaluatingSpecifier] isEqual:@"one"], @"nested specifiers");
@@ -300,14 +300,14 @@ static void testIndex(void)
     NSArray *nulls = [NSArray arrayWithObjects:[NSNull null], [NSNull null], nil];
     NSIndexSpecifier *ninth = atIndex(property(nil, @"documents"), @"shapes", 9);
     CHECK([[ninth objectsByEvaluatingSpecifier] isEqual:nulls]
-          && failed(ninth, NSInvalidIndexSpecifierError, ninth), @"shape 9 of every document");
+          && failed(ninth, NSNoSpecifierError, nil), @"shape 9 of every document");
     NSPropertySpecifier *titled = property(ninth, @"title");
     CHECK([[titled objectsByEvaluatingSpecifier] isEqual:nulls]
-          && failed(titled, NSInvalidIndexSpecifierError, ninth), @"title of shape 9 of every document");
+          && failed(titled, NSNoSpecifierError, nil), @"title of shape 9 of every document");
     NSIndexSpecifier *second = atIndex(property(nil, @"documents"), @"shapes", 1);
     NSArray *partly = [NSArray arrayWithObjects:@"b", [NSNull null], nil];
     CHECK([[second objectsByEvaluatingSpecifier] isEqual:partly]
-          && failed(second, NSInvalidIndexSpecifierError, second), @"only one document has a second shape");
+          && failed(second, NSNoSpecifierError, nil), @"only one document has a second shape");
     [context setTopLevelObject:nil];
 }
 
@@ -368,7 +368,7 @@ static void testNameAndUniqueID(void)
     CHECK([[byName name] isEqual:@"second"] && [byName objectsByEvaluatingWithContainers:bin] == b, @"by name");
     [byName setName:@"third"];
     CHECK([byName objectsByEvaluatingWithContainers:bin] == nil
-          && failed(byName, NSInvalidIndexSpecifierError, byName), @"unknown name");
+          && failed(byName, NSInternalSpecifierError, byName), @"unknown name");
     [byName setName:nil];
     CHECK([byName name] == nil && [byName objectsByEvaluatingWithContainers:bin] == nil, @"nil name");
     [byName setKey:@"noSuchKey"];
@@ -405,7 +405,7 @@ static void testNameAndUniqueID(void)
     CHECK([asked objectsByEvaluatingWithContainers:accessorBin] == a, @"with the container hook before it");
     accessorBin->chosen = [NSArray array];
     CHECK([asked objectsByEvaluatingWithContainers:accessorBin] == nil
-          && failed(asked, NSInvalidIndexSpecifierError, asked), @"and nothing found at all");
+          && failed(asked, NSInternalSpecifierError, asked), @"and nothing found at all");
     accessorBin->chosen = nil;
     [byID setUniqueID:@"made"];
     CHECK([[byID objectsByEvaluatingWithContainers:accessorBin] isEqual:@"by ID"], @"the unique ID accessor");
@@ -507,7 +507,7 @@ static void testCoding(void)
     CHECK(forged(@"NSRelativeSpecifier", @"DSKey", @"shapes") == nil, @"a relative specifier without a position");
 }
 
-// An element that fails leaves NSNull in its place, and the first failure is reported all the way out.
+// An element that fails leaves NSNull in its place, and no error is reported.
 static void testPartialFailure(void)
 {
     NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
@@ -522,24 +522,24 @@ static void testPartialFailure(void)
     NSPropertySpecifier *shapes = property(property(nil, @"documents"), @"shapes");
     NSArray *expected = [NSArray arrayWithObjects:[NSNull null], doc->shapes, nil];
     CHECK([[shapes objectsByEvaluatingSpecifier] isEqual:expected], @"NSNull for the element that failed");
-    CHECK(failed(shapes, NSInvalidIndexSpecifierError, shapes), @"a result with an error");
+    CHECK(failed(shapes, NSNoSpecifierError, nil), @"a result without an error");
     NSPropertySpecifier *outer = property(shapes, @"description");
-    CHECK([outer objectsByEvaluatingSpecifier] != nil && failed(outer, NSInvalidIndexSpecifierError, shapes),
-          @"the outer specifier keeps the first failure");
+    CHECK([outer objectsByEvaluatingSpecifier] != nil && failed(outer, NSNoSpecifierError, nil),
+          @"nor does the outer specifier report one");
 
-    // Two different failures in one evaluation: the first one is kept.
+    // Two different failures in one evaluation.
     NSObject *keyless = [[[NSObject alloc] init] autorelease];
     NSArray *nulls = [NSArray arrayWithObjects:[NSNull null], [NSNull null], nil];
     NSPropertySpecifier *both = property(property(nil, @"front"), @"shapes");
     CHECK(([[both objectsByEvaluatingWithContainers:[NSArray arrayWithObjects:keyless, bare, nil]] isEqual:nulls]
-          && failed(both, NSUnknownKeySpecifierError, both)), @"the unknown key came first");
+          && failed(both, NSNoSpecifierError, nil)), @"an unknown key and an empty answer");
     CHECK(([[both objectsByEvaluatingWithContainers:[NSArray arrayWithObjects:bare, keyless, nil]] isEqual:nulls]
-          && failed(both, NSInvalidIndexSpecifierError, both)), @"the empty answer came first");
+          && failed(both, NSNoSpecifierError, nil)), @"an empty answer and an unknown key");
 
     NSPropertySpecifier *unknown = property(shapes, @"noSuchKey");
     NSArray *lost = [NSArray arrayWithObjects:[NSNull null], [NSArray arrayWithObject:[NSNull null]], nil];
     CHECK([[unknown objectsByEvaluatingSpecifier] isEqual:lost], @"an unknown key after a partial failure");
-    CHECK(failed(unknown, NSInvalidIndexSpecifierError, shapes), @"the container failed before the unknown key");
+    CHECK(failed(unknown, NSNoSpecifierError, nil), @"an unknown key in every container");
     [context setTopLevelObject:nil];
 }
 
@@ -585,8 +585,8 @@ static void testMiddleAndRandom(void)
 
     doc->shapes = [NSArray array];
     CHECK([middle objectsByEvaluatingWithContainers:doc] == nil
-          && failed(middle, NSInvalidIndexSpecifierError, middle), @"no middle of nothing");
-    CHECK([any objectsByEvaluatingWithContainers:doc] == nil && failed(any, NSInvalidIndexSpecifierError, any),
+          && failed(middle, -1730, middle), @"no middle of nothing");
+    CHECK([any objectsByEvaluatingWithContainers:doc] == nil && failed(any, -1730, any),
           @"nothing to pick");
     [middle setKey:@"title"];
     [any setKey:@"title"];
@@ -630,7 +630,7 @@ static void testRange(void)
     [range setStartSpecifier:start];
     [range setEndSpecifier:nil];
     CHECK([range objectsByEvaluatingWithContainers:doc] == nil
-          && failed(range, NSInvalidIndexSpecifierError, range), @"a missing end");
+          && failed(range, NSInternalSpecifierError, range), @"a missing end");
     NSIndexSpecifier *ninth = rangeEnd(9);
     [range setEndSpecifier:ninth];
     CHECK([range objectsByEvaluatingWithContainers:doc] == nil
@@ -776,7 +776,7 @@ static void testRelative(void)
           && failed(relative, NSInvalidIndexSpecifierError, relative), @"a base under another key");
     [relative setBaseSpecifier:nil];
     CHECK([relative objectsByEvaluatingSpecifier] == nil
-          && failed(relative, NSInvalidIndexSpecifierError, relative), @"no base");
+          && failed(relative, NSInternalSpecifierError, relative), @"no base");
 
     [relative setBaseSpecifier:property(front, @"shapes")];
     [relative setRelativePosition:NSRelativeAfter];
@@ -851,6 +851,120 @@ static void testCycles(void)
     CHECK(unforged(@"NSRelativeSpecifier", ends) == nil, @"a relative specifier that is its own base");
 }
 
+@interface OSNamed : NSObject
+{
+@public
+    NSString *name;
+}
+@end
+@implementation OSNamed
+- (NSString *)name { return name; }
+@end
+
+static NSArray *named(NSString *names)
+{
+    NSMutableArray *list = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [names length]; i++) {
+        OSNamed *object = [[[OSNamed alloc] init] autorelease];
+        object->name = [names substringWithRange:NSMakeRange(i, 1)];
+        [list addObject:object];
+    }
+    return list;
+}
+
+// Two documents, the first with shapes a and b, the second with none.
+static OSRoot *twoDocuments(void)
+{
+    OSDoc *first = [[[OSDoc alloc] init] autorelease], *second = [[[OSDoc alloc] init] autorelease];
+    first->shapes = [named(@"ab") retain];
+    second->shapes = [[NSArray array] retain];
+    OSRoot *root = [[[OSRoot alloc] init] autorelease];
+    root->documents = [[NSArray arrayWithObjects:first, second, nil] retain];
+    root->front = first;
+    [[NSScriptExecutionContext sharedScriptExecutionContext] setTopLevelObject:root];
+    return root;
+}
+
+static NSScriptObjectSpecifier *document(NSInteger index)
+{
+    return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:rootDescription containerSpecifier:nil
+                                                                    key:@"documents" index:index] autorelease];
+}
+
+static NSScriptObjectSpecifier *shapeAt(NSScriptObjectSpecifier *container, NSInteger index)
+{
+    return [[[NSIndexSpecifier alloc] initWithContainerClassDescription:docDescription containerSpecifier:container
+                                                                    key:@"shapes" index:index] autorelease];
+}
+
+static NSScriptObjectSpecifier *shapeNamed(NSScriptObjectSpecifier *container, NSString *name)
+{
+    return [[[NSNameSpecifier alloc] initWithContainerClassDescription:docDescription containerSpecifier:container
+                                                                   key:@"shapes" name:name] autorelease];
+}
+
+// QUIRK tests, see NSScriptObjectSpecifiers.m: observed on macOS 10.14.4 and 26.7.3.
+static void testFailedContainer(void)
+{
+    twoDocuments();
+    NSScriptObjectSpecifier *container = document(7), *child = shapeAt(container, 0);
+    CHECK([child objectsByEvaluatingSpecifier] == nil && failed(child, NSInvalidIndexSpecifierError, container),
+          @"the container's own error number");
+}
+
+static void testSeveralContainers(void)
+{
+    twoDocuments();
+    NSScriptObjectSpecifier *all = property(nil, @"documents");
+    NSScriptObjectSpecifier *first = shapeAt(all, 0);
+    NSArray *result = [first objectsByEvaluatingSpecifier];
+    CHECK([result count] == 2 && [result objectAtIndex:1] == [NSNull null] && [first evaluationErrorNumber] == 0,
+          @"an index leaves NSNull and no error");
+    NSScriptObjectSpecifier *a = shapeNamed(all, @"a");
+    CHECK([a objectsByEvaluatingSpecifier] == nil && [a evaluationErrorNumber] == NSInternalSpecifierError,
+          @"a name fails as a whole");
+}
+
+static void testWhoseForms(void)
+{
+    OSRoot *root = twoDocuments();
+    NSArray *shapes = [[root->documents objectAtIndex:0] shapes];
+    NSPropertySpecifier *shapeName = [[[NSPropertySpecifier alloc]
+        initWithContainerClassDescription:docDescription containerSpecifier:nil key:@"name"] autorelease];
+    [shapeName setContainerIsObjectBeingTested:YES];
+    NSScriptWhoseTest *test = [[[NSSpecifierTest alloc] initWithObjectSpecifier:shapeName
+        comparisonOperator:NSEqualToComparison testObject:@"B"] autorelease];
+    NSWhoseSpecifier *every = [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:document(0) key:@"shapes" test:test] autorelease];
+    CHECK([[every objectsByEvaluatingSpecifier] isEqual:[NSArray arrayWithObject:[shapes objectAtIndex:1]]],
+          @"every one is a list, also a single one");
+    NSScriptWhoseTest *any = [[[NSSpecifierTest alloc] initWithObjectSpecifier:shapeName
+        comparisonOperator:NSGreaterThanOrEqualToComparison testObject:@"a"] autorelease];
+    NSWhoseSpecifier *first = [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:document(0) key:@"shapes" test:any] autorelease];
+    [first setStartSubelementIdentifier:NSIndexSubelement];
+    CHECK([first objectsByEvaluatingSpecifier] == [shapes objectAtIndex:0], @"a start without an end");
+}
+
+static void testNothingNamed(void)
+{
+    OSRoot *root = twoDocuments();
+    NSScriptObjectSpecifier *missing = shapeNamed(document(0), @"z");
+    CHECK([missing objectsByEvaluatingSpecifier] == nil && failed(missing, NSInternalSpecifierError, missing),
+          @"an unknown name");
+    NSScriptObjectSpecifier *upper = shapeNamed(document(0), @"B");
+    CHECK([upper objectsByEvaluatingSpecifier] == [[[root->documents objectAtIndex:0] shapes] objectAtIndex:1],
+          @"names ignore case");
+    NSScriptObjectSpecifier *middle = [[[NSMiddleSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:document(1) key:@"shapes"] autorelease];
+    CHECK([middle objectsByEvaluatingSpecifier] == nil && [middle evaluationErrorNumber] == -1730,
+          @"no middle of nothing");
+    NSScriptObjectSpecifier *range = [[[NSRangeSpecifier alloc] initWithContainerClassDescription:docDescription
+        containerSpecifier:document(0) key:@"shapes" startSpecifier:nil endSpecifier:nil] autorelease];
+    CHECK([range objectsByEvaluatingSpecifier] == nil && [range evaluationErrorNumber] == NSInternalSpecifierError,
+          @"a range without ends");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -870,6 +984,10 @@ int main(void)
             testCoding();
             testSecureCodingAndRefusals();
             testCycles();
+            testFailedContainer();
+            testSeveralContainers();
+            testNothingNamed();
+            testWhoseForms();
         } @catch (NSException *e) {
             CHECK(NO, [e description]);
         }

@@ -151,7 +151,7 @@ static void testSpecifierTests(void)
         && passes(two, NSGreaterThanOrEqualToComparison, two) && !passes(one, NSGreaterThanOrEqualToComparison, two));
 
     report("string begins", passes(@"abc", NSBeginsWithComparison, @"ab")
-        && !passes(@"abc", NSBeginsWithComparison, @"bc") && !passes(@"abc", NSBeginsWithComparison, @"AB"));
+        && !passes(@"abc", NSBeginsWithComparison, @"bc") && passes(@"abc", NSBeginsWithComparison, @"AB"));
     report("string ends", passes(@"abc", NSEndsWithComparison, @"bc") && !passes(@"abc", NSEndsWithComparison, @"ab"));
     report("string contains", passes(@"abc", NSContainsComparison, @"b") && !passes(@"abc", NSContainsComparison, @"d")
         && !passes(@"abc", NSContainsComparison, @"") && !passes(@"1", NSContainsComparison, one)
@@ -172,10 +172,10 @@ static void testSpecifierTests(void)
 
     NSAttributedString *start = [[[NSAttributedString alloc] initWithString:@"ab"] autorelease];
     report("NSString's scripting comparisons", [@"abc" scriptingIsEqualTo:@"abc"]
-        && ![@"abc" scriptingIsEqualTo:@"ABC"] && [@"abc" scriptingIsLessThan:@"abd"]
+        && [@"abc" scriptingIsEqualTo:@"abc"] && [@"abc" scriptingIsLessThan:@"ABD"]
         && [@"abc" scriptingIsLessThanOrEqualTo:@"abc"] && [@"abd" scriptingIsGreaterThan:@"abc"]
         && ![@"abc" scriptingIsGreaterThanOrEqualTo:@"abd"] && [@"abc" scriptingBeginsWith:start]
-        && [@"abc" scriptingEndsWith:@"bc"] && ![@"abc" scriptingContains:@"B"] && ![@"abc" scriptingContains:one]);
+        && [@"abc" scriptingEndsWith:@"bc"] && [@"abc" scriptingContains:@"b"] && ![@"abc" scriptingContains:one]);
     report("NSAttributedString's scripting comparisons", [styled scriptingIsEqualTo:@"abc"]
         && [styled scriptingIsLessThan:@"abd"] && [styled scriptingContains:start] && ![styled scriptingEndsWith:start]);
     report("no other object has them", ![NSObject instancesRespondToSelector:@selector(scriptingIsEqualTo:)]
@@ -304,7 +304,10 @@ static BOOL gives(NSScriptObjectSpecifier *specifier, id container, NSArray *lis
     id result = [specifier objectsByEvaluatingWithContainers:container];
     if ([expected count] == 0)
         return result == nil && [specifier evaluationErrorNumber] == NSInvalidIndexSpecifierError;
-    id wanted = [expected count] == 1 ? [expected objectAtIndex:0] : (id)expected;
+    // Every object that passes comes as a list, also a single one.
+    BOOL asList = [specifier isKindOfClass:[NSWhoseSpecifier class]]
+        && [(NSWhoseSpecifier *)specifier startSubelementIdentifier] == NSEverySubelement;
+    id wanted = [expected count] == 1 && !asList ? [expected objectAtIndex:0] : (id)expected;
     return [result isEqual:wanted] && [specifier evaluationErrorNumber] == NSNoSpecifierError;
 }
 
@@ -313,6 +316,16 @@ static BOOL none(NSScriptObjectSpecifier *specifier, id container)
 {
     id result = [specifier objectsByEvaluatingWithContainers:container];
     return [result isEqual:[NSArray array]] && [specifier evaluationErrorNumber] == NSNoSpecifierError;
+}
+
+// QUIRK test, see NSScriptWhoseTests.m: macOS 10.14.4 and 26.7.3 ignore case, but not diacritics.
+static void testScriptingStringCase(void)
+{
+    report("comparisons ignore case", [@"abc" scriptingIsEqualTo:@"ABC"] && [@"Abc" scriptingBeginsWith:@"a"]
+        && [@"abc" scriptingEndsWith:@"BC"] && [@"abc" scriptingContains:@"B"] && [@"a" scriptingIsLessThan:@"B"]
+        && ![@"e" scriptingIsEqualTo:@"\u00e9"]);
+    report("nothing and empty match nothing", ![@"a" scriptingIsEqualTo:nil] && ![@"" scriptingContains:@""]
+        && ![@"a" scriptingBeginsWith:@""] && ![@"5" scriptingIsEqualTo:[NSNumber numberWithInt:5]]);
 }
 
 static void testWhoseSpecifiers(void)
@@ -347,7 +360,7 @@ static void testWhoseSpecifiers(void)
     report("whose: from the end, reversed", gives(red, doc, s, 4, 5, -1));
     [red setEndSubelementIdentifier:NSNoSubelement];
     [red setStartSubelementIndex:1];
-    report("whose: no end", gives(red, doc, s, 2, 4, 5));
+    report("whose: no end", gives(red, doc, s, 2, -1, -1));
     [red setEndSubelementIdentifier:NSEverySubelement];
     report("whose: every as end", gives(red, doc, s, 2, 4, 5));
     [red setStartSubelementIdentifier:NSMiddleSubelement];
@@ -406,7 +419,8 @@ static void testWhoseSpecifiers(void)
     NSWhoseSpecifier *inner = whose(@"parts", colorIs(@"green"));
     [inner setContainerIsObjectBeingTested:YES];
     NSScriptWhoseTest *nested = [[[NSLogicalTest alloc] initAndTestWithTests:[NSArray arrayWithObjects:
-        compare(inner, NSEqualToComparison, [holder->parts objectAtIndex:0]), colorIs(@"red"), nil]] autorelease];
+        compare(inner, NSEqualToComparison,
+            [NSArray arrayWithObject:[holder->parts objectAtIndex:0]]), colorIs(@"red"), nil]] autorelease];
     report("whose: a whose inside a test", gives(whose(@"shapes", nested), doc, doc->shapes, 1, -1, -1));
 
     // A range inside a test, over the parts of the object being tested.
@@ -430,9 +444,10 @@ static void testWhoseSpecifiers(void)
     NSWhoseSpecifier *each = whose(@"shapes", colorIs(@"red"));
     id results = [each objectsByEvaluatingWithContainers:
         [NSArray arrayWithObjects:front, [[[WTItem alloc] init] autorelease], back, nil]];
-    NSArray *wanted = [NSArray arrayWithObjects:[front->shapes objectAtIndex:0], [NSNull null], back->shapes, nil];
+    NSArray *wanted = [NSArray arrayWithObjects:[NSArray arrayWithObject:[front->shapes objectAtIndex:0]], [NSNull null],
+        back->shapes, nil];
     report("whose: several containers", [results isEqual:wanted]
-        && [each evaluationErrorNumber] == NSUnknownKeySpecifierError);
+        && [each evaluationErrorNumber] == NSNoSpecifierError);
 
     NSScriptExecutionContext *context = [NSScriptExecutionContext sharedScriptExecutionContext];
     WTWatching *watching = [[[WTWatching alloc] init] autorelease];
@@ -615,6 +630,7 @@ int main(void)
             && NSLessThanComparison == 2 && NSGreaterThanOrEqualToComparison == 3 && NSGreaterThanComparison == 4
             && NSBeginsWithComparison == 5 && NSEndsWithComparison == 6 && NSContainsComparison == 7);
 
+        testScriptingStringCase();
         testSpecifierTests();
         testWhoseSpecifiers();
         testCoding();

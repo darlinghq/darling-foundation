@@ -155,7 +155,7 @@ static void testProperties(void)
     OSShape *a = shape(@"a");
     report("scripting properties", [[a scriptingProperties] isEqual:[NSDictionary dictionaryWithObjectsAndKeys:@"a",
         @"name", [NSNull null], @"sides", [NSNull null], @"price", @"s1", @"serial", nil]]);
-    report("no description, no properties", [[[[NSObject alloc] init] autorelease] scriptingProperties] == nil);
+    report("no description, no properties", [[[[[NSObject alloc] init] autorelease] scriptingProperties] count] == 0);
     report("an unknown key sets nothing", refused(a, @"nope"));
     report("a read-only key sets nothing", refused(a, @"serial"));
     [a setScriptingProperties:[NSDictionary dictionaryWithObject:@"4" forKey:@"sides"]];

@@ -137,6 +137,17 @@ static void testEnds(PSRoot *root, PSDoc *doc)
     CHECK(points(positional(NSPositionEnd, all), doc, @"shapes", 3, NO), @"the end of a collection");
     CHECK(points(positional(NSPositionEnd, property(rootDescription, nil, @"documents")), root, @"documents", 1, NO),
           @"a collection of the top level object");
+}
+
+// QUIRK test, see NSScriptObjectSpecifiers.m: observed on macOS 10.14.4 and 26.7.3.
+static void testBeforeNothing(PSRoot *root, PSDoc *doc)
+{
+    NSPropertySpecifier *front = property(rootDescription, nil, @"front");
+    NSPropertySpecifier *all = property(docDescription, front, @"shapes");
+    NSArray *shapes = doc->shapes;
+    doc->shapes = [NSArray array];
+    CHECK(points(positional(NSPositionBefore, all), doc, @"shapes", 0, NO), @"before every one of none");
+    doc->shapes = shapes;
 
     NSPositionalSpecifier *end = positional(NSPositionEnd, front);
     [end setInsertionClassDescription:shapeDescription];
@@ -228,6 +239,7 @@ int main(void)
             [[NSScriptExecutionContext sharedScriptExecutionContext] setTopLevelObject:root];
             testBesideAnObject(doc);
             testEnds(root, doc);
+            testBeforeNothing(root, doc);
             testPlaces(root, doc);
             testFailures(root);
         } @catch (NSException *e) {
