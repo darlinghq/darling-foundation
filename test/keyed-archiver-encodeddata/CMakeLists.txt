@@ -1,0 +1,2 @@
+add_darling_executable(foundation_keyed_archiver_encodeddata KeyedArchiverEncodedData.m)
+target_link_libraries(foundation_keyed_archiver_encodeddata Foundation)
