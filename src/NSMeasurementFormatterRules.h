@@ -155,7 +155,8 @@ static const NSMFUnit NSMFUnits[] = {
 #define NSMF_UNIT_COUNT (sizeof(NSMFUnits) / sizeof(NSMFUnits[0]))
 
 // The unit a locale's region is shown a measurement in, unless the provided unit is asked for.
-// It depends on the dimension and the region only, never on the unit or the value. The choices are
+// QUIRK: it depends on the dimension and the region only, never on the unit or the value. Not
+// documented. The choices are
 // what Mac OS X 10.14.4 shows (black-box observation through the public API); macOS 26.7.3 agrees
 // except for fuel economy and energy, where the older behaviour is kept. The guest test
 // measurementformatter.m pins them.

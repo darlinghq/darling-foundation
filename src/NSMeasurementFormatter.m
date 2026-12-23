@@ -57,8 +57,10 @@ static const char *dimensionOfUnit(NSUnit *unit)
     return NULL;
 }
 
-// Converts through the two converters. Unlike -measurementByConvertingToUnit: this also converts
-// from a subclass with a base unit of its own, as Mac OS X 10.14.4 does here.
+// Converts through the two converters.
+// QUIRK: unlike -measurementByConvertingToUnit:, this also converts from a subclass with a base
+// unit of its own. Not documented; seen on Mac OS X 10.14.4 (macOS 26.7.3 gives an empty string).
+// Test: the "foreign" unit in measurementformatter.m.
 static NSMeasurement *convertMeasurement(NSMeasurement *measurement, NSUnit *unit)
 {
     double base = [[(NSDimension *)[measurement unit] converter] baseUnitValueFromValue:[measurement doubleValue]];
@@ -181,7 +183,8 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     NSLocale *old = _locale;
     _locale = [locale ?: [NSLocale currentLocale] copy];
     [old release];
-    // As on macOS, this also replaces the locale of a number formatter that the caller set.
+    // QUIRK: this also replaces the locale of a number formatter that the caller set. Not documented;
+    // seen on Mac OS X 10.14.4 and macOS 26.7.3 (black box). Test: measurementformatter.m.
     [_numberFormatter setLocale:_locale];
 }
 
@@ -208,15 +211,18 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     copy->_unitOptions = _unitOptions;
     copy->_unitStyle = _unitStyle;
     [copy setLocale:_locale];
-    // As on macOS, the copy shares the number formatter.
+    // QUIRK: the copy shares the number formatter with the original. Not documented; seen on
+    // Mac OS X 10.14.4 and macOS 26.7.3 (black box). Test: "copy shares the number formatter".
     [copy->_numberFormatter release];
     copy->_numberFormatter = [_numberFormatter retain];
     copy->_usesDefaultNumberFormatter = _usesDefaultNumberFormatter;
     return copy;
 }
 
-// The locale of the unit names and patterns: the number formatter's, as on macOS, which is the
-// formatter's own until the caller sets a number formatter with another one.
+// The locale of the unit names and patterns.
+// QUIRK: it is the number formatter's, not the formatter's, when the caller sets a number formatter
+// with another locale. Not documented; seen on Mac OS X 10.14.4 and macOS 26.7.3 (black box).
+// Test: the "mixed" formatter in measurementformatter.m.
 - (const char *)_unitLocale
 {
     NSLocale *locale = [_numberFormatter locale] ?: _locale;
