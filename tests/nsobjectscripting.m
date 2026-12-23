@@ -127,12 +127,12 @@ static void testCoercion(void)
     report("class code", [a classCode] == 'ossh');
     report("the class code of a subclass", [[[[OSSquare alloc] init] autorelease] classCode] == 'ossh');
     report("no class code", [[[[NSObject alloc] init] autorelease] classCode] == 0);
-    report("coerced to the declared class",
-        [[a coerceValue:[NSNumber numberWithInt:5] forKey:@"name"] isEqual:@"5"]);
+    NSNumber *five = [NSNumber numberWithInt:5];
+    report("a number for a text property stays a number", [a coerceValue:five forKey:@"name"] == five);
     report("a value of the declared class", [a coerceValue:@"b" forKey:@"name"] != nil
         && [[a coerceValue:@"b" forKey:@"name"] isEqual:@"b"]);
-    report("no conversion", [a coerceValue:[NSData data] forKey:@"name"] == nil);
     NSData *data = [NSData data];
+    report("no conversion", [a coerceValue:data forKey:@"name"] == data);
     report("a key without a type", [a coerceValue:data forKey:@"other"] == data);
     OSLoud *loud = [[[OSLoud alloc] init] autorelease];
     report("coerceValueFor<Key>:", [[loud coerceValue:@"q" forKey:@"name"] isEqual:@"Q"]);
@@ -202,13 +202,14 @@ static void testSetCommand(void)
     OSShape *a = shape(@"a");
     report("set properties of", setProperties(a, record(@"name", @"b")) == 0 && [[a name] isEqual:@"b"]);
     report("a record that changes nothing", setProperties(a, record(@"name", @"b")) == 0);
-    report("values are coerced before the setter",
-        setProperties(a, record(@"name", [NSNumber numberWithInt:5])) == 0 && [[a name] isEqual:@"5"]);
-    report("a value nothing converts",
-        setProperties(a, record(@"name", [NSData data])) == NSArgumentsWrongScriptError && [[a name] isEqual:@"5"]);
+    NSNumber *five = [NSNumber numberWithInt:5];
+    report("a number reaches the setter", setProperties(a, record(@"name", five)) == 0 && [[a name] isEqual:five]);
+    NSData *data = [NSData data];
+    report("a value nothing converts reaches the setter",
+        setProperties(a, record(@"name", data)) == 0 && [[a name] isEqual:data]);
     OSShape *wrong = [[[OSWrong alloc] init] autorelease];
     report("a coerced value of another class", setProperties(wrong, [NSDictionary dictionaryWithObjectsAndKeys:@"w",
-        @"name", @"5", @"price", nil]) == NSArgumentsWrongScriptError && [wrong name] == nil && [wrong price] == nil);
+        @"name", @"5", @"price", nil]) == 0 && [[wrong name] isEqual:@"w"]);
     ignoresSides = YES;
     report("an ignored entry among changed ones", setProperties(a, [NSDictionary dictionaryWithObjectsAndKeys:@"new",
         @"name", [NSNumber numberWithInt:5], @"sides", nil]) != 0 && [a sides] == nil);
@@ -252,17 +253,21 @@ static void testCopyAndNew(void)
     [made release];
     id text = [box newScriptingObjectOfClass:[NSString class] forValueForKey:@"names"
         withContentsValue:[NSNumber numberWithInt:5] properties:[NSDictionary dictionary]];
-    report("a new object from contents", [text isEqual:@"5"]);
+    report("a new object from contents", [text isEqual:[NSNumber numberWithInt:5]]);
     [text release];
-    report("contents that cannot be converted", [box newScriptingObjectOfClass:[NSString class]
-        forValueForKey:@"names" withContentsValue:[NSData data] properties:[NSDictionary dictionary]] == nil);
+    NSData *data = [NSData data];
+    id same = [box newScriptingObjectOfClass:[NSString class] forValueForKey:@"names" withContentsValue:data
+        properties:[NSDictionary dictionary]];
+    report("contents that cannot be converted", same == data);
+    [same release];
     report("contents that are the object take no properties", [box newScriptingObjectOfClass:[OSShape class]
         forValueForKey:@"shapes" withContentsValue:a properties:record(@"name", @"z")] == nil
         && [[a name] isEqual:@"a"]);
 
     OSRecorder *given = [box newScriptingObjectOfClass:[OSRecorder class] forValueForKey:@"shapes"
         withContentsValue:nil properties:record(@"name", [NSNumber numberWithInt:5])];
-    report("an override is given coerced values", [[given->received objectForKey:@"name"] isEqual:@"5"]);
+    report("an override is given coerced values",
+        [[given->received objectForKey:@"name"] isEqual:[NSNumber numberWithInt:5]]);
     [given release];
     BOOL raised = NO;
     @try {
@@ -270,7 +275,7 @@ static void testCopyAndNew(void)
     } @catch (NSException *exception) {
         raised = [[exception name] isEqualToString:NSInvalidArgumentException];
     }
-    report("a wrong value without a command raises", raised);
+    report("a value of another class is no error", !raised);
 }
 
 int main(void)
