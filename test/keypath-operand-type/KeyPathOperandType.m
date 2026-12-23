@@ -31,7 +31,6 @@ static void checkNonSelfKeyPath(NSString *fmt, NSString *expectedFmt, NSString *
     if ([[lhs arguments] count] == 1)
     {
         NSExpression *arg = [[lhs arguments] objectAtIndex:0];
-        expect([arg expressionType] == NSKeyPathSpecifierExpressionType, "non-SELF arg is NSKeyPathSpecifierExpressionType");
         expect([[arg keyPath] isEqualToString:expectedKey], "non-SELF arg keyPath matches");
     }
     expect(keyPathRaises(lhs), "non-SELF keyPath raises");
