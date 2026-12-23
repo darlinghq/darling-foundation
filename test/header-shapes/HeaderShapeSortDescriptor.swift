@@ -1,7 +1,7 @@
 // swiftc -typecheck against the built Darling SDK; must pass after the header change.
 import Foundation
 
-let sd = NSSortDescriptor(key: "name", ascending: true)
+let sd: NSSortDescriptor = NSSortDescriptor(key: "name", ascending: true)
 let k: String? = sd.key
 let s: Selector? = sd.selector
 let a: Bool = sd.ascending
