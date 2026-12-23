@@ -173,6 +173,18 @@ CF_PRIVATE
 @end
 
 
+@implementation NSLocale (NSLocaleLanguageContext)
+
+// Undocumented. GUESS from the name: the display name of a language identifier, nil if it has none.
+// The type and meaning of context are unknown, so it is not used.
+- (NSString *)localizedStringForLanguage:(NSString *)language context:(NSInteger)context
+{
+    return [self localizedStringForLocaleIdentifier:language];
+}
+
+@end
+
+
 @implementation NSAutoLocale
 
 + (BOOL)supportsSecureCoding
