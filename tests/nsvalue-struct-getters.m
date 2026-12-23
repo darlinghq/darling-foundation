@@ -30,8 +30,12 @@ int main(void)
             CHECK_ZERO(value, sizeValue);
             CHECK_ZERO(value, pointValue);
             CHECK_ZERO(value, edgeInsetsValue);
-            CHECK_ZERO(value, pointerValue);
-            CHECK_ZERO(value, nonretainedObjectValue);
+            // in a 32-bit program an int has the size of a pointer
+            if (value == longer || sizeof(int) != sizeof(void *))
+            {
+                CHECK_ZERO(value, pointerValue);
+                CHECK_ZERO(value, nonretainedObjectValue);
+            }
         }
         CHECK_ZERO(rectValue, pointValue);
         CHECK_ZERO(rectValue, sizeValue);

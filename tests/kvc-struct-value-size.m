@@ -53,7 +53,9 @@ int main(void)
         CHECK(box->barePair.a == 1 && box->barePair.b == 2, "rect into a pair ivar");
         CHECK(box->bareTriple.a == 0, "the next ivar is unchanged");
         [box setValue:rect forKey:@"bareTriple"];
-        CHECK(box->bareTriple.a == 1 && box->bareTriple.b == 2 && box->bareTriple.c == 3, "rect into a triple ivar");
+        // in a 32-bit program a CGRect is shorter than the ivar, which then keeps its rest
+        CHECK(box->bareTriple.a == 1 && box->bareTriple.b == 2 && box->bareTriple.c == (sizeof(CGRect) < sizeof(Triple) ? 0 : 3),
+            "rect into a triple ivar");
 
         // a shorter one leaves the rest of an ivar as it was
         box->bareTriple.c = 9;
