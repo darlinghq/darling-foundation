@@ -1,7 +1,8 @@
 // CFLAGS: -framework Foundation
 // -[NSLocale localizedStringForLanguage:context:] is undocumented. GUESS from the name: it gives the display name of
-// a language identifier. This pins Darling's behaviour: the same answer as the documented
-// -localizedStringForLocaleIdentifier:, for every kind of locale and whatever the context is.
+// a language identifier. This pins Darling's behaviour: the answer of the documented
+// -localizedStringForLocaleIdentifier:, for every kind of locale and whatever the context is, and the identifier
+// itself where that has no name (the QUIRK in NSLocale.m).
 #import <Foundation/Foundation.h>
 #include <stdlib.h>
 
@@ -67,8 +68,9 @@ int main(void)
                @"subclass with its own names");
 
         expectSame(english, nil, @"nil");
-        expectSame(english, @"", @"empty");
-        expectSame(english, @"zzzzzzzz", @"unknown");
+        // QUIRK: never nil for a string, unlike -localizedStringForLocaleIdentifier:.
+        expect([[english localizedStringForLanguage:@"" context:0] isEqualToString:@""], @"empty");
+        expect([[english localizedStringForLanguage:@"zzzzzzzz" context:0] isEqualToString:@"zzzzzzzz"], @"unknown");
 
         NSLog(@"PASS: nslocale-language-context");
     }
