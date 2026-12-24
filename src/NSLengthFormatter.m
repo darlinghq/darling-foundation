@@ -7,6 +7,7 @@
 #import <Foundation/NSLengthFormatter.h>
 #include <math.h>
 #import "NSUnitFormatterInternal.h"
+#include "darling-ustring.h"
 
 typedef struct {
     NSLengthFormatterUnit unit;
@@ -22,8 +23,8 @@ static const NSLengthFormatterUnitInfo NSLengthFormatterUnits[] = {
     { NSLengthFormatterUnitCentimeter, 0.01, @"cm", @"cm", @"centimeter", @"centimeters" },
     { NSLengthFormatterUnitMeter, 1.0, @"m", @"m", @"meter", @"meters" },
     { NSLengthFormatterUnitKilometer, 1000.0, @"km", @"km", @"kilometer", @"kilometers" },
-    { NSLengthFormatterUnitInch, 0.0254, @"″", @"in", @"inch", @"inches" },
-    { NSLengthFormatterUnitFoot, 0.3048, @"′", @"ft", @"foot", @"feet" },
+    { NSLengthFormatterUnitInch, 0.0254, DARLING_USTR("″"), @"in", @"inch", @"inches" },
+    { NSLengthFormatterUnitFoot, 0.3048, DARLING_USTR("′"), @"ft", @"foot", @"feet" },
     { NSLengthFormatterUnitYard, 0.9144, @"yd", @"yd", @"yard", @"yards" },
     { NSLengthFormatterUnitMile, 1609.344, @"mi", @"mi", @"mile", @"miles" },
 };

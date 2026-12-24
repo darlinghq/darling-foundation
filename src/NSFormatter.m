@@ -12,10 +12,11 @@
 #import "NSFormatterInternal.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/FoundationErrors.h>
+#include "darling-ustring.h"
 
 NSError *_NSFormatterInvalidValueError(NSString *string)
 {
-    NSString *description = [NSString stringWithFormat:@"The value \u201c%@\u201d is invalid.", string];
+    NSString *description = [NSString stringWithFormat:DARLING_USTR("The value \u201c%@\u201d is invalid."), string];
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }

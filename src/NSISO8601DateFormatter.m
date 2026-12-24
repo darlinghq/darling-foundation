@@ -24,6 +24,7 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSTimeZone.h>
 #import <CoreFoundation/CFDateFormatter.h>
+#include "darling-ustring.h"
 
 static NSString *const ISO8601FormatOptionsKey = @"NS.formatOptions";
 static NSString *const ISO8601TimeZoneKey = @"NS.timeZone";
@@ -219,7 +220,7 @@ static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
     {
         if (error != NULL)
         {
-            *error = [NSString stringWithFormat:@"The value “%@” is invalid.", string];
+            *error = [NSString stringWithFormat:DARLING_USTR("The value “%@” is invalid."), string];
         }
         return NO;
     }

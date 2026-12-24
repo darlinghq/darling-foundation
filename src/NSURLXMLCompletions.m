@@ -24,6 +24,7 @@
 #import <objc/runtime.h>
 #import <string.h>
 #import <unicode/uidna.h>
+#include "darling-ustring.h"
 
 static char DarlingXMLPolicyKey, DarlingXMLAllowedKey;
 
@@ -193,7 +194,7 @@ static NSString *DarlingReplaceLoneSurrogates(NSString *string)
         {
             if (!fixed)
                 fixed = [[string mutableCopy] autorelease];
-            [fixed replaceCharactersInRange:NSMakeRange(i, 1) withString:@"\uFFFD"];
+            [fixed replaceCharactersInRange:NSMakeRange(i, 1) withString:DARLING_USTR("\uFFFD")];
         }
     }
     return fixed ?: string;
