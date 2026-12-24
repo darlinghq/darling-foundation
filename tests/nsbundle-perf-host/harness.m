@@ -34,9 +34,19 @@ int main(void) {
 
     /* 1. initWithPath:nil / initWithURL:nil / bundleWithPath:nil / bundleWithURL:nil */
     check([NSBundle bundleWithPath:nil] == nil, "bundleWithPath:nil returns nil");
-    check([NSBundle bundleWithURL:nil] == nil, "bundleWithURL:nil returns nil");
+    {
+        BOOL raised = NO;
+        @try { (void)[NSBundle bundleWithURL:nil]; }
+        @catch (NSException *e) { raised = [[e name] isEqualToString:NSInvalidArgumentException]; }
+        check(raised, "bundleWithURL:nil raises");
+    }
     check([[NSBundle alloc] initWithPath:nil] == nil, "initWithPath:nil returns nil");
-    check([[NSBundle alloc] initWithURL:nil] == nil, "initWithURL:nil returns nil");
+    {
+        BOOL raised = NO;
+        @try { (void)[[NSBundle alloc] initWithURL:nil]; }
+        @catch (NSException *e) { raised = [[e name] isEqualToString:NSInvalidArgumentException]; }
+        check(raised, "initWithURL:nil raises");
+    }
 
     /* 2. Nil class -> mainBundle, custom +bundleForClass override */
     NSBundle *mainB = [NSBundle mainBundle];

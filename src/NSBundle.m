@@ -402,7 +402,12 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     {
         return nil;
     }
-    if (url == nil || ![url isFileURL])
+    if (url == nil)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"-[NSBundle initWithURL:]: nil URL argument"];
+    }
+    if (![url isFileURL])
     {
         [self release];
         return nil;

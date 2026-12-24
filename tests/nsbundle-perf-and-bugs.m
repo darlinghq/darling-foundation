@@ -18,14 +18,24 @@ int main(void)
 {
     @autoreleasepool {
         expect([NSBundle bundleWithPath:nil] == nil, "bundleWithPath:nil returns nil");
-        expect([NSBundle bundleWithURL:nil] == nil, "bundleWithURL:nil returns nil");
+        {
+            BOOL raised = NO;
+            @try { (void)[NSBundle bundleWithURL:nil]; }
+            @catch (NSException *e) { raised = [[e name] isEqualToString:NSInvalidArgumentException]; }
+            expect(raised, "bundleWithURL:nil raises");
+        }
         expect([[NSBundle alloc] initWithPath:nil] == nil, "initWithPath:nil returns nil");
-        expect([[NSBundle alloc] initWithURL:nil] == nil, "initWithURL:nil returns nil");
+        {
+            BOOL raised = NO;
+            @try { (void)[[NSBundle alloc] initWithURL:nil]; }
+            @catch (NSException *e) { raised = [[e name] isEqualToString:NSInvalidArgumentException]; }
+            expect(raised, "initWithURL:nil raises");
+        }
         expect([NSBundle bundleForClass:Nil] == [NSBundle mainBundle], "bundleForClass:Nil returns mainBundle");
 
         NSBundle *f1 = [NSBundle bundleForClass:[NSString class]];
-        NSBundle *f2 = [NSBundle bundleForClass:[NSArray class]];
-        NSBundle *f3 = [NSBundle bundleForClass:[NSDictionary class]];
+        NSBundle *f2 = [NSBundle bundleForClass:[NSBundle class]];
+        NSBundle *f3 = [NSBundle bundleForClass:[NSOperationQueue class]];
         expect(f1 != nil && f1 == f2 && f2 == f3, "bundleForClass caches across classes in same image");
 
         NSString *p = [f1 bundlePath];
