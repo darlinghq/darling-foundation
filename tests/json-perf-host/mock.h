@@ -229,13 +229,14 @@ typedef NSMutableDictionary *CFMutableDictionaryRef;
 + (id)JSONObjectWithStream:(NSInputStream *)stream options:(NSJSONReadingOptions)opt error:(NSError **)error;
 @end
 
-static void _NSDetectEncodingFromBOM(uint32_t BOM, NSStringEncoding *enc, NSUInteger *len) {
-    /* Match src/NSBOMEncoding.m: independent ifs so UTF-32LE overrides UTF-16LE. */
-    if ((BOM & 0xFFFFFF00u) == 0xEFBBBF00u) { *enc = NSUTF8StringEncoding; *len = 3; }
-    if ((BOM & 0xFFFF0000u) == 0xFEFF0000u) { *enc = NSUTF16BigEndianStringEncoding; *len = 2; }
-    if ((BOM & 0xFFFF0000u) == 0xFFFE0000u) { *enc = NSUTF16LittleEndianStringEncoding; *len = 2; }
-    if ((BOM & 0xFFFFFFFFu) == 0x0000FEFFu) { *enc = NSUTF32BigEndianStringEncoding; *len = 4; }
-    if ((BOM & 0xFFFFFFFFu) == 0xFFFE0000u) { *enc = NSUTF32LittleEndianStringEncoding; *len = 4; }
+static void _NSDetectEncodingFromBOM(const void *bytes, NSUInteger length, NSStringEncoding *enc, NSUInteger *len) {
+    /* Match src/NSBOMEncoding.m: the longer UTF-32 marks first. */
+    const unsigned char *b = bytes;
+    if (length >= 4 && !b[0] && !b[1] && b[2] == 0xFE && b[3] == 0xFF) { *enc = NSUTF32BigEndianStringEncoding; *len = 4; }
+    else if (length >= 4 && b[0] == 0xFF && b[1] == 0xFE && !b[2] && !b[3]) { *enc = NSUTF32LittleEndianStringEncoding; *len = 4; }
+    else if (length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) { *enc = NSUTF8StringEncoding; *len = 3; }
+    else if (length >= 2 && b[0] == 0xFE && b[1] == 0xFF) { *enc = NSUTF16BigEndianStringEncoding; *len = 2; }
+    else if (length >= 2 && b[0] == 0xFF && b[1] == 0xFE) { *enc = NSUTF16LittleEndianStringEncoding; *len = 2; }
 }
 
 static inline double _mock_strtod_l(const char *s, char **end, locale_t loc) {
