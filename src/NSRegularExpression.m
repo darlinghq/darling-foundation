@@ -32,28 +32,150 @@
     return [[[self alloc] initWithPattern:pattern options:options error:error] autorelease];
 }
 
+static inline const unichar *_nsregexAcquireChars(NSString *str, NSUInteger len, unichar *stackBuf, NSUInteger stackCap, unichar **heapOut)
+{
+    static const unichar emptyChar = 0;
+    *heapOut = NULL;
+    if (len == 0)
+    {
+        return &emptyChar;
+    }
+    const unichar *ptr = CFStringGetCharactersPtr((CFStringRef)str);
+    if (ptr != NULL)
+    {
+        return ptr;
+    }
+    if (len <= stackCap)
+    {
+        [str getCharacters:stackBuf range:NSMakeRange(0, len)];
+        return stackBuf;
+    }
+    if (len > SIZE_MAX / sizeof(unichar))
+    {
+        return NULL;
+    }
+    unichar *heap = malloc(sizeof(unichar) * len);
+    if (heap == NULL)
+    {
+        return NULL;
+    }
+    @try
+    {
+        [str getCharacters:heap range:NSMakeRange(0, len)];
+    }
+    @catch (id ex)
+    {
+        free(heap);
+        @throw;
+    }
+    *heapOut = heap;
+    return heap;
+}
+
+static inline BOOL isRegexMeta(unichar c)
+{
+    switch (c)
+    {
+        case '$':
+        case '^':
+        case '*':
+        case '(':
+        case ')':
+        case '+':
+        case '[':
+        case ']':
+        case '{':
+        case '}':
+        case '\\':
+        case '|':
+        case '.':
+        case '/':
+        case '?':
+            return YES;
+        default:
+            return NO;
+    }
+}
+
 + (NSString *)escapedPatternForString:(NSString *)string
 {
-    static NSCharacterSet *regexCharacters = nil;
-    static __CFOnceToken once = 0L;
-    CF_ONCE_BEGIN(once)
-        regexCharacters = [[NSCharacterSet characterSetWithCharactersInString:@"$^*()+[]{}\\|./"] retain];
-    CF_ONCE_END(once);
-    NSRange search = NSMakeRange(0, [string length]);
-    NSMutableString *escaped = [string mutableCopy];
-    while (search.length > 0)
+    if (string == nil)
     {
-        NSRange found = [escaped rangeOfCharacterFromSet:regexCharacters options:0 range:search];
-        if (found.location == NSNotFound)
-        {
-            break;
-        }
-        [escaped insertString:@"\\" atIndex:found.location];
-        search.location = NSMaxRange(found) + 1;
-        search.length += 1;
+        return nil;
+    }
+    NSUInteger len = [string length];
+    if (len == 0)
+    {
+        return @"";
     }
 
-    return [escaped autorelease];
+    unichar inStack[256];
+    unichar outStack[512];
+    unichar *inHeap = NULL;
+    unichar *outHeap = NULL;
+    NSString *result = nil;
+    @try
+    {
+        const unichar *inBuf = _nsregexAcquireChars(string, len, inStack, 256, &inHeap);
+        if (inBuf == NULL)
+        {
+            [NSException raise:NSMallocException format:@"out of memory"];
+        }
+
+        NSUInteger metaCount = 0;
+        for (NSUInteger i = 0; i < len; i++)
+        {
+            if (isRegexMeta(inBuf[i]))
+            {
+                metaCount++;
+            }
+        }
+        if (metaCount == 0)
+        {
+            result = [[string copy] autorelease];
+        }
+        else
+        {
+            if (metaCount > SIZE_MAX / sizeof(unichar) || len > SIZE_MAX / sizeof(unichar) - metaCount)
+            {
+                [NSException raise:NSMallocException format:@"escaped pattern too large"];
+            }
+            NSUInteger outLen = len + metaCount;
+            unichar *outBuf = outStack;
+            if (outLen > 512)
+            {
+                outHeap = malloc(sizeof(unichar) * outLen);
+                if (outHeap == NULL)
+                {
+                    [NSException raise:NSMallocException format:@"out of memory"];
+                }
+                outBuf = outHeap;
+            }
+            NSUInteger w = 0;
+            for (NSUInteger i = 0; i < len; i++)
+            {
+                unichar c = inBuf[i];
+                if (isRegexMeta(c))
+                {
+                    outBuf[w++] = '\\';
+                }
+                outBuf[w++] = c;
+            }
+            result = [NSString stringWithCharacters:outBuf length:w];
+        }
+    }
+    @finally
+    {
+        if (inHeap != NULL)
+        {
+            free(inHeap);
+        }
+        if (outHeap != NULL)
+        {
+            free(outHeap);
+        }
+    }
+    return result;
 }
 
 - (id)initWithPattern:(NSString *)pattern options:(NSRegularExpressionOptions)options error:(NSError **)error
@@ -63,26 +185,36 @@
     {
         if (pattern == nil)
         {
-            [NSException raise:NSInvalidArgumentException format:@"pattern is nil"];
             [self release];
+            [NSException raise:NSInvalidArgumentException format:@"pattern is nil"];
             return nil;
         }
         _pattern = [pattern copy];
         _options = options;
-        // The pattern and options are reported as given; only the expression
-        // handed to ICU has its metacharacters escaped.
-        NSString *compiledPattern = _pattern;
-        if ((options & NSRegularExpressionIgnoreMetacharacters) != 0)
+        unichar *patHeap = NULL;
+        @try
         {
-            compiledPattern = [NSRegularExpression escapedPatternForString:_pattern];
-        }
+            // The pattern and options are reported as given; only the expression
+            // handed to ICU has its metacharacters escaped.
+            NSString *compiledPattern = _pattern;
+            if ((options & NSRegularExpressionIgnoreMetacharacters) != 0)
+            {
+                compiledPattern = [NSRegularExpression escapedPatternForString:_pattern];
+            }
 
-        BOOL needsFree = NO;
-        int32_t len = (int32_t)[compiledPattern length];
-        const UChar *pat = CFStringGetCharactersPtr((CFStringRef)compiledPattern);
-        if (pat == NULL)
-        {
-            pat = malloc(sizeof(UChar) * len);
+            NSUInteger ulen = [compiledPattern length];
+            if (ulen > (NSUInteger)INT32_MAX)
+            {
+                if (error != NULL)
+                {
+                    *error = [NSError errorWithDomain:@"NSRegularExpressionError" code:U_ILLEGAL_ARGUMENT_ERROR userInfo:nil];
+                }
+                [self release];
+                return nil;
+            }
+
+            UChar stackPat[256];
+            const UChar *pat = _nsregexAcquireChars(compiledPattern, ulen, (unichar *)stackPat, 256, &patHeap);
             if (pat == NULL)
             {
                 if (error != NULL)
@@ -92,50 +224,66 @@
                 [self release];
                 return nil;
             }
-            [compiledPattern getCharacters:(unichar *)pat range:NSMakeRange(0, len)];
-            needsFree = YES;
-        }
-        UParseError parse_err = { 0 };
-        UErrorCode status = 0;
+            UParseError parse_err = { 0 };
+            UErrorCode status = U_ZERO_ERROR;
 
-        uint32_t flags = 0;
-        if ((options & NSRegularExpressionCaseInsensitive) != 0)
-        {
-            flags |= UREGEX_CASE_INSENSITIVE;
-        }
-        if ((options & NSRegularExpressionAllowCommentsAndWhitespace) != 0)
-        {
-            flags |= UREGEX_COMMENTS;
-        }
-        if ((options & NSRegularExpressionDotMatchesLineSeparators) != 0)
-        {
-            flags |= UREGEX_DOTALL;
-        }
-        if ((options & NSRegularExpressionAnchorsMatchLines) != 0)
-        {
-            flags |= UREGEX_MULTILINE;
-        }
-        if ((options & NSRegularExpressionUseUnixLineSeparators) != 0)
-        {
-            flags |= UREGEX_UNIX_LINES;
-        }
-        if ((options & NSRegularExpressionUseUnicodeWordBoundaries) != 0)
-        {
-            flags |= UREGEX_UWORD;
-        }
-        _internal = uregex_open(pat, len, flags, &parse_err, &status);
-        if (needsFree)
-        {
-            free((void *)pat);
-        }
-        if (_internal == NULL)
-        {
-            if (error)
+            uint32_t flags = 0;
+            if ((options & NSRegularExpressionCaseInsensitive) != 0)
             {
-                *error = [NSError errorWithDomain:@"NSRegularExpressionError" code:status userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:parse_err.line], [NSNumber numberWithInt:parse_err.offset] } forKeys:(id[]){ @"line", @"offset" } count:2]];
+                flags |= UREGEX_CASE_INSENSITIVE;
+            }
+            if ((options & NSRegularExpressionIgnoreMetacharacters) == 0)
+            {
+                if ((options & NSRegularExpressionAllowCommentsAndWhitespace) != 0)
+                {
+                    flags |= UREGEX_COMMENTS;
+                }
+                if ((options & NSRegularExpressionDotMatchesLineSeparators) != 0)
+                {
+                    flags |= UREGEX_DOTALL;
+                }
+                if ((options & NSRegularExpressionAnchorsMatchLines) != 0)
+                {
+                    flags |= UREGEX_MULTILINE;
+                }
+                if ((options & NSRegularExpressionUseUnixLineSeparators) != 0)
+                {
+                    flags |= UREGEX_UNIX_LINES;
+                }
+                if ((options & NSRegularExpressionUseUnicodeWordBoundaries) != 0)
+                {
+                    flags |= UREGEX_UWORD;
+                }
+            }
+            _internal = uregex_open(pat, (int32_t)ulen, flags, &parse_err, &status);
+            if (patHeap != NULL)
+            {
+                free(patHeap);
+                patHeap = NULL;
+            }
+            if (_internal == NULL || U_FAILURE(status))
+            {
+                if (_internal != NULL)
+                {
+                    uregex_close(_internal);
+                    _internal = NULL;
+                }
+                if (error)
+                {
+                    *error = [NSError errorWithDomain:@"NSRegularExpressionError" code:status userInfo:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:parse_err.line], [NSNumber numberWithInt:parse_err.offset] } forKeys:(id[]){ @"line", @"offset" } count:2]];
+                }
+                [self release];
+                return nil;
+            }
+        }
+        @catch (id ex)
+        {
+            if (patHeap != NULL)
+            {
+                free(patHeap);
             }
             [self release];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -178,8 +326,16 @@
     if (_internal)
     {
         uregex_close(_internal);
+        _internal = NULL;
     }
+    [_pattern release];
+    _pattern = nil;
     [super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
 }
 
 // Explicit accessors: the 32-bit runtime does not synthesize properties.
@@ -195,15 +351,18 @@
 
 - (NSUInteger)numberOfCaptureGroups
 {
-    NSUInteger count = 0;
     URegularExpression *regexp = (URegularExpression *)_internal;
-    if (regexp != NULL)
+    if (regexp == NULL)
     {
-        UErrorCode status = 0;
-        count = uregex_groupCount(regexp, &status);
-#warning TODO https://code.google.com/p/apportable/issues/detail?id=251
+        return 0;
     }
-    return count;
+    UErrorCode status = U_ZERO_ERROR;
+    int32_t count = uregex_groupCount(regexp, &status);
+    if (U_FAILURE(status) || count < 0)
+    {
+        return 0;
+    }
+    return (NSUInteger)count;
 }
 
 
