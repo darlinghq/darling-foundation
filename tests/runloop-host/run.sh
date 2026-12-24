@@ -14,7 +14,7 @@ else
     trap 'rm -rf "$out"' EXIT
 fi
 
-awk '/^[[:space:]]*#(import|include|warning) / { next } /^@interface _NSRunLoopInfo : NSObject$/ { print "@interface _NSRunLoopInfo : NSObject { NSPort *_port; NSRunLoopMode _mode; }"; next } { print } /^@implementation _NSRunLoopInfo$/ { print "@synthesize port = _port;\n@synthesize mode = _mode;" }' "$src" > "$out/nsrunloop_body.inc"
+awk '/^[[:space:]]*#(import|include|warning) / { next } { print }' "$src" > "$out/nsrunloop_body.inc"
 
 common_flags=(-Wall -Wextra -Werror -Wno-unused-function -Wno-objc-root-class -Wno-unused-parameter -fobjc-runtime="${OBJC_RUNTIME:-gcc}" -fno-objc-arc -fobjc-exceptions -fexceptions -fconstant-string-class=MockConstString -I"$out" -I"$here")
 libs=${OBJC_LIBS:--lobjc -lm -lpthread}
