@@ -40,6 +40,7 @@ NSString *const NSInvalidUnarchiveOperationException = @"NSInvalidUnarchiveOpera
     NSError *_error;
     BOOL _setsErrorOnFailure;
     BOOL _strictSecureDecoding;
+    BOOL _allowDecodingCyclesInSecureMode;
 }
 - (BOOL)classNameAllowed:(Class)class;
 - (void)setAllowedClassNames:(NSArray *)classNames;
@@ -50,6 +51,7 @@ NSString *const NSInvalidUnarchiveOperationException = @"NSInvalidUnarchiveOpera
 
 @interface NSKeyedUnarchiver (StrictSecureDecoding)
 - (void)_enableStrictSecureDecodingMode;
+- (void)_allowDecodingCyclesInSecureMode;
 @end
 
 @implementation _NSKeyedUnarchiverHelper
@@ -610,8 +612,11 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
     uint64_t voffset = unarchiver->_offsetData->valueOffset;
     NS_AUTORELEASEPOOL_BEGIN
         id mapObject = nil;
-        if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid1, (const void **)&mapObject) ||
-            CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid1, (const void **)&mapObject))
+        if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid1, (const void **)&mapObject))
+        {
+            return [mapObject retain];
+        }
+        if (CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid1, (const void **)&mapObject))
         {
             // break infinite recursion
             return [mapObject retain];
@@ -824,8 +829,11 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
     }
 
     id mapObject;
-    if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid, (const void **)&mapObject) ||
-        CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid, (const void **)&mapObject))
+    if (CFDictionaryGetValueIfPresent(unarchiver->_refObjMap, (const void *)uid, (const void **)&mapObject))
+    {
+        return [mapObject retain];
+    }
+    if (CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid, (const void **)&mapObject))
     {
         // break infinite recursion
         return [mapObject retain];
@@ -2054,6 +2062,11 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 {
     [self setRequiresSecureCoding:YES];
     _helper->_strictSecureDecoding = YES;
+}
+
+- (void)_allowDecodingCyclesInSecureMode
+{
+    _helper->_allowDecodingCyclesInSecureMode = YES;
 }
 
 - (NSSet<Class> *)allowedClasses
