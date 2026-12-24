@@ -102,6 +102,9 @@ SIZE               { return SIZE; }
 "*"                { return TIMES; }
 "/"                { return DIVIDE; }
 "**"               { return POWER; }
+"&"                { return BITAND; }
+"|"                { return BITOR; }
+"^"                { return BITXOR; }
 
 "@"                { yylval->string = @"@"; return AT; }
 

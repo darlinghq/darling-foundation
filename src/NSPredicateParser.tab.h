@@ -45,7 +45,7 @@
 extern int predicate_debug;
 #endif
 /* "%code requires" blocks.  */
-#line 74 "NSPredicateParser.ym"
+#line 77 "NSPredicateParser.ym"
 
     #import <Foundation/NSPredicate.h>
     #import <Foundation/NSComparisonPredicate.h>
@@ -92,41 +92,44 @@ extern int predicate_debug;
     OR = 271,                      /* OR  */
     NOT = 272,                     /* NOT  */
     PERIOD = 273,                  /* PERIOD  */
-    PLUS = 274,                    /* PLUS  */
-    MINUS = 275,                   /* MINUS  */
-    TIMES = 276,                   /* TIMES  */
-    DIVIDE = 277,                  /* DIVIDE  */
-    POWER = 278,                   /* POWER  */
-    ASSIGN = 279,                  /* ASSIGN  */
-    COMMA = 280,                   /* COMMA  */
-    DOLLAR = 281,                  /* DOLLAR  */
-    PERCENT = 282,                 /* PERCENT  */
-    BETWEEN = 283,                 /* BETWEEN  */
-    CONTAINS = 284,                /* CONTAINS  */
-    IN = 285,                      /* IN  */
-    BEGINS_WITH = 286,             /* BEGINS_WITH  */
-    ENDS_WITH = 287,               /* ENDS_WITH  */
-    LIKE = 288,                    /* LIKE  */
-    MATCHES = 289,                 /* MATCHES  */
-    ANY = 290,                     /* ANY  */
-    ALL = 291,                     /* ALL  */
-    NONE = 292,                    /* NONE  */
-    SOME = 293,                    /* SOME  */
-    TRUE_PREDICATE = 294,          /* TRUE_PREDICATE  */
-    FALSE_PREDICATE = 295,         /* FALSE_PREDICATE  */
-    NULL_TOK = 296,                /* NULL_TOK  */
-    TRUE_TOK = 297,                /* TRUE_TOK  */
-    FALSE_TOK = 298,               /* FALSE_TOK  */
-    SELF = 299,                    /* SELF  */
-    SUBQUERY = 300,                /* SUBQUERY  */
-    FIRST = 301,                   /* FIRST  */
-    LAST = 302,                    /* LAST  */
-    SIZE = 303,                    /* SIZE  */
-    AT = 304,                      /* AT  */
-    NUMBER = 305,                  /* NUMBER  */
-    STRING = 306,                  /* STRING  */
-    IDENTIFIER = 307,              /* IDENTIFIER  */
-    CUSTOM_SELECTOR = 308          /* CUSTOM_SELECTOR  */
+    BITOR = 274,                   /* BITOR  */
+    BITXOR = 275,                  /* BITXOR  */
+    BITAND = 276,                  /* BITAND  */
+    PLUS = 277,                    /* PLUS  */
+    MINUS = 278,                   /* MINUS  */
+    TIMES = 279,                   /* TIMES  */
+    DIVIDE = 280,                  /* DIVIDE  */
+    POWER = 281,                   /* POWER  */
+    ASSIGN = 282,                  /* ASSIGN  */
+    COMMA = 283,                   /* COMMA  */
+    DOLLAR = 284,                  /* DOLLAR  */
+    PERCENT = 285,                 /* PERCENT  */
+    BETWEEN = 286,                 /* BETWEEN  */
+    CONTAINS = 287,                /* CONTAINS  */
+    IN = 288,                      /* IN  */
+    BEGINS_WITH = 289,             /* BEGINS_WITH  */
+    ENDS_WITH = 290,               /* ENDS_WITH  */
+    LIKE = 291,                    /* LIKE  */
+    MATCHES = 292,                 /* MATCHES  */
+    ANY = 293,                     /* ANY  */
+    ALL = 294,                     /* ALL  */
+    NONE = 295,                    /* NONE  */
+    SOME = 296,                    /* SOME  */
+    TRUE_PREDICATE = 297,          /* TRUE_PREDICATE  */
+    FALSE_PREDICATE = 298,         /* FALSE_PREDICATE  */
+    NULL_TOK = 299,                /* NULL_TOK  */
+    TRUE_TOK = 300,                /* TRUE_TOK  */
+    FALSE_TOK = 301,               /* FALSE_TOK  */
+    SELF = 302,                    /* SELF  */
+    SUBQUERY = 303,                /* SUBQUERY  */
+    FIRST = 304,                   /* FIRST  */
+    LAST = 305,                    /* LAST  */
+    SIZE = 306,                    /* SIZE  */
+    AT = 307,                      /* AT  */
+    NUMBER = 308,                  /* NUMBER  */
+    STRING = 309,                  /* STRING  */
+    IDENTIFIER = 310,              /* IDENTIFIER  */
+    CUSTOM_SELECTOR = 311          /* CUSTOM_SELECTOR  */
   };
   typedef enum yytokentype yytoken_kind_t;
 #endif
@@ -135,7 +138,7 @@ extern int predicate_debug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 94 "NSPredicateParser.ym"
+#line 97 "NSPredicateParser.ym"
 
     NSPredicate *predicate;
     NSExpression *expression;
@@ -157,7 +160,7 @@ union YYSTYPE
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
 
-#line 161 "NSPredicateParser.tab.h"
+#line 164 "NSPredicateParser.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;
