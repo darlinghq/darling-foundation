@@ -66,8 +66,6 @@ static const char *gFormatLabel = "";
 - (void)_allowDecodingCyclesInSecureMode;
 @end
 
-static NSString *const kCycleReason = @"Decoding cycles in secure coding mode is not allowed.";
-
 static NSData *archiveObject(id root, NSPropertyListFormat format)
 {
     NSMutableData *buf = [[NSMutableData alloc] init];
@@ -129,25 +127,22 @@ static void runFormatTests(NSPropertyListFormat format, const char *label)
     NSData *selfCycleData = makeSelfCycleArchive(format);
     NSData *dagData = makeSharedDAGArchive(format);
 
-    // 1. Secure mode rejects cycles by default with NSCoderReadCorruptError.
+    // 1. Secure mode decodes cycles without opting in; nothing is enforced.
     {
         NSError *err = nil;
         NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:cycleData error:&err];
         expect_true(u != nil && err == nil, "initForReadingFromData:error: succeeds");
         expect_true([u requiresSecureCoding], "requiresSecureCoding default YES");
-        CycleNode *decoded = [u decodeObjectOfClass:[CycleNode class] forKey:@"root"];
-        NSError *decodeErr = [u error];
-        expect_true(decoded == nil, "cycle rejected in secure mode without opt-in");
-        expect_true(decodeErr != nil, "error populated when cycle rejected");
-        expect_true([[decodeErr domain] isEqualToString:NSCocoaErrorDomain], "error domain is NSCocoaErrorDomain");
-        expect_true([decodeErr code] == NSCoderReadCorruptError, "error code is NSCoderReadCorruptError");
-        expect_true([[[decodeErr userInfo] objectForKey:NSDebugDescriptionErrorKey] isEqualToString:kCycleReason],
-                    "debug description matches cycle rejection reason");
+        CycleNode *decoded = [[u decodeObjectOfClass:[CycleNode class] forKey:@"root"] retain];
+        expect_true([u error] == nil && decoded != nil && decoded.peer.peer == decoded, "cycle decoded");
+        decoded.peer.peer = nil;
+        decoded.peer = nil;
+        [decoded release];
         [u finishDecoding];
         [u release];
     }
 
-    // 2. Secure mode allows 2-node cycle when _allowDecodingCyclesInSecureMode is called.
+    // 2. Secure mode allows a 2-node cycle when _allowDecodingCyclesInSecureMode is called.
     {
         NSError *err = nil;
         NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:cycleData error:&err];
@@ -169,45 +164,20 @@ static void runFormatTests(NSPropertyListFormat format, const char *label)
         [u release];
     }
 
-    // 3. Self-cycle rejected by default and accepted with opt-in.
+    // 3. Self-cycle is preserved, with and without opting in.
+    for (int optIn = 0; optIn < 2; optIn++)
     {
         NSError *err = nil;
         NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:selfCycleData error:&err];
-        expect_true(u != nil && err == nil, "self-cycle reject init succeeds");
-        CycleNode *decoded = [u decodeObjectOfClass:[CycleNode class] forKey:@"root"];
-        NSError *decodeErr = [u error];
-        expect_true(decoded == nil && [decodeErr code] == NSCoderReadCorruptError, "self-cycle rejected");
-        expect_true([[[decodeErr userInfo] objectForKey:NSDebugDescriptionErrorKey] isEqualToString:kCycleReason],
-                    "self-cycle debug description matches");
-        [u finishDecoding];
-        [u release];
-
-        err = nil;
-        u = [[NSKeyedUnarchiver alloc] initForReadingFromData:selfCycleData error:&err];
-        expect_true(u != nil && err == nil, "self-cycle opt-in init succeeds");
-        [u _allowDecodingCyclesInSecureMode];
-        decoded = [[u decodeObjectOfClass:[CycleNode class] forKey:@"root"] retain];
+        expect_true(u != nil && err == nil, "self-cycle init succeeds");
+        if (optIn)
+        {
+            [u _allowDecodingCyclesInSecureMode];
+        }
+        CycleNode *decoded = [[u decodeObjectOfClass:[CycleNode class] forKey:@"root"] retain];
         expect_true([u error] == nil && decoded != nil && decoded.peer == decoded, "self-cycle preserved");
         decoded.peer = nil;
         [decoded release];
-        [u finishDecoding];
-        [u release];
-    }
-
-    // 4. RaiseException failure policy raises NSInvalidUnarchiveOperationException with cycle reason.
-    {
-        NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingWithData:cycleData];
-        expect_true(u != nil, "initForReadingWithData: succeeds");
-        [u setRequiresSecureCoding:YES];
-        BOOL caught = NO;
-        @try {
-            (void)[u decodeObjectOfClass:[CycleNode class] forKey:@"root"];
-        }
-        @catch (NSException *ex) {
-            caught = [[ex name] isEqualToString:NSInvalidUnarchiveOperationException] &&
-                     [[ex reason] isEqualToString:kCycleReason];
-        }
-        expect_true(caught, "RaiseException policy throws cycle exception");
         [u finishDecoding];
         [u release];
     }

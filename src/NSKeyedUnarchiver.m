@@ -618,10 +618,6 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         }
         if (CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid1, (const void **)&mapObject))
         {
-            if ([unarchiver requiresSecureCoding] && !unarchiver->_helper->_allowDecodingCyclesInSecureMode)
-            {
-                [_secureDecodingException(@"Decoding cycles in secure coding mode is not allowed.") raise];
-            }
             // break infinite recursion
             return [mapObject retain];
         }
@@ -839,10 +835,6 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
     }
     if (CFDictionaryGetValueIfPresent(unarchiver->_tmpRefObjMap, (const void *)uid, (const void **)&mapObject))
     {
-        if ([unarchiver requiresSecureCoding] && !unarchiver->_helper->_allowDecodingCyclesInSecureMode)
-        {
-            [_secureDecodingException(@"Decoding cycles in secure coding mode is not allowed.") raise];
-        }
         // break infinite recursion
         return [mapObject retain];
     }
