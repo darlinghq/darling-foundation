@@ -112,6 +112,7 @@ set(foundation_sources
 	src/NSIndexSet.m
 	src/NSInPredicateOperator.m
 	src/NSItemProvider.m
+	src/NSItemProvider+FoundationClasses.m
 	src/NSJSONSerialization.m
 	src/NSKeyedArchiver.m
 	src/_NSKeyedCoderOldStyleArray.m

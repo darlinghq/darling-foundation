@@ -6,7 +6,7 @@ typedef NS_ENUM(NSUInteger, NSURLCacheStoragePolicy) {
     NSURLCacheStorageNotAllowed,
 };
 
-@class NSData, NSDictionary, NSURLRequest, NSURLResponse;
+@class NSData, NSDate, NSDictionary, NSURLRequest, NSURLResponse, NSURLSessionDataTask;
 
 // DARLING: CFCachedURLResponseRef is CFNetwork's private type; SDK consumers,
 // which may declare it themselves, see the ivar as a plain pointer
@@ -62,5 +62,14 @@ typedef struct _CFURLCache* CFURLCacheRef;
 - (void)setDiskCapacity:(NSUInteger)diskCapacity;
 - (NSUInteger)currentMemoryUsage;
 - (NSUInteger)currentDiskUsage;
+- (void)removeCachedResponsesSinceDate:(NSDate *)date;
 
+@end
+
+@interface NSURLCache (NSURLSessionTaskAdditions)
+- (void)storeCachedResponse:(NSCachedURLResponse *)cachedResponse forDataTask:(NSURLSessionDataTask *)dataTask;
+#if __BLOCKS__
+- (void)getCachedResponseForDataTask:(NSURLSessionDataTask *)dataTask completionHandler:(void (^)(NSCachedURLResponse *cachedResponse))completionHandler;
+#endif /* __BLOCKS__ */
+- (void)removeCachedResponseForDataTask:(NSURLSessionDataTask *)dataTask;
 @end

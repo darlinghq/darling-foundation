@@ -1,0 +1,2 @@
+add_darling_executable(foundation_collection_value_for_at_key CollectionValueForAtKey.m)
+target_link_libraries(foundation_collection_value_for_at_key Foundation)

@@ -31,6 +31,7 @@
 #import "Foundation/NSSet.h"
 #import "Foundation/NSHashTable.h"
 #import "NSCallBacks.h"
+#import "NSObjectInternal.h"
 #import "GSPrivate.h"
 
 @interface	NSConcreteHashTable : NSHashTable
@@ -153,14 +154,16 @@ static Class	concreteClass = 0;
 
 - (NSUInteger) count
 {
-  return (NSUInteger)[self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return 0;
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
 				   objects: (id*)stackbuf
 				     count: (NSUInteger)len
 {
-  return (NSUInteger)[self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return 0;
 }
 
 - (void) encodeWithCoder: (NSCoder*)aCoder
@@ -251,7 +254,8 @@ static Class	concreteClass = 0;
 
 - (id) member: (id)object
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (void) minusHashTable: (NSHashTable*)other
@@ -271,12 +275,14 @@ static Class	concreteClass = 0;
 
 - (NSEnumerator*) objectEnumerator
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (NSPointerFunctions*) pointerFunctions
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (void) removeAllObjects

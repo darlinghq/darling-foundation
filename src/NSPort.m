@@ -13,6 +13,7 @@
 #import <Foundation/NSPortMessage.h>
 #import <Foundation/NSData.h>
 #import "NSObjectInternal.h"
+#import "NSDataInternal.h"
 #import <CoreFoundation/CFRunLoop.h>
 #import <CoreFoundation/CFMachPort.h>
 #import <mach/mach_port.h>

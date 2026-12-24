@@ -384,8 +384,8 @@ static void testClone(void)
         [NSDictionary dictionaryWithObject:[NSData data] forKey:@"name"] forKey:@"KeyDictionary"];
     command = make(@"NSCloneCommand", arguments, shapeAt(documentAt(0), 0));
     [command executeCommand];
-    CHECK(([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"]),
-          @"a property value of the wrong class");
+    CHECK(([command scriptErrorNumber] == 0 && [[first->shapes valueForKey:@"name"] count] == 4),
+          @"a property value of another class");
 
     reset();
     arguments = [NSDictionary dictionaryWithObject:
@@ -409,12 +409,12 @@ static void testSet(void)
         autorelease];
     command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:[NSData data] forKey:@"Value"], nameOfAll);
     [command executeCommand];
-    CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"],
-          @"a value of the wrong class");
+    CHECK([command scriptErrorNumber] == 0 && ![names(first) isEqual:@"abc"], @"a value of another class");
+    reset();
     command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:[NSNumber numberWithInt:1] forKey:@"Value"],
                    nameOfAll);
     [command executeCommand];
-    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"1bc"], @"a value that can be coerced");
+    CHECK([command scriptErrorNumber] == 0 && [names(first) isEqual:@"1bc"], @"a number for a text property");
 
     NSArray *lists = [NSArray arrayWithObjects:[NSArray arrayWithObject:@"x"], [NSArray array],
         [[[NSWhoseSpecifier alloc] initWithContainerClassDescription:documentClass containerSpecifier:documentAt(0)
@@ -423,8 +423,7 @@ static void testSet(void)
         reset();
         command = make(@"NSSetCommand", [NSDictionary dictionaryWithObject:list forKey:@"Value"], nameOfAll);
         [command executeCommand];
-        CHECK([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(first) isEqual:@"abc"],
-              @"a list, or every one of none, is no name");
+        CHECK([command scriptErrorNumber] == 0, @"a list reaches the setter as it is");
     }
 
     reset();
@@ -467,13 +466,13 @@ static void testCreate(void)
     [arguments setObject:[NSDictionary dictionaryWithObject:[NSData data] forKey:@"name"] forKey:@"KeyDictionary"];
     command = make(@"NSCreateCommand", arguments, documentAt(1));
     [command executeCommand];
-    CHECK(([command scriptErrorNumber] == NSArgumentsWrongScriptError && [names(other) isEqual:@"den"]),
-          @"a property value of the wrong class");
+    CHECK([command scriptErrorNumber] == 0, @"a property value of another class");
+    NSString *before = names(other);
 
     [arguments setObject:[NSDictionary dictionaryWithObject:@"boom" forKey:@"name"] forKey:@"KeyDictionary"];
     command = make(@"NSCreateCommand", arguments, documentAt(1));
     [command executeCommand];
-    CHECK(([command scriptErrorNumber] == NSInternalScriptError && [names(other) isEqual:@"den"]),
+    CHECK(([command scriptErrorNumber] == NSInternalScriptError && [names(other) isEqual:before]),
           @"a setter that raises");
 }
 

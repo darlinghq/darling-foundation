@@ -1,6 +1,6 @@
 #import <Foundation/NSObject.h>
 
-@class NSDictionary, NSArray<ObjectType>;
+@class NSDictionary<KeyType, ObjectType>, NSArray<ObjectType>;
 
 typedef NSString *NSErrorDomain;
 
@@ -35,15 +35,15 @@ typedef NSString *NSErrorUserInfoKey;
 
 + (instancetype)errorWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
 - (instancetype)initWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
-- (NSString *)domain;
-- (NSInteger)code;
-- (NSDictionary *)userInfo;
-- (NSString *)localizedDescription;
-- (NSString *)localizedFailureReason;
-- (NSString *)localizedRecoverySuggestion;
-- (NSArray *)localizedRecoveryOptions;
-- (id)recoveryAttempter;
-- (NSString *)helpAnchor;
+@property (readonly, copy) NSErrorDomain domain;
+@property (readonly) NSInteger code;
+@property (readonly, copy) NSDictionary<NSErrorUserInfoKey, id> *userInfo;
+@property (readonly, copy) NSString *localizedDescription;
+@property (readonly, copy) NSString *localizedFailureReason;
+@property (readonly, copy) NSString *localizedRecoverySuggestion;
+@property (readonly, copy) NSArray<NSString *> *localizedRecoveryOptions;
+@property (readonly, strong) id recoveryAttempter;
+@property (readonly, copy) NSString *helpAnchor;
 
 // A block that gives the value of a user info key that an error of the domain
 // lacks; the accessors above, and the descriptions, ask it

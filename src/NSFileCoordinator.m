@@ -200,6 +200,15 @@ static void handle_xpc_notification(xpc_object_t message) {
 			@synchronized(mutablePresentersForPath) {
 				presentersForPath = [NSSet setWithSet: mutablePresentersForPath];
 			}
+			// the presenter a coordinator was made with is not told about that coordinator's own accesses
+			const char* purpose = xpc_dictionary_get_string(notification, DaemonPresenterNotificationItemPurposeIdentifierKey);
+			if (purpose != NULL) {
+				NSString* purposeIdentifier = [NSString stringWithUTF8String: purpose];
+				presentersForPath = [presentersForPath objectsPassingTest: ^BOOL (id<NSFilePresenter> presenter, BOOL* stop) {
+					NSString* presenterPurpose = objc_getAssociatedObject(presenter, &kFilePresenterAssociatedPurposeIdentifierKey);
+					return ![presenterPurpose isEqualToString: purposeIdentifier];
+				}];
+			}
 			presenterCount = [presentersForPath count];
 		}
 

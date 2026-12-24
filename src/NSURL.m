@@ -509,21 +509,29 @@ OBJC_PROTOCOL_IMPL_PUSH
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    // A file reference URL names an object for as long as the system runs, so what is
+    // archived is the path it stands for now.
+    NSURL *url = self;
+    if ([self isFileReferenceURL])
+    {
+        url = [self filePathURL] ?: [NSURL URLWithString:@"com-apple-unresolvable-file-reference-url:"];
+    }
+
     if ([coder allowsKeyedCoding])
     {
-        [coder encodeObject:[self baseURL] forKey:@"NS.base"];
-        [coder encodeObject:[self relativeString] forKey:@"NS.relative"];
+        [coder encodeObject:[url baseURL] forKey:@"NS.base"];
+        [coder encodeObject:[url relativeString] forKey:@"NS.relative"];
     }
     else
     {
-        NSURL *baseURL = [self baseURL];
+        NSURL *baseURL = [url baseURL];
         BOOL hasBase = baseURL != nil;
         [coder encodeValueOfObjCType:@encode(BOOL) at:&hasBase];
         if (hasBase)
         {
             [coder encodeObject:baseURL];
         }
-        [coder encodeObject:[self relativeString]];
+        [coder encodeObject:[url relativeString]];
     }
 }
 OBJC_PROTOCOL_IMPL_POP

@@ -461,6 +461,16 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
                                           options:mask | NSDirectoryEnumerationGenerateURLs 
                                     keepExtension:YES 
                                             error:error];
+    // The contents of a directory given by a file reference URL are file reference URLs too.
+    if ([directoryUrl isFileReferenceURL] && urls != nil)
+    {
+        NSMutableArray *references = [NSMutableArray arrayWithCapacity:[urls count]];
+        for (NSURL *url in urls)
+        {
+            [references addObject:[url fileReferenceURL] ?: url];
+        }
+        urls = references;
+    }
     // TODO: refactor this... it is rather ineffecient
     // Nothing needs to be read from the entries when no properties were asked for.
     for (NSURL *url in ([keys count] > 0 ? urls : nil))
