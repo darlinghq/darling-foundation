@@ -1061,6 +1061,16 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
 
 @implementation _NSJSONWriter
 
+- (void)dealloc
+{
+    if (freeDataBuffer && dataBuffer != NULL)
+    {
+        free(dataBuffer);
+    }
+    [outputStream release];
+    [super dealloc];
+}
+
 static BOOL _writerFlush(_NSJSONWriter *w)
 {
     if (w->outputStream == nil || w->dataLen == 0)
@@ -1399,42 +1409,22 @@ static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions
     return NO;
 }
 
-- (id)init
+- (int)appendString:(NSString *)string range:(NSRange)range
 {
-    self = [super init];
-    if (self)
+    NSString *slice = (range.location == 0 && range.length == [string length])
+        ? string
+        : [string substringWithRange:range];
+    const char *utf8 = [slice UTF8String];
+    if (utf8 == NULL)
     {
-
+        return -1;
     }
-    return self;
-}
-
-- (void)dealloc
-{
-    [outputStream release];
-    [super dealloc];
-}
-
-- (NSInteger)appendString:(NSString *)string range:(NSRange)range
-{
-    const char *buffer = [string UTF8String];
-    NSUInteger length = [string lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-
-    NSInteger written = 0;
-    while ([outputStream hasSpaceAvailable] && length > written) {
-        written += [outputStream write:(const uint8_t *)(buffer + written) maxLength:length];
+    NSUInteger len = strlen(utf8);
+    if (len > INT_MAX || !_writerAppendBytes(self, utf8, len) || !_writerFlush(self))
+    {
+        return -1;
     }
-
-    if (length < written) {
-        #warning TODO: handle incomplete writes w/ buffering
-    }
-    totalDataWritten += written;
-    return written;
-}
-
-- (void)resizeTemporaryBuffer:(size_t)size
-{
-
+    return (int)len;
 }
 
 - (NSInteger)writeRootObject:(id)object toStream:(NSOutputStream *)stream options:(NSJSONWritingOptions)opts error:(NSError **)error
@@ -1444,24 +1434,51 @@ static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions
         [outputStream release];
         outputStream = [stream retain];
     }
+    kind = opts;
     totalDataWritten = 0;
-    _writerWriteObject(self, object, opts, 0);
+    dataLen = 0;
+    if (!_writerWriteObject(self, object, opts, 0) || !_writerFlush(self))
+    {
+        if (error != NULL)
+        {
+            NSError *streamErr = [outputStream streamError];
+            *error = (streamErr != nil) ? streamErr : _jsonCorruptError(@"unable to serialize JSON object");
+        }
+        return 0;
+    }
     return totalDataWritten;
 }
 
 - (NSData *)dataWithRootObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error
 {
-    NSOutputStream *stream = [[NSOutputStream alloc] initToMemory];
-    [stream open];
-    [self writeRootObject:object toStream:stream options:options error:error];
-    NSData *data = [[stream propertyForKey:NSStreamDataWrittenToMemoryStreamKey] retain];
-    [stream release];
+    [outputStream release];
+    outputStream = nil;
+    kind = options;
+    totalDataWritten = 0;
+    dataLen = 0;
+    if (!_writerWriteObject(self, object, options, 0))
+    {
+        if (error != NULL)
+        {
+            *error = _jsonCorruptError(@"unable to serialize JSON object");
+        }
+        return nil;
+    }
+    if (dataLen == 0)
+    {
+        return [NSData data];
+    }
+    NSData *data = [[NSData alloc] initWithBytesNoCopy:dataBuffer length:dataLen freeWhenDone:YES];
+    dataBuffer = NULL;
+    dataBufferLen = 0;
+    dataLen = 0;
+    freeDataBuffer = NO;
     return [data autorelease];
 }
 
 @end
 
-// Writing an object that would not give valid JSON raises, as documented.
+
 static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
 {
     if (![_NSJSONReader validForJSON:obj depth:1 allowFragments:(opt & NSJSONWritingFragmentsAllowed) != 0])
@@ -1495,13 +1512,13 @@ static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
 {
     _NSJSONReader *reader = [[_NSJSONReader alloc] init];
     id parsed = [reader parseData:data options:opt];
-    if (error && parsed == nil) {
+    if (error != NULL && parsed == nil)
+    {
         *error = [[[reader error] retain] autorelease];
     }
     [reader release];
     return parsed;
 }
-
 
 + (NSInteger)writeJSONObject:(id)obj toStream:(NSOutputStream *)stream options:(NSJSONWritingOptions)opt error:(NSError **)error
 {
@@ -1531,7 +1548,7 @@ static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
     }
     _NSJSONReader *reader = [[_NSJSONReader alloc] init];
     id parsed = [reader parseStream:stream options:opt];
-    if (error != NULL)
+    if (error != NULL && parsed == nil)
     {
         *error = [[[reader error] retain] autorelease];
     }
