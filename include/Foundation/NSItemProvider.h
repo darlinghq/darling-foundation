@@ -111,6 +111,12 @@ FOUNDATION_EXTERN NSString * __null_unspecified const NSItemProviderPreferredIma
 
 @end
 
+@interface NSString (NSItemProvider) <NSItemProviderReading, NSItemProviderWriting>
+@end
+
+@interface NSURL (NSItemProvider) <NSItemProviderReading, NSItemProviderWriting>
+@end
+
 FOUNDATION_EXTERN NSString * __null_unspecified const NSExtensionJavaScriptPreprocessingResultsKey NS_AVAILABLE(10_10, 8_0);
 
 FOUNDATION_EXTERN NSString * __null_unspecified const NSExtensionJavaScriptFinalizeArgumentKey NS_AVAILABLE_IOS(8_0);

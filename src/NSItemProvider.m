@@ -249,7 +249,11 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 - (void)registerObject:(id<NSItemProviderWriting>)object visibility:(NSItemProviderRepresentationVisibility)visibility
 {
-    for (NSString *type in [object writableTypeIdentifiersForItemProvider])
+    // The instance list is optional in NSItemProviderWriting; without it the class list applies.
+    NSArray<NSString *> *types = [object respondsToSelector:@selector(writableTypeIdentifiersForItemProvider)]
+        ? [object writableTypeIdentifiersForItemProvider]
+        : [[(NSObject *)object class] writableTypeIdentifiersForItemProvider];
+    for (NSString *type in types)
     {
         [self registerDataRepresentationForTypeIdentifier:type visibility:visibility loadHandler:^NSProgress *(void (^completionHandler)(NSData *, NSError *)) {
             return [object loadDataWithTypeIdentifier:type forItemProviderCompletionHandler:completionHandler];

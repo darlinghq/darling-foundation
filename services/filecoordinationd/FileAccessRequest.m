@@ -372,12 +372,16 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 		xpc_object_t saveDict = xpc_dictionary_create(NULL, NULL, 0);
 		xpc_dictionary_set_uint64(saveDict, DaemonPresenterNotificationItemTypeKey, DaemonPresenterNotificationItemTypeSave);
 		xpc_dictionary_set_string(saveDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+		if (self.purposeIdentifier != nil)
+			xpc_dictionary_set_string(saveDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 		xpc_array_append_value(notificationArray, saveDict);
 		xpc_release(saveDict);
 	} else if (self.isWriteOperation && (self.writingOptions & NSFileCoordinatorWritingForDeleting) != 0) {
 		xpc_object_t deleteDict = xpc_dictionary_create(NULL, NULL, 0);
 		xpc_dictionary_set_uint64(deleteDict, DaemonPresenterNotificationItemTypeKey, DaemonPresenterNotificationItemTypePrepareForDeletion);
 		xpc_dictionary_set_string(deleteDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+		if (self.purposeIdentifier != nil)
+			xpc_dictionary_set_string(deleteDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 		xpc_array_append_value(notificationArray, deleteDict);
 		xpc_release(deleteDict);
 	}
@@ -385,6 +389,8 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 	xpc_object_t relinquishDict = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_uint64(relinquishDict, DaemonPresenterNotificationItemTypeKey, self.isReadOperation ? DaemonPresenterNotificationItemTypeRelinquishToReader : DaemonPresenterNotificationItemTypeRelinquishToWriter);
 	xpc_dictionary_set_string(relinquishDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+	if (self.purposeIdentifier != nil)
+		xpc_dictionary_set_string(relinquishDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 	xpc_array_append_value(notificationArray, relinquishDict);
 	xpc_release(relinquishDict);
 
@@ -409,6 +415,8 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 	xpc_object_t regainDict = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_uint64(regainDict, DaemonPresenterNotificationItemTypeKey, DaemonPresenterNotificationItemTypeReacquireAccess);
 	xpc_dictionary_set_string(regainDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+	if (self.purposeIdentifier != nil)
+		xpc_dictionary_set_string(regainDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 	xpc_array_append_value(notificationArray, regainDict);
 	xpc_release(regainDict);
 
@@ -416,6 +424,8 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 		xpc_object_t modDict = xpc_dictionary_create(NULL, NULL, 0);
 		xpc_dictionary_set_uint64(modDict, DaemonPresenterNotificationItemTypeKey, DaemonPresenterNotificationItemTypeDidChange);
 		xpc_dictionary_set_string(modDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+		if (self.purposeIdentifier != nil)
+			xpc_dictionary_set_string(modDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 		xpc_array_append_value(notificationArray, modDict);
 		xpc_release(modDict);
 	}
