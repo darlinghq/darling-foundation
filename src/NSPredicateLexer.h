@@ -38,7 +38,7 @@
 #define FLEX_SCANNER
 #define YY_FLEX_MAJOR_VERSION 2
 #define YY_FLEX_MINOR_VERSION 7
-#define YY_FLEX_SUBMINOR_VERSION 20
+#define YY_FLEX_SUBMINOR_VERSION 9
 #if YY_FLEX_SUBMINOR_VERSION > 0
 #define FLEX_BETA
 #endif
@@ -287,15 +287,12 @@
 #if defined(__STRICT_ANSI__) && !(defined(_POSIX_C_SOURCE) || \
     defined(_XOPEN_SOURCE) || defined(_POSIX_SOURCE))
 # include <stdio.h>
-# ifndef fileno
 extern int fileno(FILE *);
-# endif
 #endif
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
 #include <stdlib.h>
-#include <limits.h>
 
 /* end standard C headers. */
 
@@ -395,17 +392,17 @@ typedef void* yyscan_t;
 /* Legacy interface */
 #define yy_flex_debug yyflexdebug
 
-/* The struct tag of a C scanner's buffer. It is yy_buffer_state, as in
- * every earlier release, because programs declare that struct
- * themselves and, when the scanner is compiled as C++, the tag is part
- * of the mangled names of the buffer functions. A C scanner compiled as
- * C++ and a scanner generated with %option c++ in one program would
- * each define that struct, so a program that links both defines
- * YY_C_BUFFER_STATE_TAG to another tag, such as yy_c_buffer_state,
- * everywhere it includes the C scanner's header.
+/* A C scanner compiled as C++ must not define the same struct tag as a
+ * C++ scanner in the same program, so it gets its own. Compiled as C,
+ * it keeps the tag that programs which declare YY_BUFFER_STATE
+ * themselves already use.
  */
 #ifndef YY_C_BUFFER_STATE_TAG
+#ifdef __cplusplus
+#define YY_C_BUFFER_STATE_TAG yy_c_buffer_state
+#else
 #define YY_C_BUFFER_STATE_TAG yy_buffer_state
+#endif
 #endif
 
 #ifndef YY_TYPEDEF_YYBUFFER
@@ -524,11 +521,10 @@ void yyfree ( void * , yyscan_t yyscanner );
  * We assume the stdio library has already
  * chosen a fit size foe whatever platform
  * we're running on.  Some freestanding environments
- * have no BUFSIZ, and some libraries define a small one (1024 in musl
- * and the BSDs), so use at least 8192, as flex 2.6.4 did.
+ * have no BUFSIZ, so fall back to a fixed size there.
  */
 #ifndef YY_READ_BUF_SIZE
-#if defined(BUFSIZ) && BUFSIZ >= 8192
+#ifdef BUFSIZ
 #define YY_READ_BUF_SIZE BUFSIZ
 #else
 #define YY_READ_BUF_SIZE 8192
@@ -813,7 +809,7 @@ extern int yylex \
 #undef predicate_IN_HEADER
 #endif /* predicate_HEADER_H */
 
-#line 150 "NSPredicateLexer.lm"
+#line 153 "NSPredicateLexer.lm"
 
 
-#line 820 "NSPredicateLexer.h"
+#line 816 "NSPredicateLexer.h"

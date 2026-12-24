@@ -227,7 +227,9 @@ SINGLETON_RR()
         if (deallocator != nil)
         {
 #if __BLOCKS__
-            _u._deallocator = [deallocator retain];
+            // Copied, not retained: the caller may pass a block that still lives on its stack, and retaining one
+            // of those keeps nothing alive.
+            _u._deallocator = [deallocator copy];
 #else
             _u._deallocator = deallocator;
 #endif
