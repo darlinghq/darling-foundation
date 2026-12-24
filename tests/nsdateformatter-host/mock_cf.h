@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef NSDATEFORMATTER_HOST_MOCK_CF_H
+#define NSDATEFORMATTER_HOST_MOCK_CF_H
+
+extern const CFStringRef kCFDateFormatterIsLenient;
+extern const CFStringRef kCFDateFormatterTimeZone;
+extern const CFStringRef kCFDateFormatterCalendarName;
+extern const CFStringRef kCFDateFormatterDefaultFormat;
+extern const CFStringRef kCFDateFormatterTwoDigitStartDate;
+extern const CFStringRef kCFDateFormatterDefaultDate;
+extern const CFStringRef kCFDateFormatterCalendar;
+extern const CFStringRef kCFDateFormatterEraSymbols;
+extern const CFStringRef kCFDateFormatterMonthSymbols;
+extern const CFStringRef kCFDateFormatterShortMonthSymbols;
+extern const CFStringRef kCFDateFormatterWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterShortWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterAMSymbol;
+extern const CFStringRef kCFDateFormatterPMSymbol;
+extern const CFStringRef kCFDateFormatterLongEraSymbols;
+extern const CFStringRef kCFDateFormatterVeryShortMonthSymbols;
+extern const CFStringRef kCFDateFormatterStandaloneMonthSymbols;
+extern const CFStringRef kCFDateFormatterShortStandaloneMonthSymbols;
+extern const CFStringRef kCFDateFormatterVeryShortStandaloneMonthSymbols;
+extern const CFStringRef kCFDateFormatterVeryShortWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterStandaloneWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterShortStandaloneWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterVeryShortStandaloneWeekdaySymbols;
+extern const CFStringRef kCFDateFormatterQuarterSymbols;
+extern const CFStringRef kCFDateFormatterShortQuarterSymbols;
+extern const CFStringRef kCFDateFormatterStandaloneQuarterSymbols;
+extern const CFStringRef kCFDateFormatterShortStandaloneQuarterSymbols;
+extern const CFStringRef kCFDateFormatterGregorianStartDate;
+extern const CFStringRef kCFDateFormatterDoesRelativeDateFormattingKey;
+
+CFDateFormatterRef CFDateFormatterCreate(CFAllocatorRef alloc, CFLocaleRef locale, CFDateFormatterStyle dstyle, CFDateFormatterStyle tstyle);
+void CFRelease(CFTypeRef cf);
+void CFDateFormatterSetFormat(CFDateFormatterRef df, CFStringRef fmt);
+CFStringRef CFDateFormatterGetFormat(CFDateFormatterRef df);
+CFLocaleRef CFDateFormatterGetLocale(CFDateFormatterRef df);
+CFDateFormatterStyle CFDateFormatterGetDateStyle(CFDateFormatterRef df);
+CFDateFormatterStyle CFDateFormatterGetTimeStyle(CFDateFormatterRef df);
+void CFDateFormatterSetProperty(CFDateFormatterRef df, CFStringRef key, CFTypeRef value);
+CFTypeRef CFDateFormatterCopyProperty(CFDateFormatterRef df, CFStringRef key);
+CFStringRef CFDateFormatterCreateStringWithDate(CFAllocatorRef alloc, CFDateFormatterRef df, CFDateRef date);
+CFDateRef CFDateFormatterCreateDateFromString(CFAllocatorRef alloc, CFDateFormatterRef df, CFStringRef str, CFRange *rangep);
+BOOL CFDateFormatterGetAbsoluteTimeFromString(CFDateFormatterRef df, CFStringRef str, CFRange *rangep, CFAbsoluteTime *atp);
+CFStringRef CFDateFormatterCreateDateFormatFromTemplate(CFAllocatorRef alloc, CFStringRef tmplate, CFOptionFlags opts, CFLocaleRef locale);
+
+
+#endif
