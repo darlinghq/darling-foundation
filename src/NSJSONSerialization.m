@@ -492,15 +492,215 @@ static NSString *parseString(_NSJSONReader *reader, const unichar **buffer, NSJS
     return result;
 }
 
+static NSNumber *parseNumber(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+{
+    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0)
+    {
+        return nil;
+    }
+
+    const unichar *start = *buffer;
+    const unichar *p = start;
+    BOOL negativeMantissa = NO;
+    if (*p == '-')
+    {
+        negativeMantissa = YES;
+        p++;
+    }
+
+    uint64_t mantissa = 0;
+    BOOL mantissaOverflow = NO;
+    if (*p == '0')
+    {
+        p++;
+    }
+    else if (*p >= '1' && *p <= '9')
+    {
+        while (*p >= '0' && *p <= '9')
+        {
+            unsigned digit = (unsigned)(*p - '0');
+            if (!mantissaOverflow)
+            {
+                if (mantissa > UINT64_MAX / 10ULL || (mantissa == UINT64_MAX / 10ULL && digit > UINT64_MAX % 10ULL))
+                {
+                    mantissaOverflow = YES;
+                }
+                else
+                {
+                    mantissa = mantissa * 10ULL + digit;
+                }
+            }
+            p++;
+        }
+    }
+    else
+    {
+        [reader setError:_jsonCorruptError(@"unable to parse number")];
+        return nil;
+    }
+
+    BOOL floatingPoint = NO;
+    int fraction = 0;
+    if (*p == '.')
+    {
+        floatingPoint = YES;
+        p++;
+        if (*p < '0' || *p > '9')
+        {
+            [reader setError:_jsonCorruptError(@"unable to parse number")];
+            return nil;
+        }
+        while (*p >= '0' && *p <= '9')
+        {
+            unsigned digit = (unsigned)(*p - '0');
+            if (!mantissaOverflow)
+            {
+                if (mantissa > UINT64_MAX / 10ULL || (mantissa == UINT64_MAX / 10ULL && digit > UINT64_MAX % 10ULL))
+                {
+                    mantissaOverflow = YES;
+                }
+                else
+                {
+                    mantissa = mantissa * 10ULL + digit;
+                    fraction++;
+                }
+            }
+            p++;
+        }
+    }
+
+    BOOL hasExponent = NO;
+    BOOL negativeExponent = NO;
+    int expMag = 0;
+    const int MAX_EXP_MAG = 10000;
+    if (*p == 'e' || *p == 'E')
+    {
+        hasExponent = YES;
+        p++;
+        if (*p == '+' || *p == '-')
+        {
+            negativeExponent = (*p == '-');
+            p++;
+        }
+        if (*p < '0' || *p > '9')
+        {
+            [reader setError:_jsonCorruptError(@"unable to parse number")];
+            return nil;
+        }
+        while (*p >= '0' && *p <= '9')
+        {
+            if (expMag < MAX_EXP_MAG)
+            {
+                expMag = expMag * 10 + (int)(*p - '0');
+            }
+            p++;
+        }
+    }
+
+    *buffer = p;
+
+    if (!hasExponent && !floatingPoint && !mantissaOverflow)
+    {
+        if (negativeMantissa)
+        {
+            unsigned long long negMag = (unsigned long long)(-(LLONG_MIN + 1)) + 1ULL;
+            if (mantissa <= negMag)
+            {
+                long long val = (mantissa == negMag) ? LLONG_MIN : -(long long)mantissa;
+                return [[NSNumber alloc] initWithLongLong:val];
+            }
+        }
+        else
+        {
+            return [[NSNumber alloc] initWithUnsignedLongLong:mantissa];
+        }
+    }
+
+    if (!mantissaOverflow && expMag <= 128)
+    {
+        long long netExp = (negativeExponent ? -(long long)expMag : (long long)expMag) - (long long)fraction;
+        if (netExp >= -128 && netExp <= 127)
+        {
+            return [[NSDecimalNumber alloc] initWithMantissa:mantissa exponent:(short)netExp isNegative:negativeMantissa];
+        }
+    }
+
+    NSUInteger sliceLen = (NSUInteger)(p - start);
+    char stackNum[128];
+    char *numBuf = stackNum;
+    if (sliceLen >= sizeof(stackNum))
+    {
+        if (sliceLen == SIZE_MAX)
+        {
+            [reader setError:_jsonCorruptError(@"unable to parse number; out of memory")];
+            return nil;
+        }
+        numBuf = malloc(sliceLen + 1);
+        if (numBuf == NULL)
+        {
+            [reader setError:_jsonCorruptError(@"unable to parse number; out of memory")];
+            return nil;
+        }
+    }
+    for (NSUInteger i = 0; i < sliceLen; i++)
+    {
+        numBuf[i] = (char)start[i];
+    }
+    numBuf[sliceLen] = '\0';
+    double dv = strtod_l(numBuf, NULL, (locale_t)NULL);
+    if (numBuf != stackNum)
+    {
+        free(numBuf);
+    }
+    if (!isfinite(dv))
+    {
+        [reader setError:_jsonCorruptError(@"number out of range")];
+        return nil;
+    }
+    return [[NSNumber alloc] initWithDouble:dv];
+}
+
+static inline NSNumber *parseBoolean(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+{
+    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0)
+    {
+        return nil;
+    }
+    if (unichar_match_ascii("true", *buffer, 4))
+    {
+        *buffer += 4;
+        return [[NSNumber numberWithBool:YES] retain];
+    }
+    if (unichar_match_ascii("false", *buffer, 5))
+    {
+        *buffer += 5;
+        return [[NSNumber numberWithBool:NO] retain];
+    }
+    [reader setError:_jsonCorruptError(@"unable to parse boolean")];
+    return nil;
+}
+
+static inline NSNull *parseNull(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+{
+    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0)
+    {
+        return nil;
+    }
+    if (unichar_match_ascii("null", *buffer, 4))
+    {
+        *buffer += 4;
+        return [[NSNull null] retain];
+    }
+    [reader setError:_jsonCorruptError(@"unable to parse null element")];
+    return nil;
+}
+
 #define STACK_SIZE 31
 
 static inline unichar incrementBuffer(const unichar **buffer) { *buffer = *buffer + 1; return **buffer; }
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
 static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNumber *parseNumber(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNumber *parseBoolean(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNull *parseNull(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
 
 static inline NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
 {
@@ -748,194 +948,6 @@ static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer,
     }
 
     return array;
-}
-
-typedef enum {
-    JSONNumberPhaseStart,
-    JSONNumberPhaseWholeNumberStart,
-    JSONNumberPhaseWholeNumberMinus,
-    JSONNumberPhaseWholeNumberZero,
-    JSONNumberPhaseWholeNumber,
-    JSONNumberPhaseFractionalNumberStart,
-    JSONNumberPhaseFractionalNumber,
-    JSONNumberPhaseExponentStart,
-    JSONNumberPhaseExponentPlusMinus,
-    JSONNumberPhaseExponent,
-    JSONNumberPhaseEnd,
-} JSONNumberPhase;
-
-static inline NSNumber *parseNumber(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
-    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
-        return nil;
-    }
-
-    JSONNumberPhase phase = JSONNumberPhaseStart;
-    const unichar *last = NULL;
-    BOOL negativeMantissa = NO;
-    uint64_t mantissa = 0;
-    BOOL negativeExponent = NO;
-    BOOL hasExponent = NO;
-    short exponent = 0;
-    short fraction = 0;
-    BOOL floatingPoint = NO;
-
-    while (true) {
-        switch (phase) {
-
-            case JSONNumberPhaseStart:
-                if (**buffer == '-') {
-                    phase = JSONNumberPhaseWholeNumberMinus;
-                    negativeMantissa = YES;
-                    break;
-                }
-                // FALL THROUGH!
-            case JSONNumberPhaseWholeNumberMinus:
-                if (**buffer == '0') {
-                    phase = JSONNumberPhaseWholeNumberZero;
-                    break;
-                } else if ('1' <= **buffer && **buffer <= '9') {
-                    phase = JSONNumberPhaseWholeNumber;
-                    mantissa *= 10;
-                    mantissa += **buffer - '0';
-                    break;
-                } else {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-                    return nil;
-                }
-
-
-
-            case JSONNumberPhaseExponentStart:
-                if (**buffer == '+' || **buffer == '-') {
-                    phase = JSONNumberPhaseExponentPlusMinus;
-                    negativeExponent = (**buffer == '-');
-                    break;
-                }
-                // FALL THROUGH!
-            case JSONNumberPhaseFractionalNumberStart:
-                // FALL THROUGH!
-            case JSONNumberPhaseExponentPlusMinus:
-                if (!('0' <= **buffer && **buffer <= '9')) {
-                    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-                    return nil;
-                } else {
-                    if (phase == JSONNumberPhaseFractionalNumberStart) {
-                        phase = JSONNumberPhaseFractionalNumber;
-                    } else {
-                        phase = JSONNumberPhaseExponent;
-                        exponent *= 10;
-                        exponent += **buffer - '0';
-                        break;
-                    }
-                }
-
-
-
-            case JSONNumberPhaseWholeNumberZero:
-            case JSONNumberPhaseWholeNumber:
-                if (**buffer == '.') {
-                    phase = JSONNumberPhaseFractionalNumberStart;
-                    break;
-                }
-                // FALL THROUGH!
-            case JSONNumberPhaseFractionalNumber:
-                if (**buffer == 'e' || **buffer == 'E') {
-                    phase = JSONNumberPhaseExponentStart;
-                    break;
-                }
-                // FALL THROUGH!
-            case JSONNumberPhaseExponent:
-                if (!('0' <= **buffer && **buffer <= '9') ||
-                    phase == JSONNumberPhaseWholeNumberZero) {
-                    phase = JSONNumberPhaseEnd;
-                    *buffer = last;
-                } else if (('0' <= **buffer && **buffer <= '9') &&
-                           phase == JSONNumberPhaseExponent) {
-                    exponent *= 10;
-                    exponent += **buffer - '0';
-                    hasExponent = YES;
-                } else if (('0' <= **buffer && **buffer <= '9') &&
-                           phase == JSONNumberPhaseFractionalNumber) {
-                    mantissa *= 10;
-                    mantissa += **buffer - '0';
-                    fraction ++;
-                    floatingPoint = YES;
-                } else if (('0' <= **buffer && **buffer <= '9') &&
-                           phase == JSONNumberPhaseWholeNumber) {
-                    mantissa *= 10;
-                    mantissa += **buffer - '0';
-                }
-                // FALL THROUGH!
-            case JSONNumberPhaseEnd:
-                break;
-
-
-            default:
-                [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unhandle number transition; likely invalid number" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-                return nil;
-        }
-        last = *buffer;
-        incrementBuffer(buffer);
-        if (phase == JSONNumberPhaseEnd) {
-            break;
-        }
-    }
-    if (hasExponent || floatingPoint) {
-        return [[NSDecimalNumber alloc] initWithMantissa:mantissa exponent:exponent * (negativeExponent ? -1 : 1) - fraction isNegative:negativeMantissa];
-    } else if (negativeMantissa) {
-        return [[NSNumber alloc] initWithLongLong:-mantissa];
-    } else {
-        return [[NSNumber alloc] initWithUnsignedLongLong:mantissa];
-    }
-}
-
-static inline int unichar_strncasecmp(const char *str, const unichar *ustr, int len) {
-    for (int i = 0; i < len; i++)
-    {
-        if (*ustr == 0) {
-            return -1;
-        }
-        if (str[i] > ustr[i])
-        {
-            return -1;
-        }
-        else if (str[i] < ustr[i])
-        {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static inline NSNumber *parseBoolean(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
-    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
-        return nil;
-    }
-
-    if (unichar_strncasecmp("true", *buffer, 4) == 0) {
-        *buffer = *buffer + 4;
-        return [NSNumber numberWithBool:YES];
-    } else if (unichar_strncasecmp("false", *buffer, 5) == 0) {
-        *buffer = *buffer + 5;
-        return [NSNumber numberWithBool:NO];
-    }
-
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse boolean" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-    return nil;
-}
-
-static inline NSNull *parseNull(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
-    if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
-        return nil;
-    }
-
-    if (unichar_strncasecmp("null", *buffer, 4) == 0) {
-        *buffer = *buffer + 4;
-        return [NSNull null];
-    }
-
-    [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse null element" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-    return nil;
 }
 
 static inline id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
