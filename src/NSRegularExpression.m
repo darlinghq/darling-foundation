@@ -719,154 +719,219 @@ static UBool enumerateFindProgressCallback(const void *context, int64_t matchInd
 
 - (NSString *)replacementStringForResult:(NSTextCheckingResult *)result inString:(NSString *)string offset:(NSInteger)offset template:(NSString *)templ
 {
-    static __CFOnceToken once = 0L;
-    static NSCharacterSet *replacementCharacterSet = nil;
-    CF_ONCE_BEGIN(once)
-        replacementCharacterSet = [[NSCharacterSet characterSetWithCharactersInString:@"\\$"] retain];
-    CF_ONCE_END(once);
-
     if (result == nil || string == nil || templ == nil)
     {
         [NSException raise:NSInvalidArgumentException format:@"nil argument"];
         return nil;
     }
-    NSRange r = [templ rangeOfCharacterFromSet:replacementCharacterSet];
-    if (r.location == NSNotFound)
+
+    NSUInteger tLen = [templ length];
+    if (tLen == 0)
     {
-        return templ;
+        return [[templ copy] autorelease];
     }
 
-    NSUInteger rangeCount = [result numberOfRanges];
-    NSMutableString *str = [NSMutableString stringWithString:templ];
-    unichar last = 0;
-    for (NSUInteger idx = 0; idx < [str length]; idx++)
+    unichar stackTempl[256];
+    unichar *tHeap = NULL;
+    NSString *finalOut = nil;
+
+    @try
     {
-        unichar ch = [str characterAtIndex:idx];
-
-        if (ch == '\\' && last == '\\')
+        const unichar *tBuf = _nsregexAcquireChars(templ, tLen, stackTempl, 256, &tHeap);
+        if (tBuf == NULL)
         {
-            [str replaceCharactersInRange:NSMakeRange(idx - 1, 2) withString:@"\\"];
-
-            // Decrementing idx to account for mutated result string
-            idx--;
-            // Prevent _next_ character from being escaped
-            last = 0;
-            continue;
+            [NSException raise:NSMallocException format:@"out of memory"];
         }
-        else if (ch == '$' && last == '\\')
-        {
-            [str replaceCharactersInRange:NSMakeRange(idx - 1, 2) withString:@"$"];
 
-            // Decrementing idx to account for mutated result string
-            idx--;
-        }
-        else if (ch == '$')
+        BOOL hasSpecial = NO;
+        for (NSUInteger i = 0; i < tLen; i++)
         {
-            if (idx < [str length] - 1)
+            if (tBuf[i] == '\\' || tBuf[i] == '$')
             {
-                unichar nextch = [str characterAtIndex:idx + 1];
-         
-                if ('0' <= nextch && nextch <= '9')
-                {
-                    NSUInteger ridx = nextch - '0';
-                    NSString *repl = @"";
-         
-                    if (ridx < rangeCount)
-                    {
-                        repl = [string substringWithRange:[result rangeAtIndex:ridx]];
-                    }
-         
-                    [str replaceCharactersInRange:NSMakeRange(idx, 2) withString:repl];
-                    idx += [repl length];
-                }
+                hasSpecial = YES;
+                break;
             }
         }
+        if (!hasSpecial)
+        {
+            finalOut = [[templ copy] autorelease];
+        }
+        else
+        {
+            NSUInteger rangeCount = [result numberOfRanges];
+            NSUInteger strLen = [string length];
+            NSMutableString *out = [NSMutableString stringWithCapacity:tLen];
+            NSUInteger runStart = 0;
+            NSUInteger idx = 0;
 
-        last = ch;
+            while (idx < tLen)
+            {
+                unichar ch = tBuf[idx];
+                if (ch == '\\')
+                {
+                    if (idx > runStart)
+                    {
+                        [out appendString:[templ substringWithRange:NSMakeRange(runStart, idx - runStart)]];
+                    }
+                    if (idx + 1 < tLen)
+                    {
+                        unichar next = tBuf[idx + 1];
+                        [out appendString:[NSString stringWithCharacters:&next length:1]];
+                        idx += 2;
+                    }
+                    else
+                    {
+                        [out appendString:@"\\"];
+                        idx += 1;
+                    }
+                    runStart = idx;
+                    continue;
+                }
+                if (ch == '$' && idx + 1 < tLen && '0' <= tBuf[idx + 1] && tBuf[idx + 1] <= '9')
+                {
+                    if (idx > runStart)
+                    {
+                        [out appendString:[templ substringWithRange:NSMakeRange(runStart, idx - runStart)]];
+                    }
+                    idx += 1;
+                    NSUInteger ridx = (NSUInteger)(tBuf[idx] - '0');
+                    idx += 1;
+                    while (idx < tLen && '0' <= tBuf[idx] && tBuf[idx] <= '9')
+                    {
+                        NSUInteger digit = (NSUInteger)(tBuf[idx] - '0');
+                        if (rangeCount > 0 && ridx <= (rangeCount - 1) / 10 && digit <= (rangeCount - 1) - ridx * 10)
+                        {
+                            ridx = ridx * 10 + digit;
+                            idx += 1;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+                    if (ridx < rangeCount)
+                    {
+                        NSRange gr = [result rangeAtIndex:ridx];
+                        if (gr.location != NSNotFound)
+                        {
+                            NSUInteger adjLoc = gr.location;
+                            if (offset > 0)
+                            {
+                                NSUInteger add = (NSUInteger)offset;
+                                if (adjLoc > strLen || add > strLen - adjLoc)
+                                {
+                                    [NSException raise:NSRangeException format:@"adjusted range out of bounds"];
+                                }
+                                adjLoc += add;
+                            }
+                            else if (offset < 0)
+                            {
+                                NSUInteger sub = (NSUInteger)(-(offset + 1)) + (NSUInteger)1;
+                                if (sub > adjLoc)
+                                {
+                                    [NSException raise:NSRangeException format:@"adjusted range out of bounds"];
+                                }
+                                adjLoc -= sub;
+                            }
+                            if (adjLoc > strLen || gr.length > strLen - adjLoc)
+                            {
+                                [NSException raise:NSRangeException format:@"adjusted range out of bounds"];
+                            }
+                            if (gr.length > 0)
+                            {
+                                [out appendString:[string substringWithRange:NSMakeRange(adjLoc, gr.length)]];
+                            }
+                        }
+                    }
+                    runStart = idx;
+                    continue;
+                }
+                idx += 1;
+            }
+            if (runStart < tLen)
+            {
+                [out appendString:[templ substringWithRange:NSMakeRange(runStart, tLen - runStart)]];
+            }
+            finalOut = out;
+        }
+    }
+    @finally
+    {
+        if (tHeap != NULL)
+        {
+            free(tHeap);
+        }
+    }
+    return finalOut;
+}
+
+- (NSString *)_stringByReplacingMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range withTemplate:(NSString *)templ matchCount:(NSUInteger *)outCount
+{
+    if (string == nil || templ == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"source string and template cannot be nil"];
+        return nil;
     }
 
-    return str;
+    __block NSMutableString *result = nil;
+    __block NSUInteger lastLoc = 0;
+    __block NSUInteger count = 0;
+    NSUInteger strLen = [string length];
+
+#if __BLOCKS__
+    [self enumerateMatchesInString:string options:options range:range usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
+        (void)flags;
+        (void)stop;
+        if (match == nil)
+        {
+            return;
+        }
+        if (result == nil)
+        {
+            result = [NSMutableString stringWithCapacity:strLen];
+        }
+        NSRange matchRange = [match range];
+        if (lastLoc < matchRange.location)
+        {
+            [result appendString:[string substringWithRange:NSMakeRange(lastLoc, matchRange.location - lastLoc)]];
+        }
+        NSString *replacement = [self replacementStringForResult:match inString:string offset:0 template:templ];
+        [result appendString:replacement];
+        lastLoc = NSMaxRange(matchRange);
+        count++;
+    }];
+#endif /* __BLOCKS__ */
+
+    if (outCount != NULL)
+    {
+        *outCount = count;
+    }
+    if (count == 0)
+    {
+        return nil;
+    }
+    if (lastLoc < strLen)
+    {
+        [result appendString:[string substringWithRange:NSMakeRange(lastLoc, strLen - lastLoc)]];
+    }
+    return result;
 }
 
 - (NSString *)stringByReplacingMatchesInString:(NSString *)string options:(NSMatchingOptions)options range:(NSRange)range withTemplate:(NSString *)templ
 {
-    if (string == nil)
-    {
-        [NSException raise:NSInvalidArgumentException format:@"source string cannot be nil"];
-        return nil;
-    }
-
-    NSMutableString *result = [NSMutableString string];
-
-    NSArray *matches = [self matchesInString:string options:options range:range];
-    NSUInteger lastLoc = 0;
-    for (NSTextCheckingResult *match in matches)
-    {
-        NSRange matchRange = [match range];
-        
-        if (matchRange.length == 0)
-        {
-            continue;
-        }
-
-        NSString *replacement = [self replacementStringForResult:match inString:string offset:0 template:templ];
-        if (lastLoc < matchRange.location)
-        {
-            [result appendString:[string substringWithRange:NSMakeRange(lastLoc, matchRange.location - lastLoc)]];
-        }
-        [result appendString:replacement];
-        lastLoc = NSMaxRange(matchRange);
-    }
-    NSUInteger length = [string length];
-
-    if (lastLoc < length)
-    {
-        [result appendString:[string substringWithRange:NSMakeRange(lastLoc, length - lastLoc)]];
-    }
-
-    return result;
+    NSString *replaced = [self _stringByReplacingMatchesInString:string options:options range:range withTemplate:templ matchCount:NULL];
+    return replaced != nil ? replaced : [[string copy] autorelease];
 }
 
 - (NSUInteger)replaceMatchesInString:(NSMutableString *)string options:(NSMatchingOptions)options range:(NSRange)range withTemplate:(NSString *)templ
 {
-    if (string == nil)
+    NSUInteger count = 0;
+    NSString *replaced = [self _stringByReplacingMatchesInString:string options:options range:range withTemplate:templ matchCount:&count];
+    if (count > 0 && replaced != nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"source string cannot be nil"];
-        return 0;
+        [string setString:replaced];
     }
-
-    NSMutableString *result = [NSMutableString string];
-
-    NSArray *matches = [self matchesInString:string options:options range:range];
-    NSUInteger lastLoc = 0;
-    for (NSTextCheckingResult *match in matches)
-    {
-        NSRange matchRange = [match range];
-        
-        if (matchRange.length == 0)
-        {
-            continue;
-        }
-
-        NSString *replacement = [self replacementStringForResult:match inString:string offset:0 template:templ];
-        if (lastLoc < matchRange.location)
-        {
-            [result appendString:[string substringWithRange:NSMakeRange(lastLoc, matchRange.location - lastLoc)]];
-        }
-        [result appendString:replacement];
-        lastLoc = NSMaxRange(matchRange);
-    }
-    NSUInteger length = [string length];
-
-    if (lastLoc < length)
-    {
-        [result appendString:[string substringWithRange:NSMakeRange(lastLoc, length - lastLoc)]];
-    }
-
-    // https://code.google.com/p/apportable/issues/detail?id=614 incorrect funneling
-    [string setString:result];
-
-    return [matches count];
+    return count;
 }
 
 - (NSString *)description
