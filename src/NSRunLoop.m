@@ -146,6 +146,10 @@ static void NSDelayedPerformerCancel(NSMutableArray *list, const NSDelayedPerfor
 }
 
 @interface _NSRunLoopInfo : NSObject
+{
+    NSPort *_port;
+    NSRunLoopMode _mode;
+}
 @property (nonatomic, retain) NSPort *port;
 @property (nonatomic, copy) NSRunLoopMode mode;
 @end
