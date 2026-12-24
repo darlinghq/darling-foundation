@@ -35,6 +35,7 @@ typedef void NSZone;
 #endif
 
 extern Class objc_getClass(const char *name);
+static inline Class object_getClass(id obj) { return obj ? *(Class *)(void *)obj : Nil; }
 extern id class_createInstance(Class cls, size_t extraBytes);
 extern id object_dispose(id obj);
 

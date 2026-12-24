@@ -10,11 +10,24 @@
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSException.h>
+#import <objc/runtime.h>
 #import <stdint.h>
 #import <stdlib.h>
 #import <string.h>
 
 @implementation NSIndexPath
+
+static inline Class _nsIndexPathClass(void)
+{
+    static void *cls = NULL;
+    void *c = __atomic_load_n(&cls, __ATOMIC_RELAXED);
+    if (__builtin_expect(c == NULL, 0))
+    {
+        c = (void *)[NSIndexPath class];
+        __atomic_store_n(&cls, c, __ATOMIC_RELAXED);
+    }
+    return (Class)c;
+}
 
 + (id)indexPathWithIndex:(NSUInteger)index
 {
@@ -270,7 +283,7 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
 {
     if (_hash == 0)
     {
-        if ([self class] == [NSIndexPath class])
+        if (object_getClass(self) == _nsIndexPathClass())
         {
             NSUInteger h = _length;
             if (_length > 0)
@@ -307,8 +320,8 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
         return NO;
     }
     NSIndexPath *otherPath = (NSIndexPath *)other;
-    Class ipCls = [NSIndexPath class];
-    if ([self class] == ipCls && [otherPath class] == ipCls)
+    Class ipCls = _nsIndexPathClass();
+    if (object_getClass(self) == ipCls && object_getClass(otherPath) == ipCls)
     {
         if (_length != otherPath->_length)
         {
@@ -390,8 +403,8 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
     {
         return NSOrderedSame;
     }
-    Class ipCls = [NSIndexPath class];
-    if (otherObject != nil && [self class] == ipCls && [otherObject class] == ipCls)
+    Class ipCls = _nsIndexPathClass();
+    if (otherObject != nil && object_getClass(self) == ipCls && object_getClass(otherObject) == ipCls)
     {
         NSUInteger l1 = _length;
         NSUInteger l2 = otherObject->_length;

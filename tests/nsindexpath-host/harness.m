@@ -142,6 +142,18 @@ extern Class class_getSuperclass(Class cls);
 }
 @end
 
+@interface IPSpoof : NSIndexPath
+@end
+@implementation IPSpoof
+- (Class)class {
+    return [NSIndexPath class];
+}
+- (NSUInteger)indexAtPosition:(NSUInteger)position {
+    g_index_at_pos_calls++;
+    return [super indexAtPosition:position];
+}
+@end
+
 int main(void) {
     /* 1. Empty & boundary indexAtPosition: (no NULL deref / no OOB read). */
     NSIndexPath *empty = [[NSIndexPath alloc] initWithIndexes:NULL length:0];
@@ -187,6 +199,21 @@ int main(void) {
     check("cross-class isEqual", [subAdd isEqual:p3] && [p3 isEqual:subAdd]);
     check("cross-class compare used subclass", g_index_at_pos_calls > 0);
     [sub release]; [subAdd release]; [subRem release];
+
+    /* 4b. Subclass spoofing -class must still take slow path via object_getClass. */
+    IPSpoof *spoof = [[IPSpoof alloc] initWithIndexes:vals length:3];
+    g_index_at_pos_calls = 0;
+    NSUInteger spoofHash = [spoof hash];
+    check("spoofed -class hash calls indexAtPosition:", spoofHash == (3 + 2 + 5) && g_index_at_pos_calls > 0);
+    g_index_at_pos_calls = 0;
+    check("spoofed -class isEqual calls indexAtPosition:", [spoof isEqual:p3] && g_index_at_pos_calls > 0);
+    g_index_at_pos_calls = 0;
+    check("isEqual against spoofed -class calls indexAtPosition:", [p3 isEqual:spoof] && g_index_at_pos_calls > 0);
+    g_index_at_pos_calls = 0;
+    check("spoofed -class compare calls indexAtPosition:", [spoof compare:p3hi] == NSOrderedAscending && g_index_at_pos_calls > 0);
+    g_index_at_pos_calls = 0;
+    check("compare against spoofed -class calls indexAtPosition:", [p3hi compare:spoof] == NSOrderedDescending && g_index_at_pos_calls > 0);
+    [spoof release];
 
     /* 5. Keyed coding round-trip & batched appendVarint (1 appendBytes: per index). */
     NSUInteger big[3] = { NSUIntegerMax, 0, 128 };
