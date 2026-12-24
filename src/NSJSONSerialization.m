@@ -879,135 +879,149 @@ static NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buff
     return dictionary;
 }
 
-#define STACK_SIZE 31
+static NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+{
+    if (depth > MAX_JSON_DEPTH)
+    {
+        handleParseFailure(reader, JSONErrorMaxDepth);
+        return nil;
+    }
 
-static inline unichar incrementBuffer(const unichar **buffer) { *buffer = *buffer + 1; return **buffer; }
-
-static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-
-static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     NSArray *array = nil;
-    id stack_values[STACK_SIZE];
-    id *values = &stack_values[0];
+    id stack_values[CONTAINER_STACK_SIZE];
+    id *values = stack_values;
     NSUInteger count = 0;
-    NSUInteger capacity = STACK_SIZE;
+    NSUInteger capacity = CONTAINER_STACK_SIZE;
     JSONError failure = JSONErrorNone;
 
-    incrementBuffer(buffer); //skip '['
+    (*buffer)++; // skip '['
 
-    while (**buffer != ']') {
-        if (!skipWhitespace(reader, buffer)) {
+    while (true)
+    {
+        if (!skipWhitespace(reader, buffer))
+        {
             failure = JSONErrorData;
             break;
         }
-        if (**buffer == ']') {
-            failure = JSONErrorNone;
+        if (**buffer == ']')
+        {
             break;
         }
 
         id value = parseObject(reader, buffer, opts, depth);
-        if (value == nil) {
+        if (value == nil)
+        {
             failure = JSONErrorData;
             break;
         }
 
-        if (!skipWhitespace(reader, buffer)) {
+        if (count >= capacity)
+        {
+            if (capacity > SIZE_MAX / (2 * sizeof(id)))
+            {
+                [value release];
+                failure = JSONErrorCatastrophic;
+                break;
+            }
+            NSUInteger newCap = capacity * 2;
+            id *newVals = (values == stack_values) ? malloc(newCap * sizeof(id)) : realloc(values, newCap * sizeof(id));
+            if (newVals == NULL)
+            {
+                [value release];
+                failure = JSONErrorCatastrophic;
+                break;
+            }
+            if (values == stack_values)
+            {
+                memcpy(newVals, stack_values, count * sizeof(id));
+            }
+            values = newVals;
+            capacity = newCap;
+        }
+
+        values[count++] = value;
+
+        if (!skipWhitespace(reader, buffer))
+        {
             failure = JSONErrorData;
             break;
         }
-
-        if (**buffer == ',') {
-            incrementBuffer(buffer);
-        } else if (**buffer == ']') {
-            failure = JSONErrorNone;
-        } else {
-            if (**buffer == '\0') {
-                failure = JSONErrorEOF;
-            } else {
+        if (**buffer == ',')
+        {
+            (*buffer)++;
+            if (!skipWhitespace(reader, buffer))
+            {
+                failure = JSONErrorData;
+                break;
+            }
+            if (**buffer == ']')
+            {
                 failure = JSONErrorMalformedArray;
+                break;
             }
+        }
+        else if (**buffer == ']')
+        {
             break;
         }
-
-        if (count + 1 > STACK_SIZE &&
-            values == &stack_values[0]) {
-            capacity *= 2;
-            values = malloc(sizeof(id) * capacity);
-            if (values == NULL) {
-                failure = JSONErrorCatastrophic;
-                break;
-            }
-            memcpy(values, &stack_values[0], sizeof(id) * count);
-        } else if (count + 1 > capacity) {
-            capacity *= 2;
-            values = realloc(values, sizeof(id) * capacity);
-            if (values == NULL) {
-                failure = JSONErrorCatastrophic;
-                break;
-            }
+        else
+        {
+            failure = (**buffer == '\0') ? JSONErrorEOF : JSONErrorMalformedArray;
+            break;
         }
-
-        values[count] = value;
-        count++;
     }
 
-    if (!failure) {
-        incrementBuffer(buffer); // consume ]
-        if ((opts & NSJSONReadingMutableContainers) != 0) {
-            array = (NSArray *)CFArrayCreateMutable(kCFAllocatorDefault, count, &kCFTypeArrayCallBacks);
-            for (CFIndex idx = 0; idx < count; idx++) {
-                id object = values[idx];
-                CFArrayInsertValueAtIndex((CFMutableArrayRef)array, idx, (const void *)object);
+    if (!failure)
+    {
+        (*buffer)++; // consume ']'
+        if ((opts & NSJSONReadingMutableContainers) != 0)
+        {
+            CFMutableArrayRef marr = CFArrayCreateMutable(kCFAllocatorDefault, (CFIndex)count, &kCFTypeArrayCallBacks);
+            for (NSUInteger idx = 0; idx < count; idx++)
+            {
+                CFArrayAppendValue(marr, values[idx]);
             }
-        } else {
-            array = (NSArray *)CFArrayCreate(kCFAllocatorDefault, (const void **)values, count, &kCFTypeArrayCallBacks);
+            array = (NSArray *)marr;
         }
-    } else {
+        else
+        {
+            array = (NSArray *)CFArrayCreate(kCFAllocatorDefault, (const void **)values, (CFIndex)count, &kCFTypeArrayCallBacks);
+        }
+    }
+    else
+    {
         handleParseFailure(reader, failure);
     }
 
-    for (NSUInteger idx = 0; idx < count; idx++) {
-        if (values != NULL) {
-            [values[idx] release];
-        } else if (values == NULL) {
-            [stack_values[idx] release];
-        }
+    for (NSUInteger idx = 0; idx < count; idx++)
+    {
+        [values[idx] release];
     }
-
-    if (values != &stack_values[0] && values != NULL) {
+    if (values != stack_values)
+    {
         free(values);
     }
-
     return array;
 }
 
-static inline id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
-    id obj = nil;
-    switch (**buffer) {
-        case '[':
-            obj = parseArray(reader, buffer, opts, depth + 1);
-            break;
-        case '{':
-            obj = parseDictionary(reader, buffer, opts, depth + 1);
-            break;
-        case '"':
-            obj = parseString(reader, buffer, opts, depth + 1);
-            break;
-        case 'n':
-            obj = parseNull(reader, buffer, opts, depth + 1);
-            break;
-        case 't':
-        case 'T':
-        case 'f':
-        case 'F':
-            obj = parseBoolean(reader, buffer, opts, depth + 1);
-        case '\0':
-            break;
-        default:
-            obj = parseNumber(reader, buffer, opts, depth + 1);
-            break;
+static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+{
+    if (depth >= MAX_JSON_DEPTH)
+    {
+        handleParseFailure(reader, JSONErrorMaxDepth);
+        return nil;
     }
-    return obj;
+    switch (**buffer)
+    {
+        case '[':  return parseArray(reader, buffer, opts, depth + 1);
+        case '{':  return parseDictionary(reader, buffer, opts, depth + 1);
+        case '"':  return parseString(reader, buffer, opts, depth + 1);
+        case 'n':  return parseNull(reader, buffer, opts, depth + 1);
+        case 't':
+        case 'f':  return parseBoolean(reader, buffer, opts, depth + 1);
+        case '\0': return nil;
+        default:   return parseNumber(reader, buffer, opts, depth + 1);
+    }
 }
 
 - (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts
