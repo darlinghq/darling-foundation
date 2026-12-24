@@ -152,6 +152,10 @@ static void NSDelayedPerformerCancel(NSMutableArray *list, const NSDelayedPerfor
 
 @implementation _NSRunLoopInfo
 
+// The 32-bit (fragile) runtime does not synthesize properties by itself.
+@synthesize port = _port;
+@synthesize mode = _mode;
+
 - (void)dealloc
 {
     self.port = nil;
