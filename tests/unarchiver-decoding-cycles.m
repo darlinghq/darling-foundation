@@ -12,6 +12,10 @@ static const char *gFormatLabel = "";
 } while (0)
 
 @interface CycleNode : NSObject <NSSecureCoding>
+{
+    NSString *_name;
+    id _peer;
+}
 @property (nonatomic, retain) NSString *name;
 @property (nonatomic, retain) CycleNode *peer;
 @end
