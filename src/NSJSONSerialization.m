@@ -148,19 +148,13 @@
     {
         NSUInteger bom = 0;
         NSStringEncoding encoding = [self findEncodingFromData:data withBOMSkipLength:&bom];
-        if (encoding != NSUTF8StringEncoding)
+        if (bom > 0)
         {
-            NSString *str = [[NSString alloc] initWithBytes:[data bytes] length:[data length] encoding:encoding];
+            NSString *str = [[NSString alloc] initWithBytes:(const char *)[data bytes] + bom length:[data length] - bom encoding:encoding];
             data = [str dataUsingEncoding:NSUTF8StringEncoding];
             [str release];
-            if (data == nil)
-            {
-                // TODO: fault here with an error?
-                // and how can this even reasonably happen? JSON
-                return nil;
-            }
         }
-        return [self parseUTF8JSONData:data skipBytes:bom options:opts];
+        return [self parseUTF8JSONData:data options:opts];
     }
     return [parsed autorelease];
 }
@@ -168,13 +162,8 @@
 - (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength
 {
     NSStringEncoding encoding = NSUTF8StringEncoding;
-    uint32_t BOM;
 
-    if ([data length] > 4)
-    {
-        [data getBytes:&BOM length:4];
-        _NSDetectEncodingFromBOM(BOM, &encoding, bomLength);
-    }
+    _NSDetectEncodingFromBOM([data bytes], [data length], &encoding, bomLength);
 
     return encoding;
 }
@@ -956,7 +945,7 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
     return obj;
 }
 
-- (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts
+- (id)parseUTF8JSONData:(NSData *)data options:(NSJSONReadingOptions)opts
 {
     id jsonObject = nil;
     unichar *jsonBuffer = NULL;
@@ -977,7 +966,6 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
 
             [str getCharacters:jsonData range:NSMakeRange(0, [str length])];
             jsonData[[str length]] = '\0';
-            jsonData += skip;
             if (!skipWhitespace(self, &jsonData))
             {
                 break;

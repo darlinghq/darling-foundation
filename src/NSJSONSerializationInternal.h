@@ -16,7 +16,7 @@
 - (id)parseStream:(NSInputStream *)stream options:(NSJSONReadingOptions)opts;
 - (id)parseData:(NSData *)data options:(NSJSONReadingOptions)opts;
 - (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength;
-- (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts;
+- (id)parseUTF8JSONData:(NSData *)data options:(NSJSONReadingOptions)opts;
 - (void)setError:(NSError *)error;
 - (NSError *)error;
 
