@@ -30,18 +30,18 @@ awk '
 
 awk '
   /^static const NSUInteger kPathStack/ { print; next }
-  /^static (NSUInteger _normalizePathChars|id _allocPathStore|id \*_growPathComponentBuf)\(/ { fn=1 }
+  /^static (NSUInteger _normalizePathChars|id \*_growPathComponentBuf)\(/ { fn=1 }
   fn { print; if (/^}$/) fn=0; next }
   /^@implementation NSPathStore2$/ { in_ps=1; next }
   /^@end$/ { in_ps=0; m=0; next }
   in_ps && /^[+-] \(/ {
     m=1
-    if ($0 ~ /pathWithComponents:|pathStoreWithCharacters:|stringByAppendingPathExtension:|stringByAppendingPathComponent:|stringByDeletingLastPathComponent|lastPathComponent|pathComponents|isEqualToString:|dealloc|length|characterAtIndex:|getCharacters:/) count++
+    if ($0 ~ /_allocPathStoreWithCharacters:|pathWithComponents:|pathStoreWithCharacters:|stringByAppendingPathExtension:|stringByAppendingPathComponent:|stringByDeletingLastPathComponent|lastPathComponent|pathComponents|isEqualToString:|dealloc|length|characterAtIndex:|getCharacters:/) count++
     else m=0
   }
   in_ps && m { print > meth_out }
   m && /^}$/ { m=0 }
-  END { if (count != 12) exit 1 }
+  END { if (count != 13) exit 1 }
 ' meth_out="$out/pathstore-methods.inc" "$ps_src" > "$out/pathstore-helpers.inc"
 
 awk '

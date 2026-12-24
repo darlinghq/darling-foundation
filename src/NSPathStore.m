@@ -50,24 +50,6 @@ static NSUInteger _normalizePathChars(unichar *characters, NSUInteger length)
     return dst;
 }
 
-static id _allocPathStore(Class cls, const unichar *characters, NSUInteger length)
-{
-    if (length > (NSUIntegerMax >> 20))
-    {
-        return [NSString stringWithCharacters:characters length:length];
-    }
-    NSUInteger extraBytes = length * sizeof(unichar);
-    NSPathStore2 *store = NSAllocateObject(cls, extraBytes, NSDefaultMallocZone());
-    store = [store init];
-    store->_components = nil;
-    store->_lengthAndRefCount = length << 20;
-    if (length > 0)
-    {
-        memcpy(store->_characters, characters, extraBytes);
-    }
-    return [store autorelease];
-}
-
 static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInteger *capIO)
 {
     if (*capIO > SIZE_MAX / 2 / sizeof(id))
@@ -91,6 +73,24 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
 }
 
 @implementation NSPathStore2
+
++ (id)_allocPathStoreWithCharacters:(const unichar *)characters length:(NSUInteger)length
+{
+    if (length > (NSUIntegerMax >> 20))
+    {
+        return [NSString stringWithCharacters:characters length:length];
+    }
+    NSUInteger extraBytes = length * sizeof(unichar);
+    NSPathStore2 *store = NSAllocateObject(self, extraBytes, NSDefaultMallocZone());
+    store = [store init];
+    store->_components = nil;
+    store->_lengthAndRefCount = length << 20;
+    if (length > 0)
+    {
+        memcpy(store->_characters, characters, extraBytes);
+    }
+    return [store autorelease];
+}
 
 + (NSPathStore2 *)pathWithComponents:(NSArray *)components
 {
@@ -128,14 +128,14 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
     // Trailing slashes are removed.
     // If the first component starts with a slash, this is preserved.
     NSUInteger length = _normalizePathChars(characters, dst);
-    return _allocPathStore(self, characters, length);
+    return [self _allocPathStoreWithCharacters:characters length:length];
 }
 
 + (id)pathStoreWithCharacters:(const unichar *)characters length:(NSUInteger)length
 {
     if (length == 0)
     {
-        return _allocPathStore(self, NULL, 0);
+        return [self _allocPathStoreWithCharacters:NULL length:0];
     }
 
     unichar stackBuf[kPathStackChars];
@@ -151,7 +151,7 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
     {
         memcpy(buf, characters, length * sizeof(unichar));
         NSUInteger normLen = _normalizePathChars(buf, length);
-        result = _allocPathStore(self, buf, normLen);
+        result = [self _allocPathStoreWithCharacters:buf length:normLen];
     }
     @finally
     {
@@ -367,7 +367,7 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
         }
         [component getCharacters:buf + pos range:NSMakeRange(0, compLen)];
         NSUInteger normLen = _normalizePathChars(buf, totalLen);
-        result = _allocPathStore([NSPathStore2 class], buf, normLen);
+        result = [NSPathStore2 _allocPathStoreWithCharacters:buf length:normLen];
     }
     @finally
     {
@@ -394,13 +394,13 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
     }
     if (idx == 0)
     {
-        return _allocPathStore([NSPathStore2 class], NULL, 0);
+        return [NSPathStore2 _allocPathStoreWithCharacters:NULL length:0];
     }
     if (idx == 1)
     {
-        return _allocPathStore([NSPathStore2 class], _characters, 1);
+        return [NSPathStore2 _allocPathStoreWithCharacters:_characters length:1];
     }
-    return _allocPathStore([NSPathStore2 class], _characters, idx - 1);
+    return [NSPathStore2 _allocPathStoreWithCharacters:_characters length:idx - 1];
 }
 
 - (NSString *)lastPathComponent
