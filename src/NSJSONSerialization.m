@@ -1012,14 +1012,7 @@ static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadi
 - (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength
 {
     NSStringEncoding encoding = NSUTF8StringEncoding;
-    if ([data length] >= 4)
-    {
-        uint8_t b[4] = { 0, 0, 0, 0 };
-        [data getBytes:b length:4];
-        // _NSDetectEncodingFromBOM compares against big-endian constants.
-        uint32_t BOM = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
-        _NSDetectEncodingFromBOM(BOM, &encoding, bomLength);
-    }
+    _NSDetectEncodingFromBOM([data bytes], [data length], &encoding, bomLength);
     return encoding;
 }
 

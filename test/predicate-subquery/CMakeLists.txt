@@ -1,0 +1,2 @@
+add_darling_executable(foundation_predicate_subquery PredicateSubquery.m)
+target_link_libraries(foundation_predicate_subquery Foundation)

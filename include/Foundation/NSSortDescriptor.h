@@ -19,19 +19,19 @@
 #endif
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending;
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending selector:(SEL)selector;
-- (NSString *)key;
-- (BOOL)ascending;
-- (SEL)selector;
+@property(nullable, readonly, copy) NSString *key;
+@property(readonly) BOOL ascending;
+@property(nullable, readonly) SEL selector;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator;
 #endif /* __BLOCKS__ */
 #if __BLOCKS__
-- (NSComparator)comparator;
+@property(readonly) NSComparator comparator;
 #endif /* __BLOCKS__ */
 #endif
 - (NSComparisonResult)compareObject:(id)obj1 toObject:(id)obj2;
-- (id)reversedSortDescriptor;
+@property(readonly, retain) id reversedSortDescriptor;
 
 @end
 

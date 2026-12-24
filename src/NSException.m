@@ -10,6 +10,7 @@
 #import "NSObjectInternal.h"
 
 #import <Foundation/NSString.h>
+#import <Foundation/NSSet.h>
 #import <Foundation/NSPortCoder.h>
 
 #if !DARLING_NO_LIBDISPATCH

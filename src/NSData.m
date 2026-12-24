@@ -25,6 +25,7 @@
 #import "NSObjectInternal.h"
 #import "NSRangeCheck.h"
 #import "_NSFileIO.h"
+#import "NSDataInternal.h"
 #import <objc/runtime.h>
 #import <compression.h>
 #import <limits.h>
@@ -68,7 +69,6 @@ static const NSDataDeallocator NSDataDeallocatorZeroAndFree = NSDataDeallocatorZ
 
 @interface NSData (NSData)
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator;
-- (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy freeWhenDone:(BOOL)shouldFree bytesAreVM:(BOOL)vm;
 @end
 
 #define NSCONCRETEDATA_BUFFER_SIZE 12

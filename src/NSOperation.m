@@ -27,6 +27,7 @@
 
 #import "CFSortFunctions.h"
 #import "ForFoundationOnly.h"
+#import "NSArrayInternal.h"
 
 enum __NSOperationState {
     NSOperationStateReady,

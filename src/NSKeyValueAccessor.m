@@ -199,6 +199,36 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
 #pragma mark -
 #pragma mark _NSSetXXXValueForKeyWithMethod static functions
 
+// QUIRK: -setValue:forKey: with an NSValue whose size differs from that of a struct key
+// with no typed getter copies the smaller of the two sizes: a longer value is cut off, and
+// a shorter one (NSNumber too) leaves the rest of an instance variable as it was. A setter
+// method gets those bytes followed by unspecified ones on macOS; here they are zero. Keys
+// that are a point, size, rectangle or range take what the typed getter returns (see
+// _NSGetStructValue in NSValue.m). The documentation does not cover a value of another size.
+// One difference on purpose: into an instance variable macOS copies a longer value whole,
+// past the variable's end; here nothing is written outside it.
+// Evidence: black-box observation (tier 2), macOS 10.14.4 and 26.7.3, x86_64.
+// Test: tests/kvc-struct-value-size.m
+// -getValue: writes as many bytes as the value holds, so a longer value goes through a buffer.
+static void _NSGetStructPrefix(NSValue *value, void *destination, NSUInteger size, NSString *key)
+{
+    NSUInteger valueSize = 0;
+    NSGetSizeAndAlignment([value objCType], &valueSize, NULL);
+    if (valueSize <= size)
+    {
+        [value getValue:destination];
+        return;
+    }
+    void *buffer = calloc(1, valueSize);
+    if (buffer == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Cannot set %@: out of memory", key];
+    }
+    [value getValue:buffer];
+    memcpy(destination, buffer, size);
+    free(buffer);
+}
+
 static void _NSSetObjectValueForKeyWithMethod(id obj, SEL cmd, id value, NSString *key, Method method)
 {
     // Not used.
@@ -216,14 +246,16 @@ static void _NSSetStructValueForKeyWithMethod(id obj, SEL cmd, id value, NSStrin
         char *type = method_copyArgumentType(method, 2);
         NSUInteger size;
         NSUInteger align;
-        if (NSGetSizeAndAlignment(type, &size, &align))
+        BOOL parsed = NSGetSizeAndAlignment(type, &size, &align) != NULL;
+        free(type);
+        if (parsed)
         {
-            void *buffer = (void *)malloc(size);
+            void *buffer = calloc(1, size);
             if (buffer == NULL)
             {
-                // fault?
+                [NSException raise:NSMallocException format:@"Cannot set %@: out of memory", key];
             }
-            [value getValue:buffer];
+            _NSGetStructPrefix(value, buffer, size, key);
             NSMethodSignature *sig = [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(method)];
             
             NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
@@ -237,7 +269,6 @@ static void _NSSetStructValueForKeyWithMethod(id obj, SEL cmd, id value, NSStrin
         {
             // fault?
         }
-        free(type);
     }
 }
 
@@ -367,11 +398,16 @@ static void _NSSetObjectValueForKeyInIvar(id obj, SEL cmd, id value, NSString *k
 
 static void _NSSetStructValueForKeyInIvar(id obj, SEL cmd, id value, NSString *key, Ivar ivar)
 {
+    if (value == nil)
+    {
+        [obj setNilValueForKey:key];
+        return;
+    }
     NSUInteger size = 0;
     NSUInteger align = 0;
-    if (NSGetSizeAndAlignment([value objCType], &size, &align))
+    if (NSGetSizeAndAlignment(ivar_getTypeEncoding(ivar), &size, &align))
     {
-        [value getValue:(void *)((char *)obj + ivar_getOffset(ivar))];
+        _NSGetStructPrefix(value, (char *)obj + ivar_getOffset(ivar), size, key);
     }
     else
     {

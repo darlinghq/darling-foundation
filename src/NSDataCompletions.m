@@ -22,6 +22,7 @@
 
 #import <Foundation/Foundation.h>
 #import <string.h>
+#import "NSValueInternal.h"
 
 #if __BLOCKS__ /* NSData deallocators are Blocks (Mac OS X 10.9) */
 @interface NSData (NSDataNoCopyInitialiser)
@@ -112,8 +113,8 @@
 
 - (NSEdgeInsets)edgeInsetsValue
 {
-    NSEdgeInsets insets;
-    [self getValue:&insets];
+    NSEdgeInsets insets = {0, 0, 0, 0};
+    _NSGetStructValue(self, &insets, sizeof(insets));
     return insets;
 }
 

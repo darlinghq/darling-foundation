@@ -53,6 +53,10 @@ CF_PRIVATE
 @property double _timeout;
 
 - (instancetype) _initWithConnection: (NSXPCConnection *) connection
+                      exportedObject: (id) object
+                           interface: (NSXPCInterface *) interface;
+
+- (instancetype) _initWithConnection: (NSXPCConnection *) connection
                          proxyNumber: (NSUInteger) proxyNumber
                      generationCount: (NSUInteger) generationCount
                            interface: (NSXPCInterface *) remoteInterface

@@ -1016,7 +1016,9 @@ SPLITS_RECEIVERS_SPECIFIER
 SPLITS_RECEIVERS_SPECIFIER
 
 // Sets a property of the receivers, or each element the key specifier names, to the value. A property value goes
-// through the receiver's -coerceValue:forKey:, and is refused if that gives nothing of the declared class.
+// through the receiver's -coerceValue:forKey:, and is refused if that gives nothing.
+// QUIRK: what it gives is set whatever its class (observed on macOS 10.14.4 and 26.7.3, tier 2; test:
+// tests/nsscriptstandardcommands.m).
 // Everything is checked before the first change, and the first change that fails ends the command.
 // https://developer.apple.com/documentation/foundation/nssetcommand
 - (id)performDefaultImplementation
@@ -1070,7 +1072,7 @@ SPLITS_RECEIVERS_SPECIFIER
         BOOL record = [key isEqualToString:@"scriptingProperties"];
         id coerced = record ? _NSScriptCoercedProperties(container, value, self)
                             : [container coerceValue:value forKey:key];
-        if (coerced == nil || (!record && !_NSScriptValueFitsProperty(coerced, [description typeForKey:key]))) {
+        if (coerced == nil) {
             [self _fail:NSArgumentsWrongScriptError reason:@"The value is of the wrong type."];
             return nil;
         }
