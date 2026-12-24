@@ -5,6 +5,7 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
+#import <CoreFoundation/CFArray.h>
 #import <CoreFoundation/CFPreferences.h>
 #include "CFOnce.h"
 #include "ForFoundationOnly.h"
@@ -17,9 +18,13 @@
 #import <Foundation/NSPropertyList.h>
 #import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSException.h>
 #import "NSObjectInternal.h"
 #import <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
+
+#define STACK_BUFFER_SIZE 256
 
 NSString * const NSGlobalDomain = @"NSGlobalDomain";
 NSString * const NSArgumentDomain = @"NSArgumentDomain";
@@ -213,43 +218,22 @@ static void initQueues() {
     return [value autorelease];
 }
 
-#if __BLOCKS__
 - (id)objectForKey:(NSString *)key
 {
-    __block id value = nil;
+    if (key == nil)
+        return nil;
 
-    value = [self _volatileObjectForKey: key inDomain: NSArgumentDomain];
-    if (value != nil) {
+    id value = [self _volatileObjectForKey:key inDomain:NSArgumentDomain];
+    if (value != nil)
         return value;
-    }
 
-    dispatch_sync(synchronizeQueue, ^{
-        value = [[(id)CFPreferencesCopyAppValue((CFStringRef)key, APP_NAME) retain] autorelease];
-    });
-    if (value != nil) {
-        return value;
-    }
+    // CFPreferencesCopyAppValue locks __CFApplicationPreferencesLock in steady state and returns +1.
+    CFPropertyListRef cfVal = CFPreferencesCopyAppValue((CFStringRef)key, APP_NAME);
+    if (cfVal != NULL)
+        return [(id)cfVal autorelease];
 
-    value = [self _volatileObjectForKey: key inDomain: NSRegistrationDomain];
-    return value;
+    return [self _volatileObjectForKey:key inDomain:NSRegistrationDomain];
 }
-#else
-- (id)objectForKey:(NSString *)key
-{
-    id value = [self _volatileObjectForKey: key inDomain: NSArgumentDomain];
-    if (value != nil) {
-        return value;
-    }
-
-    // there is no dispatch queue to serialise the access to the preferences: the preferences are thread safe themselves
-    value = [[(id)CFPreferencesCopyAppValue((CFStringRef)key, APP_NAME) retain] autorelease];
-    if (value != nil) {
-        return value;
-    }
-
-    return [self _volatileObjectForKey: key inDomain: NSRegistrationDomain];
-}
-#endif /* __BLOCKS__ */
 
 #if __BLOCKS__
 - (void)setObject:(id)value forKey:(NSString *)key
@@ -359,41 +343,45 @@ static void initQueues() {
 - (NSArray *)stringArrayForKey:(NSString *)key
 {
     NSArray *value = [self objectForKey:key];
-    if ([value isNSArray__])
+    if (![value isNSArray__])
+        return nil;
+
+    NSUInteger count = [value count];
+    if (count == 0)
+        return [NSArray array];
+    if (count > SIZE_MAX / sizeof(id))
     {
-        NSUInteger count = [value count];
-        if (count == 0)
-        {
-            return [NSArray array];
-        }
+        [NSException raise:NSMallocException format:@"Could not allocate buffer"];
+        return nil;
+    }
 
-        id *objects = malloc(count * sizeof(id));
-        id *result = malloc(count * sizeof(id));
-        NSUInteger resultCount = 0;
+    id stackObjects[STACK_BUFFER_SIZE];
+    id stackResult[STACK_BUFFER_SIZE];
+    id * volatile objects = (count <= STACK_BUFFER_SIZE) ? stackObjects : malloc(count * sizeof(id));
+    id * volatile result = (count <= STACK_BUFFER_SIZE) ? stackResult : (objects != NULL ? malloc(count * sizeof(id)) : NULL);
+
+    NSArray * volatile found = nil;
+    @try
+    {
         if (objects == NULL || result == NULL)
-        {
-            free(objects);
-            free(result);
             [NSException raise:NSMallocException format:@"Could not allocate buffer"];
-            return nil;
-        }
-
         [value getObjects:objects range:NSMakeRange(0, count)];
-
+        NSUInteger resultCount = 0;
         for (NSUInteger idx = 0; idx < count; idx++)
         {
             if ([objects[idx] isNSString__])
-            {
-                result[resultCount] = objects[idx];
-                resultCount++;
-            }
+                result[resultCount++] = objects[idx];
         }
-        NSArray *found = [[NSArray alloc] initWithObjects:result count:resultCount];
-        free(objects);
-        free(result);
-        return [found autorelease];
+        found = [[NSArray alloc] initWithObjects:result count:resultCount];
     }
-    return nil;
+    @finally
+    {
+        if (objects != stackObjects)
+            free(objects);
+        if (result != stackResult)
+            free(result);
+    }
+    return [found autorelease];
 }
 
 - (NSInteger)integerForKey:(NSString *)key
@@ -516,7 +504,9 @@ static void initQueues() {
         );
     });
 
-    NSMutableDictionary *res = [[cfPrefs autorelease] mutableCopy];
+    NSMutableDictionary *res = (cfPrefs != nil)
+        ? [[cfPrefs autorelease] mutableCopy]
+        : [[NSMutableDictionary alloc] init];
 
     NSDictionary *domain = [self volatileDomainForName: NSArgumentDomain];
     for (NSString *key in domain) {
@@ -544,7 +534,9 @@ static void initQueues() {
         kCFPreferencesAnyHost
     );
 
-    NSMutableDictionary *res = [[cfPrefs autorelease] mutableCopy];
+    NSMutableDictionary *res = (cfPrefs != nil)
+        ? [[cfPrefs autorelease] mutableCopy]
+        : [[NSMutableDictionary alloc] init];
 
     NSDictionary *domain = [self volatileDomainForName: NSArgumentDomain];
     for (NSString *key in domain) {
@@ -592,13 +584,26 @@ static void initQueues() {
 
     @synchronized (_volatileDomains) {
         NSMutableDictionary<NSString *, id> *existing = [_volatileDomains objectForKey:domainName];
+        BOOL created = NO;
         if (existing == nil) {
-            existing = [[[NSMutableDictionary alloc] init] autorelease];
+            existing = [[NSMutableDictionary alloc] initWithCapacity:[domain count]];
+            if (existing == nil) {
+                [NSException raise:NSMallocException format:@"Could not allocate volatile domain"];
+                return;
+            }
+            created = YES;
         }
-        for (NSString *key in [domain allKeys]) {
-            [existing setObject:[domain objectForKey:key] forKeyedSubscript:key];
+        @try {
+            for (NSString *key in domain) {
+                [existing setObject:[domain objectForKey:key] forKeyedSubscript:key];
+            }
+            if (created)
+                [_volatileDomains setObject:existing forKeyedSubscript:domainName];
         }
-        [_volatileDomains setObject:existing forKeyedSubscript:domainName];
+        @finally {
+            if (created)
+                [existing release];
+        }
     }
 }
 
@@ -624,42 +629,74 @@ static void initQueues() {
     return [res autorelease];
 }
 
-#if __BLOCKS__
-- (void) setPersistentDomain: (NSDictionary *) domain forName: (NSString *) domainName {
-    dispatch_sync(synchronizeQueue, ^{
-        CFArrayRef existingKeys = CFPreferencesCopyKeyList((CFStringRef) domainName,
-            kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-        if (existingKeys != NULL) {
-            CFPreferencesSetMultiple(NULL, existingKeys, (CFStringRef) domainName,
+static BOOL _applyPersistentDomain(NSDictionary *domain, NSString *domainName)
+{
+    CFArrayRef volatile existingKeys = CFPreferencesCopyKeyList((CFStringRef)domainName,
+        kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFMutableArrayRef volatile keysToRemove = NULL;
+    BOOL ok = YES;
+    @try
+    {
+        if (existingKeys != NULL)
+        {
+            CFIndex n = CFArrayGetCount(existingKeys);
+            for (CFIndex i = 0; i < n; i++)
+            {
+                id k = (id)CFArrayGetValueAtIndex(existingKeys, i);
+                if ([domain objectForKey:k] == nil)
+                {
+                    if (keysToRemove == NULL)
+                    {
+                        keysToRemove = CFArrayCreateMutable(NULL, n - i, &kCFTypeArrayCallBacks);
+                        if (keysToRemove == NULL)
+                        {
+                            ok = NO;
+                            break;
+                        }
+                    }
+                    CFArrayAppendValue(keysToRemove, k);
+                }
+            }
+        }
+        if (ok)
+        {
+            // Apply additions and removals in one call (CFPreferencesSetMultiple sets before removing).
+            CFPreferencesSetMultiple((CFDictionaryRef)domain, keysToRemove, (CFStringRef)domainName,
+                kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            CFPreferencesSynchronize((CFStringRef)domainName,
                 kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
         }
-        CFPreferencesSetMultiple((CFDictionaryRef) domain, NULL, (CFStringRef) domainName,
-            kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-        if (existingKeys != NULL) {
+    }
+    @finally
+    {
+        if (keysToRemove != NULL)
+            CFRelease(keysToRemove);
+        if (existingKeys != NULL)
             CFRelease(existingKeys);
-        }
-        CFPreferencesSynchronize((CFStringRef) domainName,
-            kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    }
+    return ok;
+}
+
+#if __BLOCKS__
+- (void) setPersistentDomain: (NSDictionary *) domain forName: (NSString *) domainName {
+    __block BOOL ok = YES;
+    dispatch_sync(synchronizeQueue, ^{
+        ok = _applyPersistentDomain(domain, domainName);
     });
+    if (!ok) {
+        [NSException raise:NSMallocException format:@"Could not allocate removed keys list"];
+        return;
+    }
 
     // Post a notification on self.
     [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self userInfo:nil];
 }
 #else
 - (void) setPersistentDomain: (NSDictionary *) domain forName: (NSString *) domainName {
-    CFArrayRef existingKeys = CFPreferencesCopyKeyList((CFStringRef) domainName,
-        kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    if (existingKeys != NULL) {
-        CFPreferencesSetMultiple(NULL, existingKeys, (CFStringRef) domainName,
-            kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (!_applyPersistentDomain(domain, domainName)) {
+        [NSException raise:NSMallocException format:@"Could not allocate removed keys list"];
+        return;
     }
-    CFPreferencesSetMultiple((CFDictionaryRef) domain, NULL, (CFStringRef) domainName,
-        kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    if (existingKeys != NULL) {
-        CFRelease(existingKeys);
-    }
-    CFPreferencesSynchronize((CFStringRef) domainName,
-        kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
 
     // Post a notification on self.
     [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self userInfo:nil];
