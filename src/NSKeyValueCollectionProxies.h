@@ -141,6 +141,7 @@ CF_PRIVATE
 {
     NSKeyValueNonmutatingCollectionMethodSet *_methods;
 }
+- (id)initWithContainerClassID:(Class)cls key:(NSString *)key methods:(NSKeyValueNonmutatingCollectionMethodSet *)methods proxyClass:(Class)proxyClass;
 - (NSKeyValueNonmutatingCollectionMethodSet *)methods;
 @end
 

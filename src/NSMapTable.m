@@ -31,6 +31,7 @@
 #import "Foundation/NSPointerFunctions.h"
 #import "Foundation/NSMapTable.h"
 #import "NSCallBacks.h"
+#import "NSObjectInternal.h"
 
 @interface	NSConcreteMapTable : NSMapTable
 @end
@@ -221,22 +222,26 @@ static Class	concreteClass = 0;
 
 - (NSEnumerator*) keyEnumerator
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (NSPointerFunctions*) keyPointerFunctions
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (NSEnumerator*) objectEnumerator
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (id) objectForKey: (id)aKey
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 
 - (void) removeAllObjects
@@ -276,7 +281,8 @@ static Class	concreteClass = 0;
 
 - (NSPointerFunctions*) valuePointerFunctions
 {
-  return [self subclassResponsibility: _cmd];
+  [self subclassResponsibility: _cmd];
+  return nil;
 }
 @end
 

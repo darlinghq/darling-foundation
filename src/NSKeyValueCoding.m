@@ -38,6 +38,11 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (id)valueForKey:(id)key
 {
+    if ([key length] > 0 && [key characterAtIndex:0] == '@')
+    {
+        return [super valueForKey:[key substringFromIndex:1]];
+    }
+
     // A nil result leaves no entry and the result holds no duplicates, as documented.
     // GUESS: the members' order is kept and a duplicate collapses into its first occurrence; the documentation says neither.
     NSMutableOrderedSet *values = [NSMutableOrderedSet orderedSetWithCapacity:[self count]];

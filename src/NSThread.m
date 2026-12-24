@@ -449,6 +449,13 @@ static void __NSThreadInfoPerformer(void *info)
         }
         @finally
         {
+            // The receiver and the argument are kept only until the selector has been performed. Give
+            // them back before waking a waiting caller: the caller may have passed an object that lives
+            // in its own stack frame (a block that was never copied), which is gone once it resumes.
+            [performInfo->target release];
+            performInfo->target = nil;
+            [performInfo->argument release];
+            performInfo->argument = nil;
             if (performInfo->waiter) // this check is to ensure that the signaled variable will not be stale (without interfering with a potentially dead object for the waiter)
             {
                 [performInfo->waiter lock];

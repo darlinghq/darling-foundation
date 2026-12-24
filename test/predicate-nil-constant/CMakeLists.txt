@@ -1,0 +1,2 @@
+add_darling_executable(foundation_predicate_nil_constant PredicateNilConstant.m)
+target_link_libraries(foundation_predicate_nil_constant Foundation)

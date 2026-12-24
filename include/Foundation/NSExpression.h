@@ -1,6 +1,7 @@
 #import <Foundation/NSObject.h>
 
-@class NSString, NSArray, NSMutableDictionary, NSPredicate;
+@class NSString, NSMutableDictionary, NSPredicate;
+@class NSArray<ObjectType>;
 
 typedef NS_ENUM(NSUInteger, NSExpressionType) {
     NSConstantValueExpressionType = 0,
@@ -21,6 +22,8 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
     NSConditionalExpressionType = 20
 };
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface NSExpression : NSObject <NSSecureCoding, NSCopying>
 {
 @package
@@ -32,7 +35,7 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 + (NSExpression *)expressionWithFormat:(NSString *)format argumentArray:(NSArray *)arguments;
 + (NSExpression *)expressionWithFormat:(NSString *)format, ...;
 + (NSExpression *)expressionWithFormat:(NSString *)format arguments:(va_list)args;
-+ (NSExpression *)expressionForConstantValue:(id)obj;
++ (NSExpression *)expressionForConstantValue:(nullable id)obj;
 + (NSExpression *)expressionForEvaluatedObject;
 + (NSExpression *)expressionForVariable:(NSString *)string;
 + (NSExpression *)expressionForKeyPath:(NSString *)keyPath;
@@ -43,31 +46,33 @@ typedef NS_ENUM(NSUInteger, NSExpressionType) {
 + (NSExpression *)expressionForIntersectSet:(NSExpression *)left with:(NSExpression *)right;
 + (NSExpression *)expressionForMinusSet:(NSExpression *)left with:(NSExpression *)right;
 + (NSExpression *)expressionForSubquery:(NSExpression *)expression usingIteratorVariable:(NSString *)variable predicate:(id)predicate;
-+ (NSExpression *)expressionForFunction:(NSExpression *)target selectorName:(NSString *)name arguments:(NSArray *)parameters;
++ (NSExpression *)expressionForFunction:(NSExpression *)target selectorName:(NSString *)name arguments:(nullable NSArray *)parameters;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
-+ (NSExpression *)expressionForBlock:(id (^)(id evaluatedObject, NSArray *expressions, NSMutableDictionary *context))block arguments:(NSArray *)arguments;
++ (NSExpression *)expressionForBlock:(id (^)(id _Nullable evaluatedObject, NSArray *expressions, NSMutableDictionary * _Nullable context))block arguments:(nullable NSArray *)arguments;
 #endif /* __BLOCKS__ */
 #endif
-- (id)initWithExpressionType:(NSExpressionType)type;
-- (NSExpressionType)expressionType;
-- (id)constantValue;
-- (NSString *)keyPath;
-- (NSString *)function;
-- (NSString *)variable;
-- (NSExpression *)operand;
-- (NSArray *)arguments;
-- (id)collection;
-- (NSPredicate *)predicate;
-- (NSExpression *)trueExpression;
-- (NSExpression *)falseExpression;
-- (NSExpression *)leftExpression;
-- (NSExpression *)rightExpression;
+- (instancetype)initWithExpressionType:(NSExpressionType)type;
+@property (readonly) NSExpressionType expressionType;
+@property (readonly, nullable) id constantValue;
+@property (readonly) NSString *keyPath;
+@property (readonly) NSString *function;
+@property (readonly) NSString *variable;
+@property (readonly) NSExpression *operand;
+@property (readonly, nullable) NSArray<NSExpression *> *arguments;
+@property (readonly) id collection;
+@property (readonly) NSPredicate *predicate;
+@property (readonly) NSExpression *trueExpression;
+@property (readonly) NSExpression *falseExpression;
+@property (readonly) NSExpression *leftExpression;
+@property (readonly) NSExpression *rightExpression;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
-- (id (^)(id, NSArray *, NSMutableDictionary *))expressionBlock;
+- (id (^)(id _Nullable, NSArray *, NSMutableDictionary * _Nullable))expressionBlock;
 #endif /* __BLOCKS__ */
 #endif
-- (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context;
+- (nullable id)expressionValueWithObject:(nullable id)object context:(nullable NSMutableDictionary *)context;
 
 @end
+
+NS_ASSUME_NONNULL_END

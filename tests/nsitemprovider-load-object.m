@@ -173,6 +173,35 @@ static void test_file_suggested_name(void)
     }
 }
 
+// An object whose class lists its writable types and that has no instance list, which NSItemProviderWriting leaves optional.
+@interface ClassListedText : NSObject <NSItemProviderWriting>
+@end
+@implementation ClassListedText
++ (NSArray<NSString *> *)writableTypeIdentifiersForItemProvider { return @[kUTF8Text]; }
+- (NSProgress *)loadDataWithTypeIdentifier:(NSString *)typeIdentifier
+          forItemProviderCompletionHandler:(void (^)(NSData *, NSError *))completionHandler
+{
+    completionHandler([@"listed" dataUsingEncoding:NSUTF8StringEncoding], nil);
+    return nil;
+}
+@end
+
+static void test_register_object_class_types(void)
+{
+    ClassListedText *object = [[[ClassListedText alloc] init] autorelease];
+    NSItemProvider *p = [[[NSItemProvider alloc] init] autorelease];
+    [p registerObject:object visibility:NSItemProviderRepresentationVisibilityAll];
+    CK([[p registeredTypeIdentifiers] isEqualToArray:@[kUTF8Text]], "an object without an instance list registers its class's types");
+    __block NSData *got = nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [p loadDataRepresentationForTypeIdentifier:kUTF8Text completionHandler:^(NSData *data, NSError *error) {
+        got = [data retain];
+        dispatch_semaphore_signal(sem);
+    }];
+    CK(waitFor(sem) && [got isEqualToData:[@"listed" dataUsingEncoding:NSUTF8StringEncoding]], "the object provides the data");
+    [got release];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -180,6 +209,7 @@ int main(void)
         test_missing_type();
         test_file_copy();
         test_file_suggested_name();
+        test_register_object_class_types();
     }
     printf("%s: %d checks, %d failures\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails ? 1 : 0;
