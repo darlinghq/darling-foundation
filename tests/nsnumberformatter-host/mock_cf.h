@@ -43,6 +43,7 @@ extern const CFStringRef kCFNumberFormatterMaxSignificantDigits;
 
 CFNumberFormatterRef CFNumberFormatterCreate(CFAllocatorRef alloc, CFLocaleRef locale, CFNumberFormatterStyle style);
 void CFRelease(CFTypeRef cf);
+static inline int CFEqual(CFTypeRef a, CFTypeRef b) { return a == b; }
 void CFNumberFormatterSetFormat(CFNumberFormatterRef nf, CFStringRef fmt);
 CFStringRef CFNumberFormatterGetFormat(CFNumberFormatterRef nf);
 CFLocaleRef CFNumberFormatterGetLocale(CFNumberFormatterRef nf);
