@@ -8,13 +8,66 @@
 #import <Foundation/NSUUID.h>
 
 #import <Foundation/NSCoder.h>
-#if !DARLING_NO_LIBDISPATCH
-#import <dispatch/dispatch.h>
-#endif
+#import <Foundation/NSString.h>
+#import <stdint.h>
+#import <string.h>
 #import "NSObjectInternal.h"
 #import "NSUUIDInternal.h"
 
 static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
+
+static inline int _nsuuidHexDigit(unichar c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F')
+        return 10 + (c - 'A');
+    return -1;
+}
+
+static BOOL _nsuuidParseChars(const unichar chars[36], uint8_t out[16])
+{
+    if (chars[8] != '-' || chars[13] != '-' || chars[18] != '-' || chars[23] != '-')
+        return NO;
+
+    static const uint8_t offsets[16] = {
+        0, 2, 4, 6, 9, 11, 14, 16, 19, 21, 24, 26, 28, 30, 32, 34
+    };
+    for (int i = 0; i < 16; i++)
+    {
+        int hi = _nsuuidHexDigit(chars[offsets[i]]);
+        int lo = _nsuuidHexDigit(chars[offsets[i] + 1]);
+        if (hi < 0 || lo < 0)
+            return NO;
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return YES;
+}
+
+static inline NSUInteger _nsuuidHashBytes(const uint8_t b[16])
+{
+    uint64_t lo = 0, hi = 0;
+    memcpy(&lo, b, 8);
+    memcpy(&hi, b + 8, 8);
+    uint64_t h = lo ^ (hi * 0x9e3779b97f4a7c15ULL);
+    h ^= h >> 30;
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 27;
+    h *= 0x94d049bb133111ebULL;
+    h ^= h >> 31;
+    return (NSUInteger)h;
+}
+
+static inline CFUUIDRef _nsuuidCreateCFUUID(const uint8_t b[16])
+{
+    return CFUUIDCreateWithBytes(kCFAllocatorDefault,
+                                 b[0],  b[1],  b[2],  b[3],
+                                 b[4],  b[5],  b[6],  b[7],
+                                 b[8],  b[9],  b[10], b[11],
+                                 b[12], b[13], b[14], b[15]);
+}
 
 @implementation NSUUID
 
@@ -56,6 +109,8 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
 
 - (void)getUUIDBytes:(uuid_t)uuid
 {
+    if (uuid == NULL)
+        return;
     bzero(uuid, sizeof(uuid_t));
 }
 
@@ -69,11 +124,30 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
     return YES;
 }
 
+- (BOOL)isEqual:(id)other
+{
+    if (other == self)
+        return YES;
+    if (other == nil || ![other isKindOfClass:[NSUUID class]])
+        return NO;
+    uuid_t u1, u2;
+    [self getUUIDBytes:u1];
+    [other getUUIDBytes:u2];
+    return memcmp(u1, u2, sizeof(uuid_t)) == 0;
+}
+
+- (NSUInteger)hash
+{
+    uuid_t u;
+    [self getUUIDBytes:u];
+    return _nsuuidHashBytes(u);
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
     uuid_t uuid;
     [self getUUIDBytes:uuid];
-    return [[NSUUID alloc] initWithUUIDBytes:uuid];
+    return [[[self class] allocWithZone:zone] initWithUUIDBytes:uuid];
 }
 
 - (id)initWithCoder:(NSCoder *)aDecoder
@@ -85,9 +159,9 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
         return nil;
     }
 
-    NSUInteger decodedLength;
+    NSUInteger decodedLength = 0;
     const uint8_t *uuidBytes = [aDecoder decodeBytesForKey:NSUUIDBytesKey returnedLength:&decodedLength];
-    if (decodedLength == sizeof(uuid_t))
+    if (uuidBytes != NULL && decodedLength == sizeof(uuid_t))
     {
         return [self initWithUUIDBytes:uuidBytes];
     }
@@ -151,6 +225,8 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
 
 - (void)getUUIDBytes:(uuid_t)bytes
 {
+    if (bytes == NULL)
+        return;
     CFUUIDBytes uuid = [self _cfUUIDBytes];
     memcpy(bytes, &uuid, sizeof(uuid_t));
 }
@@ -163,48 +239,102 @@ static NSString * const NSUUIDBytesKey = @"NS.uuidbytes";
 
 - (BOOL)isEqual:(id)other
 {
-    if (![other isKindOfClass:objc_lookUpClass("NSUUID")])
-    {
+    if (other == self)
+        return YES;
+    if (other == nil)
         return NO;
+    if (object_getClass(other) == [__NSConcreteUUID class])
+    {
+        __NSConcreteUUID *o = (__NSConcreteUUID *)other;
+        if (_cfUUID == o->_cfUUID)
+            return YES;
+        CFUUIDBytes b1 = CFUUIDGetUUIDBytes(_cfUUID);
+        CFUUIDBytes b2 = CFUUIDGetUUIDBytes(o->_cfUUID);
+        return memcmp(&b1, &b2, sizeof(CFUUIDBytes)) == 0;
     }
-    uuid_t u1;
-    uuid_t u2;
-    [self getUUIDBytes:u1];
-    [other getUUIDBytes:u2];
-    return uuid_compare(u1, u2) == 0;
+    if ([other isKindOfClass:[NSUUID class]])
+    {
+        CFUUIDBytes b1 = CFUUIDGetUUIDBytes(_cfUUID);
+        uuid_t u2;
+        [other getUUIDBytes:u2];
+        return memcmp(&b1, u2, sizeof(uuid_t)) == 0;
+    }
+    return NO;
 }
 
 - (id)initWithUUIDBytes:(const uuid_t)bytes
 {
-    _cfUUID = CFUUIDCreateWithBytes(kCFAllocatorDefault,
-                                    bytes[0],  bytes[1],  bytes[2],  bytes[3],
-                                    bytes[4],  bytes[5],  bytes[6],  bytes[7],
-                                    bytes[8],  bytes[9], bytes[10], bytes[11],
-                                   bytes[12], bytes[13], bytes[14], bytes[15]);
+    if ((self = [super init]) == nil)
+        return nil;
+    if (bytes == NULL)
+    {
+        [self release];
+        return nil;
+    }
+    _cfUUID = _nsuuidCreateCFUUID(bytes);
+    if (_cfUUID == NULL)
+    {
+        [self release];
+        return nil;
+    }
     return self;
 }
 
 - (id)initWithUUIDString:(NSString *)string
 {
-    _cfUUID = CFUUIDCreateFromString(kCFAllocatorDefault, (CFStringRef)string);
+    if ((self = [super init]) == nil)
+        return nil;
+    if (string == nil || [string length] != 36)
+    {
+        [self release];
+        return nil;
+    }
+    unichar chars[36];
+    [string getCharacters:chars range:NSMakeRange(0, 36)];
+    uint8_t parsed[16];
+    if (!_nsuuidParseChars(chars, parsed))
+    {
+        [self release];
+        return nil;
+    }
+    _cfUUID = _nsuuidCreateCFUUID(parsed);
+    if (_cfUUID == NULL)
+    {
+        [self release];
+        return nil;
+    }
     return self;
 }
 
 - (id)init
 {
+    if ((self = [super init]) == nil)
+        return nil;
     _cfUUID = CFUUIDCreate(kCFAllocatorDefault);
+    if (_cfUUID == NULL)
+    {
+        [self release];
+        return nil;
+    }
     return self;
 }
 
 - (void)dealloc
 {
-    CFRelease(_cfUUID);
+    if (_cfUUID != NULL)
+    {
+        CFRelease(_cfUUID);
+        _cfUUID = NULL;
+    }
     [super dealloc];
 }
 
 - (NSUInteger)hash
 {
-    return CFHash(_cfUUID);
+    CFUUIDBytes b = CFUUIDGetUUIDBytes(_cfUUID);
+    uint8_t bytes[16];
+    memcpy(bytes, &b, sizeof(bytes));
+    return _nsuuidHashBytes(bytes);
 }
 
 @end
