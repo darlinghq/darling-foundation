@@ -21,6 +21,8 @@ static const char *gFormatLabel = "";
 @end
 
 @implementation CycleNode
+@synthesize name = _name;
+@synthesize peer = _peer;
 
 + (BOOL)supportsSecureCoding
 {
