@@ -346,6 +346,19 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
 
 @implementation NSDateComponentsFormatter
 
+// The 32-bit (fragile) runtime does not synthesize properties by itself.
+@synthesize unitsStyle = _unitsStyle;
+@synthesize allowedUnits = _allowedUnits;
+@synthesize zeroFormattingBehavior = _zeroFormattingBehavior;
+@synthesize calendar = _calendar;
+@synthesize referenceDate = _referenceDate;
+@synthesize allowsFractionalUnits = _allowsFractionalUnits;
+@synthesize maximumUnitCount = _maximumUnitCount;
+@synthesize collapsesLargestUnit = _collapsesLargestUnit;
+@synthesize includesApproximationPhrase = _includesApproximationPhrase;
+@synthesize includesTimeRemainingPhrase = _includesTimeRemainingPhrase;
+@synthesize formattingContext = _formattingContext;
+
 - (instancetype)init
 {
     self = [super init];
