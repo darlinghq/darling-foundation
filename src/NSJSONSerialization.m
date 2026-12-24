@@ -1025,65 +1025,91 @@ static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadi
 
 - (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts
 {
-    id jsonObject = nil;
-    unichar *jsonBuffer = NULL;
-    const unichar *jsonData = NULL;
-    NSString *str = nil;
-    if (kind == 0)
+    if (kind != 0)
     {
-        do {
-            kind = opts;
-            input = [data retain];
-            str = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-            jsonBuffer = (unichar *)malloc(sizeof(unichar) * ([str length] + 1));
-            if (jsonBuffer == NULL)
-            {
-                break;
-            }
-            jsonData = jsonBuffer;
-
-            [str getCharacters:jsonBuffer range:NSMakeRange(0, [str length])];
-            jsonBuffer[[str length]] = '\0';
-            jsonData += skip;
-            if (!skipWhitespace(self, &jsonData))
-            {
-                break;
-            }
-            if ((opts & NSJSONReadingAllowFragments) == 0 &&
-                *jsonData != '[' &&
-                *jsonData != '{')
-            {
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"expected object or array when NSJSONReadingAllowFragments is not set" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            }
-            jsonObject = parseObject(self, &jsonData, opts, 0);
-            if (jsonObject == nil)
-            {
-                if ([self error] == nil)
-                {
-                    [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-                }
-                break;
-            }
-            // Only whitespace may follow the top-level value.
-            while (*jsonData != '\0' && is_json_whitespace(*jsonData))
-            {
-                jsonData++;
-            }
-            if (*jsonData != '\0')
-            {
-                [jsonObject release];
-                jsonObject = nil;
-                [self setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"garbage at end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            }
-
-        } while (0);
+        return nil;
     }
-    if (jsonBuffer != NULL)
+    if (data == nil || skip >= [data length])
+    {
+        [self setError:_jsonCorruptError(@"unexpected end of document")];
+        return nil;
+    }
+
+    kind = opts;
+    input = [data retain];
+    const uint8_t *rawBytes = (const uint8_t *)[data bytes];
+    NSString *str = [[NSString alloc] initWithBytes:rawBytes + skip
+                                             length:[data length] - skip
+                                           encoding:NSUTF8StringEncoding];
+    if (str == nil)
+    {
+        [self setError:_jsonCorruptError(@"invalid UTF-8 JSON data")];
+        return nil;
+    }
+
+    NSUInteger strLen = [str length];
+    unichar stackBuf[READER_STACK_CHARS];
+    unichar *jsonBuffer = stackBuf;
+    if (strLen >= READER_STACK_CHARS)
+    {
+        if (strLen >= SIZE_MAX / sizeof(unichar))
+        {
+            [str release];
+            [self setError:_jsonCorruptError(@"unable to parse document; out of memory")];
+            return nil;
+        }
+        jsonBuffer = malloc((strLen + 1) * sizeof(unichar));
+        if (jsonBuffer == NULL)
+        {
+            [str release];
+            [self setError:_jsonCorruptError(@"unable to parse document; out of memory")];
+            return nil;
+        }
+    }
+
+    [str getCharacters:jsonBuffer range:NSMakeRange(0, strLen)];
+    jsonBuffer[strLen] = '\0';
+    [str release];
+
+    id jsonObject = nil;
+    const unichar *jsonData = jsonBuffer;
+    do
+    {
+        if (!skipWhitespace(self, &jsonData))
+        {
+            break;
+        }
+        if ((opts & NSJSONReadingAllowFragments) == 0 && *jsonData != '[' && *jsonData != '{')
+        {
+            [self setError:_jsonCorruptError(@"expected object or array when NSJSONReadingAllowFragments is not set")];
+            break;
+        }
+        jsonObject = parseObject(self, &jsonData, opts, 0);
+        if (jsonObject == nil)
+        {
+            if ([self error] == nil)
+            {
+                [self setError:_jsonCorruptError(@"unexpected end of document")];
+            }
+            break;
+        }
+        while (is_json_whitespace(*jsonData))
+        {
+            jsonData++;
+        }
+        if ((NSUInteger)(jsonData - jsonBuffer) != strLen)
+        {
+            [jsonObject release];
+            jsonObject = nil;
+            [self setError:_jsonCorruptError(@"garbage at end of document")];
+        }
+    } while (0);
+
+    if (jsonBuffer != stackBuf)
     {
         free(jsonBuffer);
     }
-    [str release];
-    return jsonObject;
+    return [jsonObject autorelease];
 }
 
 - (void)setError:(NSError *)err
