@@ -2197,7 +2197,7 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
 
 - (void)addIndexes:(NSIndexSet *)indexSet
 {
-    if (indexSet == nil || [indexSet _isEmpty])
+    if (indexSet == nil || indexSet == self || [indexSet _isEmpty])
     {
         return;
     }
@@ -2207,19 +2207,22 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     }
     else
     {
-        NSUInteger currentIndex = [indexSet firstIndex];
-        while (currentIndex != NSNotFound)
+        for (RangeList *ptr = [indexSet _multipleRangeData]; ptr != NULL; ptr = ptr->next)
         {
-            [self addIndex:currentIndex];
-            currentIndex = [indexSet indexGreaterThanIndex:currentIndex];
+            [self addIndexesInRange:ptr->range];
         }
     }
 }
 
 - (void)removeIndexes:(NSIndexSet *)indexSet
 {
-    if ([indexSet _isEmpty])
+    if (indexSet == nil || [indexSet _isEmpty])
     {
+        return;
+    }
+    if (indexSet == self)
+    {
+        [self removeAllIndexes];
         return;
     }
     if ([indexSet _hasSingleRange])
@@ -2274,7 +2277,7 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     }
     
     NSUInteger start = range.location;
-    NSUInteger end = start + range.length - 1;
+    NSUInteger end = (range.length - 1 > NSUIntegerMax - start) ? NSUIntegerMax : start + (range.length - 1);
     
     if (HAS_SINGLE_RANGE(self))
     {
@@ -2377,7 +2380,13 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
             }
         }
         
-        [self _mergeOverlappingRangesStartingAtIndex:ptr != NULL ? ptr->prev : MULTIPLE_RANGE_DATA(self)];
+        if (MULTIPLE_RANGE_DATA(self) == NULL)
+        {
+            CLEAR_RANGES(self);
+            return;
+        }
+
+        [self _mergeOverlappingRangesStartingAtIndex:(ptr != NULL && ptr != MULTIPLE_RANGE_DATA(self)) ? ptr->prev : MULTIPLE_RANGE_DATA(self)];
     }
 }
 
@@ -2456,6 +2465,7 @@ static inline void _shiftRange(NSRange *range, NSInteger delta)
         CLEAR_CACHE(self);
         SET_HAS_SINGLE_RANGE(self, NO);
         MULTIPLE_RANGE_DATA(self) = NULL;
+        RESET_CACHE(self);
 
         firstRange->range = NSMakeRange(currentRange.location, index - currentRange.location);
         secondRange->range = NSMakeRange(index, NSMaxRange(currentRange) - index);
@@ -2489,10 +2499,10 @@ static inline void _shiftRange(NSRange *range, NSInteger delta)
             RangeList *second = (RangeList *)malloc(sizeof(RangeList));
             second->range.location = index;
             second->range.length = (ptr->range.location + ptr->range.length) - index;
-            second->next = ptr->next;
-
-            ptr->next = second;
             ptr->range.length = index - ptr->range.location;
+
+            RangeList *following = ptr->next;
+            DL_INSERT(MULTIPLE_RANGE_DATA(self), following, second);
 
             ptr = second;
         }
