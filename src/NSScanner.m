@@ -6,6 +6,8 @@
 //
 
 #include <limits.h>
+#include <pthread.h>
+#include <stdint.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
 #import <Foundation/NSLocale.h>
@@ -15,12 +17,6 @@
 #import <Foundation/NSDecimal.h>
 #import <Foundation/NSDecimalNumber.h>
 
-#ifndef ULONG_LONG_MAX
-#	define ULONG_LONG_MAX 0xffffffffffffffffull
-#	define LONG_LONG_MAX 0x7fffffffffffffffll
-#	define LONG_LONG_MIN 0x8fffffffffffffffll
-#endif
-
 @interface NSScanner(Private)
 - (id)_invertedSkipSet;
 - (BOOL)_scanDecimal:(unsigned int)decimal into:(int *)addr;
@@ -28,6 +24,148 @@
 @end
 
 @implementation NSScanner
+
+#define SCAN_CHUNK_SIZE 128
+
+static NSCharacterSet *sDefaultSkipSet = nil;
+static pthread_once_t sDefaultSkipSetOnce = PTHREAD_ONCE_INIT;
+
+static void _initDefaultSkipSet(void)
+{
+    sDefaultSkipSet = [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
+}
+
+static inline NSCharacterSet *_defaultSkipSet(void)
+{
+    pthread_once(&sDefaultSkipSetOnce, _initDefaultSkipSet);
+    return sDefaultSkipSet;
+}
+
+typedef struct {
+    NSString *string;
+    NSUInteger start;
+    NSUInteger length;
+    NSUInteger chunkStart;
+    NSUInteger chunkLen;
+    unichar buf[SCAN_CHUNK_SIZE];
+} _NSScannerCursor;
+
+static inline void _cursorInit(_NSScannerCursor *c, NSString *s, NSUInteger start, NSUInteger strLen)
+{
+    c->string = s;
+    c->start = start;
+    c->length = (start < strLen) ? (strLen - start) : 0;
+    c->chunkStart = 0;
+    c->chunkLen = 0;
+}
+
+static inline BOOL _cursorPeek(_NSScannerCursor *c, NSUInteger offset, unichar *out)
+{
+    if (offset >= c->length)
+    {
+        return NO;
+    }
+    if (offset < c->chunkStart || offset - c->chunkStart >= c->chunkLen)
+    {
+        NSUInteger remaining = c->length - offset;
+        NSUInteger n = remaining < SCAN_CHUNK_SIZE ? remaining : SCAN_CHUNK_SIZE;
+        [c->string getCharacters:c->buf range:NSMakeRange(c->start + offset, n)];
+        c->chunkStart = offset;
+        c->chunkLen = n;
+    }
+    *out = c->buf[offset - c->chunkStart];
+    return YES;
+}
+
+static inline NSUInteger _cursorSkipLeading(_NSScannerCursor *c, NSUInteger offset, NSCharacterSet *skipSet)
+{
+    if (!skipSet)
+    {
+        return offset;
+    }
+    unichar ch = 0;
+    while (_cursorPeek(c, offset, &ch) && [skipSet characterIsMember:ch])
+    {
+        offset++;
+    }
+    return offset;
+}
+
+static inline int _hexDigitValue(unichar ch)
+{
+    if (ch >= '0' && ch <= '9')
+    {
+        return ch - '0';
+    }
+    if (ch >= 'A' && ch <= 'F')
+    {
+        return ch - 'A' + 10;
+    }
+    if (ch >= 'a' && ch <= 'f')
+    {
+        return ch - 'a' + 10;
+    }
+    return -1;
+}
+
+static BOOL _scanHexCursor(NSScanner *self, unsigned long long limit,
+    unsigned long long *outAcc, BOOL *outOverflow)
+{
+    NSString *scanString = [self string];
+    NSUInteger strLen = [scanString length];
+    NSUInteger scanLocation = [self scanLocation];
+    _NSScannerCursor c;
+    _cursorInit(&c, scanString, scanLocation, strLen);
+    if (c.length == 0)
+    {
+        return NO;
+    }
+
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
+    {
+        return NO;
+    }
+
+    unichar next = 0;
+    if (ch == '0' && _cursorPeek(&c, offset + 1, &next) && (next == 'x' || next == 'X'))
+    {
+        offset += 2;
+    }
+
+    unsigned long long acc = 0;
+    BOOL found = NO;
+    BOOL overflow = NO;
+    while (_cursorPeek(&c, offset, &ch))
+    {
+        int digit = _hexDigitValue(ch);
+        if (digit < 0)
+        {
+            break;
+        }
+        found = YES;
+        if (!overflow)
+        {
+            if (acc > limit / 16ULL || (acc == limit / 16ULL && (unsigned int)digit > limit % 16ULL))
+            {
+                overflow = YES;
+            }
+            else
+            {
+                acc = acc * 16ULL + (unsigned long long)digit;
+            }
+        }
+        offset++;
+    }
+    if (found)
+    {
+        [self setScanLocation:scanLocation + offset];
+        *outAcc = acc;
+        *outOverflow = overflow;
+    }
+    return found;
+}
 
 static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSCharacterSet* skipSet)
 {
@@ -100,12 +238,7 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
 
 - (NSCharacterSet *)charactersToBeSkipped
 {
-    static NSCharacterSet *defaultSkipSet = nil;
-    if (defaultSkipSet == nil)
-    {
-        defaultSkipSet = [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
-    }
-    return defaultSkipSet;
+    return _defaultSkipSet();
 }
 
 - (BOOL)caseSensitive
@@ -131,154 +264,32 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
 
 - (BOOL)scanHexInt:(unsigned *)value
 {
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    NSUInteger i = skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    if (*ptr == '0' && i < length - 1 && (ptr[1] == 'x' || ptr[1] == 'X'))
-    {
-        ptr += 2;
-        i += 2;
-    }
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    long long counter = 0;
-    BOOL foundInt = NO;
+    unsigned long long acc = 0;
     BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-
-    for (; *ptr; ptr++)
+    if (!_scanHexCursor(self, (unsigned long long)UINT_MAX, &acc, &overflow))
     {
-        int increment;
-        if ([digits characterIsMember:*ptr])
-        {
-            increment = *ptr - '0';
-        }
-        else if (*ptr >= 'A' && *ptr <= 'F')
-        {
-            increment = *ptr - 'A' + 10;
-        }
-        else if (*ptr >= 'a' && *ptr <= 'f')
-        {
-            increment = *ptr - 'a' + 10;
-        }
-        else
-        {
-            break;
-        }
-        foundInt = YES;
-        counter = counter * 16 + increment;
-        if (counter > (long long)UINT_MAX)
-        {
-            overflow = YES;
-        }
+        return NO;
     }
-    if (foundInt)
+    if (value)
     {
-        [self setScanLocation:scanLocation+(ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? UINT_MAX : (int)counter;
-        }
+        *value = overflow ? UINT_MAX : (unsigned)acc;
     }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 - (BOOL)scanHexLongLong:(unsigned long long *)value
 {
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    NSUInteger i = skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    if (*ptr == '0' && i < length - 1 && (ptr[1] == 'x' || ptr[1] == 'X'))
-    {
-        ptr += 2;
-        i += 2;
-    }
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    unsigned long long counter = 0;
-    BOOL foundInt = NO;
+    unsigned long long acc = 0;
     BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-
-    for (; *ptr; ptr++)
+    if (!_scanHexCursor(self, ULLONG_MAX, &acc, &overflow))
     {
-        int increment;
-        if ([digits characterIsMember:*ptr])
-        {
-            increment = *ptr - '0';
-        }
-        else if (*ptr >= 'A' && *ptr <= 'F')
-        {
-            increment = *ptr - 'A' + 10;
-        }
-        else if (*ptr >= 'a' && *ptr <= 'f')
-        {
-            increment = *ptr - 'a' + 10;
-        }
-        else
-        {
-            break;
-        }
-        foundInt = YES;
-
-        if (counter > ULONG_LONG_MAX / 16 ||
-            (counter == ULONG_LONG_MAX / 16 && increment > ULONG_LONG_MAX % 16))
-        {
-            overflow = YES;
-        }
-        counter = counter * 16 + increment;
+        return NO;
     }
-    if (foundInt)
+    if (value)
     {
-        [self setScanLocation:scanLocation+(ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? ULONG_LONG_MAX : counter;
-        }
+        *value = overflow ? ULLONG_MAX : acc;
     }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 - (NSCharacterSet *)_invertedSkipSet
