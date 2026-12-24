@@ -1724,79 +1724,79 @@ if (_block != nil)
 
 - (void)main
 {
-    
 #if __BLOCKS__
-dispatch_block_t block = NULL;
-
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
-
-
+    dispatch_block_t block = NULL;
     @synchronized(self)
     {
-        
-#if __BLOCKS__
-if (_block != NULL)
+        if (_block != NULL)
         {
             block = Block_copy(_block);
         }
-#endif /* __BLOCKS__ */
-
     }
 
     if (block != NULL)
     {
-        block();
-        Block_release(block);
+        @try
+        {
+            block();
+        }
+        @finally
+        {
+            Block_release(block);
+        }
     }
 
+    enum { kStackBlocks = 8 };
+    dispatch_block_t stackBlocks[kStackBlocks];
+    dispatch_block_t *volatile heapBlocks = NULL;
+    dispatch_block_t *volatile blocks = NULL;
+    volatile NSUInteger copiedCount = 0;
     NSUInteger count = 0;
-#endif /* __BLOCKS__ */
 
-    
-#if __BLOCKS__
-dispatch_block_t *blocks = NULL;
-
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
-
-
-    @synchronized(self)
+    @try
     {
-        count = [_blocks count];
-        if (count > 0)
+        @synchronized(self)
         {
-            
-#if __BLOCKS__
-blocks = malloc(sizeof(dispatch_block_t) * count);
-
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
-
-            if (blocks != NULL)
+            count = [_blocks count];
+            if (count > 0)
             {
-                [_blocks getObjects:(id *)blocks range:NSMakeRange(0, count)];
-                for (NSUInteger i = 0; i < count; i++)
+                if (count <= kStackBlocks)
                 {
-                    blocks[i] = Block_copy(blocks[i]);
+                    blocks = stackBlocks;
+                }
+                else if (count <= SIZE_MAX / sizeof(dispatch_block_t))
+                {
+                    heapBlocks = malloc(sizeof(dispatch_block_t) * count);
+                    blocks = heapBlocks;
+                }
+                if (blocks != NULL)
+                {
+                    [_blocks getObjects:(id *)blocks range:NSMakeRange(0, count)];
+                    for (NSUInteger i = 0; i < count; i++)
+                    {
+                        blocks[i] = Block_copy(blocks[i]);
+                        copiedCount = i + 1;
+                    }
                 }
             }
-        
-#endif /* __BLOCKS__ */
-}
-    }
-
-    if (blocks != NULL)
-    {
-        for (NSUInteger i = 0; i < count; i++)
-        {
-            blocks[i]();
-            Block_release(blocks[i]);
         }
 
-        free(blocks);
+        if (blocks != NULL)
+        {
+            for (NSUInteger i = 0; i < copiedCount; i++)
+            {
+                blocks[i]();
+            }
+        }
     }
-
+    @finally
+    {
+        for (NSUInteger i = 0; i < copiedCount; i++)
+        {
+            Block_release(blocks[i]);
+        }
+        free(heapBlocks);
+    }
 #endif /* __BLOCKS__ */
 }
 
