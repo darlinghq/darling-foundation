@@ -272,14 +272,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (id)init
 {
-    self = [super init];
-    if (self)
-    {
-        _cond = [[NSCondition alloc] init];
-        _value = 0;
-        _locked = NO;
-    }
-    return self;
+    return [self initWithCondition:0];
 }
 
 - (id)initWithCondition:(NSInteger)condition
@@ -288,6 +281,11 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     if (self)
     {
         _cond = [[NSCondition alloc] init];
+        if (_cond == nil)
+        {
+            [self release];
+            return nil;
+        }
         _value = condition;
         _locked = NO;
     }
@@ -313,19 +311,21 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    NSString *locked = _locked ? @"YES" : @"NO";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)_thread, [_cond name]];
+    // Read _thread atomically without locking _cond: lockCheck/unlockCheck log self while _cond is held.
+    pthread_t tid = _nslockLoadThread(&_thread);
+    NSString *locked = pthread_equal(tid, 0) ? @"NO" : @"YES";
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, [_cond name]];
 }
 
 - (void)unlockWithCondition:(NSInteger)condition
 {
     [_cond lock];
 
-    unlockCheck(self, _cmd, _thread);
+    unlockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     _value = condition;
     _locked = NO;
-    _thread = 0;
+    _nslockStoreThread(&_thread, 0);
 
     [_cond broadcast];
     [_cond unlock];
@@ -335,10 +335,10 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     [_cond lock];
 
-    unlockCheck(self, _cmd, _thread);
+    unlockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     _locked = NO;
-    _thread = 0;
+    _nslockStoreThread(&_thread, 0);
 
     [_cond broadcast];
     [_cond unlock];
@@ -354,7 +354,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     {
         gotLock = YES;
         _locked = YES;
-        _thread = pthread_self();
+        _nslockStoreThread(&_thread, pthread_self());
     }
 
     [_cond unlock];
@@ -371,7 +371,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     {
         gotLock = YES;
         _locked = YES;
-        _thread = pthread_self();
+        _nslockStoreThread(&_thread, pthread_self());
     }
 
     [_cond unlock];
@@ -384,14 +384,14 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
     [_cond lock];
 
-    lockCheck(self, _cmd, _thread);
+    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     do {
         if (!_locked && _value == condition)
         {
             gotLock = YES;
             _locked = YES;
-            _thread = pthread_self();
+            _nslockStoreThread(&_thread, pthread_self());
             break;
         }
     } while ([_cond waitUntilDate:date]);
@@ -404,14 +404,14 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     [_cond lock];
 
-    lockCheck(self, _cmd, _thread);
+    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     while (YES)
     {
         if (!_locked && _value == condition)
         {
             _locked = YES;
-            _thread = pthread_self();
+            _nslockStoreThread(&_thread, pthread_self());
             [_cond unlock];
             return;
         }
@@ -425,14 +425,14 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
     [_cond lock];
 
-    lockCheck(self, _cmd, _thread);
+    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     do {
         if (!_locked)
         {
             gotLock = YES;
             _locked = YES;
-            _thread = pthread_self();
+            _nslockStoreThread(&_thread, pthread_self());
             break;
         }
     } while ([_cond waitUntilDate:date]);
@@ -445,7 +445,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     [_cond lock];
 
-    lockCheck(self, _cmd, _thread);
+    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     while (_locked)
     {
@@ -453,7 +453,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     }
 
     _locked = YES;
-    _thread = pthread_self();
+    _nslockStoreThread(&_thread, pthread_self());
     [_cond unlock];
     return;
 }
