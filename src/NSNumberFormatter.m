@@ -751,6 +751,26 @@ static NSNumberFormatterBehavior defaultBehavior = NSNumberFormatterBehaviorDefa
     }
     NSNumber *boxed = [NSNumber numberWithUnsignedInteger:val];
     [_attributes setObject:boxed forKeyedSubscript:(id)prop];
+    // The later of a minimum and maximum moves the other one, whatever order the
+    // settings are replayed in when the formatter is rebuilt.
+    const CFStringRef bounds[][2] = {
+        { kCFNumberFormatterMinIntegerDigits, kCFNumberFormatterMaxIntegerDigits },
+        { kCFNumberFormatterMinFractionDigits, kCFNumberFormatterMaxFractionDigits },
+        { kCFNumberFormatterMinSignificantDigits, kCFNumberFormatterMaxSignificantDigits },
+    };
+    for (size_t i = 0; i < sizeof(bounds) / sizeof(bounds[0]); i++)
+    {
+        if (CFEqual(prop, bounds[i][0]) || CFEqual(prop, bounds[i][1]))
+        {
+            BOOL isMinimum = CFEqual(prop, bounds[i][0]);
+            id key = (id)bounds[i][isMinimum ? 1 : 0];
+            NSNumber *other = [_attributes objectForKey:key];
+            if (other != nil && (isMinimum ? [other unsignedIntegerValue] < val : [other unsignedIntegerValue] > val))
+            {
+                [_attributes setObject:boxed forKeyedSubscript:key];
+            }
+        }
+    }
     if (_formatter != NULL)
     {
         CFNumberFormatterSetProperty(_formatter, prop, (CFTypeRef)boxed);
