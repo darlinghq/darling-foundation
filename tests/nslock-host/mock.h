@@ -107,7 +107,6 @@ static int mock_pthread_mutex_trylock(pthread_mutex_t *m) {
     return pthread_mutex_trylock(m);
 }
 static int mock_pthread_mutex_unlock(pthread_mutex_t *m) {
-    if (g_use_fake_tid) return EPERM;
     return pthread_mutex_unlock(m);
 }
 static int mock_pthread_condattr_init(pthread_condattr_t *a) {
