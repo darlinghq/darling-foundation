@@ -46,7 +46,7 @@ if [ "${CHECK_BASELINE:-auto}" != "0" ] && [ -z "${NSOP_M:-}" ]; then
     if git -C "$here/../.." show a3a4c390f:src/NSOperation.m > "$out/baseline.m" 2>/dev/null; then
         mkdir -p "$out/baseline"
         awk '/^[[:space:]]*#(import|include|warning) / { next } { print }' "$out/baseline.m" > "$out/baseline/nsop_body.inc"
-        base_flags=(-Wall -Wextra -Werror -Wno-unused-function -Wno-objc-root-class -Wno-unused-parameter -Wno-deprecated-objc-isa-usage -Wno-cast-function-type-mismatch -fobjc-runtime="${OBJC_RUNTIME:-gcc}" -fno-objc-arc -fobjc-exceptions -fexceptions -fconstant-string-class=MockConstString -I"$out/baseline" -I"$here")
+        base_flags=(-Wall -Wextra -Werror -Wno-sign-compare -Wno-unused-function -Wno-objc-root-class -Wno-unused-parameter -Wno-deprecated-objc-isa-usage -Wno-cast-function-type-mismatch -fobjc-runtime="${OBJC_RUNTIME:-gcc}" -fno-objc-arc -fobjc-exceptions -fexceptions -fconstant-string-class=MockConstString -I"$out/baseline" -I"$here")
         # shellcheck disable=SC2086
         ${CC:-clang} -O2 -fblocks "${base_flags[@]}" -o "$out/nsop-baseline" "$here/harness.m" "$out/blk_stub.c" $libs
         set +e
