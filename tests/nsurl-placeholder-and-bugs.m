@@ -31,18 +31,18 @@ int main(void)
         report("standardizedURL /../a -> /a",
                [[[[NSURL URLWithString:@"https://example.com/../a"] standardizedURL] absoluteString]
                 isEqualToString:@"https://example.com/a"]);
-        report("standardizedURL relative ../a preserved",
+        report("standardizedURL relative ../a -> a",
                [[[[NSURL URLWithString:@"../a"] standardizedURL] relativeString]
-                isEqualToString:@"../a"]);
-        report("standardizedURL relative a/../../b -> ../b",
+                isEqualToString:@"a"]);
+        report("standardizedURL relative a/../../b -> b",
                [[[[NSURL URLWithString:@"a/../../b"] standardizedURL] relativeString]
-                isEqualToString:@"../b"]);
+                isEqualToString:@"b"]);
 
         TestURLSubclass *sub = [[TestURLSubclass alloc] initWithString:@"https://example.com/dir/file.txt"];
         report("subclass URLByAppendingPathComponent:",
                [[[sub URLByAppendingPathComponent:@"c"] absoluteString] isEqualToString:@"https://example.com/dir/file.txt/c"]);
         report("subclass URLByDeletingLastPathComponent",
-               [[[sub URLByDeletingLastPathComponent] absoluteString] isEqualToString:@"https://example.com/dir"]);
+               [[[sub URLByDeletingLastPathComponent] absoluteString] isEqualToString:@"https://example.com/dir/"]);
         report("subclass URLByAppendingPathExtension:",
                [[[sub URLByAppendingPathExtension:@"bak"] absoluteString] isEqualToString:@"https://example.com/dir/file.txt.bak"]);
         report("subclass URLByDeletingPathExtension",

@@ -87,14 +87,14 @@ int main(void) {
     check([[[s3 standardizedURL] absoluteString] isEqualToString:@"https://example.com/a/c"],
           "standardizedURL /a/./b/../c -> /a/c");
     NSURL *s4 = [NSURL URLWithString:@"../a"];
-    check([[[s4 standardizedURL] absoluteString] isEqualToString:@"../a"],
-          "standardizedURL relative ../a preserved");
+    check([[[s4 standardizedURL] absoluteString] isEqualToString:@"a"],
+          "standardizedURL relative ../a -> a");
     NSURL *s5 = [NSURL URLWithString:@"a/../../b"];
-    check([[[s5 standardizedURL] absoluteString] isEqualToString:@"../b"],
-          "standardizedURL relative a/../../b -> ../b");
+    check([[[s5 standardizedURL] absoluteString] isEqualToString:@"b"],
+          "standardizedURL relative a/../../b -> b");
     NSURL *s6 = [NSURL URLWithString:@"../../a"];
-    check([[[s6 standardizedURL] absoluteString] isEqualToString:@"../../a"],
-          "standardizedURL relative ../../a preserved");
+    check([[[s6 standardizedURL] absoluteString] isEqualToString:@"a"],
+          "standardizedURL relative ../../a -> a");
     NSURL *s7 = [NSURL URLWithString:@"https://example.com/.."];
     check([[[s7 standardizedURL] absoluteString] isEqualToString:@"https://example.com/"],
           "standardizedURL https://example.com/.. keeps root slash");
@@ -112,8 +112,8 @@ int main(void) {
           "standardizedURL relative a/.. -> empty");
     NSURL *s12 = [NSURL URLWithString:@"../a" relativeToURL:[NSURL URLWithString:@"https://example.com/x/y/"]];
     NSURL *s12std = [s12 standardizedURL];
-    check([[s12std relativeString] isEqualToString:@"../a"] && [s12std baseURL] != nil,
-          "standardizedURL relative ../a with baseURL preserved");
+    check([[s12std relativeString] isEqualToString:@"a"] && [s12std baseURL] != nil,
+          "standardizedURL relative ../a keeps the baseURL");
 
     g_fail_marray_init = 1;
     check([s1 standardizedURL] == s1, "standardizedURL returns self on NSMutableArray OOM");

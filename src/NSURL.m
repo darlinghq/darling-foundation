@@ -371,13 +371,10 @@ OBJC_PROTOCOL_IMPL_POP
                     }
                     if ([seg isEqualToString:@".."])
                     {
-                        if ([resolved count] > minPop && ![[resolved lastObject] isEqualToString:@".."])
+                        // A ".." with nothing to remove is dropped, for relative paths too (as on macOS 10.14).
+                        if ([resolved count] > minPop)
                         {
                             [resolved removeLastObject];
-                        }
-                        else if (!isAbsPath && comps.scheme == NULL)
-                        {
-                            [resolved addObject:seg];
                         }
                         continue;
                     }
