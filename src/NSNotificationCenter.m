@@ -216,11 +216,6 @@ static BOOL _NSNotificationDeliveryRunsAfterRemoval(void)
 
 static const NSUInteger kNotifStackMatches = 32;
 
-static inline _NSNotificationRegistry *_registry(NSNotificationCenter *center)
-{
-    return (_NSNotificationRegistry *)center->_observers;
-}
-
 static id *_growNotifBuf(id *buf, id *stackBuf, NSUInteger count, NSUInteger *capIO)
 {
     if (*capIO > SIZE_MAX / 2 / sizeof(id))
@@ -268,12 +263,11 @@ static void _removeFromNameBucket(_NSNotificationRegistry *reg, _NSNotificationO
     }
 }
 
-static void _addObserverRecord(NSNotificationCenter *center, _NSNotificationObserver *rec, const void *obsKey)
+static void _addObserverRecord(pthread_mutex_t *lock, _NSNotificationRegistry *reg, _NSNotificationObserver *rec, const void *obsKey)
 {
-    pthread_mutex_lock(&center->_observersLock);
+    pthread_mutex_lock(lock);
     @try
     {
-        _NSNotificationRegistry *reg = _registry(center);
         NSString *name = [rec name];
         if (name != nil)
         {
@@ -326,7 +320,7 @@ static void _addObserverRecord(NSNotificationCenter *center, _NSNotificationObse
     }
     @finally
     {
-        pthread_mutex_unlock(&center->_observersLock);
+        pthread_mutex_unlock(lock);
     }
 }
 
@@ -402,7 +396,7 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
         return;
     @try
     {
-        _addObserverRecord(self, notifObserver, (const void *)observer);
+        _addObserverRecord(&_observersLock, (_NSNotificationRegistry *)_observers, notifObserver, (const void *)observer);
     }
     @finally
     {
@@ -424,7 +418,7 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
     pthread_mutex_lock(&_observersLock);
     @try
     {
-        _NSNotificationRegistry *reg = _registry(self);
+        _NSNotificationRegistry *reg = (_NSNotificationRegistry *)_observers;
         if (name != nil)
         {
             NSMutableArray *bucket = [reg->_byName objectForKey:name];
@@ -479,7 +473,7 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
     pthread_mutex_lock(&_observersLock);
     @try
     {
-        _NSNotificationRegistry *reg = _registry(self);
+        _NSNotificationRegistry *reg = (_NSNotificationRegistry *)_observers;
         NSMutableArray *found = (NSMutableArray *)CFDictionaryGetValue(reg->_byObserver, (const void *)observer);
         if (found != nil)
         {
@@ -518,7 +512,7 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
     pthread_mutex_lock(&_observersLock);
     @try
     {
-        _NSNotificationRegistry *reg = _registry(self);
+        _NSNotificationRegistry *reg = (_NSNotificationRegistry *)_observers;
         NSMutableArray *obsList = (NSMutableArray *)CFDictionaryGetValue(reg->_byObserver, (const void *)observer);
         if (obsList != nil)
         {
@@ -570,7 +564,7 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
         return nil;
     @try
     {
-        _addObserverRecord(self, notifObserver, (const void *)notifObserver);
+        _addObserverRecord(&_observersLock, (_NSNotificationRegistry *)_observers, notifObserver, (const void *)notifObserver);
     }
     @finally
     {
