@@ -14,7 +14,7 @@ else
     trap 'rm -rf "$out"' EXIT
 fi
 
-awk '/^[[:space:]]*#(import|include|warning) / { next } { print }' "$src" > "$out/dcf_body.inc"
+awk '/^[[:space:]]*#(import|include|warning) / { next } /^@synthesize / { next } { print }' "$src" > "$out/dcf_body.inc"
 common_flags=(-Wall -Wextra -Werror -Wno-unused-function -Wno-objc-root-class -Wno-unused-parameter -Wno-deprecated-objc-isa-usage -fobjc-runtime="${OBJC_RUNTIME:-gcc}" -fno-objc-arc -fobjc-exceptions -fexceptions -fconstant-string-class=MockConstString -I"$out" -I"$here")
 libs=${OBJC_LIBS:--lobjc -lm}
 
@@ -41,7 +41,7 @@ if [ "${CHECK_BASELINE:-auto}" != "0" ] && [ -z "${NSDCF_M:-}" ]; then
     echo "=== baseline check (a3a4c390f) ==="
     if git -C "$here/../.." show a3a4c390f:src/NSDateComponentsFormatter.m > "$out/baseline.m" 2>/dev/null; then
         mkdir -p "$out/baseline"
-        awk '/^[[:space:]]*#(import|include|warning) / { next } { print }' "$out/baseline.m" > "$out/baseline/dcf_body.inc"
+        awk '/^[[:space:]]*#(import|include|warning) / { next } /^@synthesize / { next } { print }' "$out/baseline.m" > "$out/baseline/dcf_body.inc"
         base_flags=(-Wall -Wextra -Werror -Wno-unused-function -Wno-objc-root-class -Wno-unused-parameter -Wno-deprecated-objc-isa-usage -fobjc-runtime="${OBJC_RUNTIME:-gcc}" -fno-objc-arc -fobjc-exceptions -fexceptions -fconstant-string-class=MockConstString -I"$out/baseline" -I"$here")
         cat > "$out/blk_stub.c" <<'EOF'
 void *_NSConcreteStackBlock[32];
