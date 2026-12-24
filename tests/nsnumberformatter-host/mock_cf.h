@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef NSNUMBERFORMATTER_HOST_MOCK_CF_H
+#define NSNUMBERFORMATTER_HOST_MOCK_CF_H
+
+extern const CFStringRef kCFNumberFormatterCurrencyCode;
+extern const CFStringRef kCFNumberFormatterDecimalSeparator;
+extern const CFStringRef kCFNumberFormatterCurrencyDecimalSeparator;
+extern const CFStringRef kCFNumberFormatterAlwaysShowDecimalSeparator;
+extern const CFStringRef kCFNumberFormatterGroupingSeparator;
+extern const CFStringRef kCFNumberFormatterUseGroupingSeparator;
+extern const CFStringRef kCFNumberFormatterPercentSymbol;
+extern const CFStringRef kCFNumberFormatterZeroSymbol;
+extern const CFStringRef kCFNumberFormatterNaNSymbol;
+extern const CFStringRef kCFNumberFormatterInfinitySymbol;
+extern const CFStringRef kCFNumberFormatterMinusSign;
+extern const CFStringRef kCFNumberFormatterPlusSign;
+extern const CFStringRef kCFNumberFormatterCurrencySymbol;
+extern const CFStringRef kCFNumberFormatterExponentSymbol;
+extern const CFStringRef kCFNumberFormatterMinIntegerDigits;
+extern const CFStringRef kCFNumberFormatterMaxIntegerDigits;
+extern const CFStringRef kCFNumberFormatterMinFractionDigits;
+extern const CFStringRef kCFNumberFormatterMaxFractionDigits;
+extern const CFStringRef kCFNumberFormatterGroupingSize;
+extern const CFStringRef kCFNumberFormatterSecondaryGroupingSize;
+extern const CFStringRef kCFNumberFormatterRoundingMode;
+extern const CFStringRef kCFNumberFormatterRoundingIncrement;
+extern const CFStringRef kCFNumberFormatterFormatWidth;
+extern const CFStringRef kCFNumberFormatterPaddingPosition;
+extern const CFStringRef kCFNumberFormatterPaddingCharacter;
+extern const CFStringRef kCFNumberFormatterDefaultFormat;
+extern const CFStringRef kCFNumberFormatterMultiplier;
+extern const CFStringRef kCFNumberFormatterPositivePrefix;
+extern const CFStringRef kCFNumberFormatterPositiveSuffix;
+extern const CFStringRef kCFNumberFormatterNegativePrefix;
+extern const CFStringRef kCFNumberFormatterNegativeSuffix;
+extern const CFStringRef kCFNumberFormatterPerMillSymbol;
+extern const CFStringRef kCFNumberFormatterInternationalCurrencySymbol;
+extern const CFStringRef kCFNumberFormatterCurrencyGroupingSeparator;
+extern const CFStringRef kCFNumberFormatterIsLenient;
+extern const CFStringRef kCFNumberFormatterUseSignificantDigits;
+extern const CFStringRef kCFNumberFormatterMinSignificantDigits;
+extern const CFStringRef kCFNumberFormatterMaxSignificantDigits;
+
+CFNumberFormatterRef CFNumberFormatterCreate(CFAllocatorRef alloc, CFLocaleRef locale, CFNumberFormatterStyle style);
+void CFRelease(CFTypeRef cf);
+void CFNumberFormatterSetFormat(CFNumberFormatterRef nf, CFStringRef fmt);
+CFStringRef CFNumberFormatterGetFormat(CFNumberFormatterRef nf);
+CFLocaleRef CFNumberFormatterGetLocale(CFNumberFormatterRef nf);
+CFNumberFormatterStyle CFNumberFormatterGetStyle(CFNumberFormatterRef nf);
+void CFNumberFormatterSetProperty(CFNumberFormatterRef nf, CFStringRef key, CFTypeRef value);
+CFTypeRef CFNumberFormatterCopyProperty(CFNumberFormatterRef nf, CFStringRef key);
+CFStringRef CFNumberFormatterCreateStringWithNumber(CFAllocatorRef alloc, CFNumberFormatterRef nf, CFNumberRef number);
+CFNumberRef CFNumberFormatterCreateNumberFromString(CFAllocatorRef alloc, CFNumberFormatterRef nf, CFStringRef string, CFRange *rangep, CFOptionFlags options);
+
+#endif
