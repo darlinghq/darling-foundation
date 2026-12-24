@@ -5,6 +5,7 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
+#import <stdint.h>
 #import <stdlib.h>
 #include <pthread.h>
 #import <Foundation/NSString.h>
@@ -26,9 +27,9 @@ typedef struct RangeList {
 } RangeList;
 
 typedef struct NSIndexSetCache {
-    CFArrayRef ranges;
     NSUInteger count;
     NSUInteger rangeCount;
+    NSRange ranges[];
 } NSIndexSetCache;
 
 static BOOL NSContainsRange(NSRange haystack, NSRange needle)
@@ -63,27 +64,29 @@ static BOOL NSContainsRange(NSRange haystack, NSRange needle)
 SET_CACHE_VALID(set, NO); \
 SET_CACHE(set, NULL)
 
-#define CLEAR_CACHE(set) if (!HAS_SINGLE_RANGE(set) && CACHE_VALID(set)) { \
-    NSIndexSetPurgeCache((NSIndexSetCache *)CACHE(set)); \
-    RESET_CACHE(set); \
-}
-
-#define CLEAR_RANGES(set) if (!IS_EMPTY(set)) { \
-    if (HAS_SINGLE_RANGE(set)) { \
-        SET_HAS_SINGLE_RANGE(set, NO); \
-    } else { \
-        CLEAR_CACHE(set); \
+#define CLEAR_CACHE(set) do { \
+    if (!IS_EMPTY(set) && !HAS_SINGLE_RANGE(set)) { \
+        NSIndexSetCache *_oldCache = CACHE(set); \
+        if (_oldCache != NULL) { \
+            CACHE(set) = NULL; \
+            free(_oldCache); \
+        } \
+        SET_CACHE_VALID(set, NO); \
     } \
-    SET_EMPTY(set, YES); \
-}
+} while (0)
 
-#define BUILD_CACHE(set) ({ \
-    if (!HAS_SINGLE_RANGE(set) && !CACHE_VALID(set)) { \
-        NSIndexSetBuildCache(&CACHE(set), MULTIPLE_RANGE_DATA(set)); \
+#define CLEAR_RANGES(set) do { \
+    if (!IS_EMPTY(set)) { \
+        if (HAS_SINGLE_RANGE(set)) { \
+            SET_HAS_SINGLE_RANGE(set, NO); \
+        } else { \
+            CLEAR_CACHE(set); \
+        } \
+        MULTIPLE_RANGE_DATA(set) = NULL; \
+        RESET_CACHE(set); \
+        SET_EMPTY(set, YES); \
     } \
-    BOOL __valid = !HAS_SINGLE_RANGE(set) && CACHE_VALID(set); \
-    __valid; \
-})
+} while (0)
 
 
 @interface _NSImmortalEmptyIndexSet : NSIndexSet
@@ -138,69 +141,70 @@ static NSIndexSet *emptyIndexSetSingleton(void)
 
 @implementation NSIndexSet
 
-static inline void NSIndexSetPurgeCache(NSIndexSetCache *cache)
+static NSIndexSetCache *NSIndexSetGetCache(NSIndexSet *self)
 {
-    if (cache == NULL)
+    NSIndexSetCache *cache = __atomic_load_n(&CACHE(self), __ATOMIC_ACQUIRE);
+    if (cache != NULL)
     {
-        return;
+        return cache;
     }
-    
-    CFRelease(cache->ranges);
-    
-    free(cache);
+
+    NSUInteger rangeCount = 0;
+    NSUInteger totalCount = 0;
+    RangeList *entry = NULL;
+    DL_FOREACH(MULTIPLE_RANGE_DATA(self), entry)
+    {
+        rangeCount++;
+        totalCount += entry->range.length;
+    }
+
+    if (rangeCount == 0 || rangeCount > (SIZE_MAX - sizeof(NSIndexSetCache)) / sizeof(NSRange))
+    {
+        return NULL;
+    }
+
+    NSIndexSetCache *built = malloc(sizeof(NSIndexSetCache) + rangeCount * sizeof(NSRange));
+    if (built == NULL)
+    {
+        return NULL;
+    }
+
+    built->count = totalCount;
+    built->rangeCount = rangeCount;
+    NSUInteger idx = 0;
+    DL_FOREACH(MULTIPLE_RANGE_DATA(self), entry)
+    {
+        built->ranges[idx++] = entry->range;
+    }
+
+    NSIndexSetCache *expected = NULL;
+    if (!__atomic_compare_exchange_n(&CACHE(self), &expected, built, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE))
+    {
+        free(built);
+        return expected;
+    }
+    return built;
 }
 
-static inline void NSIndexSetBuildCache(NSIndexSetCache **cache, RangeList *ranges)
+static inline NSUInteger _nsIndexSetLowerBound(const NSRange *ranges, NSUInteger rangeCount, NSUInteger value)
 {
-    *cache = malloc(sizeof(NSIndexSetCache));
-    if (*cache == NULL)
+    NSUInteger lo = 0;
+    NSUInteger hi = rangeCount;
+    while (lo < hi)
     {
-        return;
-    }
-    
-#define STACK_SIZE 32
-    
-    RangeList *stack_values[STACK_SIZE] = {0};
-    RangeList **values = &stack_values[0];
-    RangeList *entry = NULL;
-    NSUInteger rangeCount = 0;
-    NSUInteger total = 0;
-    
-    DL_FOREACH(ranges, entry)
-    {
-        total++;
-    }
-    
-    // More ranges than the stack array holds go to a heap array sized for all of them.
-    if (total > STACK_SIZE)
-    {
-        values = malloc(total * sizeof(RangeList *));
-        if (values == NULL)
+        NSUInteger mid = lo + (hi - lo) / 2;
+        NSRange r = ranges[mid];
+        NSUInteger end = r.location + (r.length - 1);
+        if (end < value)
         {
-            free(*cache);
-            *cache = NULL;
-            return;
+            lo = mid + 1;
+        }
+        else
+        {
+            hi = mid;
         }
     }
-    
-    DL_FOREACH(ranges, entry)
-    {
-        values[rangeCount] = entry;
-        rangeCount++;
-    }
-    
-    static const CFArrayCallBacks callbacks = {
-        .retain = NULL,
-        .release = NULL,
-    };
-    
-    (*cache)->ranges = CFArrayCreate(kCFAllocatorDefault, (const void **)values, rangeCount, &callbacks);
-    (*cache)->rangeCount = rangeCount;
-    
-    if (values != &stack_values[0] && values != NULL)
-    {
-        free(values);
-    }
+    return lo;
 }
 
 static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
@@ -337,7 +341,10 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
     self = [super init];
     if (self)
     {
-        CLEAR_RANGES(self);
+        SET_EMPTY(self, YES);
+        SET_HAS_SINGLE_RANGE(self, NO);
+        MULTIPLE_RANGE_DATA(self) = NULL;
+        RESET_CACHE(self);
     }
     return self;
 }
@@ -549,20 +556,20 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     {
         return SINGLE_RANGE(self).length;
     }
-    else if (!BUILD_CACHE(self))
+
+    NSIndexSetCache *cache = NSIndexSetGetCache(self);
+    if (cache != NULL)
     {
-        RangeList *ptr = NULL;
-        NSUInteger count = 0;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
-        {
-            count += ptr->range.length;
-        }
-        return count;
+        return cache->count;
     }
-    else
+
+    RangeList *ptr = NULL;
+    NSUInteger count = 0;
+    DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
     {
-        return CACHE(self)->count;
+        count += ptr->range.length;
     }
+    return count;
 }
 
 - (NSUInteger)rangeCount
@@ -576,17 +583,17 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     {
         return 1;
     }
-    else if (!BUILD_CACHE(self))
+
+    NSIndexSetCache *cache = NSIndexSetGetCache(self);
+    if (cache != NULL)
     {
-        NSUInteger sum = 0;
-        RangeList *ptr = NULL;
-        DL_COUNT(MULTIPLE_RANGE_DATA(self), ptr, sum);
-        return sum;
+        return cache->rangeCount;
     }
-    else
-    {
-        return CACHE(self)->rangeCount;
-    }
+
+    NSUInteger sum = 0;
+    RangeList *ptr = NULL;
+    DL_COUNT(MULTIPLE_RANGE_DATA(self), ptr, sum);
+    return sum;
 }
 
 // This method is not part of the public NSIndexSet interface, so it is deliberately absent from NSIndexSet.h.
@@ -596,32 +603,42 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 // Test: nsindexset-rangeatindex.m (test_quirk_range_at_index_out_of_bounds_raises)
 - (NSRange) rangeAtIndex: (NSUInteger) idx
 {
-    if (idx >= [self rangeCount])
+    if (IS_EMPTY(self))
     {
         [NSException raise:NSInvalidArgumentException format:@"range index %lu is out of bounds", (unsigned long) idx];
     }
 
     if (HAS_SINGLE_RANGE(self))
     {
+        if (idx != 0)
+        {
+            [NSException raise:NSInvalidArgumentException format:@"range index %lu is out of bounds", (unsigned long) idx];
+        }
         return SINGLE_RANGE(self);
     }
 
-    if (!BUILD_CACHE(self))
+    NSIndexSetCache *cache = NSIndexSetGetCache(self);
+    if (cache != NULL)
     {
-        NSUInteger seen = 0;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        if (idx >= cache->rangeCount)
         {
-            if (seen == idx)
-            {
-                return ptr->range;
-            }
-            seen++;
+            [NSException raise:NSInvalidArgumentException format:@"range index %lu is out of bounds", (unsigned long) idx];
         }
-        return NSMakeRange(NSNotFound, 0);
+        return cache->ranges[idx];
     }
 
-    return *(NSRange *) CFArrayGetValueAtIndex(CACHE(self)->ranges, idx);
+    NSUInteger seen = 0;
+    RangeList *ptr = NULL;
+    DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+    {
+        if (seen == idx)
+        {
+            return ptr->range;
+        }
+        seen++;
+    }
+    [NSException raise:NSInvalidArgumentException format:@"range index %lu is out of bounds", (unsigned long) idx];
+    return NSMakeRange(NSNotFound, 0);
 }
 
 - (NSUInteger)firstIndex
@@ -682,6 +699,17 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
         return value < start ? start : value;
     }
 
+    NSIndexSetCache *cache = NSIndexSetGetCache(self);
+    if (cache != NULL)
+    {
+        NSUInteger i = _nsIndexSetLowerBound(cache->ranges, cache->rangeCount, value);
+        if (i == cache->rangeCount)
+        {
+            return NSNotFound;
+        }
+        return value < cache->ranges[i].location ? cache->ranges[i].location : value;
+    }
+
     RangeList *ptr = NULL;
     DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
     {
@@ -720,6 +748,22 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
             return NSNotFound;
         }
         return value <= end ? value : end;
+    }
+
+    NSIndexSetCache *cache = NSIndexSetGetCache(self);
+    if (cache != NULL)
+    {
+        NSUInteger i = _nsIndexSetLowerBound(cache->ranges, cache->rangeCount, value);
+        if (i < cache->rangeCount && value >= cache->ranges[i].location)
+        {
+            return value;
+        }
+        if (i == 0)
+        {
+            return NSNotFound;
+        }
+        NSRange prev = cache->ranges[i - 1];
+        return prev.location + (prev.length - 1);
     }
 
     RangeList *ptr = MULTIPLE_RANGE_DATA(self);
