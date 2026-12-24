@@ -183,6 +183,12 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)initFileURLWithFileSystemRepresentation:(const char *)path isDirectory:(BOOL)isDir relativeToURL:(NSURL *)baseURL
 {
+    if (path == NULL)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"path cannot be NULL"];
+        return nil;
+    }
     CFURLRef url = CFURLCreateFromFileSystemRepresentationRelativeToBase(kCFAllocatorDefault, (const UInt8 *)path, strlen(path), isDir, [baseURL _cfurl]);
     return [self _initWithOwnedCFURL:url];
 }
@@ -243,7 +249,8 @@ OBJC_PROTOCOL_IMPL_PUSH
 
 - (BOOL)isFileURL
 {
-    return _CFURLIsFileURL([self _cfurl]);
+    CFURLRef cfurl = [self _cfurl];
+    return cfurl != NULL && _CFURLIsFileURL(cfurl);
 }
 
 - (BOOL)hasDirectoryPath
@@ -268,7 +275,16 @@ OBJC_PROTOCOL_IMPL_PUSH
 
 - (NSString *)path
 {
-    CFURLRef absolute = CFURLCopyAbsoluteURL([self _cfurl]);
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    CFURLRef absolute = CFURLCopyAbsoluteURL(cfurl);
+    if (absolute == NULL)
+    {
+        return nil;
+    }
     NSString *path = (NSString *)CFURLCopyFileSystemPath(absolute, kCFURLPOSIXPathStyle);
     CFRelease(absolute);
     return [path autorelease];
@@ -311,49 +327,71 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (id)standardizedURL
 {
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return [[self retain] autorelease];
+    }
     NSURL *standardized = nil;
     CFURLComponentsRFC1808 comps = {0};
-    while (_CFURLCopyComponents([self _cfurl], kCFURLComponentDecompositionRFC1808, &comps))
+    if (_CFURLCopyComponents(cfurl, kCFURLComponentDecompositionRFC1808, &comps) && comps.pathComponents != NULL)
     {
-        if (comps.pathComponents == NULL)
+        NSArray *orig = (NSArray *)comps.pathComponents;
+        NSUInteger count = [orig count];
+        BOOL needsWork = NO;
+        for (NSUInteger i = 0; i < count; i++)
         {
-            break;
-        }
-        NSMutableArray *components = (NSMutableArray *)CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, comps.pathComponents);
-        CFRelease(comps.pathComponents);
-        comps.pathComponents = (CFArrayRef)components;
-
-        NSUInteger lastCount, currentCount;
-        do {
-            BOOL foundUpDir = NO;
-            BOOL foundCurrentDir = NO;
-            currentCount = [components count];
-            NSUInteger idx = [components indexOfObject:@".."];
-            if (idx != NSNotFound)
+            NSString *seg = [orig objectAtIndex:i];
+            if ([seg isEqualToString:@"."] || [seg isEqualToString:@".."])
             {
-                foundUpDir = YES;
-                [components removeObjectAtIndex:idx];
-                if (idx > 0)
-                {
-                    [components removeObjectAtIndex:idx - 1];
-                }
-            }
-            idx = [components indexOfObject:@"."];
-            if (idx != NSNotFound)
-            {
-                foundCurrentDir = YES;
-                [components removeObjectAtIndex:idx];
-            }
-            if (!foundUpDir && !foundCurrentDir)
-            {
+                needsWork = YES;
                 break;
             }
-            lastCount = [components count];
-        } while (lastCount != currentCount);
-
-
-        standardized = (NSURL *)_CFURLCreateFromComponents(kCFAllocatorDefault, kCFURLComponentDecompositionRFC1808, &comps);
-        break;
+        }
+        if (needsWork)
+        {
+            NSMutableArray *resolved = [[NSMutableArray alloc] initWithCapacity:count];
+            if (resolved != nil)
+            {
+                BOOL isAbsPath = (count > 0 && [[orig objectAtIndex:0] length] == 0);
+                NSUInteger startIdx = 0;
+                NSUInteger minPop = 0;
+                if (isAbsPath)
+                {
+                    [resolved addObject:[orig objectAtIndex:0]];
+                    startIdx = 1;
+                    minPop = 1;
+                }
+                for (NSUInteger i = startIdx; i < count; i++)
+                {
+                    NSString *seg = [orig objectAtIndex:i];
+                    if ([seg isEqualToString:@"."])
+                    {
+                        continue;
+                    }
+                    if ([seg isEqualToString:@".."])
+                    {
+                        if ([resolved count] > minPop && ![[resolved lastObject] isEqualToString:@".."])
+                        {
+                            [resolved removeLastObject];
+                        }
+                        else if (!isAbsPath && comps.scheme == NULL)
+                        {
+                            [resolved addObject:seg];
+                        }
+                        continue;
+                    }
+                    [resolved addObject:seg];
+                }
+                if (isAbsPath && [resolved count] == 1)
+                {
+                    [resolved addObject:@""];
+                }
+                CFRelease(comps.pathComponents);
+                comps.pathComponents = (CFArrayRef)resolved;
+                standardized = (NSURL *)_CFURLCreateFromComponents(kCFAllocatorDefault, kCFURLComponentDecompositionRFC1808, &comps);
+            }
+        }
     }
 
     if (comps.scheme)
@@ -405,8 +443,18 @@ OBJC_PROTOCOL_IMPL_PUSH
 
 - (NSString *)absoluteString
 {
-    CFURLRef url = CFURLCopyAbsoluteURL([self _cfurl]);
-    CFStringRef str = CFRetain(CFURLGetString(url));
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    CFURLRef url = CFURLCopyAbsoluteURL(cfurl);
+    if (url == NULL)
+    {
+        return nil;
+    }
+    CFStringRef raw = CFURLGetString(url);
+    CFStringRef str = raw != NULL ? CFRetain(raw) : NULL;
     CFRelease(url);
     return [(NSString *)str autorelease];
 }
@@ -473,43 +521,48 @@ OBJC_PROTOCOL_IMPL_PUSH
         [coder encodeValueOfObjCType:@encode(BOOL) at:&hasBase];
         if (hasBase)
         {
-             [coder encodeObject:baseURL];   
+            [coder encodeObject:baseURL];
         }
-        else
-        {
-            [coder encodeObject:[self relativeString]];
-        }
+        [coder encodeObject:[self relativeString]];
     }
 }
 OBJC_PROTOCOL_IMPL_POP
 
 - (NSUInteger)hash
 {
-    return CFHash([self _cfurl]);
+    CFURLRef cfurl = [self _cfurl];
+    return cfurl != NULL ? CFHash(cfurl) : [super hash];
 }
 
 - (BOOL)isEqual:(id)other
 {
-    if (other == nil)
+    if (other == self)
+    {
+        return YES;
+    }
+    if (other == nil || ![other isKindOfClass:[NSURL class]])
     {
         return NO;
     }
-    id compare = other;
-    if ([other isKindOfClass:[NSURL class]])
+    CFURLRef a = [self _cfurl];
+    CFURLRef b = [(NSURL *)other _cfurl];
+    if (a == NULL || b == NULL)
     {
-        compare = (id)[other _cfurl];
+        return NO;
     }
-    return CFEqual([self _cfurl], compare);
+    return CFEqual(a, b);
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
 - (id)initWithScheme:(NSString *)scheme host:(NSString *)host path:(NSString *)path
 {
-    if (![path isAbsolutePath])
+    if (path == nil || ![path isAbsolutePath])
     {
+        [self release];
         [NSException raise:NSInvalidArgumentException format:@"path must be absolute %@", path];
+        return nil;
     }
-    NSString *escapedHost = [host stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+    NSString *escapedHost = host != nil ? [host stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding] : @"";
     NSString *standardizedPath = [path stringByStandardizingPath];
     if (scheme == nil)
     {
@@ -635,6 +688,10 @@ OBJC_PROTOCOL_IMPL_POP
 - (void)_freeClients
 {
     CFURLRef url = [self _cfurl];
+    if (url == NULL)
+    {
+        return;
+    }
     CFDictionaryRef reserved = __CFURLReservedPtr(url);
     if (reserved != NULL)
     {
@@ -646,6 +703,10 @@ OBJC_PROTOCOL_IMPL_POP
 - (CFDictionaryRef)_clientsCreatingIfNecessary:(BOOL)create
 {
     CFURLRef url = [self _cfurl];
+    if (url == NULL)
+    {
+        return NULL;
+    }
     CFDictionaryRef reserved = __CFURLReservedPtr(url);
     if (reserved == NULL && create)
     {
@@ -670,6 +731,12 @@ OBJC_PROTOCOL_IMPL_POP
 OBJC_PROTOCOL_IMPL_PUSH
 - (id)initWithString:(NSString *)string relativeToURL:(NSURL *)url
 {
+    if (string == nil)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"nil string parameter"];
+        return nil;
+    }
     CFURLRef cfurl = CFURLCreateWithString(kCFAllocatorDefault, (CFStringRef)string, [url _cfurl]);
     return [self _initWithOwnedCFURL:cfurl];
 }
@@ -893,7 +960,12 @@ OBJC_PROTOCOL_IMPL_POP
         }
         else
         {
-            return [NSURL fileURLWithPath:[[self path] stringByStandardizingPath]];
+            NSString *p = [self path];
+            if (p == nil)
+            {
+                return self;
+            }
+            return [NSURL fileURLWithPath:[p stringByStandardizingPath]];
         }
     }
     return self;
@@ -909,7 +981,12 @@ OBJC_PROTOCOL_IMPL_POP
         }
         else
         {
-            return [NSURL fileURLWithPath:[[self path] stringByResolvingSymlinksInPath]];
+            NSString *p = [self path];
+            if (p == nil)
+            {
+                return self;
+            }
+            return [NSURL fileURLWithPath:[p stringByResolvingSymlinksInPath]];
         }
     }
     return self;
@@ -944,6 +1021,12 @@ OBJC_PROTOCOL_IMPL_PUSH
     }
 
     CFStringRef path = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
+    if (path == NULL)
+    {
+        free(buffer);
+        [NSException raise:NSInvalidArgumentException format:@"Unable to convert url %@ to file system representation", self];
+        return NULL;
+    }
     sz = CFStringGetMaximumSizeOfFileSystemRepresentation(path);
     CFRelease(path);
     if (sz > 1024)
