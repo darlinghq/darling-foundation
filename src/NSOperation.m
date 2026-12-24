@@ -57,6 +57,11 @@ static void *NSOperationBackgroundMain(void *info)
 static void NSOperationRunInBackground(void (*function)(void *), void *argument)
 {
     struct NSOperationBackgroundWork *work = malloc(sizeof(*work));
+    if (work == NULL)
+    {
+        function(argument);
+        return;
+    }
     work->function = function;
     work->argument = argument;
     pthread_t thread;
@@ -79,9 +84,11 @@ static void NSOperationRunInBackground(void (*function)(void *), void *argument)
 
 @interface _NSOperationQueueInternal : NSObject {
 @package
+#if !DARLING_NO_LIBDISPATCH
     dispatch_queue_t _schedule_queue;
     // The queue set as underlyingQueue, or NULL.
     dispatch_queue_t _underlying_queue;
+#endif
     NSString *_name;
 }
 
@@ -136,37 +143,33 @@ static pthread_mutex_t _NSOperationLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 static void NSOperationTriggerReady(void *info)
 {
     _NSOperationInternal *opi = (_NSOperationInternal *)info;
-    if (opi->_state == NSOperationStateNotReady)
+    pthread_mutex_lock(&_NSOperationLock);
+    if (opi->_state >= NSOperationStateExecuting)
     {
-        //lets trigger off an isReady for them
-        [opi->_operation willChangeValueForKey:@"isReady"];
-        pthread_mutex_lock(&_NSOperationLock);
-        //in canceled situtations, it doesn't matter if this operation is waiting.
-        if (!opi->_cancelled && opi->_waiting_deps > 0) {
-            opi->_waiting_deps--;
-        }
         pthread_mutex_unlock(&_NSOperationLock);
-        [opi->_operation didChangeValueForKey:@"isReady"];
+        [opi release];
+        return;
     }
+    NSOperation *depOp = [opi->_operation retain];
+    pthread_mutex_unlock(&_NSOperationLock);
+    [depOp willChangeValueForKey:@"isReady"];
+    [depOp didChangeValueForKey:@"isReady"];
+    [depOp release];
     [opi release];
 }
 
-static void NSOperationClearInverseDependencies(void *info)
-{
-    _NSOperationInternal *opi = (_NSOperationInternal *)info;
-    pthread_mutex_lock(&_NSOperationLock);
-    [opi->_inverse_dependencies removeAllObjects];
-    pthread_mutex_unlock(&_NSOperationLock);
-    [opi release];
-}
+struct NSOperationRemoveWork {
+    NSOperationQueue *queue;
+    _NSOperationInternal *opi;
+};
 
 static void NSOperationRemoveFinishedOperation(void *info)
 {
-    _NSOperationInternal *opi = (_NSOperationInternal *)info;
-    usleep(6000); // as long as the queue waits before it forgets a finished operation
-    [opi->_queue _removeFinishedOperation:opi];
-    [opi->_queue release];
-    [opi release];
+    struct NSOperationRemoveWork *work = (struct NSOperationRemoveWork *)info;
+    [work->queue _removeFinishedOperation:work->opi];
+    [work->queue release];
+    [work->opi release];
+    free(work);
 }
 #endif
 
@@ -188,18 +191,14 @@ _completionBlock = nil;
 #endif /* __BLOCKS__ */
 
         _operation = operation;
-        _dependencies = [[NSMutableArray alloc] initWithCapacity:2];
-        _inverse_dependencies = [[NSMutableSet alloc] initWithCapacity:2];
-        _dependencyLock = [[NSRecursiveLock alloc] init];
+        _dependencies = nil;
+        _inverse_dependencies = nil;
+        _dependencyLock = nil;
         _hasExecuted = NO;
         _state = NSOperationStateReady; //every operation starts ready until you add a depedency to make it not ready
         _cancelled = NO;
         pthread_mutex_init(&_waitlock, NULL);
         pthread_cond_init(&_waitcondition, NULL);
-        
-#if __BLOCKS__
-_completionBlock = NULL;
-#endif /* __BLOCKS__ */
 
         _threadPriority = 0.5;
         _queuePriority = NSOperationQueuePriorityNormal;
@@ -217,6 +216,15 @@ _completionBlock = NULL;
     {
         DEBUG_BREAK();
     }
+#if __BLOCKS__
+    if (_completionBlock != NULL)
+    {
+        Block_release(_completionBlock);
+        _completionBlock = NULL;
+    }
+#endif /* __BLOCKS__ */
+    pthread_cond_destroy(&_waitcondition);
+    pthread_mutex_destroy(&_waitlock);
     [_inverse_dependencies release];
     _inverse_dependencies = nil;
     [_dependencies release];
@@ -229,31 +237,35 @@ _completionBlock = NULL;
 
 - (BOOL)isReady
 {
-    //If the operation already started, it's not ready anymore. it will never be ready again.
+    pthread_mutex_lock(&_NSOperationLock);
     if (_state >= NSOperationStateExecuting || _cancelled)
     {
+        pthread_mutex_unlock(&_NSOperationLock);
         return YES;
     }
-
-    if (_waiting_deps >0)
+    if (_waiting_deps > 0)
     {
+        pthread_mutex_unlock(&_NSOperationLock);
         return NO;
     }
+    if (_dependencies == nil || [_dependencies count] == 0)
+    {
+        pthread_mutex_unlock(&_NSOperationLock);
+        return YES;
+    }
+    NSArray *deps = [_dependencies copy];
+    pthread_mutex_unlock(&_NSOperationLock);
 
     BOOL isReady = YES;
-
-    //shouldn't need this but just in case someone didn't add dependencies currectly.
-    [_dependencyLock lock];
-    for (NSOperation *oper in _dependencies)
+    for (NSOperation *oper in deps)
     {
-        //if any of dependent operations are not cancelled and not finished then we cannot continue
         if ([oper isCancelled] == NO && [oper isFinished] == NO)
         {
             isReady = NO;
             break;
         }
     }
-    [_dependencyLock unlock];
+    [deps release];
     return isReady;
 }
 
@@ -274,26 +286,48 @@ _completionBlock = NULL;
 
 - (void)cancel
 {
-    [_operation retain];
-    if (!_cancelled)
+    NSOperation *op = [_operation retain];
+    NSOperationQueue *volatile queueToRun = nil;
+    @try
     {
-        BOOL sendReadyChanged = NO;
-        [_operation willChangeValueForKey:@"isCancelled"];
-        if (_state == NSOperationStateNotReady)
+        pthread_mutex_lock(&_NSOperationLock);
+        BOOL shouldCancel = !_cancelled;
+        BOOL wasNotReady = (_state == NSOperationStateNotReady);
+        pthread_mutex_unlock(&_NSOperationLock);
+        if (shouldCancel)
         {
-            [_operation didChangeValueForKey:@"isReady"];
-            sendReadyChanged = YES;
-            //This will cause us to get ran so we can quickly return in our start method.
-            _state = NSOperationStateReady;
+            [op willChangeValueForKey:@"isCancelled"];
+            if (wasNotReady)
+            {
+                [op willChangeValueForKey:@"isReady"];
+            }
+            pthread_mutex_lock(&_NSOperationLock);
+            if (_state == NSOperationStateNotReady)
+            {
+                _state = NSOperationStateReady;
+                if (!wasNotReady)
+                {
+                    queueToRun = [_queue retain];
+                }
+            }
+            _cancelled = YES;
+            pthread_mutex_unlock(&_NSOperationLock);
+            if (wasNotReady)
+            {
+                [op didChangeValueForKey:@"isReady"];
+            }
+            [op didChangeValueForKey:@"isCancelled"];
+            if (queueToRun != nil)
+            {
+                [queueToRun _queueSchedulerRun];
+            }
         }
-        _cancelled = YES;
-        if (sendReadyChanged)
-        {
-            [_operation didChangeValueForKey:@"isReady"];
-        }
-        [_operation didChangeValueForKey:@"isCancelled"];
     }
-    [_operation release];
+    @finally
+    {
+        [queueToRun release];
+        [op release];
+    }
 }
 
 - (double)threadPriority
@@ -310,98 +344,165 @@ _completionBlock = NULL;
 
 - (void)addDependency:(NSOperation *)operation
 {
-    [_operation willChangeValueForKey:@"depedencies"];
-    [_operation willChangeValueForKey:@"isReady"];
-    [_dependencyLock lock];
-    if ([_dependencies indexOfObjectIdenticalTo:operation] == NSNotFound)
+    if (operation == nil || operation == _operation)
     {
-        [_dependencies addObject:operation];
-
-        if (![operation isCancelled] && ![operation isFinished])
-        {
-            [operation._internal->_dependencyLock lock];
-            //this operation will prevent us from being ready right now so we need to add our selves to their inverse depdencies so they can retain us until they finish.
-            [operation._internal->_inverse_dependencies addObject:self];
-            [operation._internal->_dependencyLock unlock];
-            _waiting_deps++;
-            _state = NSOperationStateNotReady;
-        }
+        return;
     }
-    [_dependencyLock unlock];
-    [_operation didChangeValueForKey:@"isReady"];
-    [_operation didChangeValueForKey:@"depedencies"];
+    NSOperation *op = [_operation retain];
+    [operation retain];
+    @try
+    {
+        [op willChangeValueForKey:@"dependencies"];
+        [op willChangeValueForKey:@"isReady"];
+        BOOL depActive = (![operation isCancelled] && ![operation isFinished]);
+        pthread_mutex_lock(&_NSOperationLock);
+        if (_dependencies == nil)
+        {
+            _dependencies = [[NSMutableArray alloc] initWithCapacity:2];
+        }
+        if ([_dependencies indexOfObjectIdenticalTo:operation] == NSNotFound)
+        {
+            [_dependencies addObject:operation];
+
+            _NSOperationInternal *depInternal = operation._internal;
+            if (depActive && depInternal != nil && depInternal->_state != NSOperationStateFinished && !depInternal->_cancelled)
+            {
+                if (depInternal->_inverse_dependencies == nil)
+                {
+                    depInternal->_inverse_dependencies = [[NSMutableSet alloc] initWithCapacity:2];
+                }
+                [depInternal->_inverse_dependencies addObject:self];
+                _waiting_deps++;
+                if (_state == NSOperationStateReady)
+                {
+                    _state = NSOperationStateNotReady;
+                }
+            }
+        }
+        pthread_mutex_unlock(&_NSOperationLock);
+        [op didChangeValueForKey:@"isReady"];
+        [op didChangeValueForKey:@"dependencies"];
+    }
+    @finally
+    {
+        [operation release];
+        [op release];
+    }
 }
 
 - (void)removeDependency:(NSOperation *)operation
 {
-    [_operation willChangeValueForKey:@"depedencies"];
-    [_operation willChangeValueForKey:@"isReady"];
-    [_dependencyLock lock];
-    [_dependencies removeObjectIdenticalTo:operation];
-    [_dependencyLock unlock];
-    [operation._internal->_dependencyLock lock];
-    if ([operation._internal->_inverse_dependencies member:self])
+    if (operation == nil)
     {
-        [operation._internal->_inverse_dependencies removeObject:self];
-        _waiting_deps--;
+        return;
     }
-    [operation._internal->_dependencyLock unlock];
-    [_operation didChangeValueForKey:@"isReady"];
-    [_operation didChangeValueForKey:@"depedencies"];
+    NSOperation *op = [_operation retain];
+    [operation retain];
+    @try
+    {
+        [op willChangeValueForKey:@"dependencies"];
+        [op willChangeValueForKey:@"isReady"];
+        pthread_mutex_lock(&_NSOperationLock);
+        _NSOperationInternal *depInternal = operation._internal;
+        if (depInternal != nil && depInternal->_inverse_dependencies != nil &&
+            [depInternal->_inverse_dependencies member:self] != nil)
+        {
+            [depInternal->_inverse_dependencies removeObject:self];
+            if (_waiting_deps > 0)
+            {
+                _waiting_deps--;
+            }
+            if (_waiting_deps == 0 && _state == NSOperationStateNotReady)
+            {
+                _state = NSOperationStateReady;
+            }
+        }
+        [_dependencies removeObjectIdenticalTo:operation];
+        pthread_mutex_unlock(&_NSOperationLock);
+        [op didChangeValueForKey:@"isReady"];
+        [op didChangeValueForKey:@"dependencies"];
+    }
+    @finally
+    {
+        [operation release];
+        [op release];
+    }
 }
 
 - (void)start
 {
     NS_AUTORELEASEPOOL_BEGIN
         [_operation retain];
-        if ([_operation isExecuting])
+        @try
         {
-            [NSException raise:NSInvalidArgumentException format:@"Operation is already executing."];
-            DEBUG_BREAK();
+            if ([_operation isExecuting])
+            {
+                [NSException raise:NSInvalidArgumentException format:@"Operation is already executing."];
+                return;
+            }
+
+            if (![_operation isReady])
+            {
+                [NSException raise:NSInvalidArgumentException format:@"Operation is not ready"];
+                return;
+            }
+
+            if ([_operation isCancelled])
+            {
+                [_operation willChangeValueForKey:@"isFinished"];
+                pthread_mutex_lock(&_NSOperationLock);
+                _state = NSOperationStateFinished;
+                pthread_mutex_unlock(&_NSOperationLock);
+                [_operation didChangeValueForKey:@"isFinished"];
+                return;
+            }
+
+            pthread_mutex_lock(&_NSOperationLock);
+            BOOL needsExecuting = (_state != NSOperationStateExecuting);
+            pthread_mutex_unlock(&_NSOperationLock);
+            if (needsExecuting)
+            {
+                [_operation willChangeValueForKey:@"isExecuting"];
+            }
+
+            @try
+            {
+                if (needsExecuting)
+                {
+                    pthread_mutex_lock(&_NSOperationLock);
+                    _state = NSOperationStateExecuting;
+                    pthread_mutex_unlock(&_NSOperationLock);
+                    [_operation didChangeValueForKey:@"isExecuting"];
+                }
+                [_operation main];
+            }
+            @finally
+            {
+                [_operation willChangeValueForKey:@"isFinished"];
+                pthread_mutex_lock(&_NSOperationLock);
+                BOOL wasExecuting = (_state == NSOperationStateExecuting);
+                pthread_mutex_unlock(&_NSOperationLock);
+                if (wasExecuting)
+                {
+                    [_operation willChangeValueForKey:@"isExecuting"];
+                    pthread_mutex_lock(&_NSOperationLock);
+                    _state = NSOperationStateFinished;
+                    pthread_mutex_unlock(&_NSOperationLock);
+                    [_operation didChangeValueForKey:@"isExecuting"];
+                }
+                else
+                {
+                    pthread_mutex_lock(&_NSOperationLock);
+                    _state = NSOperationStateFinished;
+                    pthread_mutex_unlock(&_NSOperationLock);
+                }
+                [_operation didChangeValueForKey:@"isFinished"];
+            }
+        }
+        @finally
+        {
             [_operation release];
-            return;
         }
-
-        if (![_operation isReady])
-        {
-            [NSException raise:NSInvalidArgumentException format:@"Operation is not ready"];
-            [_operation release];
-            return;
-        }
-
-        if ([_operation isCancelled])
-        {
-            [_operation willChangeValueForKey:@"isFinished"];
-            _state = NSOperationStateFinished;
-            [_operation didChangeValueForKey:@"isFinished"];
-            [_operation release];
-            return;
-        }
-
-        if (_state != NSOperationStateExecuting)
-        {
-            [_operation willChangeValueForKey:@"isExecuting"];
-            _state = NSOperationStateExecuting;
-            [_operation didChangeValueForKey:@"isExecuting"];
-        }
-
-        //TODO.. set thread priority
-        [_operation main];
-
-        [_operation willChangeValueForKey:@"isFinished"];
-        if (_state == NSOperationStateExecuting)
-        {
-            [_operation willChangeValueForKey:@"isExecuting"];
-            _state = NSOperationStateFinished;
-            [_operation didChangeValueForKey:@"isExecuting"];
-        }
-        else
-        {
-            //coming from unknown mode.. don't fire off KVO for isExecuting. It's possible the operation also unset it's own executing flag.
-            _state = NSOperationStateFinished;
-        }
-        [_operation didChangeValueForKey:@"isFinished"];
-        [_operation release];
     NS_AUTORELEASEPOOL_END
 }
 
