@@ -1281,11 +1281,7 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
             NSRange iRange;
             NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, range, &iRange);
             if (cmp == 2) continue;
-            if (cmp == 0)
-            {
-                if (range != NULL && range->length == 0) break;
-                break;
-            }
+            if (cmp == 0) break;
             for (NSUInteger rem = iRange.length; rem > 0 && !stop; rem--)
             {
                 block(iRange.location + rem - 1, &stop);
@@ -1459,6 +1455,11 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
             if (cmp == 0) break;
             block(iRange, &stop);
         }
+        return;
+    }
+
+    if (range != NULL && range->length == 0)
+    {
         return;
     }
 
@@ -1867,58 +1868,70 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
 static NSIndexSet *__NSEnumerateIndexesSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexTest block)
 {
     __block NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
-    if (options & NSEnumerationConcurrent)
+    volatile BOOL finished = NO;
+    @try
     {
-        __block BOOL stop = NO;
-        dispatch_apply(range.length, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
-            if (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
-            {
-                BOOL localStop = NO;
-                NSUInteger idx = (options & NSEnumerationReverse) ? (range.location + range.length - 1 - iter) : (range.location + iter);
-                if (block(idx, &localStop))
+        if (options & NSEnumerationConcurrent)
+        {
+            __block BOOL stop = NO;
+            dispatch_apply(range.length, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
+                if (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
                 {
-                    @synchronized (indexSet)
+                    BOOL localStop = NO;
+                    NSUInteger idx = (options & NSEnumerationReverse) ? (range.location + range.length - 1 - iter) : (range.location + iter);
+                    if (block(idx, &localStop))
                     {
-                        [indexSet addIndex:idx];
+                        @synchronized (indexSet)
+                        {
+                            [indexSet addIndex:idx];
+                        }
+                    }
+                    if (localStop)
+                    {
+                        __atomic_store_n(&stop, YES, __ATOMIC_RELAXED);
                     }
                 }
-                if (localStop)
+            });
+        }
+        else if (options & NSEnumerationReverse)
+        {
+            BOOL stop = NO;
+            for (NSUInteger remaining = range.length; remaining > 0; remaining--)
+            {
+                NSUInteger i = range.location + remaining - 1;
+                if (block(i, &stop))
                 {
-                    __atomic_store_n(&stop, YES, __ATOMIC_RELAXED);
+                    [indexSet addIndex:i];
+                }
+                if (stop)
+                {
+                    break;
                 }
             }
-        });
-    }
-    else if (options & NSEnumerationReverse)
-    {
-        BOOL stop = NO;
-        for (NSUInteger remaining = range.length; remaining > 0; remaining--)
+        }
+        else
         {
-            NSUInteger i = range.location + remaining - 1;
-            if (block(i, &stop))
+            BOOL stop = NO;
+            for (NSUInteger i = 0; i < range.length; i++)
             {
-                [indexSet addIndex:i];
-            }
-            if (stop)
-            {
-                break;
+                NSUInteger idx = range.location + i;
+                if (block(idx, &stop))
+                {
+                    [indexSet addIndex:idx];
+                }
+                if (stop)
+                {
+                    break;
+                }
             }
         }
+        finished = YES;
     }
-    else
+    @finally
     {
-        BOOL stop = NO;
-        for (NSUInteger i = 0; i < range.length; i++)
+        if (!finished)
         {
-            NSUInteger idx = range.location + i;
-            if (block(idx, &stop))
-            {
-                [indexSet addIndex:idx];
-            }
-            if (stop)
-            {
-                break;
-            }
+            [indexSet release];
         }
     }
     return [indexSet autorelease];
@@ -1967,6 +1980,7 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         return nil;
     }
     __block NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
+    volatile BOOL finished = NO;
     @try
     {
         NSUInteger actualCount = [self getIndexes:indexes maxCount:count inIndexRange:range];
@@ -1989,12 +2003,17 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
                 }
             }
         });
+        finished = YES;
     }
     @finally
     {
         if (indexes != stackIdxs)
         {
             free(indexes);
+        }
+        if (!finished)
+        {
+            [indexSet release];
         }
     }
     return [indexSet autorelease];
@@ -2281,13 +2300,12 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     
     if (HAS_SINGLE_RANGE(self))
     {
-        if (NSIntersectionRange(SINGLE_RANGE(self), range).length == 0)
+        NSUInteger rangeStart = SINGLE_RANGE(self).location;
+        NSUInteger rangeEnd = rangeStart + (SINGLE_RANGE(self).length - 1);
+        if (end < rangeStart || start > rangeEnd)
         {
             return;
         }
-
-        NSUInteger rangeStart = SINGLE_RANGE(self).location;
-        NSUInteger rangeEnd = rangeStart + SINGLE_RANGE(self).length - 1;
         
         if (start <= rangeStart && (end >= rangeEnd))  // remove everything
         {
