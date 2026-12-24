@@ -132,6 +132,11 @@ typedef struct { unsigned long state; id *itemsPtr; unsigned long *mutationsPtr;
 - (const char *)fileSystemRepresentation;
 @end
 
+@interface NSException : NSObject { @public NSString *_name; }
++ (void)raise:(NSString *)name format:(NSString *)format, ...;
+- (NSString *)name;
+@end
+
 @interface MockConstString { Class isa; const char *c_string; unsigned int c_len; }
 - (id)retain; - (oneway void)release; - (id)autorelease;
 - (NSString *)stringByResolvingSymlinksInPath;
@@ -290,6 +295,7 @@ static inline void *dlopen(const char *path, int mode);
 static inline int dlclose(void *h);
 static inline Class NSClassFromString(NSString *name);
 
+#define NSInvalidArgumentException @"NSInvalidArgumentException"
 #include "mock-impl.inc"
 
 #endif

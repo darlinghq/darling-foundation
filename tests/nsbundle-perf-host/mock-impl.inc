@@ -42,6 +42,15 @@ static NSString *mock_str(const char *s) {
 - (void)doesNotRecognizeSelector:(SEL)cmd { (void)cmd; g_dead_messages++; }
 @end
 
+@implementation NSException
++ (void)raise:(NSString *)name format:(NSString *)format, ... {
+    NSException *e = [[NSException alloc] init];
+    e->_name = name;
+    @throw e;
+}
+- (NSString *)name { return _name; }
+@end
+
 @implementation NSString
 + (NSString *)stringWithUTF8String:(const char *)s {
     if (!s) return nil;
