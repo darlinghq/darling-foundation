@@ -2085,14 +2085,126 @@ static NSComparisonPredicateOptions parseComparisonOptions(NSString *optionStrin
     return options;
 }
 
+// The printf-style conversions a predicate format takes besides %@ and %K: a length modifier (hh, h, l, ll, q, L)
+// and a conversion character. Integers become NSNumbers (signed ones of the width the modifier gives, unsigned ones
+// as long long except for h and hh), floating point ones doubles, %c and %C character codes, %s a string from a C
+// string and %p an NSValue holding the pointer, as on macOS.
+typedef enum {
+    PredicateFormatInvalid,
+    PredicateFormatInt, PredicateFormatShort, PredicateFormatChar, PredicateFormatLong, PredicateFormatLongLong,
+    PredicateFormatUnsigned, PredicateFormatUnsignedShort, PredicateFormatUnsignedChar, PredicateFormatUnsignedLong,
+    PredicateFormatUnsignedLongLong,
+    PredicateFormatDouble, PredicateFormatLongDouble,
+    PredicateFormatCharacter, PredicateFormatUnichar, PredicateFormatCString, PredicateFormatPointer,
+} PredicateFormatValueKind;
+
+static PredicateFormatValueKind predicateFormatValueKind(NSString *formatType)
+{
+    const char *type = [formatType UTF8String];
+    size_t length = type ? strlen(type) : 0;
+    if (length == 0)
+    {
+        return PredicateFormatInvalid;
+    }
+    char conversion = type[length - 1];
+    size_t modifierLength = length - 1;
+    enum { none, hh, h, l, ll, L } modifier;
+    if (modifierLength == 0)
+        modifier = none;
+    else if (modifierLength == 1 && type[0] == 'h')
+        modifier = h;
+    else if (modifierLength == 2 && type[0] == 'h' && type[1] == 'h')
+        modifier = hh;
+    else if (modifierLength == 1 && type[0] == 'l')
+        modifier = l;
+    else if ((modifierLength == 2 && type[0] == 'l' && type[1] == 'l') || (modifierLength == 1 && type[0] == 'q'))
+        modifier = ll;
+    else if (modifierLength == 1 && type[0] == 'L')
+        modifier = L;
+    else
+        return PredicateFormatInvalid;
+
+    switch (conversion)
+    {
+        case 'd': case 'i':
+            switch (modifier)
+            {
+                case none: return PredicateFormatInt;
+                case h: return PredicateFormatShort;
+                case hh: return PredicateFormatChar;
+                case l: return PredicateFormatLong;
+                case ll: return PredicateFormatLongLong;
+                default: return PredicateFormatInvalid;
+            }
+        case 'u': case 'x': case 'X': case 'o':
+            switch (modifier)
+            {
+                case none: return PredicateFormatUnsigned;
+                case h: return PredicateFormatUnsignedShort;
+                case hh: return PredicateFormatUnsignedChar;
+                case l: return PredicateFormatUnsignedLong;
+                case ll: return PredicateFormatUnsignedLongLong;
+                default: return PredicateFormatInvalid;
+            }
+        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A':
+            switch (modifier)
+            {
+                case none: case l: return PredicateFormatDouble;
+                case L: return PredicateFormatLongDouble;
+                default: return PredicateFormatInvalid;
+            }
+        case 'c':
+            return modifier == none ? PredicateFormatCharacter : PredicateFormatInvalid;
+        case 'C':
+            return modifier == none ? PredicateFormatUnichar : PredicateFormatInvalid;
+        case 's':
+            return modifier == none ? PredicateFormatCString : PredicateFormatInvalid;
+        case 'p':
+            return modifier == none ? PredicateFormatPointer : PredicateFormatInvalid;
+        default:
+            return PredicateFormatInvalid;
+    }
+}
+
+// The next argument of a format type from the variable arguments, nil for a format type that takes none.
+static id nextPredicateFormatArgument(va_list *arguments, NSString *formatType)
+{
+    if ([formatType isEqualToString:@"@"] || [formatType isEqualToString:@"K"])
+    {
+        return va_arg(*arguments, id);
+    }
+    switch (predicateFormatValueKind(formatType))
+    {
+        case PredicateFormatInt: return [NSNumber numberWithInt:va_arg(*arguments, int)];
+        case PredicateFormatShort: return [NSNumber numberWithShort:(short)va_arg(*arguments, int)];
+        case PredicateFormatChar: return [NSNumber numberWithChar:(char)va_arg(*arguments, int)];
+        case PredicateFormatLong: return [NSNumber numberWithLong:va_arg(*arguments, long)];
+        case PredicateFormatLongLong: return [NSNumber numberWithLongLong:va_arg(*arguments, long long)];
+        case PredicateFormatUnsigned: return [NSNumber numberWithLongLong:va_arg(*arguments, unsigned int)];
+        case PredicateFormatUnsignedShort: return [NSNumber numberWithInt:(unsigned short)va_arg(*arguments, int)];
+        case PredicateFormatUnsignedChar: return [NSNumber numberWithInt:(unsigned char)va_arg(*arguments, int)];
+        case PredicateFormatUnsignedLong: return [NSNumber numberWithUnsignedLong:va_arg(*arguments, unsigned long)];
+        case PredicateFormatUnsignedLongLong: return [NSNumber numberWithUnsignedLongLong:va_arg(*arguments, unsigned long long)];
+        case PredicateFormatDouble: return [NSNumber numberWithDouble:va_arg(*arguments, double)];
+        case PredicateFormatLongDouble: return [NSNumber numberWithDouble:(double)va_arg(*arguments, long double)];
+        case PredicateFormatCharacter: return [NSNumber numberWithChar:(char)va_arg(*arguments, int)];
+        case PredicateFormatUnichar: return [NSNumber numberWithShort:(short)va_arg(*arguments, int)];
+        case PredicateFormatCString:
+        {
+            const char *string = va_arg(*arguments, const char *);
+            return string ? [NSString stringWithUTF8String:string] : nil;
+        }
+        case PredicateFormatPointer: return [NSValue valueWithPointer:va_arg(*arguments, void *)];
+        case PredicateFormatInvalid: break;
+    }
+    return nil;
+}
+
 static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatType)
 {
     id object = args(formatType);
 
-    if ([formatType isEqualToString:@"@"] ||
-        [formatType isEqualToString:@"d"] ||
-        [formatType isEqualToString:@"f"] ||
-        [formatType isEqualToString:@"lu"])
+    if ([formatType isEqualToString:@"@"] || predicateFormatValueKind(formatType) != PredicateFormatInvalid)
     {
         return [[[NSConstantValueExpression alloc] initWithObject:object] autorelease];
     }
@@ -2131,24 +2243,7 @@ NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
         {
             return nil;
         }
-        id object = nil;
-        if ([formatType isEqualToString:@"@"] ||
-            [formatType isEqualToString:@"K"])
-        {
-            object = va_arg(args.va_list, id);
-        }
-        else if ([formatType isEqualToString:@"d"])
-        {
-            object = [NSNumber numberWithInt:va_arg(args.va_list, int)];
-        }
-        else if ([formatType isEqualToString:@"f"])
-        {
-            object = [NSNumber numberWithDouble:va_arg(args.va_list, double)];
-        }
-        else if ([formatType isEqualToString:@"lu"])
-        {
-            object = [NSNumber numberWithUnsignedLong:va_arg(args.va_list, unsigned long)];
-        }
+        id object = nextPredicateFormatArgument(&args.va_list, formatType);
         if (object == nil)
         {
             done = YES;
@@ -2184,24 +2279,7 @@ static id nextVarArgument(void *context, NSString *formatType)
     {
         return nil;
     }
-    id object = nil;
-    if ([formatType isEqualToString:@"@"] ||
-        [formatType isEqualToString:@"K"])
-    {
-        object = va_arg(args->va_list, id);
-    }
-    else if ([formatType isEqualToString:@"d"])
-    {
-        object = [NSNumber numberWithInt:va_arg(args->va_list, int)];
-    }
-    else if ([formatType isEqualToString:@"f"])
-    {
-        object = [NSNumber numberWithDouble:va_arg(args->va_list, double)];
-    }
-    else if ([formatType isEqualToString:@"lu"])
-    {
-        object = [NSNumber numberWithUnsignedLong:va_arg(args->va_list, unsigned long)];
-    }
+    id object = nextPredicateFormatArgument(&args->va_list, formatType);
     if (object == nil)
     {
         args->done = YES;
