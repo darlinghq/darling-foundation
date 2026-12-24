@@ -164,8 +164,7 @@ int main(void) {
     g_use_fake_tid = 1;
     [lk unlock];
     g_use_fake_tid = 0;
-    check("NSLock wrong-thread unlock preserves owner and logs once", pthread_equal(lk->_thread, origOwner) != 0 && g_nslog_calls == 1);
-    [lk unlock];
+    check("NSLock unlock from another thread releases and logs once", pthread_equal(lk->_thread, origOwner) == 0 && g_nslog_calls == 1);
 
     /* 4. setName: fast path and transitions. */
     [lk setName:nil];
@@ -245,8 +244,7 @@ int main(void) {
     g_use_fake_tid = 1;
     [cond unlock];
     g_use_fake_tid = 0;
-    check("NSCondition wrong-thread unlock preserves owner and logs once", pthread_equal(cond->_thread, cOwner) != 0 && g_nslog_calls == 1);
-    [cond unlock];
+    check("NSCondition unlock from another thread releases and logs once", pthread_equal(cond->_thread, cOwner) == 0 && g_nslog_calls == 1);
     [cond release];
 
     /* 9. NSConditionLock init failure & description re-entry. */

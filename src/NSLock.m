@@ -197,9 +197,6 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
         return;
     }
 
-    if (pthread_equal(owner, selfTid) == 0)
-        return;
-
     _nslockStoreThread(&_thread, 0);
 
     if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
@@ -687,9 +684,6 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
             _nslockStoreThread(&_thread, 0);
         return;
     }
-
-    if (pthread_equal(owner, selfTid) == 0)
-        return;
 
     _nslockStoreThread(&_thread, 0);
     if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
