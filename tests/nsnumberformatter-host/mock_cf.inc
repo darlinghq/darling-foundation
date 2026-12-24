@@ -46,9 +46,16 @@ static void mock_set_current_locale(const char *ident) {
 - (NSString *)name { return _name; }
 @end
 
+@implementation NSNumberFormatter (MockAttributedZero)
+- (void)setAttributedStringForZero:(NSAttributedString *)string { (void)string; }
+@end
+
 @implementation NSCoder
 - (BOOL)allowsKeyedCoding { return YES; }
 - (id)decodeObjectForKey:(NSString *)key { (void)key; return nil; }
+- (BOOL)containsValueForKey:(NSString *)key { (void)key; return NO; }
+- (BOOL)decodeBoolForKey:(NSString *)key { (void)key; return NO; }
+- (void)encodeBool:(BOOL)value forKey:(NSString *)key { (void)value; (void)key; }
 - (void)decodeValuesOfObjCTypes:(const char *)types, ... { (void)types; }
 - (void)encodeObject:(id)obj forKey:(NSString *)key { (void)obj; (void)key; }
 @end
