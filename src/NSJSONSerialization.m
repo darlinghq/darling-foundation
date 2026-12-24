@@ -37,6 +37,11 @@
     NSJSONReadingOptions kind;
     NSError *error;
 }
+- (void)setError:(NSError *)err;
+- (NSError *)error;
+- (id)parseData:(NSData *)data options:(NSJSONReadingOptions)opts;
+- (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts;
+- (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength;
 @end
 
 @interface _NSJSONWriter : NSObject
@@ -203,78 +208,32 @@ static inline NSError *_jsonCorruptError(NSString *message)
     return encoding;
 }
 
-static inline unichar incrementBuffer(unichar **buffer) {
-    *buffer = *buffer + 1;
-    return **buffer;
-}
-
-static inline BOOL is_utf8_whitespace(unichar *buffer) {
-    if (isspace(*buffer)) {
-        return YES;
-    }
-    // TODO: does JSON support other whitespace characters other than 0x20, 0x09, 0x0a, 0x0b, 0x0c, and 0x0d?
-    /*
-     U+0020  SPACE
-     U+00A0  NO-BREAK SPACE
-     U+1680  OGHAM SPACE MARK
-     U+180E  MONGOLIAN VOWEL SEPARATOR
-     U+2000  EN QUAD
-     U+2001  EM QUAD
-     U+2002  EN SPACE
-     U+2003  EM SPACE
-     U+2004  THREE-PER-EM SPACE
-     U+2005  FOUR-PER-EM SPACE
-     U+2006  SIX-PER-EM SPACE
-     U+2007  FIGURE SPACE
-     U+2008  PUNCTUATION SPACE
-     U+2009  THIN SPACE
-     U+200A  HAIR SPACE
-     U+200B  ZERO WIDTH SPACE
-     U+202F  NARROW NO-BREAK SPACE
-     U+205F  MEDIUM MATHEMATICAL SPACE
-     U+3000  IDEOGRAPHIC SPACE
-     U+FEFF  ZERO WIDTH NO-BREAK SPACE
-     */
-    return NO;
+static inline BOOL is_json_whitespace(unichar c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
 static inline BOOL is_surrogate_lead(unichar c)
 {
-    return 0xD800 <= c && c <= 0xDBFF;
+    return c >= 0xD800 && c <= 0xDBFF;
 }
 
 static inline BOOL is_surrogate_trail(unichar c)
 {
-    return 0xDC00 <= c && c <= 0xDFFF;
+    return c >= 0xDC00 && c <= 0xDFFF;
 }
 
-static inline BOOL skipWhitespace(_NSJSONReader *reader, unichar **buffer) {
-    unichar *data = *buffer;
-    BOOL success = YES;
-
-    while (is_utf8_whitespace(data)) {
-        if (!incrementBuffer(&data)) {
-            success = NO;
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
+static inline BOOL unichar_match_ascii(const char *lit, const unichar *ustr, int len)
+{
+    for (int i = 0; i < len; i++)
+    {
+        if (ustr[i] != (unichar)(unsigned char)lit[i])
+        {
+            return NO;
         }
     }
-
-    *buffer = data;
-    return success;
+    return YES;
 }
-
-
-
-static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSArray *parseArray(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSString *parseString(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNumber *parseBoolean(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline NSNull *parseNull(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
-
-#define STACK_SIZE 31
 
 typedef enum {
     JSONErrorNone = 0,
@@ -283,14 +242,73 @@ typedef enum {
     JSONErrorMalformedArray,
     JSONErrorMalformedStringEscaping,
     JSONErrorUnterminatedString,
-    JSONErrorData, // NOTE: pass-through, handled by non-collection element's parser, e.g. parseNumber
+    JSONErrorMaxDepth,
+    JSONErrorData,
     JSONErrorCatastrophic,
 } JSONError;
 
-@class _NSJSONReader;
-static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure);
+static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure)
+{
+    switch (failure)
+    {
+        case JSONErrorEOF:
+            [reader setError:_jsonCorruptError(@"unexpected end of document")];
+            break;
+        case JSONErrorMalformedDictionary:
+            [reader setError:_jsonCorruptError(@"unable to parse dictionary")];
+            break;
+        case JSONErrorMalformedArray:
+            [reader setError:_jsonCorruptError(@"unable to parse array")];
+            break;
+        case JSONErrorMalformedStringEscaping:
+            [reader setError:_jsonCorruptError(@"unable to parse string; invalid escaping")];
+            break;
+        case JSONErrorUnterminatedString:
+            [reader setError:_jsonCorruptError(@"unterminated string literal")];
+            break;
+        case JSONErrorMaxDepth:
+            [reader setError:_jsonCorruptError(@"maximum JSON nesting depth exceeded")];
+            break;
+        case JSONErrorCatastrophic:
+            [reader setError:_jsonCorruptError(@"unable to parse document; out of memory")];
+            break;
+        case JSONErrorNone:
+        case JSONErrorData:
+        default:
+            break;
+    }
+}
 
-static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
+static inline BOOL skipWhitespace(_NSJSONReader *reader, const unichar **buffer)
+{
+    const unichar *data = *buffer;
+    while (is_json_whitespace(*data))
+    {
+        data++;
+    }
+    *buffer = data;
+    if (*data == '\0')
+    {
+        [reader setError:_jsonCorruptError(@"unexpected end of document")];
+        return NO;
+    }
+    return YES;
+}
+
+static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+
+#define STACK_SIZE 31
+
+static inline unichar incrementBuffer(const unichar **buffer) { *buffer = *buffer + 1; return **buffer; }
+
+static inline NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+static inline NSString *parseString(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+static inline NSNumber *parseNumber(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+static inline NSNumber *parseBoolean(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+static inline NSNull *parseNull(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth);
+
+static inline NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth)
 {
     NSDictionary *dictionary = nil;
     id stack_keys[STACK_SIZE];
@@ -442,7 +460,7 @@ static inline NSDictionary *parseDictionary(_NSJSONReader *reader, unichar **buf
     return dictionary;
 }
 
-static inline NSArray *parseArray(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     NSArray *array = nil;
     id stack_values[STACK_SIZE];
     id *values = &stack_values[0];
@@ -538,38 +556,7 @@ static inline NSArray *parseArray(_NSJSONReader *reader, unichar **buffer, NSJSO
     return array;
 }
 
-static inline void handleParseFailure(_NSJSONReader *reader, JSONError failure) {
-    switch(failure) {
-        case JSONErrorEOF:
-            // "{\"foo\" : \"bar\""
-            // "[1,2" (improper terminator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unexpected end of document" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorMalformedDictionary:
-            // "{\"foo\" \"bar\"" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse dictionary" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorMalformedArray:
-            // "[1 2" (improper separator)
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse array" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorMalformedStringEscaping:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse string; invalid escaping" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorUnterminatedString:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unterminated string literal" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorCatastrophic:
-            [reader setError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSPropertyListReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"unable to parse document; out of memory" } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]]];
-            break;
-        case JSONErrorNone:
-        case JSONErrorData:
-        default:
-            break;
-    }
-}
-
-static inline unichar parseUnicode(_NSJSONReader *reader, unichar **buffer, BOOL *success) {
+static inline unichar parseUnicode(_NSJSONReader *reader, const unichar **buffer, BOOL *success) {
     unichar num = 0;
     if (success) {
         *success = NO;
@@ -598,7 +585,7 @@ static inline unichar parseUnicode(_NSJSONReader *reader, unichar **buffer, BOOL
     return num;
 }
 
-static inline NSUInteger parseEscape(_NSJSONReader *reader, unichar **buffer, unichar *characters, NSUInteger idx) {
+static inline NSUInteger parseEscape(_NSJSONReader *reader, const unichar **buffer, unichar *characters, NSUInteger idx) {
     switch (incrementBuffer(buffer)) {
         case '\\':
             characters[idx] = '\\';
@@ -681,7 +668,7 @@ static inline NSUInteger parseEscape(_NSJSONReader *reader, unichar **buffer, un
     }
 }
 
-static inline NSString *parseString(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline NSString *parseString(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     NSString *string = nil;
     unichar stack_characters[STACK_SIZE];
     unichar *characters = stack_characters;
@@ -777,13 +764,13 @@ typedef enum {
     JSONNumberPhaseEnd,
 } JSONNumberPhase;
 
-static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline NSNumber *parseNumber(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
         return nil;
     }
 
     JSONNumberPhase phase = JSONNumberPhaseStart;
-    unichar *last = NULL;
+    const unichar *last = NULL;
     BOOL negativeMantissa = NO;
     uint64_t mantissa = 0;
     BOOL negativeExponent = NO;
@@ -902,7 +889,7 @@ static inline NSNumber *parseNumber(_NSJSONReader *reader, unichar **buffer, NSJ
     }
 }
 
-static inline int unichar_strncasecmp(const char *str, unichar *ustr, int len) {
+static inline int unichar_strncasecmp(const char *str, const unichar *ustr, int len) {
     for (int i = 0; i < len; i++)
     {
         if (*ustr == 0) {
@@ -920,7 +907,7 @@ static inline int unichar_strncasecmp(const char *str, unichar *ustr, int len) {
     return 0;
 }
 
-static inline NSNumber *parseBoolean(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline NSNumber *parseBoolean(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
         return nil;
     }
@@ -937,7 +924,7 @@ static inline NSNumber *parseBoolean(_NSJSONReader *reader, unichar **buffer, NS
     return nil;
 }
 
-static inline NSNull *parseNull(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline NSNull *parseNull(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     if (depth <= 1 && (opts & NSJSONReadingAllowFragments) == 0) {
         return nil;
     }
@@ -951,7 +938,7 @@ static inline NSNull *parseNull(_NSJSONReader *reader, unichar **buffer, NSJSONR
     return nil;
 }
 
-static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
+static inline id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadingOptions opts, NSUInteger depth) {
     id obj = nil;
     switch (**buffer) {
         case '[':
@@ -984,7 +971,7 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
 {
     id jsonObject = nil;
     unichar *jsonBuffer = NULL;
-    unichar *jsonData = NULL;
+    const unichar *jsonData = NULL;
     NSString *str = nil;
     if (kind == 0)
     {
@@ -999,8 +986,8 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
             }
             jsonData = jsonBuffer;
 
-            [str getCharacters:jsonData range:NSMakeRange(0, [str length])];
-            jsonData[[str length]] = '\0';
+            [str getCharacters:jsonBuffer range:NSMakeRange(0, [str length])];
+            jsonBuffer[[str length]] = '\0';
             jsonData += skip;
             if (!skipWhitespace(self, &jsonData))
             {
@@ -1022,7 +1009,7 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
                 break;
             }
             // Only whitespace may follow the top-level value.
-            while (*jsonData != '\0' && is_utf8_whitespace(jsonData))
+            while (*jsonData != '\0' && is_json_whitespace(*jsonData))
             {
                 jsonData++;
             }
