@@ -516,21 +516,32 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)lock
 {
+    if (!_lockIsInitialized)
+        return;
+
     pthread_mutex_lock(&_lock);
     if (_locks == 0)
     {
-        _thread = pthread_self();
+        _nslockStoreThread(&_thread, pthread_self());
     }
     _locks++;
 }
 
 - (void)unlock
 {
-    unlockCheck(self, _cmd, _thread);
+    pthread_t selfTid = pthread_self();
+    pthread_t owner = _nslockLoadThread(&_thread);
+    unlockCheck(self, _cmd, owner);
+
+    if (!_lockIsInitialized)
+        return;
+
+    if (pthread_equal(owner, selfTid) == 0 || _locks <= 0)
+        return;
 
     if ((--_locks) == 0)
     {
-        _thread = 0;
+        _nslockStoreThread(&_thread, 0);
     }
 
     if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
@@ -541,12 +552,15 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (BOOL)tryLock
 {
+    if (!_lockIsInitialized)
+        return NO;
+
     BOOL success = pthread_mutex_trylock(&_lock) == 0;
     if (success)
     {
         if (_locks == 0)
         {
-            _thread = pthread_self();
+            _nslockStoreThread(&_thread, pthread_self());
         }
         _locks++;
     }
@@ -555,16 +569,15 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (BOOL)lockBeforeDate:(NSDate *)limit
 {
-    BOOL success = NO;
-    do {
-        success = pthread_mutex_trylock(&_lock) == 0;
-        sched_yield();
-    } while ([limit timeIntervalSinceNow] > 0.0 && !success);
+    if (!_lockIsInitialized)
+        return NO;
+
+    BOOL success = _nslockTryLockUntil(&_lock, limit);
     if (success)
     {
         if (_locks == 0)
         {
-            _thread = pthread_self();
+            _nslockStoreThread(&_thread, pthread_self());
         }
         _locks++;
     }
@@ -573,11 +586,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)setName:(NSString *)n
 {
-    if (![_name isEqualToString:n])
-    {
-        [_name release];
-        _name = [n copy];
-    }
+    _nslockSetName(&_name, n);
 }
 
 - (NSString *)name
@@ -588,7 +597,8 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, _locks, (unsigned long)_thread, _name];
+    pthread_t tid = _nslockLoadThread(&_thread);
+    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, _locks, (unsigned long)tid, _name];
 }
 
 @end
@@ -600,27 +610,52 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     self = [super init];
     if (self)
     {
+        if (UNLIKELY(pthread_mutexattr_init(&_attrs) != 0))
+        {
+            [self release];
+            return nil;
+        }
+        if (UNLIKELY(pthread_mutexattr_settype(&_attrs, PTHREAD_MUTEX_DEFAULT) != 0) ||
+            UNLIKELY(pthread_mutex_init(&_lock, &_attrs) != 0))
+        {
+            pthread_mutexattr_destroy(&_attrs);
+            [self release];
+            return nil;
+        }
+        if (UNLIKELY(pthread_condattr_init(&_condAttrs) != 0))
+        {
+            pthread_mutex_destroy(&_lock);
+            pthread_mutexattr_destroy(&_attrs);
+            [self release];
+            return nil;
+        }
+        if (UNLIKELY(pthread_cond_init(&_cond, &_condAttrs) != 0))
+        {
+            pthread_condattr_destroy(&_condAttrs);
+            pthread_mutex_destroy(&_lock);
+            pthread_mutexattr_destroy(&_attrs);
+            [self release];
+            return nil;
+        }
         _isInitialized = YES;
-        pthread_mutexattr_init(&_attrs);
-        pthread_mutexattr_settype(&_attrs, PTHREAD_MUTEX_DEFAULT);
-        pthread_mutex_init(&_lock, &_attrs);
-        pthread_condattr_init(&_condAttrs);
-        pthread_cond_init(&_cond, &_condAttrs);
     }
     return self;
 }
 
 - (void)dealloc
 {
-    pthread_condattr_destroy(&_condAttrs);
-    if (pthread_cond_destroy(&_cond) == EBUSY)
+    if (_isInitialized)
     {
-        whileLocked(self, _cmd);
-    }
-    pthread_mutexattr_destroy(&_attrs);
-    if (pthread_mutex_destroy(&_lock) == EBUSY)
-    {
-        whileLocked(self, _cmd);
+        pthread_condattr_destroy(&_condAttrs);
+        if (pthread_cond_destroy(&_cond) == EBUSY)
+        {
+            whileLocked(self, _cmd);
+        }
+        pthread_mutexattr_destroy(&_attrs);
+        if (pthread_mutex_destroy(&_lock) == EBUSY)
+        {
+            whileLocked(self, _cmd);
+        }
     }
     [_name release];
     [super dealloc];
@@ -628,28 +663,35 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)lock
 {
-    lockCheck(self, _cmd, _thread);
+    pthread_t selfTid = pthread_self();
+    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     if (!_isInitialized)
     {
-        _thread = pthread_self();
+        _nslockStoreThread(&_thread, selfTid);
         return;
     }
     pthread_mutex_lock(&_lock);
-    _thread = pthread_self();
+    _nslockStoreThread(&_thread, selfTid);
 }
 
 - (void)unlock
 {
-    unlockCheck(self, _cmd, _thread);
+    pthread_t selfTid = pthread_self();
+    pthread_t owner = _nslockLoadThread(&_thread);
+    unlockCheck(self, _cmd, owner);
 
     if (!_isInitialized)
     {
-        _thread = 0;
+        if (pthread_equal(owner, selfTid) != 0)
+            _nslockStoreThread(&_thread, 0);
         return;
     }
 
-    _thread = 0;
+    if (pthread_equal(owner, selfTid) == 0)
+        return;
+
+    _nslockStoreThread(&_thread, 0);
     if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
     {
         whileUnlocked(self, _cmd);
@@ -658,44 +700,57 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)wait
 {
-    waitCheck(self, _cmd, _thread);
+    waitCheck(self, _cmd, _nslockLoadThread(&_thread));
 
-    _thread = 0;
+    _nslockStoreThread(&_thread, 0);
     if (!_isInitialized)
     {
-        _thread = pthread_self();
+        _nslockStoreThread(&_thread, pthread_self());
         return;
     }
 
     pthread_cond_wait(&_cond, &_lock);
-    _thread = pthread_self();
+    _nslockStoreThread(&_thread, pthread_self());
 }
 
 - (BOOL)waitUntilDate:(NSDate *)limit
 {
-    waitCheck(self, _cmd, _thread);
+    waitCheck(self, _cmd, _nslockLoadThread(&_thread));
 
     if (!_isInitialized)
-    {
-        return YES;
-    }
-
-    NSTimeInterval t = [limit timeIntervalSinceNow];
-    if (t < 0)
     {
         return NO;
     }
 
-    pthread_t oldThread = _thread;
-    _thread = 0;
+    NSTimeInterval t = [limit timeIntervalSinceNow];
+    if (!(t > 0.0))
+    {
+        return NO;
+    }
+
+    const double maxSec = (double)(INT32_MAX - 1);
+    if (t > maxSec)
+    {
+        t = maxSec;
+    }
+    double whole = floor(t);
+    double frac = t - whole;
+    long nsec = (long)(frac * 1000000000.0);
+    if (nsec < 0)
+        nsec = 0;
+    else if (nsec >= 1000000000L)
+        nsec = 999999999L;
+
+    pthread_t oldThread = _nslockLoadThread(&_thread);
+    _nslockStoreThread(&_thread, 0);
 
     struct timespec timeout = {
-        .tv_sec = t,
-        .tv_nsec = fmod(t * NSEC_PER_SEC, NSEC_PER_SEC),
+        .tv_sec = (time_t)whole,
+        .tv_nsec = nsec,
     };
     BOOL success = pthread_cond_timedwait_relative_np(&_cond, &_lock, &timeout) == 0;
 
-    _thread = oldThread;
+    _nslockStoreThread(&_thread, oldThread);
 
     return success;
 }
@@ -720,11 +775,7 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)setName:(NSString *)n
 {
-    if (![_name isEqualToString:n])
-    {
-        [_name release];
-        _name = [n copy];
-    }
+    _nslockSetName(&_name, n);
 }
 
 - (NSString *)name
@@ -735,8 +786,9 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    NSString *locked = pthread_equal(_thread, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)_thread, _name];
+    pthread_t tid = _nslockLoadThread(&_thread);
+    NSString *locked = pthread_equal(tid, 0) ? @"NO" : @"YES";
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, _name];
 }
 
 @end
