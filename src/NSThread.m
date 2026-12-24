@@ -20,6 +20,9 @@
 #import <unistd.h>
 #import <objc/message.h>
 #import <execinfo.h>
+#include <errno.h>
+#include <math.h>
+#include <time.h>
 
 CFRunLoopRef _CFRunLoopGet0(pthread_t t);
 CFTypeRef _CFRunLoopGet2(CFRunLoopRef rl);
@@ -32,6 +35,19 @@ static pthread_key_t NSThreadKey;
 
 static NSThread *NSMainThread = nil;
 static BOOL _NSIsMultiThreaded = NO;
+static pthread_mutex_t _threadNameLock = PTHREAD_MUTEX_INITIALIZER;
+_Static_assert(sizeof(NSThreadState) == sizeof(int), "NSThreadState must match int");
+
+static NSArray *_NSCommonRunLoopModes(void)
+{
+    static NSArray *modes = nil;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        id common = (id)kCFRunLoopCommonModes;
+        modes = [[NSArray alloc] initWithObjects:&common count:1];
+    CF_ONCE_END(once);
+    return modes;
+}
 
 static void NSThreadEnd(void *context);
 
@@ -49,7 +65,7 @@ CF_PRIVATE
     id target;
     SEL selector;
     id argument;
-    NSMutableArray *modes;
+    NSArray *modes;
     NSCondition *waiter;
     BOOL *signalled;
     CFRunLoopSourceRef source;
@@ -92,9 +108,9 @@ static void NSThreadEnd(void *context)
 {
     NSThread *thread = (NSThread *)context;
     NS_AUTORELEASEPOOL_BEGIN
-       [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:nil userInfo:nil];
+       [[NSNotificationCenter defaultCenter] postNotificationName:NSThreadWillExitNotification object:thread userInfo:nil];
     NS_AUTORELEASEPOOL_END
-    thread->_state = NSThreadFinished;
+    __atomic_store_n((int *)&thread->_state, NSThreadFinished, __ATOMIC_RELEASE);
     [thread release];
 }
 
@@ -138,7 +154,30 @@ static void NSThreadEnd(void *context)
 
 + (void)sleepForTimeInterval:(NSTimeInterval)ti
 {
-    usleep(1000000ULL * ti);
+    if (ti <= 0.0 || isnan(ti))
+    {
+        return;
+    }
+    const double maxSeconds = 2147483647.0;
+    if (ti > maxSeconds)
+    {
+        ti = maxSeconds;
+    }
+    double whole = floor(ti);
+    double frac = ti - whole;
+    struct timespec req;
+    struct timespec rem;
+    req.tv_sec = (time_t)whole;
+    req.tv_nsec = (long)(frac * 1000000000.0);
+    if (req.tv_nsec >= 1000000000L)
+    {
+        req.tv_sec += 1;
+        req.tv_nsec -= 1000000000L;
+    }
+    while (nanosleep(&req, &rem) == -1 && errno == EINTR)
+    {
+        req = rem;
+    }
 }
 
 + (void)exit
@@ -159,17 +198,27 @@ static void NSThreadEnd(void *context)
 + (NSArray *)callStackReturnAddresses
 {
     void *stack[128] = { NULL };
-    int count = backtrace(stack, sizeof(stack)/sizeof(stack[0]));
-    CFNumberRef returnAddresses[128] = { nil };
+    int count = backtrace(stack, (int)(sizeof(stack) / sizeof(stack[0])));
+    if (count <= 1)
+    {
+        return [NSArray array];
+    }
+    CFNumberRef returnAddresses[128] = { NULL };
+    NSUInteger validCount = 0;
     for (int i = 1; i < count; i++)
     {
-        returnAddresses[i - 1] = CFNumberCreate(kCFAllocatorDefault, kCFNumberLongType, &stack[i]);
+        CFNumberRef num = CFNumberCreate(kCFAllocatorDefault, kCFNumberLongType, &stack[i]);
+        if (num != NULL)
+        {
+            returnAddresses[validCount++] = num;
+        }
     }
 
-    NSArray *callStackReturnAddresses = [[NSArray alloc] initWithObjects:(id *)returnAddresses count:count - 1];
+    NSArray *callStackReturnAddresses = [[NSArray alloc] initWithObjects:(id *)returnAddresses count:validCount];
 
-    for (int i = 1; i < count; i++) {
-        CFRelease(returnAddresses[i - 1]);
+    for (NSUInteger i = 0; i < validCount; i++)
+    {
+        CFRelease(returnAddresses[i]);
     }
 
     return [callStackReturnAddresses autorelease];
@@ -177,14 +226,29 @@ static void NSThreadEnd(void *context)
 
 + (NSArray *)callStackSymbols
 {
-    NSMutableArray *array = [NSMutableArray array];
-
     void *callstack[128];
     int frames = backtrace(callstack, 128);
+    if (frames <= 1)
+    {
+        return [NSArray array];
+    }
     char **strs = backtrace_symbols(callstack, frames);
+    if (strs == NULL)
+    {
+        return [NSArray array];
+    }
 
-    for (int i = 1; i < frames; ++i) {
-        [array addObject: [NSString stringWithFormat:@"%s", strs[i]]];
+    NSMutableArray *array = [NSMutableArray array];
+    for (int i = 1; i < frames; ++i)
+    {
+        if (strs[i] != NULL)
+        {
+            NSString *sym = [NSString stringWithFormat:@"%s", strs[i]];
+            if (sym != nil)
+            {
+                [array addObject:sym];
+            }
+        }
     }
 
     free(strs);
@@ -214,7 +278,8 @@ static void NSThreadEnd(void *context)
         pthread_attr_init(&_attr);
         // this is what iOS/Mac OS X seem to do, is this right for other operating systems?
         pthread_attr_setscope(&_attr, PTHREAD_SCOPE_SYSTEM);
-        pthread_attr_setdetachstate(&_attr, PTHREAD_CREATE_DETACHED);
+        // Joinable so callers like tests/thread-callbacks.m can pthread_join; &_attr still applies stackSize.
+        pthread_attr_setdetachstate(&_attr, PTHREAD_CREATE_JOINABLE);
 #ifdef DARLING
         _sharedObjects=[NSMutableDictionary new];
         if(_NSIsMultiThreaded)
@@ -257,6 +322,7 @@ static void NSThreadEnd(void *context)
 
     [_target release];
     [_argument release];
+    [_performers release];
     [_threadDictionary release];
     [_name release];
     pthread_attr_destroy(&_attr);
@@ -282,39 +348,49 @@ static void NSThreadEnd(void *context)
     {
         return 1.0;
     }
-    else
+    int min_priority = sched_get_priority_min(policy);
+    int max_priority = sched_get_priority_max(policy);
+    if (max_priority == min_priority)
     {
-        int min_priority = sched_get_priority_min(policy);
-        int max_priority = sched_get_priority_max(policy);
-        return (double)(schedule.sched_priority - min_priority) / (double)(max_priority - min_priority);
+        return 0.5;
     }
+    return (double)(schedule.sched_priority - min_priority) / (double)(max_priority - min_priority);
 }
 
 - (BOOL)_setThreadPriority:(double)p
 {
+    if (isnan(p))
+    {
+        return NO;
+    }
     int policy = SCHED_FIFO;
     struct sched_param schedule;
     if (pthread_getschedparam(_thread, &policy, &schedule) != 0)
     {
         return NO;
     }
-    else
+    if (p > 1.0)
     {
-        if (p > 1.0)
-        {
-            p = 1.0;
-        }
-        if (p < 0.0)
-        {
-            p = 0.0;
-        }
-
-        int min_priority = sched_get_priority_min(policy);
-        int max_priority = sched_get_priority_max(policy);
-
-        schedule.sched_priority = (int)p * (max_priority - min_priority) + min_priority;
-        return pthread_setschedparam(_thread, policy, &schedule) == 0;
+        p = 1.0;
     }
+    if (p < 0.0)
+    {
+        p = 0.0;
+    }
+
+    int min_priority = sched_get_priority_min(policy);
+    int max_priority = sched_get_priority_max(policy);
+    int prio = min_priority + (int)lround(p * (double)(max_priority - min_priority));
+    if (prio < min_priority)
+    {
+        prio = min_priority;
+    }
+    if (prio > max_priority)
+    {
+        prio = max_priority;
+    }
+    schedule.sched_priority = prio;
+    return pthread_setschedparam(_thread, policy, &schedule) == 0;
 }
 
 - (void)setThreadPriority:(double)p
@@ -324,26 +400,72 @@ static void NSThreadEnd(void *context)
 
 - (void)setName:(NSString *)n
 {
-    if (![_name isEqualToString:n])
+    NSString *copied = [n copy];
+    if (n != nil && copied == nil)
     {
-        [_name release];
-        _name = [n copy];
-        if (_thread == pthread_self())
+        return;
+    }
+    BOOL same = NO;
+    NSString *old = nil;
+    NSString *snap = nil;
+    pthread_mutex_lock(&_threadNameLock);
+    @try
+    {
+        same = (_name == copied || (_name != nil && copied != nil && [_name isEqualToString:copied]));
+        if (!same)
         {
-            pthread_setname_np([_name UTF8String]);
+            old = _name;
+            _name = copied;
+            snap = [_name retain];
         }
     }
+    @finally
+    {
+        pthread_mutex_unlock(&_threadNameLock);
+    }
+    if (same)
+    {
+        [copied release];
+        return;
+    }
+    [old release];
+    if (_thread == pthread_self())
+    {
+        pthread_setname_np(snap != nil ? [snap UTF8String] : "");
+    }
+    [snap release];
 }
 
 - (NSString *)name
 {
+    pthread_mutex_lock(&_threadNameLock);
+    NSString *snap = [_name retain];
+    pthread_mutex_unlock(&_threadNameLock);
+    if (snap != nil)
+    {
+        return [snap autorelease];
+    }
+    char name[64] = { '\0' };
+    NSString *created = nil;
+    if (pthread_getname_np(_thread, name, sizeof(name)) == 0)
+    {
+        name[sizeof(name) - 1] = '\0';
+        created = [[NSString alloc] initWithUTF8String:name];
+    }
+    if (created == nil)
+    {
+        created = @"";
+    }
+    pthread_mutex_lock(&_threadNameLock);
     if (_name == nil)
     {
-        char name[17] = { '\0' };
-        pthread_getname_np(_thread, name, sizeof(name) - 1);
-        _name = [[NSString alloc] initWithUTF8String:name];
+        _name = created;
+        created = nil;
     }
-    return _name;
+    snap = [_name retain];
+    pthread_mutex_unlock(&_threadNameLock);
+    [created release];
+    return [snap autorelease];
 }
 
 - (NSUInteger)stackSize
@@ -369,52 +491,66 @@ static void NSThreadEnd(void *context)
 
 - (BOOL)isExecuting
 {
-    return _state == NSThreadRunning;
+    return __atomic_load_n((int *)&_state, __ATOMIC_ACQUIRE) == NSThreadRunning;
 }
 
 - (BOOL)isFinished
 {
-    return _state == NSThreadFinished;
+    return __atomic_load_n((int *)&_state, __ATOMIC_ACQUIRE) == NSThreadFinished;
 }
 
 - (BOOL)isCancelled
 {
-    return _state == NSThreadCancelling;
+    return __atomic_load_n((int *)&_state, __ATOMIC_ACQUIRE) == NSThreadCancelling;
 }
 
 - (void)cancel
 {
-    _state = NSThreadCancelling;
+    __atomic_store_n((int *)&_state, NSThreadCancelling, __ATOMIC_RELEASE);
 }
 
 static void *__NSThread__main__(void *context)
 {
     NSThread *thread = (NSThread *)context;
     NS_AUTORELEASEPOOL_BEGIN
-        thread->_state = NSThreadRunning;
+        __atomic_store_n((int *)&thread->_state, NSThreadRunning, __ATOMIC_RELEASE);
         pthread_setspecific(NSThreadKey, thread);
         [thread main];
-        thread->_state = NSThreadFinished;
+        __atomic_store_n((int *)&thread->_state, NSThreadFinished, __ATOMIC_RELEASE);
     NS_AUTORELEASEPOOL_END
     return NULL;
 }
 
 - (void)start
 {
-    if (_state > NSThreadCreated)
+    int expected = NSThreadCreated;
+    if (!__atomic_compare_exchange_n((int *)&_state, &expected, NSThreadStarted, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
     {
         [NSException raise:NSInvalidArgumentException format:@"Attempting to start a thread more than once"];
         return;
     }
-    _state = NSThreadStarted;
     [self retain];
-    if (!_NSIsMultiThreaded)
+    if (!__atomic_exchange_n(&_NSIsMultiThreaded, YES, __ATOMIC_ACQ_REL))
     {
-        _NSIsMultiThreaded = 1;
-       [[NSNotificationCenter defaultCenter] postNotificationName:NSWillBecomeMultiThreadedNotification object:nil userInfo:nil];
+        @try
+        {
+            [[NSNotificationCenter defaultCenter] postNotificationName:NSWillBecomeMultiThreadedNotification object:nil userInfo:nil];
+        }
+        @catch (id exception)
+        {
+            __atomic_store_n((int *)&_state, NSThreadCreated, __ATOMIC_RELEASE);
+            [self release];
+            @throw exception;
+        }
     }
-    pthread_create(&_thread, NULL, &__NSThread__main__, self);
-    while (_state <= NSThreadStarted)
+    if (pthread_create(&_thread, &_attr, &__NSThread__main__, self) != 0)
+    {
+        __atomic_store_n((int *)&_state, NSThreadCreated, __ATOMIC_RELEASE);
+        [self release];
+        [NSException raise:NSInternalInconsistencyException format:@"Failed to create thread"];
+        return;
+    }
+    while (__atomic_load_n((int *)&_state, __ATOMIC_ACQUIRE) <= NSThreadStarted)
     {
         sched_yield();
     }
@@ -422,18 +558,17 @@ static void *__NSThread__main__(void *context)
 
 - (void)main
 {
-    
 #if __BLOCKS__
-if (_block)
+    if (_block)
     {
         _block();
     }
-    else if (_target && _selector)
+    else
+#endif /* __BLOCKS__ */
+    if (_target && _selector)
     {
         ((void (*)(id, SEL, id))objc_msgSend)(_target, _selector, _argument);
     }
-#endif /* __BLOCKS__ */
-
 }
 
 static void __NSThreadInfoPerformer(void *info)
@@ -490,7 +625,21 @@ static void __NSThreadInfoPerformer(void *info)
     };
     // A single source, added to every mode: the selector is performed once, and the source the
     // performer removes is the one that was added
-    info->source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx);
+    info->source = rl != NULL ? CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx) : NULL;
+    if (rl == NULL || info->source == NULL)
+    {
+        if (info->waiter != nil)
+        {
+            [info->waiter lock];
+            *info->signalled = YES;
+            [info->waiter signal];
+            [info->waiter unlock];
+        }
+        @synchronized(self) {
+            [_performers removeObject:info];
+        }
+        return;
+    }
     for (NSString *mode in info->modes)
     {
         CFRunLoopAddSource(rl, info->source, (CFStringRef)mode);
@@ -515,16 +664,20 @@ static void __NSThreadInfoPerformer(void *info)
 
 - (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:_NSCommonRunLoopModes()];
 }
 
 + (void)performSelectorOnMainThread:(SEL)aSelector withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];   
+    [self performSelector:aSelector onThread:[NSThread mainThread] withObject:arg waitUntilDone:waitUntilDone modes:_NSCommonRunLoopModes()];   
 }
 
 static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL waitUntilDone, NSArray *modes)
 {
+    if (thr == nil || [modes count] == 0)
+    {
+        return;
+    }
     if ([NSThread currentThread] == thr && waitUntilDone)
     {
         ((void (*)(id, SEL, id))objc_msgSend)(self, aSelector, arg);
@@ -572,7 +725,7 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
 
 - (void)performSelector:(SEL)aSelector onThread:(NSThread *)thr withObject:(id)arg waitUntilDone:(BOOL)waitUntilDone
 {
-    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:[NSArray arrayWithObjects:(id[]){ (id)kCFRunLoopCommonModes } count:1]];
+    [self performSelector:aSelector onThread:thr withObject:arg waitUntilDone:waitUntilDone modes:_NSCommonRunLoopModes()];
 }
 
 - (void)performSelectorInBackground:(SEL)aSelector withObject:(id)arg
@@ -587,24 +740,34 @@ static void NSThreadPerform(id self, SEL aSelector, NSThread *thr, id arg, BOOL 
 #ifdef DARLING
 
 static inline id _NSThreadSharedInstance(NSThread *thread,NSString *className,BOOL create) {
+   if (className == nil)
+      return nil;
    NSMutableDictionary *shared=thread->_sharedObjects;
    if(!shared)
       return nil;
    id result=nil;
    [thread->_sharedObjectLock lock];
-   result=[shared objectForKey:className];
+   result=[[shared objectForKey:className] retain];
    [thread->_sharedObjectLock unlock];
 
    if(result==nil && create){
       // do not hold lock during object allocation
-      result=[NSClassFromString(className) new];
+      id created=[NSClassFromString(className) new];
+      if(created==nil)
+         return nil;
       [thread->_sharedObjectLock lock];
-      [shared setObject:result forKey:className];
+      id existing=[shared objectForKey:className];
+      if(existing!=nil){
+         result=[existing retain];
+      }else{
+         [shared setObject:created forKey:className];
+         result=[created retain];
+      }
       [thread->_sharedObjectLock unlock];
-      [result release];
+      [created release];
    }
 
-   return result;
+   return [result autorelease];
 }
 
 
