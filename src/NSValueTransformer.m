@@ -28,6 +28,7 @@
 #import <libkern/OSAtomic.h>
 
 #import "NSArchiver.h"
+#include "darling-ustring.h"
 
 @interface _NSSharedValueTransformer : NSValueTransformer
 @end
@@ -369,7 +370,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     {
         NSLog(@"%@: refused an archive: %@", [self class], error);
         [NSException raise:NSInvalidUnarchiveOperationException
-                    format:@"The data couldn\u2019t be read because it isn\u2019t in the correct format."];
+                    format:DARLING_USTR("The data couldn\u2019t be read because it isn\u2019t in the correct format.")];
     }
     return object;
 }
@@ -394,7 +395,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     {
         NSLog(@"%@: cannot archive: %@", [self class], error);
         [NSException raise:NSInvalidArchiveOperationException
-                    format:@"The data couldn\u2019t be written because it isn\u2019t in the correct format."];
+                    format:DARLING_USTR("The data couldn\u2019t be written because it isn\u2019t in the correct format.")];
     }
     return data;
 }
