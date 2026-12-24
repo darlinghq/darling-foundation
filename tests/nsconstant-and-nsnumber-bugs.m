@@ -141,10 +141,10 @@ int main(void)
         struct { int64_t high; uint64_t low; } i128 = {0, 0};
         int32_t out32 = 0;
         CHECK([uMax _getValue:&i128 forType:(CFNumberType)17] && i128.high == 0 && i128.low == UINT64_MAX);
-        CHECK([@1.5 _getValue:&out32 forType:kCFNumberIntType] == NO && out32 == 1);
-        CHECK([@1 _getValue:NULL forType:kCFNumberIntType] == YES);
+        CHECK([f15 _getValue:&out32 forType:kCFNumberIntType] == NO && out32 == 1);
+        CHECK([s1 _getValue:NULL forType:kCFNumberIntType] == YES);
         CHECK([s1 _getValue:&i128 forType:(CFNumberType)99] == NO);
-        CHECK([@1 _getValue:&i128 forType:(CFNumberType)99] == NO);
+        CHECK([f15 _getValue:&i128 forType:(CFNumberType)99] == NO);
     }
     if (failures != 0) {
         printf("%d failures\n", failures);
