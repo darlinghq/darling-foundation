@@ -529,20 +529,43 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (BOOL)isEqualToIndexSet:(NSIndexSet *)indexSet
 {
-   
-    NSUInteger idx1 = [self firstIndex];
-    NSUInteger idx2 = [indexSet firstIndex];
-    
-    do {
-        if (idx1 != idx2)
+    if (self == indexSet)
+    {
+        return YES;
+    }
+    if (indexSet == nil)
+    {
+        return NO;
+    }
+    if (IS_EMPTY(self))
+    {
+        return [indexSet _isEmpty];
+    }
+    if ([indexSet _isEmpty])
+    {
+        return NO;
+    }
+    if (HAS_SINGLE_RANGE(self))
+    {
+        return [indexSet _hasSingleRange] && NSEqualRanges(SINGLE_RANGE(self), [indexSet _singleRange]);
+    }
+    if ([indexSet _hasSingleRange])
+    {
+        return NO;
+    }
+
+    RangeList *p1 = MULTIPLE_RANGE_DATA(self);
+    RangeList *p2 = [indexSet _multipleRangeData];
+    while (p1 != NULL && p2 != NULL)
+    {
+        if (!NSEqualRanges(p1->range, p2->range))
         {
             return NO;
         }
-        idx1 = [self indexGreaterThanIndex:idx1];
-        idx2 = [indexSet indexGreaterThanIndex:idx2];
-    } while (idx1 != NSNotFound && idx2 != NSNotFound);
-    
-    return idx1 == idx2;
+        p1 = p1->next;
+        p2 = p2->next;
+    }
+    return p1 == NULL && p2 == NULL;
 }
 
 - (NSUInteger)count
@@ -1033,7 +1056,7 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (BOOL)containsIndexes:(NSIndexSet *)indexSet
 {
-    if (indexSet == nil)
+    if (indexSet == nil || self == indexSet || [indexSet _isEmpty])
     {
         return YES;
     }
@@ -1146,9 +1169,13 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (id)copyWithZone:(NSZone*)zone
 {
-    if ([self count] == 0)
+    if (IS_EMPTY(self))
     {
         return emptyIndexSetSingleton();
+    }
+    if ([self class] == [NSIndexSet class])
+    {
+        return [self retain];
     }
     NSIndexSet *copy = [NSIndexSet allocWithZone:zone];
     return [copy initWithIndexSet:self];
@@ -1177,40 +1204,65 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 #if __BLOCKS__
 typedef void (^IndexCallback)(NSUInteger, BOOL *);
 
+static inline NSUInteger _nsIndexSetClippedRange(NSRange r, const NSRange *filter, NSRange *outRange)
+{
+    if (filter == NULL)
+    {
+        *outRange = r;
+        return 1;
+    }
+    if (filter->length == 0)
+    {
+        return 0;
+    }
+    NSUInteger rEnd = r.location + (r.length - 1);
+    NSUInteger fEnd = (filter->length - 1 > NSUIntegerMax - filter->location) ? NSUIntegerMax : filter->location + (filter->length - 1);
+    if (r.location > fEnd)
+    {
+        return 2; /* past filter end */
+    }
+    if (rEnd < filter->location)
+    {
+        return 0; /* before filter start */
+    }
+    NSUInteger lo = MAX(r.location, filter->location);
+    NSUInteger hi = MIN(rEnd, fEnd);
+    *outRange = NSMakeRange(lo, hi - lo + 1);
+    return 1;
+}
+
 static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions options, IndexCallback block)
 {
     if (options & NSEnumerationConcurrent)
     {
         __block BOOL stop = NO;
         dispatch_apply(range.length, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
-            if (!stop)
+            if (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
             {
-                block(iter + range.location, &stop);
+                BOOL localStop = NO;
+                NSUInteger idx = (options & NSEnumerationReverse) ? (range.location + range.length - 1 - iter) : (range.location + iter);
+                block(idx, &localStop);
+                if (localStop)
+                {
+                    __atomic_store_n(&stop, YES, __ATOMIC_RELAXED);
+                }
             }
         });
     }
     else if (options & NSEnumerationReverse)
     {
         BOOL stop = NO;
-        
-        NSUInteger i = range.location + range.length;
-        while (i > range.location && !stop)
+        for (NSUInteger remaining = range.length; remaining > 0 && !stop; remaining--)
         {
-            block(i - 1, &stop);
-            i--;
+            block(range.location + remaining - 1, &stop);
         }
     }
     else
     {
         BOOL stop = NO;
-        
-        for (NSUInteger i = range.location; i < range.location + range.length; i++)
+        for (NSUInteger i = 0; i < range.length && !stop; i++)
         {
-            block(i, &stop);
-            if (stop)
-            {
-                return;
-            }
+            block(range.location + i, &stop);
         }
     }
 }
@@ -1219,35 +1271,65 @@ static void __NSEnumerateSingleIndexRange(NSRange range, NSEnumerationOptions op
 #if __BLOCKS__
 static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, IndexCallback block)
 {
-    NSUInteger count = [self count];
-    NSUInteger *indexes = (NSUInteger *)malloc(count * sizeof(NSUInteger));
-    NSUInteger actualCount = [self getIndexes:indexes maxCount:count inIndexRange:range];
-    
-    if (options & NSEnumerationConcurrent)
+    if (!(options & NSEnumerationConcurrent))
     {
+        BOOL stop = NO;
+        RangeList *head = MULTIPLE_RANGE_DATA(self);
+        for (RangeList *ptr = DL_TAIL(head), *prev; ptr != NULL && !stop; ptr = prev)
+        {
+            prev = (ptr == head) ? NULL : ptr->prev;
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, range, &iRange);
+            if (cmp == 2) continue;
+            if (cmp == 0)
+            {
+                if (range != NULL && range->length == 0) break;
+                break;
+            }
+            for (NSUInteger rem = iRange.length; rem > 0 && !stop; rem--)
+            {
+                block(iRange.location + rem - 1, &stop);
+            }
+        }
+        return;
+    }
+
+    NSUInteger count = range ? [self countOfIndexesInRange:*range] : [self count];
+    if (count == 0)
+    {
+        return;
+    }
+    NSUInteger stackIdxs[256];
+    NSUInteger *indexes = (count <= 256) ? stackIdxs : (count <= SIZE_MAX / sizeof(NSUInteger) ? malloc(count * sizeof(NSUInteger)) : NULL);
+    if (indexes == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Unable to allocate index buffer"];
+        return;
+    }
+    @try
+    {
+        NSUInteger actualCount = [self getIndexes:indexes maxCount:count inIndexRange:range];
         __block BOOL stop = NO;
         dispatch_apply(actualCount, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
-            if (!stop)
+            if (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
             {
-                block(indexes[iter], &stop);
+                BOOL localStop = NO;
+                NSUInteger idx = (options & NSEnumerationReverse) ? indexes[actualCount - 1 - iter] : indexes[iter];
+                block(idx, &localStop);
+                if (localStop)
+                {
+                    __atomic_store_n(&stop, YES, __ATOMIC_RELAXED);
+                }
             }
         });
     }
-    else // NSEnumerationReverse
+    @finally
     {
-        BOOL stop = NO;
-        
-        for (NSInteger i = actualCount - 1; i >= 0; i--)
+        if (indexes != stackIdxs)
         {
-            block(indexes[i], &stop);
-            
-            if (stop)
-            {
-                break;
-            }
+            free(indexes);
         }
     }
-    free(indexes);
 }
 #endif /* __BLOCKS__ */
 
@@ -1364,57 +1446,71 @@ typedef void (^RangeCallback)(NSRange, BOOL *);
 
 static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRange *range, NSEnumerationOptions options, RangeCallback block)
 {
+    if (!(options & NSEnumerationConcurrent))
+    {
+        BOOL stop = NO;
+        RangeList *head = MULTIPLE_RANGE_DATA(self);
+        for (RangeList *ptr = DL_TAIL(head), *prev; ptr != NULL && !stop; ptr = prev)
+        {
+            prev = (ptr == head) ? NULL : ptr->prev;
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, range, &iRange);
+            if (cmp == 2) continue;
+            if (cmp == 0) break;
+            block(iRange, &stop);
+        }
+        return;
+    }
+
     NSUInteger count = [self rangeCount];
-    
     if (count == 0)
     {
         return;
     }
-    
-    NSUInteger actualCount = 0;
-    NSRange *ranges = (NSRange *)malloc(count * sizeof(NSRange));
-    RangeList *ptr = MULTIPLE_RANGE_DATA(self);
-    
-    for (NSUInteger i = 0; i < count; i++, ptr = ptr->next)
+
+    NSRange stackRanges[64];
+    NSRange *ranges = (count <= 64) ? stackRanges : (count <= SIZE_MAX / sizeof(NSRange) ? malloc(count * sizeof(NSRange)) : NULL);
+    if (ranges == NULL)
     {
-        if (range)
+        [NSException raise:NSMallocException format:@"Unable to allocate range buffer"];
+        return;
+    }
+
+    @try
+    {
+        NSUInteger actualCount = 0;
+        for (RangeList *ptr = MULTIPLE_RANGE_DATA(self); ptr != NULL; ptr = ptr->next)
         {
-            if (range->location >= ptr->range.location + ptr->range.length)
-            {
-                continue;
-            }
-            if (ptr->range.location >= range->location + range->length)
-            {
-                break;
-            }
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, range, &iRange);
+            if (cmp == 0) continue;
+            if (cmp == 2) break;
+            ranges[actualCount++] = iRange;
         }
-        ranges[actualCount++] = ptr->range;
-    }
-    
-    if (options & NSEnumerationConcurrent)
-    {
-        __block BOOL stop = NO;
-        dispatch_apply(actualCount, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
-            if (!stop)
-            {
-                block(ranges[iter], &stop);
-            }
-        });
-    }
-    else // NSEnumerationReverse
-    {
-        BOOL stop = NO;
-        for (NSInteger i = actualCount - 1; i >= 0; i--)
+        if (actualCount > 0)
         {
-            block(ranges[i], &stop);
-            
-            if (stop)
-            {
-                break;
-            }
+            __block BOOL stop = NO;
+            dispatch_apply(actualCount, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t iter){
+                if (!__atomic_load_n(&stop, __ATOMIC_RELAXED))
+                {
+                    BOOL localStop = NO;
+                    NSUInteger rIdx = (options & NSEnumerationReverse) ? (actualCount - 1 - iter) : iter;
+                    block(ranges[rIdx], &localStop);
+                    if (localStop)
+                    {
+                        __atomic_store_n(&stop, YES, __ATOMIC_RELAXED);
+                    }
+                }
+            });
         }
     }
-    free(ranges);
+    @finally
+    {
+        if (ranges != stackRanges)
+        {
+            free(ranges);
+        }
+    }
 }
 #endif /* __BLOCKS__ */
 
