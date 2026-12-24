@@ -16,8 +16,33 @@
 #import <CoreFoundation/CFNumber.h>
 #import <CoreFoundation/CFURL.h>
 #import <objc/runtime.h>
+#include "CFOnce.h"
 
 NSString *const NSURLFileScheme = @"file";
+
+@interface _NSPlaceholderURL : NSURL
++ (id)_placeholderURL;
+@end
+
+@implementation _NSPlaceholderURL
+SINGLETON_RR()
+- (BOOL)_isDeallocating { return NO; }
+- (BOOL)_tryRetain { return YES; }
++ (id)_placeholderURL
+{
+    return [super allocWithZone:NULL];
+}
+@end
+
+static NSURL *_NSURLPlaceholder(void)
+{
+    static NSURL *placeholder = nil;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        placeholder = [_NSPlaceholderURL _placeholderURL];
+    CF_ONCE_END(once);
+    return placeholder;
+}
 
 // Private classes
 @interface NSURLFileTypeMappings : NSObject
@@ -36,7 +61,7 @@ NSString *const NSURLFileScheme = @"file";
 
 - (id)_initWithOwnedCFURL:(CFURLRef)url
 {
-    if (object_getClass(self) == [NSURL class])
+    if (self == _NSURLPlaceholder() || object_getClass(self) == [NSURL class])
     {
         [self release];
         return (NSURL *)url;
@@ -166,7 +191,7 @@ OBJC_PROTOCOL_IMPL_POP
 {
     if (self == [NSURL class])
     {
-        return (NSURL *)CFURLCreateWithString(kCFAllocatorDefault, CFSTR(""), NULL);
+        return _NSURLPlaceholder();
     }
     else
     {
@@ -679,26 +704,7 @@ OBJC_PROTOCOL_IMPL_POP
             created = CFURLCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)[data bytes], [data length], kCFStringEncodingUTF8, base);
         }
     }
-    if ([self class] == [NSURL class])
-    {
-        [self release];
-        return (NSURL *)created;
-    }
-    if (created == NULL)
-    {
-        [self release];
-        return nil;
-    }
-    self = [super init];
-    if (self)
-    {
-        _reserved = (void *)created;
-    }
-    else
-    {
-        CFRelease(created);
-    }
-    return self;
+    return [self _initWithOwnedCFURL:created];
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
@@ -778,16 +784,6 @@ OBJC_PROTOCOL_IMPL_POP
     return [super retain];
 }
 
-- (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent
-{
-    return [self URLByAppendingPathComponent:pathComponent isDirectory:NO];
-}
-
-- (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent isDirectory:(BOOL)isDirectory
-{
-    return [(NSURL *)CFURLCreateCopyAppendingPathComponent(CFGetAllocator(self), (CFURLRef)self, (CFStringRef) pathComponent, isDirectory) autorelease];
-}
-
 @end
 
 @implementation NSURL (NSURLPathUtilities)
@@ -821,6 +817,10 @@ OBJC_PROTOCOL_IMPL_POP
     }
 
     NSURL *result = [self URLByAppendingPathComponent:pathComponent isDirectory:NO];
+    if (result == nil)
+    {
+        return nil;
+    }
     if (![pathComponent hasSuffix:@"/"] && [self isFileURL])
     {
         // As on macOS, a result naming an existing directory gets a trailing slash.
@@ -840,23 +840,47 @@ OBJC_PROTOCOL_IMPL_POP
         [NSException raise:NSInvalidArgumentException format:@"cannot append nil path component"];
         return nil;
     }
-
-    return [(NSURL *)CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, (CFURLRef)self, (CFStringRef)pathComponent, isDirectory) autorelease];
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    return [(NSURL *)CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, cfurl, (CFStringRef)pathComponent, isDirectory) autorelease];
 }
 
 - (NSURL *)URLByDeletingLastPathComponent
 {
-    return [(NSURL *)CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, (CFURLRef)self) autorelease];
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    return [(NSURL *)CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, cfurl) autorelease];
 }
 
 - (NSURL *)URLByAppendingPathExtension:(NSString *)pathExtension
 {
-    return [(NSURL *)CFURLCreateCopyAppendingPathExtension(kCFAllocatorDefault, (CFURLRef)self, (CFStringRef)pathExtension) autorelease];
+    if (pathExtension == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"cannot append nil path extension"];
+        return nil;
+    }
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    return [(NSURL *)CFURLCreateCopyAppendingPathExtension(kCFAllocatorDefault, cfurl, (CFStringRef)pathExtension) autorelease];
 }
 
 - (NSURL *)URLByDeletingPathExtension
 {
-    return [(NSURL *)CFURLCreateCopyDeletingPathExtension(kCFAllocatorDefault, (CFURLRef)self) autorelease];
+    CFURLRef cfurl = [self _cfurl];
+    if (cfurl == NULL)
+    {
+        return nil;
+    }
+    return [(NSURL *)CFURLCreateCopyDeletingPathExtension(kCFAllocatorDefault, cfurl) autorelease];
 }
 
 - (NSURL *)URLByStandardizingPath
