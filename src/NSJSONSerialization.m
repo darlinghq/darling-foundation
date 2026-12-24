@@ -70,144 +70,6 @@ static inline NSError *_jsonCorruptError(NSString *message)
                            userInfo:[NSDictionary dictionaryWithObjects:&val forKeys:&key count:1]];
 }
 
-@implementation _NSJSONReader
-
-+ (BOOL)validForJSON:(id)obj depth:(NSUInteger)depth allowFragments:(BOOL)frags
-{
-    BOOL isString = [obj isNSString__];
-    BOOL isNumber = [obj isNSNumber__];
-    BOOL isArray = [obj isNSArray__];
-    BOOL isDictionary = [obj isNSDictionary__];
-    BOOL isNull = obj == [NSNull null];
-
-    if (isString || isNumber || isNull)
-    {
-        // At the top level, only with fragments allowed.
-        return depth != 1 || frags;
-    }
-    else if (isArray)
-    {
-        for (id item in (NSArray *)obj)
-        {
-            if (![_NSJSONReader validForJSON:item depth:depth + 1 allowFragments:frags])
-            {
-                return NO;
-            }
-        }
-        return YES;
-    }
-    else if (isDictionary)
-    {
-        for (id key in (NSDictionary *)obj)
-        {
-            id item = [(NSDictionary *)obj objectForKey:key];
-            if (![_NSJSONReader validForJSON:key depth:depth + 1 allowFragments:frags])
-            {
-                return NO;
-            }
-            if (![_NSJSONReader validForJSON:item depth:depth + 1 allowFragments:frags])
-            {
-                return NO;
-            }
-        }
-        return YES;
-    }
-    return NO;
-}
-
-- (id)init
-{
-    self = [super init];
-    if (self)
-    {
-
-    }
-    return self;
-}
-
-- (void)dealloc
-{
-    [input release];
-    [error release];
-    [super dealloc];
-}
-
-- (id)parseStream:(NSInputStream *)stream options:(NSJSONReadingOptions)opts
-{
-    id parsed = nil;
-    if (kind == 0)
-    {
-        NSMutableData *data = [[NSMutableData alloc] init];
-
-        while ([stream hasBytesAvailable])
-        {
-            uint8_t *buffer = NULL;
-            NSUInteger len = 0;
-            BOOL needsFree = NO;
-            if (![stream getBuffer:&buffer length:&len])
-            {
-                len = 1024;
-                buffer = malloc(len);
-                needsFree = YES;
-                len = [stream read:buffer maxLength:len];
-            }
-
-            [data appendBytes:buffer length:len];
-
-            if (needsFree)
-            {
-                free(buffer);
-            }
-        }
-        NSStreamStatus status = [stream streamStatus];
-        if (status == NSStreamStatusError)
-        {
-            [self setError:[stream streamError]];
-        }
-        parsed = [self parseData:data options:opts];
-        [data release];
-    }
-    return parsed;
-}
-
-- (id)parseData:(NSData *)data options:(NSJSONReadingOptions)opts
-{
-    id parsed = nil;
-    if (kind == 0)
-    {
-        NSUInteger bom = 0;
-        NSStringEncoding encoding = [self findEncodingFromData:data withBOMSkipLength:&bom];
-        if (encoding != NSUTF8StringEncoding)
-        {
-            NSString *str = [[NSString alloc] initWithBytes:[data bytes] length:[data length] encoding:encoding];
-            data = [str dataUsingEncoding:NSUTF8StringEncoding];
-            [str release];
-            if (data == nil)
-            {
-                // TODO: fault here with an error?
-                // and how can this even reasonably happen? JSON
-                return nil;
-            }
-        }
-        return [self parseUTF8JSONData:data skipBytes:bom options:opts];
-    }
-    return [parsed autorelease];
-}
-
-- (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength
-{
-    NSStringEncoding encoding = NSUTF8StringEncoding;
-    uint32_t BOM;
-
-    if ([data length] > 4)
-    {
-        [data getBytes:&BOM length:4];
-        _NSDetectEncodingFromBOM(BOM, &encoding, bomLength);
-    }
-
-    return encoding;
-}
-
 static inline BOOL is_json_whitespace(unichar c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -1024,6 +886,143 @@ static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadi
     }
 }
 
+@implementation _NSJSONReader
+
++ (BOOL)validForJSON:(id)obj depth:(NSUInteger)depth allowFragments:(BOOL)frags
+{
+    if (depth > MAX_JSON_DEPTH)
+    {
+        return NO;
+    }
+    if ([obj isNSString__] || [obj isNSNumber__] || obj == [NSNull null])
+    {
+        return depth != 1 || frags;
+    }
+    if ([obj isNSArray__])
+    {
+        for (id item in (NSArray *)obj)
+        {
+            if (![_NSJSONReader validForJSON:item depth:depth + 1 allowFragments:frags])
+            {
+                return NO;
+            }
+        }
+        return YES;
+    }
+    if ([obj isNSDictionary__])
+    {
+        for (id key in (NSDictionary *)obj)
+        {
+            if (![key isNSString__])
+            {
+                return NO;
+            }
+            id item = [(NSDictionary *)obj objectForKey:key];
+            if (![_NSJSONReader validForJSON:item depth:depth + 1 allowFragments:frags])
+            {
+                return NO;
+            }
+        }
+        return YES;
+    }
+    return NO;
+}
+
+- (void)dealloc
+{
+    [input release];
+    [error release];
+    [super dealloc];
+}
+
+- (id)parseStream:(NSInputStream *)stream options:(NSJSONReadingOptions)opts
+{
+    if (kind != 0)
+    {
+        return nil;
+    }
+    NSMutableData *data = [[NSMutableData alloc] init];
+    uint8_t stackBuf[4096];
+    BOOL readFailed = NO;
+
+    while ([stream hasBytesAvailable])
+    {
+        NSInteger readLen = [stream read:stackBuf maxLength:sizeof(stackBuf)];
+        if (readLen < 0)
+        {
+            readFailed = YES;
+            break;
+        }
+        if (readLen == 0)
+        {
+            break;
+        }
+        [data appendBytes:stackBuf length:(NSUInteger)readLen];
+    }
+
+    if (readFailed || [stream streamStatus] == NSStreamStatusError)
+    {
+        NSError *streamErr = [stream streamError];
+        [self setError:(streamErr != nil ? streamErr : _jsonCorruptError(@"stream read error"))];
+        [data release];
+        return nil;
+    }
+
+    id parsed = [self parseData:data options:opts];
+    [data release];
+    return parsed;
+}
+
+- (id)parseData:(NSData *)data options:(NSJSONReadingOptions)opts
+{
+    if (kind != 0)
+    {
+        return nil;
+    }
+    if (data == nil || [data length] == 0)
+    {
+        [self setError:_jsonCorruptError(@"unexpected end of document")];
+        return nil;
+    }
+    NSUInteger bom = 0;
+    NSStringEncoding encoding = [self findEncodingFromData:data withBOMSkipLength:&bom];
+    if (encoding != NSUTF8StringEncoding)
+    {
+        NSUInteger dataLen = [data length];
+        if (bom >= dataLen)
+        {
+            [self setError:_jsonCorruptError(@"unexpected end of document")];
+            return nil;
+        }
+        NSString *str = [[NSString alloc] initWithBytes:(const uint8_t *)[data bytes] + bom
+                                                 length:dataLen - bom
+                                               encoding:encoding];
+        data = [str dataUsingEncoding:NSUTF8StringEncoding];
+        [str release];
+        if (data == nil)
+        {
+            [self setError:_jsonCorruptError(@"unable to decode JSON data")];
+            return nil;
+        }
+        bom = 0;
+    }
+    return [self parseUTF8JSONData:data skipBytes:bom options:opts];
+}
+
+- (NSStringEncoding)findEncodingFromData:(NSData *)data withBOMSkipLength:(NSUInteger *)bomLength
+{
+    NSStringEncoding encoding = NSUTF8StringEncoding;
+    if ([data length] >= 4)
+    {
+        uint8_t b[4] = { 0, 0, 0, 0 };
+        [data getBytes:b length:4];
+        // _NSDetectEncodingFromBOM compares against big-endian constants.
+        uint32_t BOM = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
+        _NSDetectEncodingFromBOM(BOM, &encoding, bomLength);
+    }
+    return encoding;
+}
+
 - (id)parseUTF8JSONData:(NSData *)data skipBytes:(NSUInteger)skip options:(NSJSONReadingOptions)opts
 {
     id jsonObject = nil;
@@ -1522,7 +1521,7 @@ static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions
 
 @end
 
-
+// Writing an object that would not give valid JSON raises, as documented.
 static void raiseIfInvalidForWriting(id obj, NSJSONWritingOptions opt)
 {
     if (![_NSJSONReader validForJSON:obj depth:1 allowFragments:(opt & NSJSONWritingFragmentsAllowed) != 0])
