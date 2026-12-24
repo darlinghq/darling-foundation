@@ -522,31 +522,118 @@ static NSDateFormatterBehavior defaultBehavior = NSDateFormatterBehaviorDefault;
     }
 }
 
-#define GET_BOOL(prop) ({ \
-    if (_formatter == NULL) { \
-        [self _reset]; \
-    } \
-    [[(NSNumber *)CFDateFormatterCopyProperty(_formatter, prop) autorelease] boolValue]; \
-});
-
-#define SET_BOOL(prop, val) \
-[_attributes setObject:[NSNumber numberWithBool:val] forKeyedSubscript:(id)prop]; \
-if (_formatter != NULL) { \
-    CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)[NSNumber numberWithBool:val]); \
+- (BOOL)_boolProperty:(CFStringRef)prop
+{
+    NSNumber *cached = [_attributes objectForKey:(id)prop];
+    if (cached != nil)
+    {
+        return [cached boolValue];
+    }
+    [self _regenerateFormatter];
+    if (_formatter == NULL)
+    {
+        return NO;
+    }
+    CFTypeRef val = CFDateFormatterCopyProperty(_formatter, prop);
+    BOOL result = [(NSNumber *)val boolValue];
+    if (val != NULL)
+    {
+        CFRelease(val);
+    }
+    return result;
 }
 
-#define GET_ID(prop) ({ \
-    if (_formatter == NULL) { \
-        [self _reset]; \
-    } \
-    [(id)CFDateFormatterCopyProperty(_formatter, prop) autorelease]; \
-})
-
-#define SET_ID(prop, val) \
-[_attributes setObject:val forKeyedSubscript:(id)prop]; \
-if (_formatter != NULL) { \
-    CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)val); \
+static BOOL _NSDateFormatterPropertyResetsICU(CFStringRef prop)
+{
+    return prop == kCFDateFormatterDoesRelativeDateFormattingKey ||
+           prop == kCFDateFormatterIsLenient ||
+           prop == kCFDateFormatterTimeZone ||
+           prop == kCFDateFormatterCalendar ||
+           prop == kCFDateFormatterCalendarName ||
+           prop == kCFDateFormatterGregorianStartDate;
 }
+
+- (void)_reapplyDateFormatIfNeededForProperty:(CFStringRef)prop
+{
+    if (_formatter == NULL || !_NSDateFormatterPropertyResetsICU(prop))
+    {
+        return;
+    }
+    if (![[_attributes objectForKey:(id)kCFDateFormatterDoesRelativeDateFormattingKey] boolValue])
+    {
+        return;
+    }
+    NSString *dateFormat = [_attributes objectForKey:@"dateFormat"];
+    if (dateFormat != nil)
+    {
+        CFDateFormatterSetFormat(_formatter, (CFStringRef)dateFormat);
+    }
+}
+
+- (void)_setProperty:(CFStringRef)prop boolValue:(BOOL)val
+{
+    BOOL normalized = (val != NO);
+    NSNumber *old = [_attributes objectForKey:(id)prop];
+    if ((old != nil && [old boolValue] == normalized) || (old == nil && !normalized))
+    {
+        return;
+    }
+    NSNumber *boxed = [NSNumber numberWithBool:normalized];
+    [_attributes setObject:boxed forKey:(id)prop];
+    if (_formatter != NULL)
+    {
+        CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)boxed);
+        // CFDateFormatter.c skips re-applying custom format on __ResetUDateFormat when relative formatting is active.
+        [self _reapplyDateFormatIfNeededForProperty:prop];
+    }
+}
+
+- (id)_objectProperty:(CFStringRef)prop
+{
+    [self _regenerateFormatter];
+    if (_formatter == NULL)
+    {
+        return [_attributes objectForKey:(id)prop];
+    }
+    return [(id)CFDateFormatterCopyProperty(_formatter, prop) autorelease];
+}
+
+- (void)_setProperty:(CFStringRef)prop objectValue:(id)val copy:(BOOL)shouldCopy
+{
+    id old = [_attributes objectForKey:(id)prop];
+    if (val == nil)
+    {
+        if (old != nil)
+        {
+            [_attributes removeObjectForKey:(id)prop];
+            [self _clearFormatter];
+        }
+        return;
+    }
+    if ((shouldCopy || prop == kCFDateFormatterTimeZone) &&
+        old != nil && (old == val || [old isEqual:val]))
+    {
+        return;
+    }
+    id stored = shouldCopy ? [val copy] : [val retain];
+    if (stored == nil)
+    {
+        return;
+    }
+    [_attributes setObject:stored forKey:(id)prop];
+    if (_formatter != NULL)
+    {
+        CFDateFormatterSetProperty(_formatter, prop, (CFTypeRef)stored);
+        [self _reapplyDateFormatIfNeededForProperty:prop];
+    }
+    [stored release];
+}
+
+#define GET_BOOL(prop) [self _boolProperty:(prop)]
+#define SET_BOOL(prop, val) [self _setProperty:(prop) boolValue:(val)]
+#define GET_ID(prop) [self _objectProperty:(prop)]
+#define SET_ID(prop, val) [self _setProperty:(prop) objectValue:(val) copy:YES]
+#define SET_ID_RETAIN(prop, val) [self _setProperty:(prop) objectValue:(val) copy:NO]
 
 - (NSTimeZone *)timeZone
 {
@@ -555,7 +642,7 @@ if (_formatter != NULL) { \
 
 - (void)setTimeZone:(NSTimeZone *)tz
 {
-    SET_ID(kCFDateFormatterTimeZone, tz);
+    SET_ID_RETAIN(kCFDateFormatterTimeZone, tz);
 }
 
 - (NSCalendar *)calendar
@@ -565,7 +652,7 @@ if (_formatter != NULL) { \
 
 - (void)setCalendar:(NSCalendar *)calendar
 {
-    SET_ID(kCFDateFormatterCalendar, calendar);
+    SET_ID_RETAIN(kCFDateFormatterCalendar, calendar);
 }
 
 - (BOOL)isLenient
