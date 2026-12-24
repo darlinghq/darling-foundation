@@ -6,6 +6,8 @@
 #import <dispatch/dispatch.h>
 #endif
 #import <alloca.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 #define BUG_COMPLIANT_PATH_MAX 1024
 
@@ -82,6 +84,19 @@ CF_PRIVATE
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
+
+static inline unichar *_acquireUnicharBuf(unichar *stackBuf, NSUInteger stackCap, NSUInteger len)
+{
+    if (len <= stackCap)
+    {
+        return stackBuf;
+    }
+    if (len > SIZE_MAX / sizeof(unichar))
+    {
+        return NULL;
+    }
+    return (unichar *)malloc(len * sizeof(unichar));
+}
 
 static inline NSUInteger _NSExpandTildeInPath(unichar *buffer, NSUInteger length)
 {
