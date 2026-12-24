@@ -90,6 +90,53 @@ Classes:
   SwiftBridge: Foundation.URL
 - Name: NSCharacterSet
   SwiftBridge: Foundation.CharacterSet
+  # The class properties under the names the documentation gives them (NSCharacterSet.whitespaces).
+  Properties:
+  - Name: controlCharacterSet
+    PropertyKind: Class
+    SwiftName: controlCharacters
+  - Name: whitespaceCharacterSet
+    PropertyKind: Class
+    SwiftName: whitespaces
+  - Name: whitespaceAndNewlineCharacterSet
+    PropertyKind: Class
+    SwiftName: whitespacesAndNewlines
+  - Name: decimalDigitCharacterSet
+    PropertyKind: Class
+    SwiftName: decimalDigits
+  - Name: letterCharacterSet
+    PropertyKind: Class
+    SwiftName: letters
+  - Name: lowercaseLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: lowercaseLetters
+  - Name: uppercaseLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: uppercaseLetters
+  - Name: nonBaseCharacterSet
+    PropertyKind: Class
+    SwiftName: nonBaseCharacters
+  - Name: alphanumericCharacterSet
+    PropertyKind: Class
+    SwiftName: alphanumerics
+  - Name: decomposableCharacterSet
+    PropertyKind: Class
+    SwiftName: decomposables
+  - Name: illegalCharacterSet
+    PropertyKind: Class
+    SwiftName: illegalCharacters
+  - Name: punctuationCharacterSet
+    PropertyKind: Class
+    SwiftName: punctuationCharacters
+  - Name: capitalizedLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: capitalizedLetters
+  - Name: symbolCharacterSet
+    PropertyKind: Class
+    SwiftName: symbols
+  - Name: newlineCharacterSet
+    PropertyKind: Class
+    SwiftName: newlines
 # SwiftName renames an Objective-C class to the name Swift code written against a recent macOS SDK
 # spells it. The class is unchanged; only the Swift-facing name is added. Without these the Swift
 # spelling does not resolve at all, and the diagnostic ("cannot find type 'RunLoop' in scope")
