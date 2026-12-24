@@ -26,6 +26,7 @@ typedef signed char BOOL;
 #define Nil ((Class)0)
 typedef long NSInteger;
 typedef unsigned long NSUInteger;
+#define NSUIntegerMax (~(NSUInteger)0)
 typedef unsigned long CFTypeID;
 typedef void NSZone;
 typedef void *dispatch_data_t;

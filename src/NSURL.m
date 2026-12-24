@@ -365,8 +365,14 @@ OBJC_PROTOCOL_IMPL_POP
                 for (NSUInteger i = startIdx; i < count; i++)
                 {
                     NSString *seg = [orig objectAtIndex:i];
+                    BOOL isLast = (i == count - 1);
                     if ([seg isEqualToString:@"."])
                     {
+                        // A final "." leaves the slash before it: "a/." is "a/".
+                        if (isLast && [resolved count] > 0)
+                        {
+                            [resolved addObject:@""];
+                        }
                         continue;
                     }
                     if ([seg isEqualToString:@".."])
@@ -376,13 +382,14 @@ OBJC_PROTOCOL_IMPL_POP
                         {
                             [resolved removeLastObject];
                         }
+                        else if (isLast && isAbsPath)
+                        {
+                            // "/.." stays "/", while "/a/.." below becomes empty.
+                            [resolved addObject:@""];
+                        }
                         continue;
                     }
                     [resolved addObject:seg];
-                }
-                if (isAbsPath && [resolved count] == 1)
-                {
-                    [resolved addObject:@""];
                 }
                 CFRelease(comps.pathComponents);
                 comps.pathComponents = (CFArrayRef)resolved;
