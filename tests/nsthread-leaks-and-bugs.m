@@ -3,6 +3,7 @@
 // Guest test: NSThread leak, priority, sleep, name, exit notification, and
 // performSelector edge-case fixes.
 #import <Foundation/Foundation.h>
+extern id NSThreadSharedInstance(NSString *className);
 #include <dispatch/dispatch.h>
 #include <stdio.h>
 #include <math.h>
@@ -42,7 +43,7 @@ int main(void)
 
         NSThread *cur = [NSThread currentThread];
         report("threadPriority is not NaN", !isnan([cur threadPriority]));
-        report("setThreadPriority:NaN returns NO", ![cur setThreadPriority:NAN]);
+        report("setThreadPriority:NaN returns NO", ![NSThread setThreadPriority:NAN]);
 
         [cur setName:nil];
         [cur setName:@"guest-test-thread"];
