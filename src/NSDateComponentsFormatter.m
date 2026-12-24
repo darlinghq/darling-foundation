@@ -75,7 +75,6 @@ static NSInteger NSDCFComponentValue(NSDateComponents *components, int index)
     }
 }
 
-#if __BLOCKS__
 static void NSDCFSetComponentValue(NSDateComponents *components, int index, NSInteger value)
 {
     switch (index)
@@ -90,94 +89,151 @@ static void NSDCFSetComponentValue(NSDateComponents *components, int index, NSIn
     }
 }
 
-typedef int32_t (^NSDCFICUWriter)(UChar *buffer, int32_t capacity, UErrorCode *status);
+typedef int32_t (*NSDCFICUWriter)(void *ctx, UChar *buffer, int32_t capacity, UErrorCode *status);
 
-static NSString *NSDCFStringFromICU(NSDCFICUWriter write)
+static NSString *NSDCFStringFromICU(NSDCFICUWriter write, void *ctx)
 {
     UChar stackBuffer[128];
     UErrorCode status = U_ZERO_ERROR;
-    int32_t length = write(stackBuffer, sizeof(stackBuffer) / sizeof(stackBuffer[0]), &status);
+    int32_t stackCap = (int32_t)(sizeof(stackBuffer) / sizeof(stackBuffer[0]));
+    int32_t length = write(ctx, stackBuffer, stackCap, &status);
     if (status != U_BUFFER_OVERFLOW_ERROR)
     {
-        return U_SUCCESS(status) ? [NSString stringWithCharacters:stackBuffer length:length] : nil;
+        return (U_SUCCESS(status) && length >= 0 && length <= stackCap)
+            ? [NSString stringWithCharacters:stackBuffer length:(NSUInteger)length] : nil;
     }
-    UChar *heapBuffer = malloc(sizeof(UChar) * (length + 1));
+    if (length <= 0 || length >= INT32_MAX || (size_t)length >= SIZE_MAX / sizeof(UChar) - 1)
+    {
+        return nil;
+    }
+    int32_t heapCap = length + 1;
+    UChar *heapBuffer = malloc(sizeof(UChar) * (size_t)heapCap);
     if (heapBuffer == NULL)
     {
         return nil;
     }
     status = U_ZERO_ERROR;
-    length = write(heapBuffer, length + 1, &status);
-    NSString *result = U_SUCCESS(status) ? [NSString stringWithCharacters:heapBuffer length:length] : nil;
+    length = write(ctx, heapBuffer, heapCap, &status);
+    NSString *result = (U_SUCCESS(status) && length >= 0 && length <= heapCap)
+        ? [NSString stringWithCharacters:heapBuffer length:(NSUInteger)length] : nil;
     free(heapBuffer);
     return result;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
+typedef struct {
+    UListFormatter *list;
+    const UChar **strings;
+    int32_t *lengths;
+    int32_t count;
+} NSDCFListCtx;
+
+static int32_t NSDCFWriteList(void *raw, UChar *buffer, int32_t capacity, UErrorCode *error)
+{
+    NSDCFListCtx *ctx = (NSDCFListCtx *)raw;
+    return ulistfmt_format(ctx->list, ctx->strings, ctx->lengths, ctx->count, buffer, capacity, error);
+}
+
 static NSString *NSDCFJoinUnits(NSArray *parts, const char *locale, UListFormatterWidth width)
 {
-    if ([parts count] == 1)
+    NSUInteger ucount = [parts count];
+    if (ucount == 0)
+    {
+        return @"";
+    }
+    if (ucount == 1)
     {
         return [parts objectAtIndex:0];
     }
-    UErrorCode status = U_ZERO_ERROR;
-    UListFormatter *list = ulistfmt_openForType(locale, ULISTFMT_TYPE_UNITS, width, &status);
-    if (U_FAILURE(status))
+    if (ucount > 8)
     {
         return nil;
     }
-    int32_t count = (int32_t)[parts count];
-    NSString *joined = [parts componentsJoinedByString:@""];
-    UChar *characters = malloc(sizeof(UChar) * ([joined length] + 1));
-    const UChar **strings = malloc(sizeof(UChar *) * count);
-    int32_t *lengths = malloc(sizeof(int32_t) * count);
-    NSString *result = nil;
-    if (characters != NULL && strings != NULL && lengths != NULL)
+    NSUInteger totalLen = 0;
+    int32_t stackLengths[8];
+    const NSUInteger maxTotalLen = SIZE_MAX / sizeof(UChar) - 1;
+    for (NSUInteger i = 0; i < ucount; i++)
     {
-        [joined getCharacters:characters range:NSMakeRange(0, [joined length])];
-        int32_t offset = 0;
+        NSUInteger partLen = [[parts objectAtIndex:i] length];
+        if (partLen > (NSUInteger)INT32_MAX || partLen >= maxTotalLen || totalLen >= maxTotalLen - partLen)
+        {
+            return nil;
+        }
+        stackLengths[i] = (int32_t)partLen;
+        totalLen += partLen;
+    }
+    UErrorCode status = U_ZERO_ERROR;
+    UListFormatter *list = ulistfmt_openForType(locale, ULISTFMT_TYPE_UNITS, width, &status);
+    if (U_FAILURE(status) || list == NULL)
+    {
+        return nil;
+    }
+    int32_t count = (int32_t)ucount;
+    UChar stackChars[256];
+    const UChar *stackStrings[8];
+    BOOL useHeapChars = totalLen > 256;
+    UChar *characters = useHeapChars ? malloc(sizeof(UChar) * (totalLen + 1)) : stackChars;
+    NSString *result = nil;
+    if (characters != NULL)
+    {
+        NSUInteger offset = 0;
         for (int32_t i = 0; i < count; i++)
         {
-            strings[i] = characters + offset;
-            lengths[i] = (int32_t)[[parts objectAtIndex:i] length];
-            offset += lengths[i];
+            NSUInteger partLen = (NSUInteger)stackLengths[i];
+            if (partLen > 0)
+            {
+                [[parts objectAtIndex:(NSUInteger)i] getCharacters:characters + offset range:NSMakeRange(0, partLen)];
+            }
+            stackStrings[i] = characters + offset;
+            offset += partLen;
         }
-        result = NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-            return ulistfmt_format(list, strings, lengths, count, buffer, capacity, error);
-        });
+        NSDCFListCtx ctx = { list, stackStrings, stackLengths, count };
+        result = NSDCFStringFromICU(NSDCFWriteList, &ctx);
     }
-    free(characters);
-    free(strings);
-    free(lengths);
+    if (useHeapChars)
+    {
+        free(characters);
+    }
     ulistfmt_close(list);
     return result;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
+typedef struct {
+    UAMeasureFormat *format;
+    double value;
+    int index;
+} NSDCFMeasureCtx;
+
+static int32_t NSDCFWriteMeasure(void *raw, UChar *buffer, int32_t capacity, UErrorCode *error)
+{
+    NSDCFMeasureCtx *ctx = (NSDCFMeasureCtx *)raw;
+    return uameasfmt_format(ctx->format, ctx->value, NSDCFMeasureUnits[ctx->index], buffer, capacity, error);
+}
+
 static NSString *NSDCFFormatMeasure(UAMeasureFormat *format, double value, int index)
 {
-    return NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-        return uameasfmt_format(format, value, NSDCFMeasureUnits[index], buffer, capacity, error);
-    });
+    NSDCFMeasureCtx ctx = { format, value, index };
+    return NSDCFStringFromICU(NSDCFWriteMeasure, &ctx);
 }
-#endif /* __BLOCKS__ */
 
 // The CLDR "durationUnits" pattern (e.g. "h:mm:ss") for hours-minutes, minutes-seconds or all three,
 // looked up in the locale and then its parents, as a table can lack some of the three keys.
 static NSString *NSDCFPositionalPattern(const char *locale, const char *key)
 {
+    if (locale == NULL)
+    {
+        return nil;
+    }
     char current[ULOC_FULLNAME_CAPACITY];
     strlcpy(current, locale, sizeof(current));
     for (;;)
     {
         UErrorCode status = U_ZERO_ERROR;
         UResourceBundle *units = ures_open(U_ICUDATA_NAME U_TREE_SEPARATOR_STRING "unit", current, &status);
-        UResourceBundle *durations = ures_getByKey(units, "durationUnits", NULL, &status);
+        UResourceBundle *durations = U_SUCCESS(status) ? ures_getByKey(units, "durationUnits", NULL, &status) : NULL;
         int32_t length = 0;
-        const UChar *pattern = ures_getStringByKey(durations, key, &length, &status);
-        NSString *result = U_SUCCESS(status) ? [NSString stringWithCharacters:pattern length:length] : nil;
+        const UChar *pattern = U_SUCCESS(status) ? ures_getStringByKey(durations, key, &length, &status) : NULL;
+        NSString *result = (U_SUCCESS(status) && pattern != NULL && length >= 0)
+            ? [NSString stringWithCharacters:pattern length:(NSUInteger)length] : nil;
         ures_close(durations);
         ures_close(units);
         if (result != nil || current[0] == '\0')
@@ -186,8 +242,8 @@ static NSString *NSDCFPositionalPattern(const char *locale, const char *key)
         }
         char parent[ULOC_FULLNAME_CAPACITY];
         status = U_ZERO_ERROR;
-        uloc_getParent(current, parent, sizeof(parent), &status);
-        if (U_FAILURE(status))
+        int32_t plen = uloc_getParent(current, parent, sizeof(parent), &status);
+        if (U_FAILURE(status) || plen < 0 || plen >= (int32_t)sizeof(parent) || strcmp(parent, current) == 0)
         {
             return nil;
         }
@@ -195,15 +251,23 @@ static NSString *NSDCFPositionalPattern(const char *locale, const char *key)
     }
 }
 
-#if __BLOCKS__
+typedef struct {
+    UNumberFormat *format;
+    double value;
+} NSDCFNumberCtx;
+
+static int32_t NSDCFWriteNumber(void *raw, UChar *buffer, int32_t capacity, UErrorCode *error)
+{
+    NSDCFNumberCtx *ctx = (NSDCFNumberCtx *)raw;
+    return unum_formatDouble(ctx->format, ctx->value, buffer, capacity, NULL, error);
+}
+
 static NSString *NSDCFFormatNumber(UNumberFormat *format, double value, int32_t minimumDigits)
 {
     unum_setAttribute(format, UNUM_MIN_INTEGER_DIGITS, minimumDigits);
-    return NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-        return unum_formatDouble(format, value, buffer, capacity, NULL, error);
-    });
+    NSDCFNumberCtx ctx = { format, value };
+    return NSDCFStringFromICU(NSDCFWriteNumber, &ctx);
 }
-#endif /* __BLOCKS__ */
 
 // Fills the pattern the way ICU's MeasureFormat does for its numeric width; padAll gives every field
 // two digits instead of the pattern's own (doubled letters).
@@ -282,6 +346,19 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
 
 @implementation NSDateComponentsFormatter
 
+// The 32-bit (fragile) runtime does not synthesize properties by itself.
+@synthesize unitsStyle = _unitsStyle;
+@synthesize allowedUnits = _allowedUnits;
+@synthesize zeroFormattingBehavior = _zeroFormattingBehavior;
+@synthesize calendar = _calendar;
+@synthesize referenceDate = _referenceDate;
+@synthesize allowsFractionalUnits = _allowsFractionalUnits;
+@synthesize maximumUnitCount = _maximumUnitCount;
+@synthesize collapsesLargestUnit = _collapsesLargestUnit;
+@synthesize includesApproximationPhrase = _includesApproximationPhrase;
+@synthesize includesTimeRemainingPhrase = _includesTimeRemainingPhrase;
+@synthesize formattingContext = _formattingContext;
+
 - (instancetype)init
 {
     self = [super init];
@@ -305,6 +382,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
 - (id)copyWithZone:(NSZone *)zone
 {
     NSDateComponentsFormatter *copy = [[[self class] allocWithZone:zone] init];
+    if (copy == nil)
+    {
+        return nil;
+    }
     [copy->_calendar release];
     copy->_calendar = [_calendar copy];
     copy->_referenceDate = [_referenceDate copy];
@@ -340,6 +421,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
 
 - (NSString *)stringFromDateComponents:(NSDateComponents *)components
 {
+    if (components == nil)
+    {
+        return nil;
+    }
     NSCalendarUnit units = _allowedUnits;
     NSDateComponents *duration = [[[NSDateComponents alloc] init] autorelease];
     for (int i = 0; i < NSDCFUnitCount; i++)
@@ -469,6 +554,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
             smallest = i;
         }
     }
+    if (smallest < 0)
+    {
+        return nil;
+    }
 
     double values[NSDCFUnitCount];
     if (![self _readComponentsFrom:start to:end units:units calendar:calendar into:values])
@@ -530,7 +619,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         NSDateComponents *whole = [[[NSDateComponents alloc] init] autorelease];
         for (int i = 0; i < NSDCFUnitCount; i++)
         {
-            NSDCFSetComponentValue(whole, i, (NSInteger)values[i]);
+            if (allowed[i] && values[i] != 0)
+            {
+                NSDCFSetComponentValue(whole, i, (NSInteger)values[i]);
+            }
         }
         NSDate *reached = [calendar dateByAddingComponents:whole toDate:start options:0];
         NSDateComponents *one = [[[NSDateComponents alloc] init] autorelease];
@@ -627,6 +719,10 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         localeIdentifier = [[NSLocale currentLocale] localeIdentifier];
     }
     const char *localeID = [localeIdentifier UTF8String];
+    if (localeID == NULL || localeID[0] == '\0')
+    {
+        localeID = "en_US_POSIX";
+    }
 
     if (positional)
     {
@@ -646,14 +742,28 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     BOOL numeric = hasHour + hasMinute + hasSecond >= 2;
     BOOL padAll = (_zeroFormattingBehavior & NSDateComponentsFormatterZeroFormattingBehaviorPad) != 0;
 
+    BOOL needMeasure = NO;
+    for (int i = 0; i < NSDCFUnitCount; i++)
+    {
+        if (shown[i] && (!numeric || i < NSDCFHour))
+        {
+            needMeasure = YES;
+            break;
+        }
+    }
+    if (numeric && !needMeasure)
+    {
+        return NSDCFFormatPositional(locale, values, hasHour, hasSecond, padAll);
+    }
+
     // Units a clock face cannot show (and a lone hour, minute or second) fall back to abbreviated units.
+    NSMutableArray *parts = [NSMutableArray array];
     UErrorCode status = U_ZERO_ERROR;
     UAMeasureFormat *narrow = uameasfmt_open(locale, UAMEASFMT_WIDTH_NARROW, NULL, &status);
     if (U_FAILURE(status))
     {
         return nil;
     }
-    NSMutableArray *parts = [NSMutableArray array];
     for (int i = 0; i < NSDCFUnitCount; i++)
     {
         if (!shown[i] || (numeric && i >= NSDCFHour))
@@ -681,7 +791,18 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     return NSDCFJoinUnits(parts, locale, ULISTFMT_WIDTH_NARROW);
 }
 
-#if __BLOCKS__
+typedef struct {
+    UAMeasureFormat *format;
+    const UAMeasure *list;
+    int32_t count;
+} NSDCFMultiCtx;
+
+static int32_t NSDCFWriteMultiple(void *raw, UChar *buffer, int32_t capacity, UErrorCode *error)
+{
+    NSDCFMultiCtx *ctx = (NSDCFMultiCtx *)raw;
+    return uameasfmt_formatMultiple(ctx->format, ctx->list, ctx->count, buffer, capacity, error);
+}
+
 - (NSString *)_unitsStringWithValues:(const double *)values shown:(const BOOL *)shown locale:(const char *)locale
 {
     UAMeasureFormatWidth width;
@@ -740,15 +861,12 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
                 count++;
             }
         }
-        const UAMeasure *list = measures;
-        result = NSDCFStringFromICU(^int32_t(UChar *buffer, int32_t capacity, UErrorCode *error) {
-            return uameasfmt_formatMultiple(format, list, count, buffer, capacity, error);
-        });
+        NSDCFMultiCtx ctx = { format, measures, count };
+        result = NSDCFStringFromICU(NSDCFWriteMultiple, &ctx);
     }
     uameasfmt_close(format);
     return result;
 }
-#endif /* __BLOCKS__ */
 
 @end
 #endif /* !__ppc__ */
