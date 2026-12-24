@@ -625,10 +625,19 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSString *)description
 {
-    uint8_t *bytes = (uint8_t *)[self bytes];
     NSUInteger length = [self length];
+    if (length == 0)
+    {
+        return @"<>";
+    }
+    if (length > (SIZE_MAX - 2) / 3)
+    {
+        return nil;
+    }
+    const uint8_t *bytes = (const uint8_t *)[self bytes];
+    static const char hex[] = "0123456789abcdef";
     NSUInteger strIdx = 0;
-    char *buffer = malloc(1 + 2 * length + (length / 4) + 1);
+    char *buffer = malloc(1 + 2 * length + ((length - 1) / 4) + 1);
     if (buffer == NULL)
     {
         return nil;
@@ -636,22 +645,26 @@ OBJC_PROTOCOL_IMPL_POP
     buffer[strIdx++] = '<';
     for (NSUInteger idx = 0; idx < length; idx++)
     {
-        sprintf(&buffer[strIdx], "%02x", bytes[idx]);
-        strIdx += 2;
+        uint8_t b = bytes[idx];
+        buffer[strIdx++] = hex[b >> 4];
+        buffer[strIdx++] = hex[b & 0x0f];
         if (idx % 4 == 3 && idx < length - 1)
         {
-            buffer[strIdx] = ' ';
-            strIdx += 1;
+            buffer[strIdx++] = ' ';
         }
     }
-    buffer[strIdx] = '>';
-    strIdx++;
+    buffer[strIdx++] = '>';
     return [[[NSString alloc] initWithBytesNoCopy:buffer length:strIdx encoding:NSASCIIStringEncoding freeWhenDone:YES] autorelease];
 }
 
 - (void)getBytes:(void *)buffer length:(NSUInteger)length
 {
-    memcpy(buffer, [self bytes], MIN(length, [self length]));
+    NSUInteger n = MIN(length, [self length]);
+    if (n == 0)
+    {
+        return;
+    }
+    memcpy(buffer, [self bytes], n);
 }
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
@@ -695,14 +708,26 @@ OBJC_PROTOCOL_IMPL_POP
     {
         return YES;
     }
+    if (other == nil)
+    {
+        return NO;
+    }
     NSUInteger len1 = [self length];
     NSUInteger len2 = [other length];
     if (len1 != len2)
     {
         return NO;
     }
+    if (len1 == 0)
+    {
+        return YES;
+    }
     const void *buffer1 = [self bytes];
     const void *buffer2 = [other bytes];
+    if (buffer1 == NULL || buffer2 == NULL)
+    {
+        return NO;
+    }
     if (buffer1 == buffer2)
     {
         return YES;
@@ -777,45 +802,49 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSRange)rangeOfData:(NSData *)dataToFind options:(NSDataSearchOptions)mask range:(NSRange)searchRange
 {
+    NSUInteger length = [self length];
+    if (!NSRangeCheckException(searchRange, length))
+    {
+        return NSMakeRange(NSNotFound, 0);
+    }
+
     NSUInteger needleLength = [dataToFind length];
     if (needleLength == 0 || needleLength > searchRange.length)
     {
         return NSMakeRange(NSNotFound, 0);
     }
 
-    NSUInteger length = [self length];
-
-    uint8_t *bytes = (uint8_t *)[self bytes];
-    uint8_t *needle = (uint8_t *)[dataToFind bytes];
-
-    if (NSMaxRange(searchRange) > length)
+    const uint8_t *bytes = (const uint8_t *)[self bytes];
+    const uint8_t *needle = (const uint8_t *)[dataToFind bytes];
+    if (bytes == NULL || needle == NULL)
     {
-        [NSException raise:NSRangeException format:@"Search range {%lu, %lu} out of bounds of length %lu", (unsigned long)searchRange.location, (unsigned long)searchRange.length, (unsigned long)length];
         return NSMakeRange(NSNotFound, 0);
     }
-    else if (length < needleLength)
-    {
-        [NSException raise:NSRangeException format:@"Search data length %lu is greater than data length %lu", (unsigned long)needleLength, (unsigned long)length];
-        return NSMakeRange(NSNotFound, 0);
-    }
-
 
     bytes += searchRange.location;
+    NSUInteger maxOffset = searchRange.length - needleLength;
     if ((mask & NSDataSearchBackwards) != 0 && (mask & NSDataSearchAnchored) != 0)
     {
-        if (memcmp(bytes + searchRange.length - needleLength, needle, needleLength) == 0)
+        if (memcmp(bytes + maxOffset, needle, needleLength) == 0)
         {
-            return NSMakeRange(searchRange.location + searchRange.length - needleLength, needleLength);
+            return NSMakeRange(searchRange.location + maxOffset, needleLength);
         }
     }
     else if ((mask & NSDataSearchBackwards) != 0)
     {
-        for (uint8_t *haystack = bytes + searchRange.length - needleLength; haystack != bytes; haystack--)
+        NSUInteger pos = maxOffset;
+        for (;;)
         {
-            if (memcmp(haystack, needle, needleLength) == 0)
+            if (bytes[pos] == needle[0] &&
+                (needleLength == 1 || memcmp(bytes + pos + 1, needle + 1, needleLength - 1) == 0))
             {
-                return NSMakeRange(haystack - bytes + searchRange.location, needleLength);
+                return NSMakeRange(searchRange.location + pos, needleLength);
             }
+            if (pos == 0)
+            {
+                break;
+            }
+            pos--;
         }
     }
     else if ((mask & NSDataSearchAnchored) != 0)
@@ -827,12 +856,20 @@ OBJC_PROTOCOL_IMPL_POP
     }
     else
     {
-        for (uint8_t *haystack = bytes; haystack != bytes + searchRange.length; haystack++)
+        const uint8_t *end = bytes + maxOffset;
+        const uint8_t *p = bytes;
+        while (p <= end)
         {
-            if (memcmp(haystack, needle, needleLength) == 0)
+            const uint8_t *hit = memchr(p, needle[0], (size_t)(end - p) + 1);
+            if (hit == NULL)
             {
-                return NSMakeRange(haystack - bytes + searchRange.location, needleLength);
+                break;
             }
+            if (needleLength == 1 || memcmp(hit + 1, needle + 1, needleLength - 1) == 0)
+            {
+                return NSMakeRange(searchRange.location + (NSUInteger)(hit - bytes), needleLength);
+            }
+            p = hit + 1;
         }
     }
     return NSMakeRange(NSNotFound, 0);
@@ -898,6 +935,11 @@ OBJC_PROTOCOL_IMPL_POP
 
 + (id)dataWithData:(NSData *)data
 {
+    if (data == nil)
+    {
+        return [self data];
+    }
+
     if ([self class] == [NSData class])
     {
         return [[data copy] autorelease];
@@ -1045,7 +1087,12 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)getBytes:(void *)buffer
 {
-    memcpy(buffer, [self bytes], [self length]);
+    NSUInteger n = [self length];
+    if (n == 0)
+    {
+        return;
+    }
+    memcpy(buffer, [self bytes], n);
 }
 
 - (id)initWithContentsOfMappedFile:(NSString *)path
