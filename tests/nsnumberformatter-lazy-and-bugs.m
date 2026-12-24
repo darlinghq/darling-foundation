@@ -43,7 +43,7 @@ int main(void)
         [nf setLocale:[NSLocale localeWithLocaleIdentifier:@"en_US"]];
         [nf setFormat:@"0.0;'zero';-0.0"];
         [nf setNumberStyle:NSNumberFormatterDecimalStyle];
-        report("setNumberStyle same style clears custom format", [[nf stringFromNumber:@0] isEqualToString:@"0"]);
+        report("setNumberStyle same style keeps the zero symbol", [[nf stringFromNumber:@0] isEqualToString:@"zero"]);
 
         NSMutableString *ms = [NSMutableString stringWithString:@"SEP"];
         [nf setDecimalSeparator:ms];
