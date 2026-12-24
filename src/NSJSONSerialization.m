@@ -1059,180 +1059,6 @@ static inline id parseObject(_NSJSONReader *reader, unichar **buffer, NSJSONRead
 
 @end
 
-static inline BOOL writeString(_NSJSONWriter *writer, NSString *object, NSJSONWritingOptions opts, NSUInteger depth);
-static inline BOOL writeDictionary(_NSJSONWriter *writer, NSDictionary *object, NSJSONWritingOptions opts, NSUInteger depth);
-static inline BOOL writeArray(_NSJSONWriter *writer, id object, NSJSONWritingOptions opt, NSUInteger depth);
-static inline BOOL writeNull(_NSJSONWriter *writer, NSNull *object, NSJSONWritingOptions opt, NSUInteger depth);
-static inline BOOL writeBoolean(_NSJSONWriter *writer, NSNumber *object, NSJSONWritingOptions opt, NSUInteger depth);
-static inline BOOL writeNumber(_NSJSONWriter *writer, NSNumber *object, NSJSONWritingOptions opt, NSUInteger depth);
-static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOptions opts, NSUInteger depth);
-
-// JSON strings may not contain '"', '\\' or control characters (RFC 8259, 7).
-static NSString *escapeString(NSString *string) {
-    NSUInteger length = [string length];
-    unichar *chars = malloc(length * sizeof(unichar));
-    if (chars == NULL && length != 0) {
-        return nil;
-    }
-    [string getCharacters:chars range:NSMakeRange(0, length)];
-    NSMutableString *result = [NSMutableString stringWithCapacity:length];
-    NSUInteger start = 0;
-    for (NSUInteger i = 0; i < length; i++) {
-        unichar c = chars[i];
-        NSString *escape = nil;
-        switch (c) {
-            case '"': escape = @"\\\""; break;
-            case '\\': escape = @"\\\\"; break;
-            case '\b': escape = @"\\b"; break;
-            case '\f': escape = @"\\f"; break;
-            case '\n': escape = @"\\n"; break;
-            case '\r': escape = @"\\r"; break;
-            case '\t': escape = @"\\t"; break;
-            default:
-                if (c < 0x20) {
-                    escape = [NSString stringWithFormat:@"\\u%04x", c];
-                }
-                break;
-        }
-        if (escape != nil) {
-            CFStringAppendCharacters((CFMutableStringRef)result, chars + start, i - start);
-            [result appendString:escape];
-            start = i + 1;
-        }
-    }
-    CFStringAppendCharacters((CFMutableStringRef)result, chars + start, length - start);
-    free(chars);
-    return result;
-}
-
-static inline BOOL writeString(_NSJSONWriter *writer, NSString *object, NSJSONWritingOptions opts, NSUInteger depth) {
-    NSString *escaped = escapeString(object);
-    if (escaped != nil) {
-        [writer appendString:[NSString stringWithFormat:@"\"%@\"", escaped] range:NSMakeRange(0, 0)];
-        return YES;
-    }
-    return NO;
-}
-
-static inline BOOL writeDictionary(_NSJSONWriter *writer, NSDictionary *object, NSJSONWritingOptions opts, NSUInteger depth) {
-    BOOL pretty = (opts & NSJSONWritingPrettyPrinted) != 0;
-    if (pretty) {
-        [writer appendString:@"{\n" range:NSMakeRange(0, 0)];
-    } else {
-        [writer appendString:@"{" range:NSMakeRange(0, 0)];
-    }
-    NSUInteger count = [object count];
-    NSUInteger idx = 0;
-
-    for (id key in object) {
-        id value = [object objectForKey:key];
-        if (pretty) {
-            for (NSUInteger i = 0; i < depth; i++) {
-                [writer appendString:@"\t" range:NSMakeRange(0, 0)];
-            }
-        }
-
-        if (!writeObject(writer, key, (opts | ~(NSJSONWritingPrettyPrinted)), depth)) {
-            return NO;
-        }
-
-        [writer appendString:@":" range:NSMakeRange(0, 0)];
-        if (!writeObject(writer, value, opts, depth)) {
-            return NO;
-        }
-
-        if (idx + 1 < count) {
-            [writer appendString:@"," range:NSMakeRange(0, 0)];
-        }
-        if (pretty) {
-            [writer appendString:@"\n" range:NSMakeRange(0, 0)];
-        }
-        idx++;
-    }
-
-    [writer appendString:@"}" range:NSMakeRange(0, 0)];
-    return YES;
-}
-
-static inline BOOL writeArray(_NSJSONWriter *writer, id object, NSJSONWritingOptions opts, NSUInteger depth) {
-    BOOL pretty = (opts & NSJSONWritingPrettyPrinted) != 0;
-    if (pretty) {
-        [writer appendString:@"[\n" range:NSMakeRange(0, 0)];
-    } else {
-        [writer appendString:@"[" range:NSMakeRange(0, 0)];
-    }
-    NSUInteger count = [object count];
-    NSUInteger idx = 0;
-
-    for (id value in object) {
-        if (pretty) {
-            for (NSUInteger i = 0; i < depth; i++) {
-                [writer appendString:@"\t" range:NSMakeRange(0, 0)];
-            }
-        }
-
-        if (!writeObject(writer, value, opts, depth)) {
-            return NO;
-        }
-
-        if (idx + 1 < count) {
-            [writer appendString:@"," range:NSMakeRange(0, 0)];
-        }
-        if (pretty) {
-            [writer appendString:@"\n" range:NSMakeRange(0, 0)];
-        }
-        idx++;
-    }
-
-    [writer appendString:@"]" range:NSMakeRange(0, 0)];
-    return YES;
-}
-
-static inline BOOL writeNull(_NSJSONWriter *writer, NSNull *object, NSJSONWritingOptions opts, NSUInteger depth) {
-    [writer appendString:@"null" range:NSMakeRange(0, 0)];
-    return YES;
-}
-
-static inline BOOL writeBoolean(_NSJSONWriter *writer, NSNumber *object, NSJSONWritingOptions opts, NSUInteger depth) {
-    if ((CFBooleanRef)object == kCFBooleanTrue) {
-        [writer appendString:@"true" range:NSMakeRange(0, 0)];
-    } else if ((CFBooleanRef)object == kCFBooleanFalse) {
-        [writer appendString:@"false" range:NSMakeRange(0, 0)];
-    }
-    return YES;
-}
-
-static inline BOOL writeNumber(_NSJSONWriter *writer, NSNumber *object, NSJSONWritingOptions opts, NSUInteger depth) {
-    NSString *value = [object stringValue];
-    [writer appendString:value range:NSMakeRange(0, 0)];
-    return YES;
-}
-
-static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOptions opts, NSUInteger depth) {
-    BOOL allowFragments = (opts & NSJSONWritingFragmentsAllowed) != 0;
-    if (![_NSJSONReader validForJSON:object depth:depth + 1 allowFragments:allowFragments]) {
-        // TODO populate error here
-        return NO;
-    }
-
-    if ([object isKindOfClass:[NSString class]]) {
-        return writeString(writer, object, opts, depth + 1);
-    } else if ([object isKindOfClass:[NSDictionary class]]) {
-        return writeDictionary(writer, object, opts, depth + 1);
-    } else if ([object isKindOfClass:[NSArray class]]) {
-        return writeArray(writer, object, opts, depth + 1);
-    } else if (object == [NSNull null]) {
-        return writeNull(writer, object, opts, depth + 1);
-    } else if ((CFBooleanRef)object == kCFBooleanTrue || (CFBooleanRef)object == kCFBooleanFalse) {
-        return writeBoolean(writer, object, opts, depth + 1);
-    } else if ([object isKindOfClass:[NSNumber class]]) {
-        return writeNumber(writer, object, opts, depth + 1);
-    } else {
-        // TODO how did we even get to here?!
-        return NO;
-    }
-}
-
 @implementation _NSJSONWriter
 
 static BOOL _writerFlush(_NSJSONWriter *w)
@@ -1457,6 +1283,121 @@ static BOOL _writerWriteString(_NSJSONWriter *w, NSString *string)
     return _writerAppendByte(w, '"');
 }
 
+static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions opts, NSUInteger depth);
+
+static BOOL _writerWriteDictionary(_NSJSONWriter *w, NSDictionary *object, NSJSONWritingOptions opts, NSUInteger depth)
+{
+    BOOL pretty = (opts & NSJSONWritingPrettyPrinted) != 0;
+    if (!_writerAppendBytes(w, pretty ? "{\n" : "{", pretty ? 2 : 1))
+    {
+        return NO;
+    }
+    NSUInteger count = [object count];
+    NSUInteger idx = 0;
+    for (id key in object)
+    {
+        id value = [object objectForKey:key];
+        if (pretty)
+        {
+            for (NSUInteger i = 0; i < depth; i++)
+            {
+                if (!_writerAppendByte(w, '\t')) return NO;
+            }
+        }
+        if (!_writerWriteString(w, (NSString *)key) || !_writerAppendByte(w, ':'))
+        {
+            return NO;
+        }
+        if (!_writerWriteObject(w, value, opts, depth))
+        {
+            return NO;
+        }
+        if (idx + 1 < count && !_writerAppendByte(w, ','))
+        {
+            return NO;
+        }
+        if (pretty && !_writerAppendByte(w, '\n'))
+        {
+            return NO;
+        }
+        idx++;
+    }
+    return _writerAppendByte(w, '}');
+}
+
+static BOOL _writerWriteArray(_NSJSONWriter *w, NSArray *object, NSJSONWritingOptions opts, NSUInteger depth)
+{
+    BOOL pretty = (opts & NSJSONWritingPrettyPrinted) != 0;
+    if (!_writerAppendBytes(w, pretty ? "[\n" : "[", pretty ? 2 : 1))
+    {
+        return NO;
+    }
+    NSUInteger count = [object count];
+    NSUInteger idx = 0;
+    for (id value in object)
+    {
+        if (pretty)
+        {
+            for (NSUInteger i = 0; i < depth; i++)
+            {
+                if (!_writerAppendByte(w, '\t')) return NO;
+            }
+        }
+        if (!_writerWriteObject(w, value, opts, depth))
+        {
+            return NO;
+        }
+        if (idx + 1 < count && !_writerAppendByte(w, ','))
+        {
+            return NO;
+        }
+        if (pretty && !_writerAppendByte(w, '\n'))
+        {
+            return NO;
+        }
+        idx++;
+    }
+    return _writerAppendByte(w, ']');
+}
+
+static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions opts, NSUInteger depth)
+{
+    if ([object isNSString__])
+    {
+        return _writerWriteString(w, (NSString *)object);
+    }
+    if ([object isNSDictionary__])
+    {
+        return _writerWriteDictionary(w, (NSDictionary *)object, opts, depth + 1);
+    }
+    if ([object isNSArray__])
+    {
+        return _writerWriteArray(w, (NSArray *)object, opts, depth + 1);
+    }
+    if (object == [NSNull null])
+    {
+        return _writerAppendBytes(w, "null", 4);
+    }
+    if ((CFBooleanRef)object == kCFBooleanTrue)
+    {
+        return _writerAppendBytes(w, "true", 4);
+    }
+    if ((CFBooleanRef)object == kCFBooleanFalse)
+    {
+        return _writerAppendBytes(w, "false", 5);
+    }
+    if ([object isNSNumber__])
+    {
+        NSString *value = [object stringValue];
+        const char *utf8 = [value UTF8String];
+        if (utf8 == NULL)
+        {
+            return NO;
+        }
+        return _writerAppendBytes(w, utf8, strlen(utf8));
+    }
+    return NO;
+}
 
 - (id)init
 {
@@ -1504,7 +1445,7 @@ static BOOL _writerWriteString(_NSJSONWriter *w, NSString *string)
         outputStream = [stream retain];
     }
     totalDataWritten = 0;
-    writeObject(self, object, opts, 0);
+    _writerWriteObject(self, object, opts, 0);
     return totalDataWritten;
 }
 
