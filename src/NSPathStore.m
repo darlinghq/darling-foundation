@@ -337,7 +337,7 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
     NSUInteger compLen = [component length];
     if (compLen == 0)
     {
-        return self;
+        return [[self retain] autorelease];
     }
     NSUInteger selfLen = [self length];
     if (selfLen > 0 && (selfLen > SIZE_MAX - 1 || selfLen + 1 > SIZE_MAX - compLen))
