@@ -262,12 +262,10 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         [NSException raise:NSInvalidArgumentException format:@"Mode cannot be nil"];
         return;
     }
+    if (timer == nil)
+        return;
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"]) // Forgives mistakes of old APIs
-    {
-        mode = NSDefaultRunLoopMode;
-    }
-
+    mode = NSNormalizeRunLoopMode(mode);
     CFRunLoopAddTimer(_rl, (CFRunLoopTimerRef)timer, (CFStringRef)mode);
 }
 
@@ -348,11 +346,7 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         return;
     }
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"])
-    {
-        mode = NSDefaultRunLoopMode;
-    }
-
+    mode = NSNormalizeRunLoopMode(mode);
     [self _addPort:aPort forMode:mode];
 }
 
@@ -402,11 +396,7 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         return;
     }
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"])
-    {
-        mode = NSDefaultRunLoopMode;
-    }
-
+    mode = NSNormalizeRunLoopMode(mode);
     [self _removePort:aPort forMode:mode];
 }
 
@@ -423,10 +413,7 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         return nil;
     }
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"])
-    {
-        mode = NSDefaultRunLoopMode;
-    }
+    mode = NSNormalizeRunLoopMode(mode);
 
     CFRunLoopRunInMode((CFStringRef)mode, 0, true);
     if (_CFRunLoopFinished(_rl, (CFStringRef)mode))
@@ -435,6 +422,11 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
     }
 
     CFAbsoluteTime t = CFRunLoopGetNextTimerFireDate(_rl, (CFStringRef)mode);
+    // CFRunLoopGetNextTimerFireDate returns 0.0 when no timers exist (sentinel).
+    if (t == 0.0)
+    {
+        return [NSDate distantFuture];
+    }
 
     return [NSDate dateWithTimeIntervalSinceReferenceDate:t];
 }
@@ -452,12 +444,9 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         return;
     }
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"])
-    {
-        mode = NSDefaultRunLoopMode;
-    }
-
-    CFRunLoopRunInMode((CFStringRef)mode, [limitDate timeIntervalSinceReferenceDate], true);
+    mode = NSNormalizeRunLoopMode(mode);
+    CFTimeInterval t = [limitDate timeIntervalSinceNow];
+    CFRunLoopRunInMode((CFStringRef)mode, t, true);
 }
 
 
@@ -476,13 +465,20 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
 
 - (void)runUntilDate:(NSDate *)limitDate
 {
+    if (limitDate == nil)
+        return;
+
     NSDate *date = [limitDate retain];
-    BOOL moreWork = YES;
-    while (CFAbsoluteTimeGetCurrent() < [date timeIntervalSinceReferenceDate] && moreWork)
-    {
-        moreWork = [self runMode:NSDefaultRunLoopMode beforeDate:date];
+    @try {
+        CFAbsoluteTime limit = [date timeIntervalSinceReferenceDate];
+        BOOL moreWork = YES;
+        while (CFAbsoluteTimeGetCurrent() < limit && moreWork)
+        {
+            moreWork = [self runMode:NSDefaultRunLoopMode beforeDate:date];
+        }
+    } @finally {
+        [date release];
     }
-    [date release];
 }
 
 - (BOOL) runMode: (NSRunLoopMode) mode beforeDate: (NSDate *) limitDate
@@ -493,10 +489,12 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
         return NO;
     }
 
-    if ([mode isEqual:@"NSDefaultRunLoopMode"])
+    if (CFRunLoopGetCurrent() != _rl)
     {
-        mode = NSDefaultRunLoopMode;
+        return NO;
     }
+
+    mode = NSNormalizeRunLoopMode(mode);
 
     if (_CFRunLoopFinished(_rl, (CFStringRef) mode))
     {
