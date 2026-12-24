@@ -8,7 +8,9 @@
 #import "NSFileAttributes.h"
 #import <Foundation/NSDate.h>
 #import <dispatch/dispatch.h> // for time macros
+#import <errno.h>
 #import <grp.h>
+#import <stdlib.h>
 #import <string.h>
 #import <sys/types.h>
 #import <pwd.h>
@@ -108,6 +110,167 @@
 }
 
 @end
+static NSString *fileTypeForMode(mode_t mode)
+{
+    switch (mode & S_IFMT)
+    {
+        case S_IFREG:
+            return NSFileTypeRegular;
+        case S_IFDIR:
+            return NSFileTypeDirectory;
+        case S_IFLNK:
+            return NSFileTypeSymbolicLink;
+        case S_IFSOCK:
+            return NSFileTypeSocket;
+        case S_IFBLK:
+            return NSFileTypeBlockSpecial;
+        case S_IFIFO:
+            return NSFileTypeCharacterSpecial; // verify
+        default:
+            return NSFileTypeUnknown;
+    }
+}
+
+static NSDate *creationDateForStat(const struct stat *info)
+{
+#ifdef ANDROID
+    return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
+#elif defined(__APPLE__)
+    return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
+#else
+#error Implementation needed for file time specs
+#endif
+}
+
+static NSDate *modificationDateForStat(const struct stat *info)
+{
+#ifdef ANDROID
+    return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
+#elif defined(__APPLE__)
+    return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC];
+#else
+#error Implementation needed for file time specs
+#endif
+}
+
+static NSString *lookupAccountName(unsigned int idVal, BOOL isGroup)
+{
+    char stackBuf[1024];
+    char *buf = stackBuf;
+    size_t bufSize = sizeof(stackBuf);
+    const size_t maxBufSize = (size_t)1 << 20;
+    const int maxEintrRetries = 4;
+    int eintrRetries = 0;
+    NSString *name = nil;
+
+    for (;;)
+    {
+        int rc;
+        const char *rawName = NULL;
+        if (isGroup)
+        {
+            struct group grp;
+            struct group *res = NULL;
+            rc = getgrgid_r((gid_t)idVal, &grp, buf, bufSize, &res);
+            if (rc == 0 && res != NULL)
+            {
+                rawName = res->gr_name;
+            }
+        }
+        else
+        {
+            struct passwd pwd;
+            struct passwd *res = NULL;
+            rc = getpwuid_r((uid_t)idVal, &pwd, buf, bufSize, &res);
+            if (rc == 0 && res != NULL)
+            {
+                rawName = res->pw_name;
+            }
+        }
+
+        if (rc == 0)
+        {
+            if (rawName != NULL)
+            {
+                if (buf != stackBuf)
+                {
+                    @try
+                    {
+                        name = [NSString stringWithUTF8String:rawName];
+                    }
+                    @finally
+                    {
+                        free(buf);
+                    }
+                    return name;
+                }
+                name = [NSString stringWithUTF8String:rawName];
+            }
+            break;
+        }
+        if (rc == EINTR && eintrRetries < maxEintrRetries)
+        {
+            eintrRetries++;
+            continue;
+        }
+        if (rc != ERANGE || bufSize >= maxBufSize)
+        {
+            break;
+        }
+        size_t nextSize = bufSize * 2;
+        if (nextSize > maxBufSize)
+        {
+            nextSize = maxBufSize;
+        }
+        char *nextBuf = (char *)malloc(nextSize);
+        if (nextBuf == NULL)
+        {
+            break;
+        }
+        if (buf != stackBuf)
+        {
+            free(buf);
+        }
+        buf = nextBuf;
+        bufSize = nextSize;
+    }
+
+    if (buf != stackBuf)
+    {
+        free(buf);
+    }
+    return name;
+}
+
+static NSString *ownerNameForUid(uid_t uid)
+{
+    return lookupAccountName((unsigned int)uid, NO);
+}
+
+static NSString *groupNameForGid(gid_t gid)
+{
+    return lookupAccountName((unsigned int)gid, YES);
+}
+
+static id valueForStatKey(const struct stat *info, id key, BOOL byString, BOOL *matched)
+{
+    *matched = YES;
+    if (byString ? [key isEqualToString:NSFileModificationDate] : (key == NSFileModificationDate)) return modificationDateForStat(info);
+    if (byString ? [key isEqualToString:NSFileType] : (key == NSFileType)) return fileTypeForMode(info->st_mode);
+    if (byString ? [key isEqualToString:NSFileSize] : (key == NSFileSize)) return [NSNumber numberWithLongLong:info->st_size];
+    if (byString ? [key isEqualToString:NSFileCreationDate] : (key == NSFileCreationDate)) return creationDateForStat(info);
+    if (byString ? [key isEqualToString:NSFileDeviceIdentifier] : (key == NSFileDeviceIdentifier)) return [NSNumber numberWithUnsignedLongLong:info->st_dev];
+    if (byString ? [key isEqualToString:NSFileSystemNumber] : (key == NSFileSystemNumber)) return [NSNumber numberWithUnsignedLongLong:info->st_ino];
+    if (byString ? [key isEqualToString:NSFileSystemFileNumber] : (key == NSFileSystemFileNumber)) return [NSNumber numberWithUnsignedLongLong:info->st_ino];
+    if (byString ? [key isEqualToString:NSFileOwnerAccountID] : (key == NSFileOwnerAccountID)) return [NSNumber numberWithLong:info->st_uid];
+    if (byString ? [key isEqualToString:NSFileOwnerAccountName] : (key == NSFileOwnerAccountName)) return ownerNameForUid(info->st_uid);
+    if (byString ? [key isEqualToString:NSFileGroupOwnerAccountID] : (key == NSFileGroupOwnerAccountID)) return [NSNumber numberWithLong:info->st_gid];
+    if (byString ? [key isEqualToString:NSFileGroupOwnerAccountName] : (key == NSFileGroupOwnerAccountName)) return groupNameForGid(info->st_gid);
+    if (byString ? [key isEqualToString:NSFilePosixPermissions] : (key == NSFilePosixPermissions)) return [NSNumber numberWithInt:info->st_mode & ~(S_IFMT)];
+    *matched = NO;
+    return nil;
+}
+
 @implementation NSFileAttributes
 
 + (id)attributesWithStat:(struct stat *)info
@@ -120,66 +283,65 @@
     self = [super init];
     if (self)
     {
-        dict = [[NSMutableDictionary alloc] init];
+        dict = nil;
         memcpy(&statInfo, info, sizeof(struct stat));
-
-        switch (info->st_mode & S_IFMT)
-        {
-            case S_IFREG:
-                [dict setObject:NSFileTypeRegular forKeyedSubscript:NSFileType];
-                break;
-            case S_IFDIR:
-                [dict setObject:NSFileTypeDirectory forKeyedSubscript:NSFileType];
-                break;
-            case S_IFLNK:
-                [dict setObject:NSFileTypeSymbolicLink forKeyedSubscript:NSFileType];
-                break;
-            case S_IFSOCK:
-                [dict setObject:NSFileTypeSocket forKeyedSubscript:NSFileType];
-                break;
-            case S_IFBLK:
-                [dict setObject:NSFileTypeBlockSpecial forKeyedSubscript:NSFileType];
-                break;
-            case S_IFIFO:
-                [dict setObject:NSFileTypeCharacterSpecial forKeyedSubscript:NSFileType]; // verify
-                break;
-            default:
-                [dict setObject:NSFileTypeUnknown forKeyedSubscript:NSFileType];
-                break;
-        }
-
-        [dict setObject:[NSNumber numberWithLongLong:info->st_size] forKey:NSFileSize];
-#ifdef ANDROID
-        dict[NSFileCreationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-        dict[NSFileModificationDate] = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtime_nsec) / (NSTimeInterval)NSEC_PER_SEC];
-#elif defined(__APPLE__)
-        [dict setObject:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_ctime * NSEC_PER_SEC + info->st_ctimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC] forKeyedSubscript:NSFileCreationDate];
-        [dict setObject:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)(info->st_mtime * NSEC_PER_SEC + info->st_mtimespec.tv_nsec) / (NSTimeInterval)NSEC_PER_SEC] forKeyedSubscript:NSFileModificationDate];
-#else
-#error Implementation needed for file time specs
-#endif
-        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_dev] forKey:NSFileDeviceIdentifier];
-        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_ino] forKey:NSFileSystemNumber];
-        [dict setObject:[NSNumber numberWithUnsignedLongLong:info->st_ino] forKey:NSFileSystemFileNumber];
-
-
-        [dict setObject:[NSNumber numberWithLong:info->st_uid] forKey:NSFileOwnerAccountID];
-        struct passwd *pw = getpwuid(info->st_uid);
-        if (pw && pw->pw_name != NULL)
-        {
-            [dict setObject:[NSString stringWithUTF8String:pw->pw_name] forKey:NSFileOwnerAccountName];   
-        }
-        
-        [dict setObject:[NSNumber numberWithLong:info->st_gid] forKey:NSFileGroupOwnerAccountID];
-        struct group *grp = getgrgid(info->st_gid);
-        if (grp != NULL && grp->gr_name != NULL)
-        {
-            [dict setObject:[NSString stringWithUTF8String:grp->gr_name] forKey:NSFileGroupOwnerAccountName];
-        }
-
-        [dict setObject:[NSNumber numberWithInt:info->st_mode & ~(S_IFMT)] forKey:NSFilePosixPermissions];
     }
     return self;
+}
+
+- (NSDictionary *)_ensureDict
+{
+    NSDictionary *existing = (NSDictionary *)__atomic_load_n((void **)&dict, __ATOMIC_ACQUIRE);
+    if (existing != nil)
+    {
+        return existing;
+    }
+
+    id keys[12];
+    id vals[12];
+    NSUInteger n = 0;
+
+    keys[n] = NSFileType;
+    vals[n++] = fileTypeForMode(statInfo.st_mode);
+    keys[n] = NSFileSize;
+    vals[n++] = [NSNumber numberWithLongLong:statInfo.st_size];
+    keys[n] = NSFileCreationDate;
+    vals[n++] = creationDateForStat(&statInfo);
+    keys[n] = NSFileModificationDate;
+    vals[n++] = modificationDateForStat(&statInfo);
+    keys[n] = NSFileDeviceIdentifier;
+    vals[n++] = [NSNumber numberWithUnsignedLongLong:statInfo.st_dev];
+    keys[n] = NSFileSystemNumber;
+    vals[n++] = [NSNumber numberWithUnsignedLongLong:statInfo.st_ino];
+    keys[n] = NSFileSystemFileNumber;
+    vals[n++] = [NSNumber numberWithUnsignedLongLong:statInfo.st_ino];
+    keys[n] = NSFileOwnerAccountID;
+    vals[n++] = [NSNumber numberWithLong:statInfo.st_uid];
+    NSString *ownerName = ownerNameForUid(statInfo.st_uid);
+    if (ownerName != nil)
+    {
+        keys[n] = NSFileOwnerAccountName;
+        vals[n++] = ownerName;
+    }
+    keys[n] = NSFileGroupOwnerAccountID;
+    vals[n++] = [NSNumber numberWithLong:statInfo.st_gid];
+    NSString *groupName = groupNameForGid(statInfo.st_gid);
+    if (groupName != nil)
+    {
+        keys[n] = NSFileGroupOwnerAccountName;
+        vals[n++] = groupName;
+    }
+    keys[n] = NSFilePosixPermissions;
+    vals[n++] = [NSNumber numberWithInt:statInfo.st_mode & ~(S_IFMT)];
+
+    NSDictionary *built = [[NSDictionary alloc] initWithObjects:vals forKeys:keys count:n];
+    void *expected = NULL;
+    if (!__atomic_compare_exchange_n((void **)&dict, &expected, (void *)built, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        [built release];
+        return (NSDictionary *)expected;
+    }
+    return built;
 }
 
 - (BOOL)isDirectory
@@ -194,12 +356,12 @@
 
 - (NSDate *)fileModificationDate
 {
-    return [dict objectForKey:NSFileModificationDate];
+    return modificationDateForStat(&statInfo);
 }
 
 - (NSString *)fileType
 {
-    return [dict objectForKey:NSFileType];
+    return fileTypeForMode(statInfo.st_mode);
 }
 
 - (NSUInteger)filePosixPermissions
@@ -209,12 +371,22 @@
 
 - (NSString *)fileOwnerAccountName
 {
-    return [dict objectForKey:NSFileOwnerAccountName];
+    NSDictionary *existing = (NSDictionary *)__atomic_load_n((void **)&dict, __ATOMIC_ACQUIRE);
+    if (existing != nil)
+    {
+        return [existing objectForKey:NSFileOwnerAccountName];
+    }
+    return ownerNameForUid(statInfo.st_uid);
 }
 
 - (NSString *)fileGroupOwnerAccountName
 {
-    return [dict objectForKey:NSFileGroupOwnerAccountName];
+    NSDictionary *existing = (NSDictionary *)__atomic_load_n((void **)&dict, __ATOMIC_ACQUIRE);
+    if (existing != nil)
+    {
+        return [existing objectForKey:NSFileGroupOwnerAccountName];
+    }
+    return groupNameForGid(statInfo.st_gid);
 }
 
 - (NSInteger)fileSystemNumber
@@ -255,32 +427,54 @@
 
 - (NSDate *)fileCreationDate
 {
-    return [dict objectForKey:NSFileCreationDate];
+    return creationDateForStat(&statInfo);
 }
 
 - (NSNumber *)fileOwnerAccountID
 {
-    return [dict objectForKey:NSFileOwnerAccountID];
+    return [NSNumber numberWithLong:statInfo.st_uid];
 }
 
 - (NSNumber *)fileGroupOwnerAccountID
 {
-    return [dict objectForKey:NSFileGroupOwnerAccountID];
+    return [NSNumber numberWithLong:statInfo.st_gid];
 }
 
 - (id)keyEnumerator
 {
-    return [dict keyEnumerator];
+    return [[self _ensureDict] keyEnumerator];
 }
 
 - (NSUInteger)count
 {
-    return [dict count];
+    return [[self _ensureDict] count];
 }
 
 - (id)objectForKey:(id)key
 {
-    return [dict objectForKey:key];
+    if (key == nil)
+    {
+        return nil;
+    }
+
+    NSDictionary *existing = (NSDictionary *)__atomic_load_n((void **)&dict, __ATOMIC_ACQUIRE);
+    if (existing != nil)
+    {
+        return [existing objectForKey:key];
+    }
+
+    BOOL matched = NO;
+    id val = valueForStatKey(&statInfo, key, NO, &matched);
+    if (matched)
+    {
+        return val;
+    }
+    if ([key isKindOfClass:[NSString class]])
+    {
+        return valueForStatKey(&statInfo, key, YES, &matched);
+    }
+
+    return [[self _ensureDict] objectForKey:key];
 }
 
 - (BOOL)isEqual:(id)other
@@ -297,13 +491,13 @@
     }
     else
     {
-        return [dict isEqual:other];
+        return [[self _ensureDict] isEqual:other];
     }
 }
 
 - (NSUInteger)hash
 {
-    return [dict hash];
+    return [[self _ensureDict] hash];
 }
 
 - (void)dealloc
