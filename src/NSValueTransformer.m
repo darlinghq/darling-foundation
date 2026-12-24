@@ -99,18 +99,28 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     }
 
     OSSpinLockLock(&registryLock);
-    NSMutableDictionary *registry = [self _transformerRegistry];
-    NSValueTransformer *transformer = [[registry objectForKey:name] retain];
-    if (transformer == nil)
-    {
-        Class cls = NSClassFromString(name);
-        if (cls != nil)
-        {
-            transformer = (NSValueTransformer *)[[cls alloc] init];
-            [registry setObject:transformer forKey:name];
-        }
-    }
+    NSValueTransformer *transformer = [[[self _transformerRegistry] objectForKey:name] retain];
     OSSpinLockUnlock(&registryLock);
+    if (transformer != nil)
+    {
+        return [transformer autorelease];
+    }
+
+    // An unregistered name of an NSValueTransformer subclass gets an instance of that class, registered under the
+    // name. The class is sent its first message without the lock held: its +initialize may register transformers,
+    // and then a transformer it registered under this name is replaced by the new instance, as on macOS.
+    Class cls = NSClassFromString(name);
+    if (cls == Nil || ![cls isSubclassOfClass:[NSValueTransformer class]])
+    {
+        return nil;
+    }
+    transformer = [[cls alloc] init];
+    if (transformer != nil)
+    {
+        OSSpinLockLock(&registryLock);
+        [[self _transformerRegistry] setObject:transformer forKey:name];
+        OSSpinLockUnlock(&registryLock);
+    }
     return [transformer autorelease];
 }
 
