@@ -5,6 +5,12 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
+#include <limits.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <xlocale.h>
 #import <Foundation/NSJSONSerialization.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
@@ -17,6 +23,13 @@
 #import <Foundation/NSString.h>
 #import "NSObjectInternal.h"
 #import "NSBOMEncoding.h"
+
+#define MAX_JSON_DEPTH 512
+#define CONTAINER_STACK_SIZE 31
+#define STRING_STACK_SIZE 128
+#define READER_STACK_CHARS 1024
+#define WRITER_CHUNK_CHARS 256
+#define WRITER_STREAM_FLUSH_SIZE 4096
 
 @interface _NSJSONReader : NSObject
 {
@@ -39,7 +52,18 @@
     NSInteger totalDataWritten;
 }
 - (int)appendString:(NSString *)string range:(NSRange)range;
+- (NSInteger)writeRootObject:(id)object toStream:(NSOutputStream *)stream options:(NSJSONWritingOptions)opts error:(NSError **)error;
+- (NSData *)dataWithRootObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error;
 @end
+
+static inline NSError *_jsonCorruptError(NSString *message)
+{
+    id key = NSLocalizedDescriptionKey;
+    id val = message;
+    return [NSError errorWithDomain:NSCocoaErrorDomain
+                               code:NSPropertyListReadCorruptError
+                           userInfo:[NSDictionary dictionaryWithObjects:&val forKeys:&key count:1]];
+}
 
 @implementation _NSJSONReader
 
@@ -1210,6 +1234,229 @@ static inline BOOL writeObject(_NSJSONWriter *writer, id object, NSJSONWritingOp
 }
 
 @implementation _NSJSONWriter
+
+static BOOL _writerFlush(_NSJSONWriter *w)
+{
+    if (w->outputStream == nil || w->dataLen == 0)
+    {
+        return YES;
+    }
+    NSUInteger written = 0;
+    while (written < w->dataLen)
+    {
+        NSInteger n = [w->outputStream write:(const uint8_t *)(w->dataBuffer + written)
+                                   maxLength:w->dataLen - written];
+        if (n <= 0)
+        {
+            if (written > 0)
+            {
+                memmove(w->dataBuffer, w->dataBuffer + written, w->dataLen - written);
+                w->dataLen -= written;
+            }
+            return NO;
+        }
+        written += (NSUInteger)n;
+        w->totalDataWritten += n;
+    }
+    w->dataLen = 0;
+    return YES;
+}
+
+static BOOL _writerEnsure(_NSJSONWriter *w, NSUInteger extra)
+{
+    if (extra > SIZE_MAX - w->dataLen)
+    {
+        return NO;
+    }
+    if (w->outputStream != nil && w->dataLen > 0 &&
+        (extra > WRITER_STREAM_FLUSH_SIZE || w->dataLen + extra > WRITER_STREAM_FLUSH_SIZE))
+    {
+        if (!_writerFlush(w))
+        {
+            return NO;
+        }
+    }
+    NSUInteger needed = w->dataLen + extra;
+    if (needed <= w->dataBufferLen)
+    {
+        return YES;
+    }
+    NSUInteger newCap = w->dataBufferLen ? w->dataBufferLen : (w->outputStream != nil ? WRITER_STREAM_FLUSH_SIZE : 256);
+    while (newCap < needed)
+    {
+        if (newCap > SIZE_MAX / 2)
+        {
+            newCap = needed;
+            break;
+        }
+        newCap *= 2;
+    }
+    char *newBuf = w->freeDataBuffer ? realloc(w->dataBuffer, newCap) : malloc(newCap);
+    if (newBuf == NULL)
+    {
+        return NO;
+    }
+    w->dataBuffer = newBuf;
+    w->dataBufferLen = newCap;
+    w->freeDataBuffer = YES;
+    return YES;
+}
+
+static inline BOOL _writerAppendBytes(_NSJSONWriter *w, const char *bytes, NSUInteger len)
+{
+    if (len == 0)
+    {
+        return YES;
+    }
+    if (!_writerEnsure(w, len))
+    {
+        return NO;
+    }
+    memcpy(w->dataBuffer + w->dataLen, bytes, len);
+    w->dataLen += len;
+    return YES;
+}
+
+static inline BOOL _writerAppendByte(_NSJSONWriter *w, char ch)
+{
+    if (!_writerEnsure(w, 1))
+    {
+        return NO;
+    }
+    w->dataBuffer[w->dataLen++] = ch;
+    return YES;
+}
+
+static BOOL _writerEmitCodePoint(_NSJSONWriter *w, uint32_t cp)
+{
+    char utf8[4];
+    if (cp <= 0x7F)
+    {
+        return _writerAppendByte(w, (char)cp);
+    }
+    if (cp <= 0x7FF)
+    {
+        utf8[0] = (char)(0xC0 | (cp >> 6));
+        utf8[1] = (char)(0x80 | (cp & 0x3F));
+        return _writerAppendBytes(w, utf8, 2);
+    }
+    if (cp <= 0xFFFF)
+    {
+        utf8[0] = (char)(0xE0 | (cp >> 12));
+        utf8[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        utf8[2] = (char)(0x80 | (cp & 0x3F));
+        return _writerAppendBytes(w, utf8, 3);
+    }
+    utf8[0] = (char)(0xF0 | (cp >> 18));
+    utf8[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    utf8[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    utf8[3] = (char)(0x80 | (cp & 0x3F));
+    return _writerAppendBytes(w, utf8, 4);
+}
+
+static BOOL _writerWriteString(_NSJSONWriter *w, NSString *string)
+{
+    static const char hex[] = "0123456789abcdef";
+    if (!_writerAppendByte(w, '"'))
+    {
+        return NO;
+    }
+
+    NSUInteger length = [string length];
+    unichar chunk[WRITER_CHUNK_CHARS];
+    char ascii[WRITER_CHUNK_CHARS];
+    NSUInteger asciiLen = 0;
+    unichar pendingLead = 0;
+
+    for (NSUInteger pos = 0; pos < length; pos += WRITER_CHUNK_CHARS)
+    {
+        NSUInteger rem = length - pos;
+        NSUInteger n = rem < WRITER_CHUNK_CHARS ? rem : WRITER_CHUNK_CHARS;
+        [string getCharacters:chunk range:NSMakeRange(pos, n)];
+
+        for (NSUInteger i = 0; i < n; i++)
+        {
+            unichar c = chunk[i];
+            if (pendingLead != 0)
+            {
+                if (is_surrogate_trail(c))
+                {
+                    uint32_t cp = 0x10000u + ((((uint32_t)pendingLead - 0xD800u) << 10) | ((uint32_t)c - 0xDC00u));
+                    pendingLead = 0;
+                    if (!_writerEmitCodePoint(w, cp))
+                    {
+                        return NO;
+                    }
+                    continue;
+                }
+                pendingLead = 0;
+                if (!_writerEmitCodePoint(w, 0xFFFDu))
+                {
+                    return NO;
+                }
+            }
+
+            if (c >= 0x20 && c < 0x80 && c != '"' && c != '\\')
+            {
+                ascii[asciiLen++] = (char)c;
+                continue;
+            }
+            if (asciiLen > 0)
+            {
+                if (!_writerAppendBytes(w, ascii, asciiLen))
+                {
+                    return NO;
+                }
+                asciiLen = 0;
+            }
+
+            switch (c)
+            {
+                case '"':  if (!_writerAppendBytes(w, "\\\"", 2)) return NO; break;
+                case '\\': if (!_writerAppendBytes(w, "\\\\", 2)) return NO; break;
+                case '\b': if (!_writerAppendBytes(w, "\\b", 2)) return NO; break;
+                case '\f': if (!_writerAppendBytes(w, "\\f", 2)) return NO; break;
+                case '\n': if (!_writerAppendBytes(w, "\\n", 2)) return NO; break;
+                case '\r': if (!_writerAppendBytes(w, "\\r", 2)) return NO; break;
+                case '\t': if (!_writerAppendBytes(w, "\\t", 2)) return NO; break;
+                default:
+                    if (c < 0x20)
+                    {
+                        char esc[6] = { '\\', 'u', '0', '0', hex[(c >> 4) & 0xF], hex[c & 0xF] };
+                        if (!_writerAppendBytes(w, esc, 6)) return NO;
+                    }
+                    else if (is_surrogate_lead(c))
+                    {
+                        pendingLead = c;
+                    }
+                    else if (is_surrogate_trail(c))
+                    {
+                        if (!_writerEmitCodePoint(w, 0xFFFDu)) return NO;
+                    }
+                    else if (!_writerEmitCodePoint(w, c))
+                    {
+                        return NO;
+                    }
+                    break;
+            }
+        }
+        if (asciiLen > 0)
+        {
+            if (!_writerAppendBytes(w, ascii, asciiLen))
+            {
+                return NO;
+            }
+            asciiLen = 0;
+        }
+    }
+
+    if (pendingLead != 0 && !_writerEmitCodePoint(w, 0xFFFDu))
+    {
+        return NO;
+    }
+    return _writerAppendByte(w, '"');
+}
+
 
 - (id)init
 {
