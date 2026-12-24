@@ -9,7 +9,10 @@
 #import <Foundation/NSRange.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSException.h>
+#import <stdint.h>
 #import <stdlib.h>
+#import <string.h>
 
 @implementation NSIndexPath
 
@@ -33,12 +36,22 @@
     self = [super init];
     if (self)
     {
-        _length = length;
         if (length > 0)
         {
+            if (indexes == NULL || length > SIZE_MAX / sizeof(NSUInteger))
+            {
+                [self release];
+                return nil;
+            }
             _indexes = malloc(sizeof(NSUInteger) * length);
+            if (_indexes == NULL)
+            {
+                [self release];
+                return nil;
+            }
             memcpy(_indexes, indexes, sizeof(NSUInteger) * length);
         }
+        _length = length;
     }
     return self;
 }
@@ -46,11 +59,13 @@
 - (id)_initWithIndexesNoCopy:(NSUInteger *)indexes length:(NSUInteger)length
 {
     self = [super init];
-    if (self)
+    if (self == nil)
     {
-        _indexes = indexes;
-        _length = length;
+        free(indexes);
+        return nil;
     }
+    _indexes = indexes;
+    _length = length;
     return self;
 }
 
@@ -63,6 +78,8 @@
 // blob holding each index as an unsigned base-128 varint (low group first).
 static void appendVarint(NSMutableData *data, NSUInteger value)
 {
+    uint8_t buf[10];
+    size_t n = 0;
     do
     {
         uint8_t byte = value & 0x7f;
@@ -71,8 +88,9 @@ static void appendVarint(NSMutableData *data, NSUInteger value)
         {
             byte |= 0x80;
         }
-        [data appendBytes:&byte length:1];
+        buf[n++] = byte;
     } while (value != 0);
+    [data appendBytes:buf length:n];
 }
 
 static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *position, NSUInteger *value)
@@ -104,15 +122,34 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
     {
         NSUInteger length = 0;
         [aDecoder decodeValueOfObjCType:@encode(NSUInteger) at:&length];
-        NSUInteger *indexes = length > 0 ? malloc(sizeof(NSUInteger) * length) : NULL;
-        if (length > 0 && indexes == NULL)
+        if (length == 0)
+        {
+            return [self initWithIndexes:NULL length:0];
+        }
+        if (length > SIZE_MAX / sizeof(NSUInteger))
         {
             [self release];
             return nil;
         }
-        for (NSUInteger i = 0; i < length; i++)
+        NSUInteger *indexes = calloc(length, sizeof(NSUInteger));
+        if (indexes == NULL)
         {
-            [aDecoder decodeValueOfObjCType:@encode(NSUInteger) at:&indexes[i]];
+            [self release];
+            return nil;
+        }
+        @try {
+            for (NSUInteger i = 0; i < length; i++)
+            {
+                [aDecoder decodeValueOfObjCType:@encode(NSUInteger) at:&indexes[i]];
+            }
+        } @catch (id exc) {
+            free(indexes);
+            [self release];
+            @throw;
+        }
+        if ([self class] == [NSIndexPath class])
+        {
+            return [self _initWithIndexesNoCopy:indexes length:length];
         }
         self = [self initWithIndexes:indexes length:length];
         free(indexes);
@@ -135,10 +172,15 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
     }
 
     NSData *data = [aDecoder decodeObjectOfClass:[NSData class] forKey:@"NSIndexPathData"];
+    if (data == nil || ![data isKindOfClass:[NSData class]])
+    {
+        [self release];
+        return nil;
+    }
     const uint8_t *bytes = [data bytes];
     NSUInteger dataLength = [data length];
     // Every index takes at least one byte, which bounds the allocation.
-    if (data == nil || (uint64_t)length > dataLength)
+    if ((uint64_t)length > dataLength || (uint64_t)length > SIZE_MAX / sizeof(NSUInteger) || (dataLength > 0 && bytes == NULL))
     {
         [self release];
         return nil;
@@ -188,7 +230,21 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
     }
     else if (_length > 1)
     {
-        NSMutableData *data = [NSMutableData data];
+        NSUInteger cap = (_length <= SIZE_MAX / 2) ? (_length * 2) : _length;
+        if (cap >= 0x80000000UL)
+        {
+            cap = 0x7fffffffUL;
+        }
+        NSMutableData *data = [NSMutableData dataWithCapacity:cap];
+        if (data == nil)
+        {
+            data = [NSMutableData data];
+        }
+        if (data == nil)
+        {
+            [NSException raise:NSMallocException format:@"Unable to allocate buffer for NSIndexPath encoding"];
+            return;
+        }
         for (NSUInteger i = 0; i < _length; i++)
         {
             appendVarint(data, _indexes[i]);
@@ -214,59 +270,101 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
 {
     if (_hash == 0)
     {
-        NSUInteger length = [self length];
-        _hash = length;
-        if (length > 0)
+        if ([self class] == [NSIndexPath class])
         {
-            _hash += [self indexAtPosition:0];
-            _hash += [self indexAtPosition:length - 1];
+            NSUInteger h = _length;
+            if (_length > 0)
+            {
+                h += _indexes[0];
+                h += _indexes[_length - 1];
+            }
+            _hash = h;
+        }
+        else
+        {
+            NSUInteger length = [self length];
+            NSUInteger h = length;
+            if (length > 0)
+            {
+                h += [self indexAtPosition:0];
+                h += [self indexAtPosition:length - 1];
+            }
+            _hash = h;
         }
     }
-    
+
     return _hash;
 }
 
 - (BOOL)isEqual:(id)other
 {
-    BOOL isEqual = NO;
-    if (other == self) 
+    if (other == self)
     {
-        isEqual = YES;
-    } 
-    else if ([other isKindOfClass:[NSIndexPath class]])
-    {
-        isEqual = [self compare:other] == NSOrderedSame;
+        return YES;
     }
-
-    return isEqual;
+    if (![other isKindOfClass:[NSIndexPath class]])
+    {
+        return NO;
+    }
+    NSIndexPath *otherPath = (NSIndexPath *)other;
+    Class ipCls = [NSIndexPath class];
+    if ([self class] == ipCls && [otherPath class] == ipCls)
+    {
+        if (_length != otherPath->_length)
+        {
+            return NO;
+        }
+        return _length == 0 || memcmp(_indexes, otherPath->_indexes, sizeof(NSUInteger) * _length) == 0;
+    }
+    return [self compare:otherPath] == NSOrderedSame;
 }
 
 - (NSIndexPath *)indexPathByAddingIndex:(NSUInteger)index
 {
+    if (_length >= SIZE_MAX / sizeof(NSUInteger))
+    {
+        return nil;
+    }
     NSUInteger *indexes = malloc(sizeof(NSUInteger) * (_length + 1));
+    if (indexes == NULL)
+    {
+        return nil;
+    }
     if (_length > 0)
     {
         memcpy(indexes, _indexes, sizeof(NSUInteger) * _length);
     }
     indexes[_length] = index;
-    return [[[NSIndexPath alloc] _initWithIndexesNoCopy:indexes length:_length + 1] autorelease];
+    NSIndexPath *result = [[self class] alloc];
+    if (result == nil)
+    {
+        free(indexes);
+        return nil;
+    }
+    if ([self class] == [NSIndexPath class])
+    {
+        return [[result _initWithIndexesNoCopy:indexes length:_length + 1] autorelease];
+    }
+    result = [result initWithIndexes:indexes length:_length + 1];
+    free(indexes);
+    return [result autorelease];
 }
 
 - (NSIndexPath *)indexPathByRemovingLastIndex
 {
     if (_length > 0)
     {
-        return [[[NSIndexPath alloc] initWithIndexes:_indexes length:_length - 1] autorelease];
+        return [[[[self class] alloc] initWithIndexes:_indexes length:_length - 1] autorelease];
     }
     else
     {
-        return [[[NSIndexPath alloc] initWithIndexes:NULL length:0] autorelease];
+        return [[[[self class] alloc] initWithIndexes:NULL length:0] autorelease];
     }
 }
 
 - (NSUInteger)indexAtPosition:(NSUInteger)position
 {
-    if (position > _length)
+    if (position >= _length)
     {
         return NSNotFound;
     }
@@ -280,7 +378,7 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
 
 - (void)getIndexes:(NSUInteger *)indexes
 {
-    if (_length > 0)
+    if (_length > 0 && indexes != NULL)
     {
         memcpy(indexes, _indexes, sizeof(NSUInteger) * _length);
     }
@@ -288,30 +386,46 @@ static BOOL readVarint(const uint8_t *bytes, NSUInteger length, NSUInteger *posi
 
 - (NSComparisonResult)compare:(NSIndexPath *)otherObject
 {
+    if (otherObject == self)
+    {
+        return NSOrderedSame;
+    }
+    Class ipCls = [NSIndexPath class];
+    if (otherObject != nil && [self class] == ipCls && [otherObject class] == ipCls)
+    {
+        NSUInteger l1 = _length;
+        NSUInteger l2 = otherObject->_length;
+        NSUInteger minLen = MIN(l1, l2);
+        for (NSUInteger pos = 0; pos < minLen; pos++)
+        {
+            NSUInteger i1 = _indexes[pos];
+            NSUInteger i2 = otherObject->_indexes[pos];
+            if (i1 < i2)
+                return NSOrderedAscending;
+            if (i1 > i2)
+                return NSOrderedDescending;
+        }
+        if (l1 < l2)
+            return NSOrderedAscending;
+        if (l1 > l2)
+            return NSOrderedDescending;
+        return NSOrderedSame;
+    }
     NSUInteger l1 = [self length];
     NSUInteger l2 = [otherObject length];
-    for (NSUInteger pos = 0; pos < MIN(l1, l2); pos ++)
+    for (NSUInteger pos = 0; pos < MIN(l1, l2); pos++)
     {
         NSUInteger i1 = [self indexAtPosition:pos];
         NSUInteger i2 = [otherObject indexAtPosition:pos];
         if (i1 < i2)
-        {
             return NSOrderedAscending;
-        }
-        else if (i1 > i2)
-        {
+        if (i1 > i2)
             return NSOrderedDescending;
-        }
     }
     if (l1 < l2)
-    {
         return NSOrderedAscending;
-    }
-    else if (l1 > l2)
-    {
+    if (l1 > l2)
         return NSOrderedDescending;
-    }
-
     return NSOrderedSame;
 }
 
