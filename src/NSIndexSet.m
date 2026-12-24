@@ -288,68 +288,6 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
     }
 }
 
-static inline CFComparisonResult NSIndexSetCompareEntry(RangeList *r1, RangeList *r2, RangeList *search)
-{
-    RangeList *needle = NULL;
-    RangeList *haystack = NULL;
-    
-    if (r1 == search)
-    {
-        needle = r1;
-        haystack = r2;
-    }
-    else if (r2 == search)
-    {
-        needle = r2;
-        haystack = r1;
-    }
-    else
-    {
-        if (r1->range.location < r2->range.location)
-        {
-            return kCFCompareLessThan;
-        }
-        else if (r1->range.location > r2->range.location)
-        {
-            return kCFCompareGreaterThan;
-        }
-        else
-        {
-            return kCFCompareEqualTo;
-        }
-    }
-    
-    if (haystack->range.location <= needle->range.location + needle->range.length && needle->range.location + needle->range.length <= haystack->range.location + haystack->range.length)
-    {
-        return kCFCompareEqualTo;
-    }
-    else if (needle->range.location < haystack->range.location)
-    {
-        if (needle == r1)
-        {
-            return kCFCompareLessThan;
-        }
-        else
-        {
-            return kCFCompareGreaterThan;
-        }
-    }
-    else if (needle->range.location > haystack->range.location)
-    {
-        if (needle == r1)
-        {
-            return kCFCompareGreaterThan;
-        }
-        else
-        {
-            return kCFCompareLessThan;
-        }
-    }
-    
-    NSCAssert(0, @"Incorrect searching logic");
-    return kCFCompareEqualTo; // error in logic if we get to here?
-}
-
 - (BOOL)_isEmpty
 {
     return IS_EMPTY(self);
@@ -719,66 +657,11 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 - (NSUInteger)indexGreaterThanIndex:(NSUInteger)value
 {
-    if (IS_EMPTY(self))
+    if (IS_EMPTY(self) || value == NSUIntegerMax)
     {
         return NSNotFound;
     }
-    
-    if (HAS_SINGLE_RANGE(self))
-    {
-        NSUInteger start = SINGLE_RANGE(self).location;
-        NSUInteger end = start + SINGLE_RANGE(self).length - 1;
-        if (value >= end)
-        {
-            return NSNotFound;
-        }
-        else if (value < start)
-        {
-            return start;
-        }
-        else
-        {
-            return value + 1;
-        }
-    }
-    else if (!BUILD_CACHE(self))
-    {
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
-        {
-            NSUInteger start = ptr->range.location;
-            NSUInteger end = start + ptr->range.length - 1;
-            if (value < end)
-            {
-                if (value < start)
-                {
-                    return start;
-                }
-                else
-                {
-                    return value + 1;
-                }
-            }
-        }
-        return NSNotFound;
-    }
-    else
-    {
-        RangeList search = {
-            .range = {
-                .location = value,
-                .length = 0,
-            },
-        };
-        
-        CFIndex found = CFArrayBSearchValues(CACHE(self)->ranges, CFRangeMake(0, CACHE(self)->rangeCount), &search, (CFComparatorFunction)&NSIndexSetCompareEntry, &search);
-        if (found != kCFNotFound)
-        {
-            return value + 1;
-        }
-        
-        return NSNotFound;
-    }
+    return [self indexGreaterThanOrEqualToIndex:(value + 1)];
 }
 
 - (NSUInteger)indexGreaterThanOrEqualToIndex:(NSUInteger)value
@@ -791,123 +674,34 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     if (HAS_SINGLE_RANGE(self))
     {
         NSUInteger start = SINGLE_RANGE(self).location;
-        NSUInteger end = start + SINGLE_RANGE(self).length - 1;
+        NSUInteger end = start + (SINGLE_RANGE(self).length - 1);
         if (value > end)
         {
             return NSNotFound;
         }
-        else if (value <= start)
-        {
-            return start;
-        }
-        else
-        {
-            return value;
-        }
+        return value < start ? start : value;
     }
-    else if (!BUILD_CACHE(self))
+
+    RangeList *ptr = NULL;
+    DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
     {
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        NSUInteger start = ptr->range.location;
+        NSUInteger end = start + (ptr->range.length - 1);
+        if (value <= end)
         {
-            NSUInteger start = ptr->range.location;
-            NSUInteger end = start + ptr->range.length - 1;
-            if (value < end)
-            {
-                if (value <= start)
-                {
-                    return start;
-                }
-                else
-                {
-                    return value;
-                }
-            }
+            return value < start ? start : value;
         }
-        return NSNotFound;
     }
-    else
-    {
-        RangeList search = {
-            .range = {
-                .location = value,
-                .length = 0,
-            },
-        };
-        
-        CFIndex found = CFArrayBSearchValues(CACHE(self)->ranges, CFRangeMake(0, CACHE(self)->rangeCount), &search, (CFComparatorFunction)&NSIndexSetCompareEntry, &search);
-        if (found != kCFNotFound)
-        {
-            return value;
-        }
-        
-        return NSNotFound;
-    }
+    return NSNotFound;
 }
 
 - (NSUInteger)indexLessThanIndex:(NSUInteger)value
 {
-    if (IS_EMPTY(self))
+    if (IS_EMPTY(self) || value == 0)
     {
         return NSNotFound;
     }
-    
-    if (HAS_SINGLE_RANGE(self))
-    {
-        NSUInteger start = SINGLE_RANGE(self).location;
-        NSUInteger end = start + SINGLE_RANGE(self).length - 1;
-        if (value <= start)
-        {
-            return NSNotFound;
-        }
-        else if (value <= end)
-        {
-            return value - 1;
-        }
-        else
-        {
-            return end;
-        }
-    }
-    else if (!BUILD_CACHE(self))
-    {
-        RangeList *ptr = MULTIPLE_RANGE_DATA(self);
-        if (value <= ptr->range.location)
-        {
-            return NSNotFound;
-        }
-        for (;; ptr = ptr->next)
-        {
-            NSUInteger start = ptr->range.location;
-            NSUInteger end = start + ptr->range.length - 1;
-            if (value <= end)
-            {
-                return value - 1;
-            }
-            if (ptr->next == NULL || value <= ptr->next->range.location)
-            {
-                return end;
-            }
-        }
-    }
-    else
-    {
-        RangeList search = {
-            .range = {
-                .location = value,
-                .length = 1,
-            },
-        };
-        
-        CFIndex found = CFArrayBSearchValues(CACHE(self)->ranges, CFRangeMake(0, CACHE(self)->rangeCount), &search, (CFComparatorFunction)&NSIndexSetCompareEntry, &search);
-        if (found != kCFNotFound)
-        {
-            return value - 1;
-        }
-        
-        return NSNotFound;
-    }
-    
+    return [self indexLessThanOrEqualToIndex:(value - 1)];
 }
 
 - (NSUInteger)indexLessThanOrEqualToIndex:(NSUInteger)value
@@ -920,57 +714,30 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     if (HAS_SINGLE_RANGE(self))
     {
         NSUInteger start = SINGLE_RANGE(self).location;
-        NSUInteger end = start + SINGLE_RANGE(self).length - 1;
+        NSUInteger end = start + (SINGLE_RANGE(self).length - 1);
         if (value < start)
         {
             return NSNotFound;
         }
-        else if (value <= end)
+        return value <= end ? value : end;
+    }
+
+    RangeList *ptr = MULTIPLE_RANGE_DATA(self);
+    if (ptr == NULL || value < ptr->range.location)
+    {
+        return NSNotFound;
+    }
+    for (;; ptr = ptr->next)
+    {
+        NSUInteger end = ptr->range.location + (ptr->range.length - 1);
+        if (value <= end)
         {
             return value;
         }
-        else
+        if (ptr->next == NULL || value < ptr->next->range.location)
         {
             return end;
         }
-    }
-    else if (!BUILD_CACHE(self))
-    {
-        RangeList *ptr = MULTIPLE_RANGE_DATA(self);
-        if (value < ptr->range.location)
-        {
-            return NSNotFound;
-        }
-        for (;; ptr = ptr->next)
-        {
-            NSUInteger start = ptr->range.location;
-            NSUInteger end = start + ptr->range.length - 1;
-            if (value <= end)
-            {
-                return value;
-            }
-            if (ptr->next == NULL || value < ptr->next->range.location)
-            {
-                return end;
-            }
-        }
-    }
-    else
-    {
-        RangeList search = {
-            .range = {
-                .location = value,
-                .length = 1,
-            },
-        };
-        
-        CFIndex found = CFArrayBSearchValues(CACHE(self)->ranges, CFRangeMake(0, CACHE(self)->rangeCount), &search, (CFComparatorFunction)&NSIndexSetCompareEntry, &search);
-        if (found != kCFNotFound)
-        {
-            return value;
-        }
-        
-        return NSNotFound;
     }
 }
 
