@@ -14,6 +14,7 @@
 #import <CoreFoundation/CFPropertyList.h>
 #import <objc/runtime.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
