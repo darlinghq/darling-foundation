@@ -269,67 +269,122 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
     CFRunLoopAddTimer(_rl, (CFRunLoopTimerRef)timer, (CFStringRef)mode);
 }
 
-#if __BLOCKS__
-- (void)_enumerateInfoPairsWithBlock:(BOOL(^)(_NSRunLoopInfo *info))block
+- (NSUInteger)_indexOfPortLocked:(NSPort *)aPort forMode:(NSRunLoopMode)mode
 {
-    // this probably could be done via a faster storage tactic; however it is a NSMutableArray backing so we are somewhat limited
-    for (_NSRunLoopInfo *info in _info)
+    NSUInteger count = [_info count];
+    for (NSUInteger i = 0; i < count; i++)
     {
-        if (block(info))
-        {
-            break;
-        }
+        _NSRunLoopInfo *info = [_info objectAtIndex:i];
+        if (info.port == aPort && [mode isEqualToString:info.mode])
+            return i;
     }
+    return NSNotFound;
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (BOOL) _containsPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
-    __block BOOL contained = NO;
+    if (aPort == nil || mode == nil)
+        return NO;
+
+    BOOL contained;
     @synchronized(self)
     {
-        [self _enumerateInfoPairsWithBlock:^(_NSRunLoopInfo *info){
-            contained = (info.port == aPort && [mode isEqualToString:info.mode]);
-            return contained;
-        }];
+        contained = ([self _indexOfPortLocked:aPort forMode:mode] != NSNotFound);
     }
     return contained;
 }
-#else
-- (BOOL) _containsPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
-{
-    BOOL contained = NO;
-    @synchronized(self)
-    {
-        for (_NSRunLoopInfo *info in _info)
-        {
-            contained = (info.port == aPort && [mode isEqualToString:info.mode]);
-            if (contained)
-                break;
-        }
-    }
-    return contained;
-}
-#endif /* __BLOCKS__ */
 
 - (void)_portInvalidated:(NSNotification *)notif
 {
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:[notif object]];
+    NSPort *aPort = [notif object];
+    if (aPort == nil)
+        return;
+
+    [aPort retain];
+    @synchronized(self)
+    {
+        for (NSUInteger i = [_info count]; i > 0; i--)
+        {
+            _NSRunLoopInfo *info = [_info objectAtIndex:i - 1];
+            if (info.port == aPort)
+                [_info removeObjectAtIndex:i - 1];
+        }
+        while ([_ports countForObject:aPort] > 0)
+            [_ports removeObject:aPort];
+    }
+    // CFMachPort/CFSocket invalidate their CF sources right after posting this notification; custom non-CF subclasses must remove theirs in -invalidate.
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
+    [aPort release];
 }
 
 - (void) _addPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
+    if (aPort == nil || mode == nil)
+        return;
+
+    BOOL shouldSchedule = NO;
+    BOOL firstForPort = NO;
+    _NSRunLoopInfo *entry = nil;
     @synchronized(self)
     {
-        BOOL scheduled = [self _containsPort:aPort forMode:mode];
-        [_ports addObject:aPort];
-        if (!scheduled)
+        if ([self _indexOfPortLocked:aPort forMode:mode] == NSNotFound)
         {
-            [aPort scheduleInRunLoop:self forMode:mode];
+            entry = [[_NSRunLoopInfo alloc] init];
+            @try {
+                entry.port = aPort;
+                entry.mode = mode;
+            } @catch (id exc) {
+                [entry release];
+                @throw;
+            }
+            firstForPort = ([_ports countForObject:aPort] == 0);
+            [_info addObject:entry];
+            [_ports addObject:aPort];
+            shouldSchedule = YES;
         }
     }
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_portInvalidated:) name:NSPortDidBecomeInvalidNotification object:aPort];
+    if (!shouldSchedule)
+        return;
+
+    @try {
+        if (firstForPort)
+        {
+            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_portInvalidated:) name:NSPortDidBecomeInvalidNotification object:aPort];
+            BOOL entryPresent;
+            BOOL stillPresent;
+            @synchronized(self)
+            {
+                entryPresent = ([_info indexOfObjectIdenticalTo:entry] != NSNotFound);
+                stillPresent = ([_ports countForObject:aPort] > 0);
+            }
+            if (!stillPresent)
+                [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
+            if (!entryPresent)
+            {
+                [entry release];
+                return;
+            }
+        }
+
+        [aPort scheduleInRunLoop:self forMode:mode];
+    } @catch (id exc) {
+        BOOL removeObs = NO;
+        @synchronized(self)
+        {
+            NSUInteger idx = [_info indexOfObjectIdenticalTo:entry];
+            if (idx != NSNotFound)
+            {
+                [_info removeObjectAtIndex:idx];
+                [_ports removeObject:aPort];
+                removeObs = ([_ports countForObject:aPort] == 0);
+            }
+        }
+        if (removeObs)
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
+        [entry release];
+        @throw;
+    }
+    [entry release];
 }
 
 - (void) addPort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
@@ -350,43 +405,36 @@ static void NSRunLoopInvalidateList(NSMutableArray *list)
     [self _addPort:aPort forMode:mode];
 }
 
-#if __BLOCKS__
 - (void) _removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
+    if (aPort == nil || mode == nil)
+        return;
+
+    BOOL found = NO;
+    BOOL lastForPort = NO;
     @synchronized(self)
     {
-        __block _NSRunLoopInfo *found = nil;
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
-        [self _enumerateInfoPairsWithBlock:^(_NSRunLoopInfo *info){
-            BOOL contained = (info.port == aPort && [mode isEqualToString:info.mode]);
-            if (contained)
-            {
-                found = info;
-            }
-            return contained;
-        }];
-        [_info removeObject:found];
-    }
-}
-#else
-- (void) _removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
-{
-    @synchronized(self)
-    {
-        _NSRunLoopInfo *found = nil;
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
-        for (_NSRunLoopInfo *info in _info)
+        NSUInteger idx = [self _indexOfPortLocked:aPort forMode:mode];
+        if (idx != NSNotFound)
         {
-            if (info.port == aPort && [mode isEqualToString:info.mode])
-            {
-                found = info;
-                break;
-            }
+            [aPort retain];
+            [_info removeObjectAtIndex:idx];
+            [_ports removeObject:aPort];
+            lastForPort = ([_ports countForObject:aPort] == 0);
+            found = YES;
         }
-        [_info removeObject:found];
+    }
+    if (found)
+    {
+        if (lastForPort)
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSPortDidBecomeInvalidNotification object:aPort];
+        @try {
+            [aPort removeFromRunLoop:self forMode:mode];
+        } @finally {
+            [aPort release];
+        }
     }
 }
-#endif /* __BLOCKS__ */
 
 - (void) removePort: (NSPort *) aPort forMode: (NSRunLoopMode) mode
 {
