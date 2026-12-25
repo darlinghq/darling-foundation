@@ -20,6 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSHashTable.h>
 #import <Foundation/NSObject.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 FOUNDATION_EXPORT NSString * const NSXMLParserErrorDomain;
 
@@ -189,8 +190,11 @@ typedef NS_ENUM(NSInteger, NSXMLParserError) {
 @end
 
 @interface NSXMLParser : NSObject {
-    NSData *_data;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSXMLParser)
     id _delegate;
+    NS_LEGACY_IVAR_PAD(_NSXMLParserReserved1, 12)
+    NS_EXTRA_IVARS_BEGIN(NSXMLParser)
+    NSData *_data;
     BOOL _shouldProcessNamespaces;
     BOOL _shouldReportNamespacePrefixes;
     BOOL _shouldResolveExternalEntities;
@@ -213,6 +217,7 @@ typedef NS_ENUM(NSInteger, NSXMLParserError) {
     NSString *_currentAttributeName;
     NSMutableDictionary *_currentAttributes;
     BOOL _sawRootElement;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSXMLParser)
 }
 
 - (instancetype) initWithData: (NSData *) data;

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSLock.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSDate.h>
 #import <CoreFoundation/CFDate.h>
@@ -146,60 +147,61 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     self = [super init];
     if (self)
     {
-        if (UNLIKELY(pthread_mutex_init(&_lock, NULL) != 0))
+        if (UNLIKELY(pthread_mutex_init(&NS_EXTRA(NSLock, self)->_lock, NULL) != 0))
         {
             [self release];
             return nil;
         }
-        _isInitialized = YES;
+        NS_EXTRA(NSLock, self)->_isInitialized = YES;
     }
     return self;
 }
 
 - (void)dealloc
 {
-    if (_isInitialized)
+    if (NS_EXTRA(NSLock, self)->_isInitialized)
     {
-        if (UNLIKELY(pthread_mutex_destroy(&_lock) == EBUSY))
+        if (UNLIKELY(pthread_mutex_destroy(&NS_EXTRA(NSLock, self)->_lock) == EBUSY))
         {
             whileLocked(self, _cmd);
         }
     }
-    [_name release];
+    [NS_EXTRA(NSLock, self)->_name release];
+    NS_EXTRA_FREE(NSLock, self);
     [super dealloc];
 }
 
 - (void)lock
 {
     pthread_t selfTid = pthread_self();
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSLock, self)->_thread));
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSLock, self)->_isInitialized)
     {
-        _nslockStoreThread(&_thread, selfTid);
+        _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, selfTid);
         return;
     }
 
-    pthread_mutex_lock(&_lock);
-    _nslockStoreThread(&_thread, selfTid);
+    pthread_mutex_lock(&NS_EXTRA(NSLock, self)->_lock);
+    _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, selfTid);
 }
 
 - (void)unlock
 {
     pthread_t selfTid = pthread_self();
-    pthread_t owner = _nslockLoadThread(&_thread);
+    pthread_t owner = _nslockLoadThread(&NS_EXTRA(NSLock, self)->_thread);
     unlockCheck(self, _cmd, owner);
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSLock, self)->_isInitialized)
     {
         if (pthread_equal(owner, selfTid) != 0)
-            _nslockStoreThread(&_thread, 0);
+            _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, 0);
         return;
     }
 
-    _nslockStoreThread(&_thread, 0);
+    _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, 0);
 
-    if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
+    if (UNLIKELY(pthread_mutex_unlock(&NS_EXTRA(NSLock, self)->_lock) == EPERM))
     {
         whileUnlocked(self, _cmd);
     }
@@ -207,14 +209,14 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (BOOL)tryLock
 {
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSLock, self)->_isInitialized)
     {
         return NO;
     }
-    BOOL success = pthread_mutex_trylock(&_lock) == 0;
+    BOOL success = pthread_mutex_trylock(&NS_EXTRA(NSLock, self)->_lock) == 0;
     if (success)
     {
-        _nslockStoreThread(&_thread, pthread_self());
+        _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, pthread_self());
     }
     return success;
 }
@@ -222,36 +224,36 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 - (BOOL)lockBeforeDate:(NSDate *)limit
 {
     pthread_t selfTid = pthread_self();
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSLock, self)->_thread));
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSLock, self)->_isInitialized)
     {
         return NO;
     }
-    BOOL success = _nslockTryLockUntil(&_lock, limit);
+    BOOL success = _nslockTryLockUntil(&NS_EXTRA(NSLock, self)->_lock, limit);
     if (success)
     {
-        _nslockStoreThread(&_thread, selfTid);
+        _nslockStoreThread(&NS_EXTRA(NSLock, self)->_thread, selfTid);
     }
     return success;
 }
 
 - (void)setName:(NSString *)n
 {
-    _nslockSetName(&_name, n);
+    _nslockSetName(&NS_EXTRA(NSLock, self)->_name, n);
 }
 
 - (NSString *)name
 {
-    return _name;
+    return NS_EXTRA(NSLock, self)->_name;
 }
 
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    pthread_t tid = _nslockLoadThread(&_thread);
+    pthread_t tid = _nslockLoadThread(&NS_EXTRA(NSLock, self)->_thread);
     NSString *locked = pthread_equal(tid, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, _name];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, NS_EXTRA(NSLock, self)->_name];
 }
 
 @end
@@ -277,84 +279,85 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     self = [super init];
     if (self)
     {
-        _cond = [[NSCondition alloc] init];
-        if (_cond == nil)
+        NS_EXTRA(NSConditionLock, self)->_cond = [[NSCondition alloc] init];
+        if (NS_EXTRA(NSConditionLock, self)->_cond == nil)
         {
             [self release];
             return nil;
         }
-        _value = condition;
-        _locked = NO;
+        NS_EXTRA(NSConditionLock, self)->_value = condition;
+        NS_EXTRA(NSConditionLock, self)->_locked = NO;
     }
     return self;
 }
 
 - (void)dealloc
 {
-    [_cond release];
+    [NS_EXTRA(NSConditionLock, self)->_cond release];
+    NS_EXTRA_FREE(NSConditionLock, self);
     [super dealloc];
 }
 
 - (NSString *)name
 {
-    return [_cond name];
+    return [NS_EXTRA(NSConditionLock, self)->_cond name];
 }
 
 - (void)setName:(NSString *)n
 {
-    [_cond setName:n];
+    [NS_EXTRA(NSConditionLock, self)->_cond setName:n];
 }
 
 - (NSString *)description
 {
     NSString *superDesc = [super description];
     // Read _thread atomically without locking _cond: lockCheck/unlockCheck log self while _cond is held.
-    pthread_t tid = _nslockLoadThread(&_thread);
+    pthread_t tid = _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread);
     NSString *locked = pthread_equal(tid, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, [_cond name]];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, [NS_EXTRA(NSConditionLock, self)->_cond name]];
 }
 
 - (void)unlockWithCondition:(NSInteger)condition
 {
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    unlockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    unlockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
-    _value = condition;
-    _locked = NO;
-    _nslockStoreThread(&_thread, 0);
+    NS_EXTRA(NSConditionLock, self)->_value = condition;
+    NS_EXTRA(NSConditionLock, self)->_locked = NO;
+    _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, 0);
 
-    [_cond broadcast];
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond broadcast];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
 }
 
 - (void)unlock
 {
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    unlockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    unlockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
-    _locked = NO;
-    _nslockStoreThread(&_thread, 0);
+    NS_EXTRA(NSConditionLock, self)->_locked = NO;
+    _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, 0);
 
-    [_cond broadcast];
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond broadcast];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
 }
 
 - (BOOL)tryLockWhenCondition:(NSInteger)condition
 {
     BOOL gotLock = NO;
 
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    if (!_locked && _value == condition)
+    if (!NS_EXTRA(NSConditionLock, self)->_locked && NS_EXTRA(NSConditionLock, self)->_value == condition)
     {
         gotLock = YES;
-        _locked = YES;
-        _nslockStoreThread(&_thread, pthread_self());
+        NS_EXTRA(NSConditionLock, self)->_locked = YES;
+        _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
     }
 
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return gotLock;
 }
 
@@ -362,16 +365,16 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     BOOL gotLock = NO;
 
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    if (!_locked)
+    if (!NS_EXTRA(NSConditionLock, self)->_locked)
     {
         gotLock = YES;
-        _locked = YES;
-        _nslockStoreThread(&_thread, pthread_self());
+        NS_EXTRA(NSConditionLock, self)->_locked = YES;
+        _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
     }
 
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return gotLock;
 }
 
@@ -379,40 +382,40 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     BOOL gotLock = NO;
 
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
     do {
-        if (!_locked && _value == condition)
+        if (!NS_EXTRA(NSConditionLock, self)->_locked && NS_EXTRA(NSConditionLock, self)->_value == condition)
         {
             gotLock = YES;
-            _locked = YES;
-            _nslockStoreThread(&_thread, pthread_self());
+            NS_EXTRA(NSConditionLock, self)->_locked = YES;
+            _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
             break;
         }
-    } while ([_cond waitUntilDate:date]);
+    } while ([NS_EXTRA(NSConditionLock, self)->_cond waitUntilDate:date]);
 
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return gotLock;
 }
 
 - (void)lockWhenCondition:(NSInteger)condition
 {
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
     while (YES)
     {
-        if (!_locked && _value == condition)
+        if (!NS_EXTRA(NSConditionLock, self)->_locked && NS_EXTRA(NSConditionLock, self)->_value == condition)
         {
-            _locked = YES;
-            _nslockStoreThread(&_thread, pthread_self());
-            [_cond unlock];
+            NS_EXTRA(NSConditionLock, self)->_locked = YES;
+            _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
+            [NS_EXTRA(NSConditionLock, self)->_cond unlock];
             return;
         }
-        [_cond wait];
+        [NS_EXTRA(NSConditionLock, self)->_cond wait];
     }
 }
 
@@ -420,46 +423,46 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 {
     BOOL gotLock = NO;
 
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
     do {
-        if (!_locked)
+        if (!NS_EXTRA(NSConditionLock, self)->_locked)
         {
             gotLock = YES;
-            _locked = YES;
-            _nslockStoreThread(&_thread, pthread_self());
+            NS_EXTRA(NSConditionLock, self)->_locked = YES;
+            _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
             break;
         }
-    } while ([_cond waitUntilDate:date]);
+    } while ([NS_EXTRA(NSConditionLock, self)->_cond waitUntilDate:date]);
 
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return gotLock;
 }
 
 - (void)lock
 {
-    [_cond lock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
 
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSConditionLock, self)->_thread));
 
-    while (_locked)
+    while (NS_EXTRA(NSConditionLock, self)->_locked)
     {
-        [_cond wait];
+        [NS_EXTRA(NSConditionLock, self)->_cond wait];
     }
 
-    _locked = YES;
-    _nslockStoreThread(&_thread, pthread_self());
-    [_cond unlock];
+    NS_EXTRA(NSConditionLock, self)->_locked = YES;
+    _nslockStoreThread(&NS_EXTRA(NSConditionLock, self)->_thread, pthread_self());
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return;
 }
 
 - (NSInteger)condition
 {
-    [_cond lock];
-    NSInteger condition = _value;
-    [_cond unlock];
+    [NS_EXTRA(NSConditionLock, self)->_cond lock];
+    NSInteger condition = NS_EXTRA(NSConditionLock, self)->_value;
+    [NS_EXTRA(NSConditionLock, self)->_cond unlock];
     return condition;
 }
 
@@ -472,76 +475,77 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     self = [super init];
     if (self)
     {
-        if (UNLIKELY(pthread_mutexattr_init(&_attrs) != 0))
+        if (UNLIKELY(pthread_mutexattr_init(&NS_EXTRA(NSRecursiveLock, self)->_attrs) != 0))
         {
             [self release];
             return nil;
         }
-        _mutexAttrsInitialized = YES;
-        if (UNLIKELY(pthread_mutexattr_settype(&_attrs, PTHREAD_MUTEX_RECURSIVE) != 0))
+        NS_EXTRA(NSRecursiveLock, self)->_mutexAttrsInitialized = YES;
+        if (UNLIKELY(pthread_mutexattr_settype(&NS_EXTRA(NSRecursiveLock, self)->_attrs, PTHREAD_MUTEX_RECURSIVE) != 0))
         {
             [self release];
             return nil;
         }
-        if (UNLIKELY(pthread_mutex_init(&_lock, &_attrs) != 0))
+        if (UNLIKELY(pthread_mutex_init(&NS_EXTRA(NSRecursiveLock, self)->_lock, &NS_EXTRA(NSRecursiveLock, self)->_attrs) != 0))
         {
             [self release];
             return nil;
         }
-        _lockIsInitialized = YES;
-        _thread = 0;
+        NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized = YES;
+        NS_EXTRA(NSRecursiveLock, self)->_thread = 0;
     }
     return self;
 }
 
 - (void)dealloc
 {
-    if (_mutexAttrsInitialized)
+    if (NS_EXTRA(NSRecursiveLock, self)->_mutexAttrsInitialized)
     {
-        pthread_mutexattr_destroy(&_attrs);
-        if (_lockIsInitialized)
+        pthread_mutexattr_destroy(&NS_EXTRA(NSRecursiveLock, self)->_attrs);
+        if (NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized)
         {
-            if (UNLIKELY(pthread_mutex_destroy(&_lock) == EBUSY))
+            if (UNLIKELY(pthread_mutex_destroy(&NS_EXTRA(NSRecursiveLock, self)->_lock) == EBUSY))
             {
                 whileLocked(self, _cmd);
             }
         }
     }
-    [_name release];
+    [NS_EXTRA(NSRecursiveLock, self)->_name release];
+    NS_EXTRA_FREE(NSRecursiveLock, self);
     [super dealloc];
 }
 
 - (void)lock
 {
-    if (!_lockIsInitialized)
+    if (!NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized)
         return;
 
-    pthread_mutex_lock(&_lock);
-    if (_locks == 0)
+    pthread_mutex_lock(&NS_EXTRA(NSRecursiveLock, self)->_lock);
+    if (NS_EXTRA(NSRecursiveLock, self)->_locks == 0)
     {
-        _nslockStoreThread(&_thread, pthread_self());
+        _nslockStoreThread(&NS_EXTRA(NSRecursiveLock, self)->_thread, pthread_self());
     }
-    _locks++;
+    NS_EXTRA(NSRecursiveLock, self)->_locks++;
 }
 
 - (void)unlock
 {
     pthread_t selfTid = pthread_self();
-    pthread_t owner = _nslockLoadThread(&_thread);
+    pthread_t owner = _nslockLoadThread(&NS_EXTRA(NSRecursiveLock, self)->_thread);
     unlockCheck(self, _cmd, owner);
 
-    if (!_lockIsInitialized)
+    if (!NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized)
         return;
 
-    if (pthread_equal(owner, selfTid) == 0 || _locks <= 0)
+    if (pthread_equal(owner, selfTid) == 0 || NS_EXTRA(NSRecursiveLock, self)->_locks <= 0)
         return;
 
-    if ((--_locks) == 0)
+    if ((--NS_EXTRA(NSRecursiveLock, self)->_locks) == 0)
     {
-        _nslockStoreThread(&_thread, 0);
+        _nslockStoreThread(&NS_EXTRA(NSRecursiveLock, self)->_thread, 0);
     }
 
-    if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
+    if (UNLIKELY(pthread_mutex_unlock(&NS_EXTRA(NSRecursiveLock, self)->_lock) == EPERM))
     {
         whileUnlocked(self, _cmd);
     }
@@ -549,53 +553,53 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (BOOL)tryLock
 {
-    if (!_lockIsInitialized)
+    if (!NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized)
         return NO;
 
-    BOOL success = pthread_mutex_trylock(&_lock) == 0;
+    BOOL success = pthread_mutex_trylock(&NS_EXTRA(NSRecursiveLock, self)->_lock) == 0;
     if (success)
     {
-        if (_locks == 0)
+        if (NS_EXTRA(NSRecursiveLock, self)->_locks == 0)
         {
-            _nslockStoreThread(&_thread, pthread_self());
+            _nslockStoreThread(&NS_EXTRA(NSRecursiveLock, self)->_thread, pthread_self());
         }
-        _locks++;
+        NS_EXTRA(NSRecursiveLock, self)->_locks++;
     }
     return success;
 }
 
 - (BOOL)lockBeforeDate:(NSDate *)limit
 {
-    if (!_lockIsInitialized)
+    if (!NS_EXTRA(NSRecursiveLock, self)->_lockIsInitialized)
         return NO;
 
-    BOOL success = _nslockTryLockUntil(&_lock, limit);
+    BOOL success = _nslockTryLockUntil(&NS_EXTRA(NSRecursiveLock, self)->_lock, limit);
     if (success)
     {
-        if (_locks == 0)
+        if (NS_EXTRA(NSRecursiveLock, self)->_locks == 0)
         {
-            _nslockStoreThread(&_thread, pthread_self());
+            _nslockStoreThread(&NS_EXTRA(NSRecursiveLock, self)->_thread, pthread_self());
         }
-        _locks++;
+        NS_EXTRA(NSRecursiveLock, self)->_locks++;
     }
     return success;
 }
 
 - (void)setName:(NSString *)n
 {
-    _nslockSetName(&_name, n);
+    _nslockSetName(&NS_EXTRA(NSRecursiveLock, self)->_name, n);
 }
 
 - (NSString *)name
 {
-    return _name;
+    return NS_EXTRA(NSRecursiveLock, self)->_name;
 }
 
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    pthread_t tid = _nslockLoadThread(&_thread);
-    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, _locks, (unsigned long)tid, _name];
+    pthread_t tid = _nslockLoadThread(&NS_EXTRA(NSRecursiveLock, self)->_thread);
+    return [NSString stringWithFormat:@"%@{locks = %d, thread = %lx, name = %@}", superDesc, NS_EXTRA(NSRecursiveLock, self)->_locks, (unsigned long)tid, NS_EXTRA(NSRecursiveLock, self)->_name];
 }
 
 @end
@@ -607,86 +611,87 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     self = [super init];
     if (self)
     {
-        if (UNLIKELY(pthread_mutexattr_init(&_attrs) != 0))
+        if (UNLIKELY(pthread_mutexattr_init(&NS_EXTRA(NSCondition, self)->_attrs) != 0))
         {
             [self release];
             return nil;
         }
-        if (UNLIKELY(pthread_mutexattr_settype(&_attrs, PTHREAD_MUTEX_DEFAULT) != 0) ||
-            UNLIKELY(pthread_mutex_init(&_lock, &_attrs) != 0))
+        if (UNLIKELY(pthread_mutexattr_settype(&NS_EXTRA(NSCondition, self)->_attrs, PTHREAD_MUTEX_DEFAULT) != 0) ||
+            UNLIKELY(pthread_mutex_init(&NS_EXTRA(NSCondition, self)->_lock, &NS_EXTRA(NSCondition, self)->_attrs) != 0))
         {
-            pthread_mutexattr_destroy(&_attrs);
+            pthread_mutexattr_destroy(&NS_EXTRA(NSCondition, self)->_attrs);
             [self release];
             return nil;
         }
-        if (UNLIKELY(pthread_condattr_init(&_condAttrs) != 0))
+        if (UNLIKELY(pthread_condattr_init(&NS_EXTRA(NSCondition, self)->_condAttrs) != 0))
         {
-            pthread_mutex_destroy(&_lock);
-            pthread_mutexattr_destroy(&_attrs);
+            pthread_mutex_destroy(&NS_EXTRA(NSCondition, self)->_lock);
+            pthread_mutexattr_destroy(&NS_EXTRA(NSCondition, self)->_attrs);
             [self release];
             return nil;
         }
-        if (UNLIKELY(pthread_cond_init(&_cond, &_condAttrs) != 0))
+        if (UNLIKELY(pthread_cond_init(&NS_EXTRA(NSCondition, self)->_cond, &NS_EXTRA(NSCondition, self)->_condAttrs) != 0))
         {
-            pthread_condattr_destroy(&_condAttrs);
-            pthread_mutex_destroy(&_lock);
-            pthread_mutexattr_destroy(&_attrs);
+            pthread_condattr_destroy(&NS_EXTRA(NSCondition, self)->_condAttrs);
+            pthread_mutex_destroy(&NS_EXTRA(NSCondition, self)->_lock);
+            pthread_mutexattr_destroy(&NS_EXTRA(NSCondition, self)->_attrs);
             [self release];
             return nil;
         }
-        _isInitialized = YES;
+        NS_EXTRA(NSCondition, self)->_isInitialized = YES;
     }
     return self;
 }
 
 - (void)dealloc
 {
-    if (_isInitialized)
+    if (NS_EXTRA(NSCondition, self)->_isInitialized)
     {
-        pthread_condattr_destroy(&_condAttrs);
-        if (pthread_cond_destroy(&_cond) == EBUSY)
+        pthread_condattr_destroy(&NS_EXTRA(NSCondition, self)->_condAttrs);
+        if (pthread_cond_destroy(&NS_EXTRA(NSCondition, self)->_cond) == EBUSY)
         {
             whileLocked(self, _cmd);
         }
-        pthread_mutexattr_destroy(&_attrs);
-        if (pthread_mutex_destroy(&_lock) == EBUSY)
+        pthread_mutexattr_destroy(&NS_EXTRA(NSCondition, self)->_attrs);
+        if (pthread_mutex_destroy(&NS_EXTRA(NSCondition, self)->_lock) == EBUSY)
         {
             whileLocked(self, _cmd);
         }
     }
-    [_name release];
+    [NS_EXTRA(NSCondition, self)->_name release];
+    NS_EXTRA_FREE(NSCondition, self);
     [super dealloc];
 }
 
 - (void)lock
 {
     pthread_t selfTid = pthread_self();
-    lockCheck(self, _cmd, _nslockLoadThread(&_thread));
+    lockCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread));
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
-        _nslockStoreThread(&_thread, selfTid);
+        _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, selfTid);
         return;
     }
-    pthread_mutex_lock(&_lock);
-    _nslockStoreThread(&_thread, selfTid);
+    pthread_mutex_lock(&NS_EXTRA(NSCondition, self)->_lock);
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, selfTid);
 }
 
 - (void)unlock
 {
     pthread_t selfTid = pthread_self();
-    pthread_t owner = _nslockLoadThread(&_thread);
+    pthread_t owner = _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread);
     unlockCheck(self, _cmd, owner);
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
         if (pthread_equal(owner, selfTid) != 0)
-            _nslockStoreThread(&_thread, 0);
+            _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, 0);
         return;
     }
 
-    _nslockStoreThread(&_thread, 0);
-    if (UNLIKELY(pthread_mutex_unlock(&_lock) == EPERM))
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, 0);
+    if (UNLIKELY(pthread_mutex_unlock(&NS_EXTRA(NSCondition, self)->_lock) == EPERM))
     {
         whileUnlocked(self, _cmd);
     }
@@ -694,24 +699,24 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 
 - (void)wait
 {
-    waitCheck(self, _cmd, _nslockLoadThread(&_thread));
+    waitCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread));
 
-    _nslockStoreThread(&_thread, 0);
-    if (!_isInitialized)
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, 0);
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
-        _nslockStoreThread(&_thread, pthread_self());
+        _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, pthread_self());
         return;
     }
 
-    pthread_cond_wait(&_cond, &_lock);
-    _nslockStoreThread(&_thread, pthread_self());
+    pthread_cond_wait(&NS_EXTRA(NSCondition, self)->_cond, &NS_EXTRA(NSCondition, self)->_lock);
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, pthread_self());
 }
 
 - (BOOL)waitUntilDate:(NSDate *)limit
 {
-    waitCheck(self, _cmd, _nslockLoadThread(&_thread));
+    waitCheck(self, _cmd, _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread));
 
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
         return NO;
     }
@@ -735,54 +740,54 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
     else if (nsec >= 1000000000L)
         nsec = 999999999L;
 
-    pthread_t oldThread = _nslockLoadThread(&_thread);
-    _nslockStoreThread(&_thread, 0);
+    pthread_t oldThread = _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread);
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, 0);
 
     struct timespec timeout = {
         .tv_sec = (time_t)whole,
         .tv_nsec = nsec,
     };
-    BOOL success = pthread_cond_timedwait_relative_np(&_cond, &_lock, &timeout) == 0;
+    BOOL success = pthread_cond_timedwait_relative_np(&NS_EXTRA(NSCondition, self)->_cond, &NS_EXTRA(NSCondition, self)->_lock, &timeout) == 0;
 
-    _nslockStoreThread(&_thread, oldThread);
+    _nslockStoreThread(&NS_EXTRA(NSCondition, self)->_thread, oldThread);
 
     return success;
 }
 
 - (void)signal
 {
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
         return;
     }
-    pthread_cond_signal(&_cond);
+    pthread_cond_signal(&NS_EXTRA(NSCondition, self)->_cond);
 }
 
 - (void)broadcast
 {
-    if (!_isInitialized)
+    if (!NS_EXTRA(NSCondition, self)->_isInitialized)
     {
         return;
     }
-    pthread_cond_broadcast(&_cond);
+    pthread_cond_broadcast(&NS_EXTRA(NSCondition, self)->_cond);
 }
 
 - (void)setName:(NSString *)n
 {
-    _nslockSetName(&_name, n);
+    _nslockSetName(&NS_EXTRA(NSCondition, self)->_name, n);
 }
 
 - (NSString *)name
 {
-    return _name;
+    return NS_EXTRA(NSCondition, self)->_name;
 }
 
 - (NSString *)description
 {
     NSString *superDesc = [super description];
-    pthread_t tid = _nslockLoadThread(&_thread);
+    pthread_t tid = _nslockLoadThread(&NS_EXTRA(NSCondition, self)->_thread);
     NSString *locked = pthread_equal(tid, 0) ? @"NO" : @"YES";
-    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, _name];
+    return [NSString stringWithFormat:@"%@{locked = %@, thread = %lx, name = %@}", superDesc, locked, (unsigned long)tid, NS_EXTRA(NSCondition, self)->_name];
 }
 
 @end

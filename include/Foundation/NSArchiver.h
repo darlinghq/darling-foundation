@@ -5,6 +5,7 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSHashTable.h>
 #import <Foundation/NSMapTable.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <CoreFoundation/CFDictionary.h>
 #import <CoreFoundation/CFSet.h>
 
@@ -13,6 +14,9 @@ FOUNDATION_EXPORT const NSExceptionName NSInconsistentArchiveException;
 @interface NSArchiver : NSCoder
 {
     NSMutableData *mdata;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSArchiver)
+    NS_LEGACY_IVAR_PAD(_NSArchiverReserved1, 20)
+    NS_EXTRA_IVARS_BEGIN(NSArchiver)
     CFMutableDictionaryRef replacementTable;
     NSMutableDictionary<NSString*,NSString*>* map;
     CFMutableDictionaryRef _objectLabels;
@@ -20,6 +24,7 @@ FOUNDATION_EXPORT const NSExceptionName NSInconsistentArchiveException;
     NSUInteger _nextObjectLabel;
     CFMutableSetRef _unconditionalObjects;
     int _rootPass;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSArchiver)
 }
 
 + (BOOL)archiveRootObject:(id)object toFile:(NSString *)path;

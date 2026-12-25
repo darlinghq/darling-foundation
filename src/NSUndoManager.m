@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSArray.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSInvocation.h>
@@ -67,20 +68,20 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 @implementation NSUndoManager
 
 - (void) _registerPerform {
-    if (!_performRegistered) {
-        _performRegistered = YES;
+    if (!NS_EXTRA(NSUndoManager, self)->_performRegistered) {
+        NS_EXTRA(NSUndoManager, self)->_performRegistered = YES;
         [[NSRunLoop currentRunLoop]
                 performSelector: @selector(runLoopUndo:)
                          target: self
                        argument: nil
                           order: NSUndoCloseGroupingRunLoopOrdering
-                          modes: _modes];
+                          modes: NS_EXTRA(NSUndoManager, self)->_modes];
     }
 }
 
 - (void) _unregisterPerform {
-    if (_performRegistered) {
-        _performRegistered = NO;
+    if (NS_EXTRA(NSUndoManager, self)->_performRegistered) {
+        NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
         [[NSRunLoop currentRunLoop]
                 cancelPerformSelector: @selector(runLoopUndo:)
                                target: self
@@ -91,11 +92,11 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 - (id) init {
     _undoStack = [[NSMutableArray alloc] init];
     _redoStack = [[NSMutableArray alloc] init];
-    _state = NSUndoManagerNormal;
+    NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
 
     [self setRunLoopModes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
     [self setGroupsByEvent: YES];
-    _performRegistered = NO;
+    NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
 
     return self;
 }
@@ -105,77 +106,78 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
     [_undoStack release];
     [_redoStack release];
-    [_currentGroup release];
-    [_modes release];
-    [_actionName release];
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
+    [NS_EXTRA(NSUndoManager, self)->_modes release];
+    [NS_EXTRA(NSUndoManager, self)->_actionName release];
 
+    NS_EXTRA_FREE(NSUndoManager, self);
     [super dealloc];
 }
 
 - (NSArray *) runLoopModes {
-    return _modes;
+    return NS_EXTRA(NSUndoManager, self)->_modes;
 }
 
 - (NSUInteger) levelsOfUndo {
-    return _levelsOfUndo;
+    return NS_EXTRA(NSUndoManager, self)->_levelsOfUndo;
 }
 
 - (BOOL) groupsByEvent {
-    return _groupsByEvent;
+    return NS_EXTRA(NSUndoManager, self)->_groupsByEvent;
 }
 
 - (void) setRunLoopModes: (NSArray *) modes {
-    [_modes release];
-    _modes = [modes retain];
+    [NS_EXTRA(NSUndoManager, self)->_modes release];
+    NS_EXTRA(NSUndoManager, self)->_modes = [modes retain];
     [self _unregisterPerform];
-    if (_groupsByEvent)
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
         [self _registerPerform];
 }
 
 - (void) setLevelsOfUndo: (NSUInteger) levels {
-    _levelsOfUndo = levels;
-    while ([_undoStack count] > _levelsOfUndo)
+    NS_EXTRA(NSUndoManager, self)->_levelsOfUndo = levels;
+    while ([_undoStack count] > NS_EXTRA(NSUndoManager, self)->_levelsOfUndo)
         [_undoStack removeObjectAtIndex: 0];
-    while ([_redoStack count] > _levelsOfUndo)
+    while ([_redoStack count] > NS_EXTRA(NSUndoManager, self)->_levelsOfUndo)
         [_redoStack removeObjectAtIndex: 0];
 }
 
 - (void) setGroupsByEvent: (BOOL) flag {
-    _groupsByEvent = flag;
-    if (_groupsByEvent)
+    NS_EXTRA(NSUndoManager, self)->_groupsByEvent = flag;
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
         [self _registerPerform];
     else
         [self _unregisterPerform];
 }
 
 - (BOOL) isUndoRegistrationEnabled {
-    return (_disableCount == 0);
+    return (NS_EXTRA(NSUndoManager, self)->_disableCount == 0);
 }
 
 - (void) disableUndoRegistration {
-    _disableCount++;
+    NS_EXTRA(NSUndoManager, self)->_disableCount++;
 }
 
 - (void) enableUndoRegistration {
-    if (_disableCount == 0)
+    if (NS_EXTRA(NSUndoManager, self)->_disableCount == 0)
         [NSException raise: NSInternalInconsistencyException
                     format: @"Attempt to enable registration with no disable "
                             @"message in effect"];
 
-    _disableCount--;
+    NS_EXTRA(NSUndoManager, self)->_disableCount--;
 }
 
 - (void) beginUndoGrouping {
     NSUndoGroup *undoGroup =
-            [NSUndoGroup undoGroupWithParentGroup: _currentGroup];
+            [NSUndoGroup undoGroupWithParentGroup: NS_EXTRA(NSUndoManager, self)->_currentGroup];
 
-    if (!([_currentGroup parentGroup] == nil && _state == NSUndoManagerUndoing))
+    if (!([NS_EXTRA(NSUndoManager, self)->_currentGroup parentGroup] == nil && NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerUndoing))
         [[NSNotificationCenter defaultCenter]
                 postNotificationName: NSUndoManagerCheckpointNotification
                               object: self];
 
-    [_currentGroup release];
-    _currentGroup = [undoGroup retain];
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
+    NS_EXTRA(NSUndoManager, self)->_currentGroup = [undoGroup retain];
 
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSUndoManagerDidOpenUndoGroupNotification
@@ -184,11 +186,11 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
 - (void) endUndoGrouping {
     NSMutableArray *stack = nil;
-    NSUndoGroup *parentGroup = [[_currentGroup parentGroup] retain];
+    NSUndoGroup *parentGroup = [[NS_EXTRA(NSUndoManager, self)->_currentGroup parentGroup] retain];
     NSDictionary *didCloseInfo = nil;
     BOOL postDidClose = NO;
 
-    if (_currentGroup == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"endUndoGrouping called without first calling "
                             @"beginUndoGrouping"];
@@ -197,8 +199,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
             postNotificationName: NSUndoManagerCheckpointNotification
                           object: self];
 
-    if (parentGroup == nil && [[_currentGroup invocations] count] > 0) {
-        switch (_state) {
+    if (parentGroup == nil && [[NS_EXTRA(NSUndoManager, self)->_currentGroup invocations] count] > 0) {
+        switch (NS_EXTRA(NSUndoManager, self)->_state) {
         case NSUndoManagerNormal:
             [[NSNotificationCenter defaultCenter]
                     postNotificationName:
@@ -206,7 +208,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
                                   object: self];
             // The discardable flag is reported by the notification that follows the closing, not this one.
             postDidClose = YES;
-            if (_NSUndoGroupIsDiscardable(_currentGroup))
+            if (_NSUndoGroupIsDiscardable(NS_EXTRA(NSUndoManager, self)->_currentGroup))
                 didCloseInfo = [NSDictionary dictionaryWithObject:[NSNumber numberWithBool:YES] forKey:NSUndoManagerGroupIsDiscardableKey];
 
         case NSUndoManagerRedoing:
@@ -218,20 +220,20 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
             break;
         }
 
-        [stack addObject: _currentGroup];
-        if (_levelsOfUndo > 0)
-            if ([stack count] > _levelsOfUndo)
+        [stack addObject: NS_EXTRA(NSUndoManager, self)->_currentGroup];
+        if (NS_EXTRA(NSUndoManager, self)->_levelsOfUndo > 0)
+            if ([stack count] > NS_EXTRA(NSUndoManager, self)->_levelsOfUndo)
                 [stack removeObjectAtIndex: 0];
     } else {
         // a nested group was closed. fold its invocations and action state into its parent,
         // preserving the order for future changes on the parent.
         if (parentGroup != nil)
-            _NSUndoGroupFoldIntoParent(_currentGroup, parentGroup);
-        [parentGroup addInvocationsFromArray: [_currentGroup invocations]];
+            _NSUndoGroupFoldIntoParent(NS_EXTRA(NSUndoManager, self)->_currentGroup, parentGroup);
+        [parentGroup addInvocationsFromArray: [NS_EXTRA(NSUndoManager, self)->_currentGroup invocations]];
     }
 
-    [_currentGroup release];
-    _currentGroup = parentGroup;
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
+    NS_EXTRA(NSUndoManager, self)->_currentGroup = parentGroup;
 
     if (postDidClose)
         [[NSNotificationCenter defaultCenter]
@@ -241,8 +243,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (NSInteger) groupingLevel {
-    NSUndoGroup *temp = _currentGroup;
-    int level = (_currentGroup != nil);
+    NSUndoGroup *temp = NS_EXTRA(NSUndoManager, self)->_currentGroup;
+    int level = (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil);
 
     while ((temp = [temp parentGroup]) != nil)
         level++;
@@ -251,10 +253,10 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) runLoopUndo: (id) dummy {
-    if (_groupsByEvent == YES) {
-        if (_currentGroup != nil)
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES) {
+        if (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
             [self endUndoGrouping];
-        _performRegistered = NO;
+        NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
     }
 }
 
@@ -262,7 +264,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     if ([_undoStack count] > 0)
         return YES;
 
-    if ([[_currentGroup invocations] count] > 0)
+    if ([[NS_EXTRA(NSUndoManager, self)->_currentGroup invocations] count] > 0)
         return YES;
 
     return NO;
@@ -271,7 +273,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 - (void) undoNestedGroup {
     NSUndoGroup *undoGroup;
 
-    if (_currentGroup != nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"undo called with open nested group"];
 
@@ -283,14 +285,14 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
             postNotificationName: NSUndoManagerWillUndoChangeNotification
                           object: self];
 
-    _state = NSUndoManagerUndoing;
+    NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerUndoing;
     undoGroup = [[_undoStack lastObject] retain];
     [_undoStack removeLastObject];
     [self beginUndoGrouping];
     [undoGroup invokeInvocations];
     [self endUndoGrouping];
     [undoGroup release];
-    _state = NSUndoManagerNormal;
+    NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
 
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSUndoManagerDidUndoChangeNotification
@@ -305,7 +307,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (BOOL) isUndoing {
-    return (_state == NSUndoManagerUndoing);
+    return (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerUndoing);
 }
 
 - (BOOL) canRedo {
@@ -318,7 +320,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 - (void) redo {
     NSUndoGroup *undoGroup;
 
-    if (_state == NSUndoManagerUndoing)
+    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerUndoing)
         [NSException raise: NSInternalInconsistencyException
                     format: @"redo called while undoing"];
 
@@ -330,14 +332,14 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
             postNotificationName: NSUndoManagerWillRedoChangeNotification
                           object: self];
 
-    _state = NSUndoManagerRedoing;
+    NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerRedoing;
     undoGroup = [[_redoStack lastObject] retain];
     [_redoStack removeLastObject];
     [self beginUndoGrouping];
     [undoGroup invokeInvocations];
     [self endUndoGrouping];
     [undoGroup release];
-    _state = NSUndoManagerNormal;
+    NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
 
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSUndoManagerDidRedoChangeNotification
@@ -345,21 +347,21 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (BOOL) isRedoing {
-    return (_state == NSUndoManagerRedoing);
+    return (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerRedoing);
 }
 
 // Opens the implicit event group if needed. Returns NO while registration is
 // disabled; raises if there's no open group.
 - (BOOL) _canRegisterUndoAction {
-    if (_disableCount > 0)
+    if (NS_EXTRA(NSUndoManager, self)->_disableCount > 0)
         return NO;
 
-    if (_groupsByEvent && _currentGroup == nil) {
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent && NS_EXTRA(NSUndoManager, self)->_currentGroup == nil) {
         [self _registerPerform];
         [self beginUndoGrouping];
     }
 
-    if (_currentGroup == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"undo action registered without first opening "
                             @"an undo group"];
@@ -396,17 +398,17 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     [invocation setArgument: &object atIndex: 2];
     objc_setAssociatedObject(invocation, &UndoObjectKey, object, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    [_currentGroup addInvocation: invocation];
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup addInvocation: invocation];
     [invocation release];
 
-    if (_state == NSUndoManagerNormal)
+    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal)
         [_redoStack removeAllObjects];
 }
 
 - (void) removeAllActions {
     [_undoStack removeAllObjects];
     [_redoStack removeAllObjects];
-    _disableCount = 0;
+    NS_EXTRA(NSUndoManager, self)->_disableCount = 0;
 }
 
 - (void) removeAllActionsWithTarget: (id) target {
@@ -414,7 +416,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NSInteger i;
 
     // Open groups nest: the actions registered before an inner group began stay in its parents.
-    for (undoGroup = _currentGroup; undoGroup != nil; undoGroup = [undoGroup parentGroup])
+    for (undoGroup = NS_EXTRA(NSUndoManager, self)->_currentGroup; undoGroup != nil; undoGroup = [undoGroup parentGroup])
         [undoGroup removeInvocationsWithTarget: target];
 
     // From the end: removing a group must not skip the one that moves into its place.
@@ -435,7 +437,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (id) prepareWithInvocationTarget: (id) target {
-    _preparedTarget = [target retain];
+    NS_EXTRA(NSUndoManager, self)->_preparedTarget = [target retain];
 
     return self;
 }
@@ -446,47 +448,47 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 - (NSMethodSignature *) methodSignatureForSelector: (SEL) selector {
     NSMethodSignature *own = [super methodSignatureForSelector: selector];
 
-    return own != nil ? own : [_preparedTarget methodSignatureForSelector: selector];
+    return own != nil ? own : [NS_EXTRA(NSUndoManager, self)->_preparedTarget methodSignatureForSelector: selector];
 }
 
 - (void) forwardInvocation: (NSInvocation *) invocation {
-    if (_disableCount > 0)
+    if (NS_EXTRA(NSUndoManager, self)->_disableCount > 0)
         return;
 
-    if (_preparedTarget == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_preparedTarget == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"forwardInvocation called without first preparing "
                             @"a target"];
 
-    if (_groupsByEvent && _currentGroup == nil) {
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent && NS_EXTRA(NSUndoManager, self)->_currentGroup == nil) {
         [self _registerPerform];
         [self beginUndoGrouping];
     }
 
-    if (_currentGroup == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
                     format: @"forwardInvocation called without first opening "
                             @"an undo group"];
 
-    [invocation setTarget: _preparedTarget];
-    [_currentGroup addInvocation: invocation];
+    [invocation setTarget: NS_EXTRA(NSUndoManager, self)->_preparedTarget];
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup addInvocation: invocation];
     [invocation retainArguments];
 
-    if (_state == NSUndoManagerNormal)
+    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal)
         [_redoStack removeAllObjects];
 
-    [_preparedTarget release];
-    _preparedTarget = nil;
+    [NS_EXTRA(NSUndoManager, self)->_preparedTarget release];
+    NS_EXTRA(NSUndoManager, self)->_preparedTarget = nil;
 }
 
 - (void) setActionName: (NSString *) name {
-    [_actionName release];
-    _actionName = [name retain];
+    [NS_EXTRA(NSUndoManager, self)->_actionName release];
+    NS_EXTRA(NSUndoManager, self)->_actionName = [name retain];
 }
 
 - (NSString *) undoActionName {
     if ([self canUndo])
-        return _actionName;
+        return NS_EXTRA(NSUndoManager, self)->_actionName;
 
     return nil;
 }
@@ -509,7 +511,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
 - (NSString *) redoActionName {
     if ([self canRedo])
-        return _actionName;
+        return NS_EXTRA(NSUndoManager, self)->_actionName;
 
     return nil;
 }
@@ -530,7 +532,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) clearRedoStackIfStateIsNormal {
-    if (_state == NSUndoManagerNormal)
+    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal)
         [_redoStack removeAllObjects];
 }
 
@@ -591,10 +593,10 @@ void (^_handler)(id target);
 
     _NSUndoHandlerAction *action =
             [[_NSUndoHandlerAction alloc] initWithTarget: target handler: undoHandler];
-    [_currentGroup addInvocation: (NSInvocation *) action];
+    [NS_EXTRA(NSUndoManager, self)->_currentGroup addInvocation: (NSInvocation *) action];
     [action release];
 
-    if (_state == NSUndoManagerNormal)
+    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal)
         [_redoStack removeAllObjects];
 }
 

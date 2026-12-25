@@ -3,11 +3,15 @@
 #import <Foundation/NSURL.h>
 
 #import <Foundation/NSArray.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSNumber;
 
+#define _NS_SIDE_NSURLComponents 0, 1,
 @interface NSURLComponents : NSObject <NSCopying> {
+    NS_EXTRA_IVARS_BEGIN(NSURLComponents)
     void *_components;
+    NS_SIDE_IVARS_END(NSURLComponents)
 }
 
 - (instancetype)init;

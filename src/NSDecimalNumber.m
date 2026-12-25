@@ -243,17 +243,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     return nil;
 }
 
-// NSArchiver (typedstream) records the class of a decimal number as the placeholder class (the
-// layout read by -[NSDecimalNumberPlaceholder initWithCoder:]); keyed archives keep the class
-// they have always used.
-- (Class)classForArchiver
+// NSArchiver and NSKeyedArchiver record a decimal number as the placeholder class, which decodes it,
+// as macOS 26.7.3 answers here and does in keyed archives. NSKeyedPortCoder and NSXPCEncoder still
+// write a plain number (macOS not measured there).
+- (Class)classForCoder
 {
     return [NSDecimalNumberPlaceholder class];
-}
-
-- (Class)classForKeyedArchiver
-{
-    return [self classForCoder];
 }
 
 - (void)encodeWithCoder:(NSCoder *)encoder
@@ -266,7 +261,7 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
         [encoder encodeBool:decimal._isNegative forKey:KEY_NEGATIVE];
         [encoder encodeBool:decimal._isCompact forKey:KEY_COMPACT];
         [encoder encodeInt32:1 forKey:KEY_RESERVED];
-        [encoder encodeBytes:(const u_int8_t *)decimal._mantissa length:decimal._length * sizeof(decimal._mantissa[0]) forKey:KEY_MANTISSA];
+        [encoder encodeBytes:(const u_int8_t *)decimal._mantissa length:sizeof(decimal._mantissa) forKey:KEY_MANTISSA];
     }
     else
     {
@@ -572,6 +567,12 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     return YES;
 }
 
+// So that secure decoding checks the public class, also where subclasses are not allowed.
++ (Class)classForKeyedUnarchiver
+{
+    return [NSDecimalNumber class];
+}
+
 + (id)allocWithZone:(NSZone *)zone
 {
     static __CFOnceToken once = 0L;
@@ -589,12 +590,19 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
     {
         NSDecimal decimal = {0};
         decimal._exponent = [coder decodeInt32ForKey:KEY_EXPONENT];
-        decimal._length = [coder decodeInt32ForKey:KEY_LENGTH];
+        // Checked before the 4 bit _length takes it: a larger or negative value would be cut to a
+        // length that passes, or be kept at more words than _mantissa has.
+        long long words = [coder decodeInt64ForKey:KEY_LENGTH];
+        if (words < 0 || words > NSDecimalMaxSize)
+        {
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"%@", @"invalid mantissa length"];
+        }
+        decimal._length = words;
         decimal._isNegative = [coder decodeBoolForKey:KEY_NEGATIVE];
         decimal._isCompact = [coder decodeBoolForKey:KEY_COMPACT];
         decimal._reserved = [coder decodeInt32ForKey:KEY_RESERVED];
         
-        NSUInteger length;
+        NSUInteger length = 0;
         const uint8_t *bytes = [coder decodeBytesForKey:KEY_MANTISSA returnedLength:&length];
         
         if (length > (NSDecimalMaxSize * sizeof(decimal._mantissa[0])))
@@ -602,7 +610,8 @@ static NSString *NSDecimalNumberBehaviors = @"NSDecimalNumberBehaviors";
             [NSException raise:NSInvalidUnarchiveOperationException format:@"%@", @"data encoded in mantissa is too large"];
         }
         
-        if (length)
+        // Older Darling wrote NS.length words only; words that are not there stay zero.
+        if (bytes != NULL && length)
         {
             memcpy(&decimal._mantissa, bytes, length);
         }

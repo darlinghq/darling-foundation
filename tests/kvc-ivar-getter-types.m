@@ -132,13 +132,13 @@ static void checkBox(KvcIvarBox *box, BOOL useStored) {
     CHECK(r.location == 123 && r.length == 456, "%s range=(%lu,%lu)", mode,
           (unsigned long)r.location, (unsigned long)r.length);
 
-    CGPoint pt = [get(@"pointVal") pointValue];
+    CGPoint pt = NSPointToCGPoint([get(@"pointVal") pointValue]);
     CHECK(fabs(pt.x - 12.5) < 1e-9 && fabs(pt.y - 34.75) < 1e-9, "%s point=(%g,%g)", mode, pt.x, pt.y);
 
-    CGSize sz = [get(@"sizeVal") sizeValue];
+    CGSize sz = NSSizeToCGSize([get(@"sizeVal") sizeValue]);
     CHECK(fabs(sz.width - 56.25) < 1e-9 && fabs(sz.height - 78.5) < 1e-9, "%s size=(%g,%g)", mode, sz.width, sz.height);
 
-    CGRect rc = [get(@"rectVal") rectValue];
+    CGRect rc = NSRectToCGRect([get(@"rectVal") rectValue]);
     CHECK(fabs(rc.origin.x - 1.5) < 1e-9 && fabs(rc.origin.y - 2.5) < 1e-9 &&
           fabs(rc.size.width - 30.25) < 1e-9 && fabs(rc.size.height - 40.75) < 1e-9,
           "%s rect=(%g,%g,%g,%g)", mode, rc.origin.x, rc.origin.y, rc.size.width, rc.size.height);

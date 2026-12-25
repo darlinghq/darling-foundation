@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSArray, NSMutableArray, NSInvocation;
 
@@ -40,6 +41,9 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 @interface NSUndoManager : NSObject {
     NSMutableArray *_undoStack;
     NSMutableArray *_redoStack;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSUndoManager)
+    NS_LEGACY_IVAR_PAD(_NSUndoManagerReserved1, 24)
+    NS_EXTRA_IVARS_BEGIN(NSUndoManager)
     BOOL _groupsByEvent;
     NSArray *_modes;
     int _disableCount;
@@ -49,6 +53,7 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
     NSString *_actionName;
     id _preparedTarget;
     BOOL _performRegistered;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSUndoManager)
 }
 
 - (NSArray *) runLoopModes;

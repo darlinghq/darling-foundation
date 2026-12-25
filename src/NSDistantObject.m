@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSDistantObject.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSPortCoder.h>
@@ -66,13 +67,13 @@ static const char *typeString(int type) {
     }
 }
 
-#define _atomic_wireRetainCount (*((atomic_uint*)&_wireRetainCount))
-#define _proxy_atomic_wireRetainCount(proxy) (*((atomic_uint*)&proxy->_wireRetainCount))
+#define _atomic_wireRetainCount (*((atomic_uint*)&NS_EXTRA(NSDistantObject, self)->_wireRetainCount))
+#define _proxy_atomic_wireRetainCount(proxy) (*((atomic_uint*)&NS_EXTRA(NSDistantObject, proxy)->_wireRetainCount))
 
 @implementation NSDistantObject
 
-@synthesize connectionForProxy = _connection;
-@synthesize protocolForProxy = _protocol;
+NS_EXTRA_SYNTHESIZE_READONLY_OBJECT(NSDistantObject, connectionForProxy, _connection, NSConnection *, connectionForProxy)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protocol *, protocolForProxy, setProtocolForProxy:)
 
 + (void) initialize {
     if (self != [NSDistantObject class]) {
@@ -86,30 +87,31 @@ static const char *typeString(int type) {
 }
 
 - (void) dealloc {
-    NSDOLog(@"%s proxy with id %d", typeString(_type), _id);
+    NSDOLog(@"%s proxy with id %d", typeString(NS_EXTRA(NSDistantObject, self)->_type), NS_EXTRA(NSDistantObject, self)->_id);
 
-    switch (_type) {
+    switch (NS_EXTRA(NSDistantObject, self)->_type) {
     case NSDistantObjectTypeLocalProxy:
         NSAssert(_atomic_wireRetainCount == 0, @"deallocating a proxy that's still in use");
         break;
     case NSDistantObjectTypeRemoteProxy:
         if (_atomic_wireRetainCount != 0) {
             // Tell the remote we're no longer using this proxy.
-            [_connection releaseProxyID: _id count: _atomic_wireRetainCount];
+            [NS_EXTRA(NSDistantObject, self)->_connection releaseProxyID: NS_EXTRA(NSDistantObject, self)->_id count: _atomic_wireRetainCount];
         }
         break;
     default:
         [NSException raise: NSInternalInconsistencyException
-                    format: @"unexpected proxy type %d", _type];
+                    format: @"unexpected proxy type %d", NS_EXTRA(NSDistantObject, self)->_type];
         break;
     }
 
     @synchronized (allProxies) {
         [allProxies removeObjectIdenticalTo: self];
     }
-    [_localObject release];
-    [_connection release];
-    [_knownSelectors release];
+    [NS_EXTRA(NSDistantObject, self)->_localObject release];
+    [NS_EXTRA(NSDistantObject, self)->_connection release];
+    [NS_EXTRA(NSDistantObject, self)->_knownSelectors release];
+    NS_EXTRA_FREE(NSDistantObject, self);
     [super dealloc];
 }
 
@@ -133,13 +135,13 @@ static const char *typeString(int type) {
 
 + (void) wireRelease: (NSDistantObject *) proxy count: (unsigned int) count {
     NSAssert(
-       proxy->_type == NSDistantObjectTypeLocalProxy,
+       NS_EXTRA(NSDistantObject, proxy)->_type == NSDistantObjectTypeLocalProxy,
        @"attempting to wireRelease a %s proxy",
-       typeString(proxy->_type)
+       typeString(NS_EXTRA(NSDistantObject, proxy)->_type)
     );
-    NSDOLog(@"local proxy with id %d, count %u", proxy->_id, count);
+    NSDOLog(@"local proxy with id %d, count %u", NS_EXTRA(NSDistantObject, proxy)->_id, count);
 
-    unsigned int previousWireRetainCount = atomic_fetch_sub((atomic_uint*)&proxy->_wireRetainCount, count);
+    unsigned int previousWireRetainCount = atomic_fetch_sub((atomic_uint*)&NS_EXTRA(NSDistantObject, proxy)->_wireRetainCount, count);
     BOOL shouldInvalidate = previousWireRetainCount <= count;
     if (shouldInvalidate) {
         // The remote no longer needs this proxy. We cannot deallocate it just
@@ -147,8 +149,8 @@ static const char *typeString(int type) {
         // But let's make sure we detach it from the connection.
         NSDOLog(@"invalidating the proxy");
         [allProxies removeObjectIdenticalTo: proxy];
-        [proxy->_connection release];
-        proxy->_connection = nil;
+        [NS_EXTRA(NSDistantObject, proxy)->_connection release];
+        NS_EXTRA(NSDistantObject, proxy)->_connection = nil;
     }
 
     for (unsigned int i = 0; i < count; i++) {
@@ -168,18 +170,18 @@ static const char *typeString(int type) {
         return;
     }
 
-    unsigned int type = _type;
-    if (connection != _connection) {
+    unsigned int type = NS_EXTRA(NSDistantObject, self)->_type;
+    if (connection != NS_EXTRA(NSDistantObject, self)->_connection) {
         // We're being encoded for a different connection.
-        if (_type == NSDistantObjectTypeLocalProxy) {
+        if (NS_EXTRA(NSDistantObject, self)->_type == NSDistantObjectTypeLocalProxy) {
             // If it's a local proxy, we can just expose it ourselves.
-            [NSDistantObject exposeLocalProxyFromConnection: _connection
+            [NSDistantObject exposeLocalProxyFromConnection: NS_EXTRA(NSDistantObject, self)->_connection
                                                toConnection: connection
-                                                         id: _id];
+                                                         id: NS_EXTRA(NSDistantObject, self)->_id];
         } else {
             // But doing it for a remote proxy is more involved.
             // First, we ask the remote to expose the proxy to the other connection.
-            [_connection sendExposeProxyID: _id toConnection: connection];
+            [NS_EXTRA(NSDistantObject, self)->_connection sendExposeProxyID: NS_EXTRA(NSDistantObject, self)->_id toConnection: connection];
             // Second, we will encode a special type and a send port for this
             // connection, so that the other remote can look up or establish its
             // own connection to our remote, and get their own proxy for this
@@ -190,21 +192,21 @@ static const char *typeString(int type) {
         }
     }
 
-    NSDOLog(@"encoding %s with id %d", typeString(type), _id);
+    NSDOLog(@"encoding %s with id %d", typeString(type), NS_EXTRA(NSDistantObject, self)->_id);
 
     if ([coder allowsKeyedCoding]) {
-        [coder encodeInt: _id forKey: @"i"];
+        [coder encodeInt: NS_EXTRA(NSDistantObject, self)->_id forKey: @"i"];
         [coder encodeInt: type forKey: @"t"];
     } else {
-        [coder encodeValueOfObjCType: @encode(int) at: &_id];
+        [coder encodeValueOfObjCType: @encode(int) at: &NS_EXTRA(NSDistantObject, self)->_id];
         [coder encodeValueOfObjCType: @encode(unsigned int) at: &type];
     }
 
     if (type == NSDistantObjectTypeOtherConnection) {
         if ([coder allowsKeyedCoding]) {
-            [coder encodePortObject: [_connection sendPort] forKey: @"p"];
+            [coder encodePortObject: [NS_EXTRA(NSDistantObject, self)->_connection sendPort] forKey: @"p"];
         } else {
-            [coder encodePortObject: [_connection sendPort]];
+            [coder encodePortObject: [NS_EXTRA(NSDistantObject, self)->_connection sendPort]];
         }
     }
 
@@ -298,10 +300,10 @@ static const char *typeString(int type) {
 + (instancetype) new {
     NSDistantObject *proxy = [self alloc];
 
-    proxy->_knownSelectors = [NSMutableDictionary new];
-    [proxy->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(rootObject)] forKeyedSubscript:@"rootObject"];
-    [proxy->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(keyedRootObject)] forKeyedSubscript:@"keyedRootObject"];
-    [proxy->_knownSelectors setObject:[NSObject instanceMethodSignatureForSelector: @selector(methodDescriptionForSelector:)] forKeyedSubscript:@"methodDescriptionForSelector:"];
+    NS_EXTRA(NSDistantObject, proxy)->_knownSelectors = [NSMutableDictionary new];
+    [NS_EXTRA(NSDistantObject, proxy)->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(rootObject)] forKeyedSubscript:@"rootObject"];
+    [NS_EXTRA(NSDistantObject, proxy)->_knownSelectors setObject:[NSConnection instanceMethodSignatureForSelector: @selector(keyedRootObject)] forKeyedSubscript:@"keyedRootObject"];
+    [NS_EXTRA(NSDistantObject, proxy)->_knownSelectors setObject:[NSObject instanceMethodSignatureForSelector: @selector(methodDescriptionForSelector:)] forKeyedSubscript:@"methodDescriptionForSelector:"];
 
     return proxy;
 }
@@ -320,23 +322,23 @@ static const char *typeString(int type) {
         // First, try to find an existing proxy.
         for (NSDistantObject *proxy in allProxies) {
             if (
-                proxy->_type == NSDistantObjectTypeLocalProxy &&
-                proxy->_localObject == localObject &&
-                proxy->_connection == connection
+                NS_EXTRA(NSDistantObject, proxy)->_type == NSDistantObjectTypeLocalProxy &&
+                NS_EXTRA(NSDistantObject, proxy)->_localObject == localObject &&
+                NS_EXTRA(NSDistantObject, proxy)->_connection == connection
             ) {
-                NSDOLog(@"found existing proxy with id %d for local object %@", proxy->_id, localObject);
+                NSDOLog(@"found existing proxy with id %d for local object %@", NS_EXTRA(NSDistantObject, proxy)->_id, localObject);
                 return proxy;
             }
         }
 
         // If that failed, create a new one.
         NSDistantObject *proxy = [self new];
-        proxy->_id = ++lastId;
-        proxy->_type = NSDistantObjectTypeLocalProxy;
-        proxy->_localObject = [localObject retain];
-        proxy->_connection = [connection retain];
+        NS_EXTRA(NSDistantObject, proxy)->_id = ++lastId;
+        NS_EXTRA(NSDistantObject, proxy)->_type = NSDistantObjectTypeLocalProxy;
+        NS_EXTRA(NSDistantObject, proxy)->_localObject = [localObject retain];
+        NS_EXTRA(NSDistantObject, proxy)->_connection = [connection retain];
         [allProxies addObject: proxy];
-        NSDOLog(@"created new proxy with id %d for local object %@", proxy->_id, localObject);
+        NSDOLog(@"created new proxy with id %d for local object %@", NS_EXTRA(NSDistantObject, proxy)->_id, localObject);
         return [proxy autorelease];
     }
 }
@@ -349,9 +351,9 @@ static const char *typeString(int type) {
         // First, try to find an existing proxy.
         for (NSDistantObject *proxy in allProxies) {
             if (
-                proxy->_connection == connection &&
-                proxy->_id == id &&
-                proxy->_type == type
+                NS_EXTRA(NSDistantObject, proxy)->_connection == connection &&
+                NS_EXTRA(NSDistantObject, proxy)->_id == id &&
+                NS_EXTRA(NSDistantObject, proxy)->_type == type
             ) {
                 NSDOLog(@"found existing proxy with id %d", id);
                 return proxy;
@@ -360,9 +362,9 @@ static const char *typeString(int type) {
 
         // If that failed, create a new one.
         NSDistantObject *proxy = [self new];
-        proxy->_id = id;
-        proxy->_type = type;
-        proxy->_connection = [connection retain];
+        NS_EXTRA(NSDistantObject, proxy)->_id = id;
+        NS_EXTRA(NSDistantObject, proxy)->_type = type;
+        NS_EXTRA(NSDistantObject, proxy)->_connection = [connection retain];
         NSDOLog(@"created new %s proxy with id %d", typeString(type), id);
 
         if (type == NSDistantObjectTypeLocalProxy) {
@@ -374,7 +376,7 @@ static const char *typeString(int type) {
                 NSProtocolChecker *checker = [NSProtocolChecker alloc];
                 [checker initWithTarget: connection
                                protocol: @protocol(NSConnectionVersionedProtocol)];
-                proxy->_localObject = checker;
+                NS_EXTRA(NSDistantObject, proxy)->_localObject = checker;
             } else {
                 // ...or the other side is giving us bogus ids.
                 [proxy release];
@@ -401,9 +403,9 @@ static const char *typeString(int type) {
         // wouldn't have allocated the same ID for different objects.
         for (NSDistantObject *proxy in allProxies) {
             if (
-                proxy->_connection == newConnection &&
-                proxy->_id == id &&
-                proxy->_type == NSDistantObjectTypeLocalProxy
+                NS_EXTRA(NSDistantObject, proxy)->_connection == newConnection &&
+                NS_EXTRA(NSDistantObject, proxy)->_id == id &&
+                NS_EXTRA(NSDistantObject, proxy)->_type == NSDistantObjectTypeLocalProxy
             ) {
                 NSDOLog(@"proxy id %d already exposed to connection %@", id, newConnection);
                 return;
@@ -415,9 +417,9 @@ static const char *typeString(int type) {
         NSDistantObject *oldProxy = nil;
         for (NSDistantObject *proxy in allProxies) {
             if (
-                proxy->_connection == oldConnection &&
-                proxy->_id == id &&
-                proxy->_type == NSDistantObjectTypeLocalProxy
+                NS_EXTRA(NSDistantObject, proxy)->_connection == oldConnection &&
+                NS_EXTRA(NSDistantObject, proxy)->_id == id &&
+                NS_EXTRA(NSDistantObject, proxy)->_type == NSDistantObjectTypeLocalProxy
             ) {
                 oldProxy = proxy;
                 break;
@@ -433,10 +435,10 @@ static const char *typeString(int type) {
         NSDistantObject *newProxy = [self new];
         // It shares the same ID, but it's fine because it represents the same object,
         // so this doesn't violate the above statement.
-        newProxy->_id = id;
-        newProxy->_type = NSDistantObjectTypeLocalProxy;
-        newProxy->_connection = [newConnection retain];
-        newProxy->_localObject = [oldProxy->_localObject retain];
+        NS_EXTRA(NSDistantObject, newProxy)->_id = id;
+        NS_EXTRA(NSDistantObject, newProxy)->_type = NSDistantObjectTypeLocalProxy;
+        NS_EXTRA(NSDistantObject, newProxy)->_connection = [newConnection retain];
+        NS_EXTRA(NSDistantObject, newProxy)->_localObject = [NS_EXTRA(NSDistantObject, oldProxy)->_localObject retain];
         [allProxies addObject: newProxy];
         _proxy_atomic_wireRetainCount(newProxy) = 1;
     }
@@ -444,14 +446,14 @@ static const char *typeString(int type) {
 
 - (id) forwardingTargetForSelector: (SEL) selector {
     // For local proxies, we can use the forwarding fast path.
-    switch (_type) {
+    switch (NS_EXTRA(NSDistantObject, self)->_type) {
     case NSDistantObjectTypeLocalProxy:
-        return _localObject;
+        return NS_EXTRA(NSDistantObject, self)->_localObject;
     case NSDistantObjectTypeRemoteProxy:
         return nil;
     default:
         [NSException raise: NSInternalInconsistencyException
-                    format: @"unexpected proxy type %d", _type];
+                    format: @"unexpected proxy type %d", NS_EXTRA(NSDistantObject, self)->_type];
         return nil;
     }
 }
@@ -468,35 +470,35 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
     NSString *str = NSStringFromSelector(selector);
     NSMethodSignature *signature = nil;
 
-    NSDOLog(@"%s proxy with id %d, selector %@", typeString(_type), _id, str);
+    NSDOLog(@"%s proxy with id %d, selector %@", typeString(NS_EXTRA(NSDistantObject, self)->_type), NS_EXTRA(NSDistantObject, self)->_id, str);
 
     // First, try to look it up in the cache.
-    @synchronized (_knownSelectors) {
-        signature = [_knownSelectors objectForKey:str];
+    @synchronized (NS_EXTRA(NSDistantObject, self)->_knownSelectors) {
+        signature = [NS_EXTRA(NSDistantObject, self)->_knownSelectors objectForKey:str];
     }
     if (signature) {
         NSDOLog(@"found %@ in cache", [signature _typeString]);
         return signature;
     }
 
-    if (_type == NSDistantObjectTypeLocalProxy) {
+    if (NS_EXTRA(NSDistantObject, self)->_type == NSDistantObjectTypeLocalProxy) {
         // We should not get here when unknown methods are invoked on us
         // locally, because forwardingTargetForSelector: handles local proxies.
         // However, others can still ask us about our method signatures
         // explicitly; and this is why we end up here when the remote wonders
         // about a method signature.
-        signature = [_localObject methodSignatureForSelector: selector];
-    } else if (_type == NSDistantObjectTypeRemoteProxy) {
+        signature = [NS_EXTRA(NSDistantObject, self)->_localObject methodSignatureForSelector: selector];
+    } else if (NS_EXTRA(NSDistantObject, self)->_type == NSDistantObjectTypeRemoteProxy) {
 
         struct objc_method_description desc = { NULL, NULL };
 
         // Maybe it's a method of the protocol?
-        if (_protocol) {
+        if (NS_EXTRA(NSDistantObject, self)->_protocol) {
             // Check required methods.
-            desc = protocol_getMethodDescription(_protocol, selector, YES, YES);
+            desc = protocol_getMethodDescription(NS_EXTRA(NSDistantObject, self)->_protocol, selector, YES, YES);
             if (desc.types == NULL) {
                 // Check optional methods.
-                desc = protocol_getMethodDescription(_protocol, selector, NO, YES);
+                desc = protocol_getMethodDescription(NS_EXTRA(NSDistantObject, self)->_protocol, selector, NO, YES);
             }
         }
 
@@ -509,7 +511,7 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
             // reconstruct a method signature object locally.
             NSInvocation *invocation = makeInvocation(self, @selector(methodDescriptionForSelector:));
             [invocation setArgument: &selector atIndex: 2];
-            [_connection sendInvocation: invocation internal: YES];
+            [NS_EXTRA(NSDistantObject, self)->_connection sendInvocation: invocation internal: YES];
             struct objc_method_description *descPtr = NULL;
             [invocation getReturnValue: &descPtr];
             if (descPtr != NULL) {
@@ -523,8 +525,8 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
     }
 
     if (signature) {
-        @synchronized(_knownSelectors) {
-            [_knownSelectors setObject:signature forKeyedSubscript:str];
+        @synchronized(NS_EXTRA(NSDistantObject, self)->_knownSelectors) {
+            [NS_EXTRA(NSDistantObject, self)->_knownSelectors setObject:signature forKeyedSubscript:str];
         }
     }
 
@@ -533,38 +535,38 @@ static NSInvocation *makeInvocation(NSDistantObject *self, SEL _cmd) {
 }
 
 - (void) forwardInvocation: (NSInvocation *) invocation {
-    NSDOLog(@"%s proxy with id %d, invocation %@", typeString(_type), _id, invocation);
+    NSDOLog(@"%s proxy with id %d, invocation %@", typeString(NS_EXTRA(NSDistantObject, self)->_type), NS_EXTRA(NSDistantObject, self)->_id, invocation);
 
-    switch (_type) {
+    switch (NS_EXTRA(NSDistantObject, self)->_type) {
     case NSDistantObjectTypeLocalProxy:
-        [invocation invokeWithTarget: _localObject];
+        [invocation invokeWithTarget: NS_EXTRA(NSDistantObject, self)->_localObject];
         break;
     case NSDistantObjectTypeRemoteProxy:
-        [_connection sendInvocation: invocation internal: NO];
+        [NS_EXTRA(NSDistantObject, self)->_connection sendInvocation: invocation internal: NO];
         break;
     default:
         [NSException raise: NSInternalInconsistencyException
-                    format: @"unexpected proxy type %d", _type];
+                    format: @"unexpected proxy type %d", NS_EXTRA(NSDistantObject, self)->_type];
     }
 }
 
 - (BOOL) conformsToProtocol: (Protocol *) protocol {
-    switch (_type) {
+    switch (NS_EXTRA(NSDistantObject, self)->_type) {
     case NSDistantObjectTypeLocalProxy:
-        return [_localObject conformsToProtocol: protocol];
+        return [NS_EXTRA(NSDistantObject, self)->_localObject conformsToProtocol: protocol];
     case NSDistantObjectTypeRemoteProxy:
         {
             NSInvocation *invocation = makeInvocation(self, @selector(_conformsToProtocolNamed:));
             const char *protocolName = protocol_getName(protocol);
             [invocation setArgument: &protocolName atIndex: 2];
-            [_connection sendInvocation: invocation internal: YES];
+            [NS_EXTRA(NSDistantObject, self)->_connection sendInvocation: invocation internal: YES];
             BOOL conforms;
             [invocation getReturnValue: &conforms];
             return conforms;
         }
     default:
         [NSException raise: NSInternalInconsistencyException
-                    format: @"unexpected proxy type %d", _type];
+                    format: @"unexpected proxy type %d", NS_EXTRA(NSDistantObject, self)->_type];
         return NO;
     }
 }

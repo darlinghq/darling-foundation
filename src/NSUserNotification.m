@@ -20,6 +20,7 @@
 */
 
 #import <Foundation/NSUserNotification.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
@@ -60,48 +61,49 @@
 
 @implementation NSUserNotification
 
-@synthesize identifier = _identifier;
-@synthesize title = _title;
-@synthesize subtitle = _subtitle;
-@synthesize informativeText = _informativeText;
-@synthesize actionButtonTitle = _actionButtonTitle;
-@synthesize otherButtonTitle = _otherButtonTitle;
-@synthesize soundName = _soundName;
-@synthesize userInfo = _userInfo;
-@synthesize deliveryDate = _deliveryDate;
-@synthesize actualDeliveryDate = _actualDeliveryDate;
-@synthesize hasActionButton = _hasActionButton;
-@synthesize hasReplyButton = _hasReplyButton;
-@synthesize presented = _presented;
-@synthesize remote = _remote;
-@synthesize activationType = _activationType;
-@synthesize additionalActivationAction = _additionalActivationAction;
-@synthesize additionalActions = _additionalActions;
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, identifier, _identifier, NSString *, identifier, setIdentifier:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, title, _title, NSString *, title, setTitle:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, subtitle, _subtitle, NSString *, subtitle, setSubtitle:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, informativeText, _informativeText, NSString *, informativeText, setInformativeText:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, actionButtonTitle, _actionButtonTitle, NSString *, actionButtonTitle, setActionButtonTitle:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, otherButtonTitle, _otherButtonTitle, NSString *, otherButtonTitle, setOtherButtonTitle:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, soundName, _soundName, NSString *, soundName, setSoundName:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, userInfo, _userInfo, NSDictionary *, userInfo, setUserInfo:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, deliveryDate, _deliveryDate, NSDate *, deliveryDate, setDeliveryDate:)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, actualDeliveryDate, _actualDeliveryDate, NSDate *, actualDeliveryDate, setActualDeliveryDate:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSUserNotification, hasActionButton, _hasActionButton, BOOL, hasActionButton, setHasActionButton:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSUserNotification, hasReplyButton, _hasReplyButton, BOOL, hasReplyButton, setHasReplyButton:)
+NS_EXTRA_SYNTHESIZE_READONLY_ASSIGN(NSUserNotification, presented, _presented, BOOL, isPresented)
+NS_EXTRA_SYNTHESIZE_READONLY_ASSIGN(NSUserNotification, remote, _remote, BOOL, isRemote)
+NS_EXTRA_SYNTHESIZE_READONLY_ASSIGN(NSUserNotification, activationType, _activationType, NSUserNotificationActivationType, activationType)
+NS_EXTRA_SYNTHESIZE_READONLY_OBJECT(NSUserNotification, additionalActivationAction, _additionalActivationAction, NSUserNotificationAction *, additionalActivationAction)
+NS_EXTRA_SYNTHESIZE_COPY(NSUserNotification, additionalActions, _additionalActions, NSArray *, additionalActions, setAdditionalActions:)
 
 - (instancetype)init
 {
     self = [super init];
     if (self) {
-        _hasActionButton = YES;
-        _actionButtonTitle = [@"Show" retain];
-        _otherButtonTitle = [@"Close" retain];
+        NS_EXTRA(NSUserNotification, self)->_hasActionButton = YES;
+        NS_EXTRA(NSUserNotification, self)->_actionButtonTitle = [@"Show" retain];
+        NS_EXTRA(NSUserNotification, self)->_otherButtonTitle = [@"Close" retain];
     }
     return self;
 }
 
 - (void)dealloc {
-    [_identifier release];
-    [_title release];
-    [_subtitle release];
-    [_informativeText release];
-    [_actionButtonTitle release];
-    [_otherButtonTitle release];
-    [_soundName release];
-    [_userInfo release];
-    [_deliveryDate release];
-    [_actualDeliveryDate release];
-    [_additionalActivationAction release];
-    [_additionalActions release];
+    [NS_EXTRA(NSUserNotification, self)->_identifier release];
+    [NS_EXTRA(NSUserNotification, self)->_title release];
+    [NS_EXTRA(NSUserNotification, self)->_subtitle release];
+    [NS_EXTRA(NSUserNotification, self)->_informativeText release];
+    [NS_EXTRA(NSUserNotification, self)->_actionButtonTitle release];
+    [NS_EXTRA(NSUserNotification, self)->_otherButtonTitle release];
+    [NS_EXTRA(NSUserNotification, self)->_soundName release];
+    [NS_EXTRA(NSUserNotification, self)->_userInfo release];
+    [NS_EXTRA(NSUserNotification, self)->_deliveryDate release];
+    [NS_EXTRA(NSUserNotification, self)->_actualDeliveryDate release];
+    [NS_EXTRA(NSUserNotification, self)->_additionalActivationAction release];
+    [NS_EXTRA(NSUserNotification, self)->_additionalActions release];
+    NS_EXTRA_FREE(NSUserNotification, self);
     [super dealloc];
 }
 
@@ -120,10 +122,10 @@
     copy.actualDeliveryDate = self.actualDeliveryDate;
     copy.hasActionButton = self.hasActionButton;
     copy.hasReplyButton = self.hasReplyButton;
-    copy->_presented = self.presented;
-    copy->_remote = self.remote;
-    copy->_activationType = self.activationType;
-    copy->_additionalActivationAction = [self.additionalActivationAction copyWithZone:zone];
+    NS_EXTRA(NSUserNotification, copy)->_presented = self.presented;
+    NS_EXTRA(NSUserNotification, copy)->_remote = self.remote;
+    NS_EXTRA(NSUserNotification, copy)->_activationType = self.activationType;
+    NS_EXTRA(NSUserNotification, copy)->_additionalActivationAction = [self.additionalActivationAction copyWithZone:zone];
     copy.additionalActions = self.additionalActions;
     return copy;
 }
@@ -133,35 +135,35 @@
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder {
-    [coder encodeObject:_identifier forKey:@"identifier"];
-    [coder encodeObject:_title forKey:@"title"];
-    [coder encodeObject:_subtitle forKey:@"subtitle"];
-    [coder encodeObject:_informativeText forKey:@"informativeText"];
-    [coder encodeObject:_actionButtonTitle forKey:@"actionButtonTitle"];
-    [coder encodeObject:_otherButtonTitle forKey:@"otherButtonTitle"];
-    [coder encodeObject:_soundName forKey:@"soundName"];
-    [coder encodeObject:_deliveryDate forKey:@"deliveryDate"];
-    [coder encodeObject:_actualDeliveryDate forKey:@"actualDeliveryDate"];
-    [coder encodeObject:_additionalActions forKey:@"additionalActions"];
-    [coder encodeBool:_hasActionButton forKey:@"hasActionButton"];
-    [coder encodeBool:_hasReplyButton forKey:@"hasReplyButton"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_identifier forKey:@"identifier"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_title forKey:@"title"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_subtitle forKey:@"subtitle"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_informativeText forKey:@"informativeText"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_actionButtonTitle forKey:@"actionButtonTitle"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_otherButtonTitle forKey:@"otherButtonTitle"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_soundName forKey:@"soundName"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_deliveryDate forKey:@"deliveryDate"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_actualDeliveryDate forKey:@"actualDeliveryDate"];
+    [coder encodeObject:NS_EXTRA(NSUserNotification, self)->_additionalActions forKey:@"additionalActions"];
+    [coder encodeBool:NS_EXTRA(NSUserNotification, self)->_hasActionButton forKey:@"hasActionButton"];
+    [coder encodeBool:NS_EXTRA(NSUserNotification, self)->_hasReplyButton forKey:@"hasReplyButton"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder {
     self = [super init];
     if (self) {
-        _identifier = [[coder decodeObjectForKey:@"identifier"] copy];
-        _title = [[coder decodeObjectForKey:@"title"] copy];
-        _subtitle = [[coder decodeObjectForKey:@"subtitle"] copy];
-        _informativeText = [[coder decodeObjectForKey:@"informativeText"] copy];
-        _actionButtonTitle = [[coder decodeObjectForKey:@"actionButtonTitle"] copy];
-        _otherButtonTitle = [[coder decodeObjectForKey:@"otherButtonTitle"] copy];
-        _soundName = [[coder decodeObjectForKey:@"soundName"] copy];
-        _deliveryDate = [[coder decodeObjectForKey:@"deliveryDate"] copy];
-        _actualDeliveryDate = [[coder decodeObjectForKey:@"actualDeliveryDate"] copy];
-        _additionalActions = [[coder decodeObjectForKey:@"additionalActions"] copy];
-        _hasActionButton = [coder decodeBoolForKey:@"hasActionButton"];
-        _hasReplyButton = [coder decodeBoolForKey:@"hasReplyButton"];
+        NS_EXTRA(NSUserNotification, self)->_identifier = [[coder decodeObjectForKey:@"identifier"] copy];
+        NS_EXTRA(NSUserNotification, self)->_title = [[coder decodeObjectForKey:@"title"] copy];
+        NS_EXTRA(NSUserNotification, self)->_subtitle = [[coder decodeObjectForKey:@"subtitle"] copy];
+        NS_EXTRA(NSUserNotification, self)->_informativeText = [[coder decodeObjectForKey:@"informativeText"] copy];
+        NS_EXTRA(NSUserNotification, self)->_actionButtonTitle = [[coder decodeObjectForKey:@"actionButtonTitle"] copy];
+        NS_EXTRA(NSUserNotification, self)->_otherButtonTitle = [[coder decodeObjectForKey:@"otherButtonTitle"] copy];
+        NS_EXTRA(NSUserNotification, self)->_soundName = [[coder decodeObjectForKey:@"soundName"] copy];
+        NS_EXTRA(NSUserNotification, self)->_deliveryDate = [[coder decodeObjectForKey:@"deliveryDate"] copy];
+        NS_EXTRA(NSUserNotification, self)->_actualDeliveryDate = [[coder decodeObjectForKey:@"actualDeliveryDate"] copy];
+        NS_EXTRA(NSUserNotification, self)->_additionalActions = [[coder decodeObjectForKey:@"additionalActions"] copy];
+        NS_EXTRA(NSUserNotification, self)->_hasActionButton = [coder decodeBoolForKey:@"hasActionButton"];
+        NS_EXTRA(NSUserNotification, self)->_hasReplyButton = [coder decodeBoolForKey:@"hasReplyButton"];
     }
     return self;
 }
@@ -170,14 +172,14 @@
 
 @implementation NSUserNotificationAction
 
-@synthesize identifier = _identifier;
-@synthesize title = _title;
+NS_EXTRA_SYNTHESIZE_READONLY_OBJECT(NSUserNotificationAction, identifier, _identifier, NSString *, identifier)
+NS_EXTRA_SYNTHESIZE_READONLY_OBJECT(NSUserNotificationAction, title, _title, NSString *, title)
 
 + (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title
 {
     NSUserNotificationAction *action = [[[self alloc] init] autorelease];
-    action->_identifier = [identifier copy];
-    action->_title = [title copy];
+    NS_EXTRA(NSUserNotificationAction, action)->_identifier = [identifier copy];
+    NS_EXTRA(NSUserNotificationAction, action)->_title = [title copy];
     return action;
 }
 
@@ -186,31 +188,31 @@
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder {
-    [coder encodeObject:_identifier forKey:@"identifier"];
-    [coder encodeObject:_title forKey:@"title"];
+    [coder encodeObject:NS_EXTRA(NSUserNotificationAction, self)->_identifier forKey:@"identifier"];
+    [coder encodeObject:NS_EXTRA(NSUserNotificationAction, self)->_title forKey:@"title"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder {
     self = [super init];
     if (self) {
-        _identifier = [[coder decodeObjectForKey:@"identifier"] copy];
-        _title = [[coder decodeObjectForKey:@"title"] copy];
+        NS_EXTRA(NSUserNotificationAction, self)->_identifier = [[coder decodeObjectForKey:@"identifier"] copy];
+        NS_EXTRA(NSUserNotificationAction, self)->_title = [[coder decodeObjectForKey:@"title"] copy];
     }
     return self;
 }
 
 - (void)dealloc
 {
-    [_identifier release];
-    [_title release];
+    [NS_EXTRA(NSUserNotificationAction, self)->_identifier release];
+    [NS_EXTRA(NSUserNotificationAction, self)->_title release];
     [super dealloc];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
     NSUserNotificationAction *copy = [[[self class] allocWithZone:zone] init];
-    copy->_identifier = [self.identifier copyWithZone:zone];
-    copy->_title = [self.title copyWithZone:zone];
+    NS_EXTRA(NSUserNotificationAction, copy)->_identifier = [self.identifier copyWithZone:zone];
+    NS_EXTRA(NSUserNotificationAction, copy)->_title = [self.title copyWithZone:zone];
     return copy;
 }
 
@@ -222,7 +224,7 @@ static NSUserNotificationCenter *_defaultUserNotificationCenter = nil;
 static xpc_connection_t s_foundation_usernoted_conn = NULL;
 static __CFOnceToken s_foundation_conn_once;
 
-@synthesize delegate = _delegate;
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSUserNotificationCenter, delegate, _delegate, id<NSUserNotificationCenterDelegate>, delegate, setDelegate:)
 
 #if __BLOCKS__
 static void handle_foundation_daemon_message(xpc_object_t msg)
@@ -242,7 +244,7 @@ static void handle_foundation_daemon_message(xpc_object_t msg)
 
     NSUserNotification *found = nil;
     @synchronized (center) {
-        for (NSUserNotification *n in center->_deliveredNotifications) {
+        for (NSUserNotification *n in NS_EXTRA(NSUserNotificationCenter, center)->_deliveredNotifications) {
             if ([n.identifier isEqualToString:notification_id]) {
                 found = [[n copy] autorelease];
                 break;
@@ -259,12 +261,12 @@ static void handle_foundation_daemon_message(xpc_object_t msg)
     }
 
     if (!action_key || strcmp(action_key, "default") == 0) {
-        found->_activationType = NSUserNotificationActivationTypeContentsClicked;
+        NS_EXTRA(NSUserNotification, found)->_activationType = NSUserNotificationActivationTypeContentsClicked;
     } else if (found.actionButtonTitle && [found.actionButtonTitle isEqualToString:[NSString stringWithUTF8String:action_key]]) {
-        found->_activationType = NSUserNotificationActivationTypeActionButtonClicked;
+        NS_EXTRA(NSUserNotification, found)->_activationType = NSUserNotificationActivationTypeActionButtonClicked;
     } else {
-        found->_activationType = NSUserNotificationActivationTypeAdditionalActionClicked;
-        found->_additionalActivationAction = [[NSUserNotificationAction actionWithIdentifier:[NSString stringWithUTF8String:action_key]
+        NS_EXTRA(NSUserNotification, found)->_activationType = NSUserNotificationActivationTypeAdditionalActionClicked;
+        NS_EXTRA(NSUserNotification, found)->_additionalActivationAction = [[NSUserNotificationAction actionWithIdentifier:[NSString stringWithUTF8String:action_key]
                                                                                        title:[NSString stringWithUTF8String:action_key]] retain];
     }
 
@@ -325,28 +327,29 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 - (instancetype)init {
 	self = [super init];
 	if (self) {
-		_deliveredNotifications = [[NSMutableArray alloc] init];
-		_scheduledNotifications = [[NSMutableArray alloc] init];
+		NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications = [[NSMutableArray alloc] init];
+		NS_EXTRA(NSUserNotificationCenter, self)->_scheduledNotifications = [[NSMutableArray alloc] init];
 		get_foundation_usernoted_conn();
 	}
 	return self;
 }
 
 - (void)dealloc {
-	[_deliveredNotifications release];
-	[_scheduledNotifications release];
+	[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications release];
+	[NS_EXTRA(NSUserNotificationCenter, self)->_scheduledNotifications release];
+	NS_EXTRA_FREE(NSUserNotificationCenter, self);
 	[super dealloc];
 }
 
 - (NSArray<NSUserNotification *> *)deliveredNotifications {
 	@synchronized (self) {
-		return [[_deliveredNotifications copy] autorelease];
+		return [[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications copy] autorelease];
 	}
 }
 
 - (NSArray<NSUserNotification *> *)scheduledNotifications {
 	@synchronized (self) {
-		return [[_scheduledNotifications copy] autorelease];
+		return [[NS_EXTRA(NSUserNotificationCenter, self)->_scheduledNotifications copy] autorelease];
 	}
 }
 
@@ -358,11 +361,11 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 	if (!notification.identifier) {
 		notification.identifier = [[NSUUID UUID] UUIDString];
 	}
-	notification->_actualDeliveryDate = [[NSDate date] retain];
-	notification->_presented = YES;
+	NS_EXTRA(NSUserNotification, notification)->_actualDeliveryDate = [[NSDate date] retain];
+	NS_EXTRA(NSUserNotification, notification)->_presented = YES;
 
 	@synchronized (self) {
-		[_deliveredNotifications addObject:notification];
+		[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications addObject:notification];
 	}
 
 	xpc_connection_t conn = get_foundation_usernoted_conn();
@@ -409,7 +412,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 		return;
 
 	@synchronized (self) {
-		[_deliveredNotifications removeObject:notification];
+		[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications removeObject:notification];
 	}
 
 	xpc_connection_t conn = get_foundation_usernoted_conn();
@@ -433,7 +436,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 
 - (void)removeAllDeliveredNotifications {
 	@synchronized (self) {
-		[_deliveredNotifications removeAllObjects];
+		[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications removeAllObjects];
 	}
 
 	xpc_connection_t conn = get_foundation_usernoted_conn();
@@ -457,7 +460,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 	}
 
 	@synchronized (self) {
-		[_scheduledNotifications addObject:notification];
+		[NS_EXTRA(NSUserNotificationCenter, self)->_scheduledNotifications addObject:notification];
 	}
 
 	xpc_connection_t conn = get_foundation_usernoted_conn();
@@ -488,7 +491,7 @@ static xpc_connection_t get_foundation_usernoted_conn(void)
 		return;
 
 	@synchronized (self) {
-		[_scheduledNotifications removeObject:notification];
+		[NS_EXTRA(NSUserNotificationCenter, self)->_scheduledNotifications removeObject:notification];
 	}
 
 	xpc_connection_t conn = get_foundation_usernoted_conn();

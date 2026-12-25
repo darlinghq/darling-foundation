@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSArray, NSScriptClassDescription, NSScriptWhoseTest, NSString;
 
@@ -113,6 +114,7 @@ typedef NS_ENUM(NSUInteger, NSWhoseSubelementIdentifier) {
 
 @interface NSPositionalSpecifier : NSObject
 {
+    NS_EXTRA_IVARS_BEGIN(NSPositionalSpecifier)
     NSInsertionPosition _position;
     NSScriptObjectSpecifier *_objectSpecifier;
     NSScriptClassDescription *_insertionClassDescription;
@@ -121,6 +123,8 @@ typedef NS_ENUM(NSUInteger, NSWhoseSubelementIdentifier) {
     NSInteger _insertionIndex;
     BOOL _insertionReplaces;
     BOOL _evaluated;
+    NS_EXTRA_IVARS_END(NSPositionalSpecifier)
+    NS_LEGACY_IVAR_PAD(_NSPositionalSpecifierReserved, 16)
 }
 
 - (instancetype)initWithPosition:(NSInsertionPosition)position objectSpecifier:(NSScriptObjectSpecifier *)specifier;

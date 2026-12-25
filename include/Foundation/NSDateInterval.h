@@ -20,13 +20,17 @@
 
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
+#define _NS_SIDE_NSDateInterval 0, 1,
 @interface NSDateInterval : NSObject <NSCopying, NSSecureCoding>
 {
+    NS_EXTRA_IVARS_BEGIN(NSDateInterval)
     NSDate *_startDate;
     NSTimeInterval _duration;
+    NS_SIDE_IVARS_END(NSDateInterval)
 }
 
 @property (readonly, copy) NSDate *startDate;

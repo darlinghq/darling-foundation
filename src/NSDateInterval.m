@@ -19,6 +19,7 @@
 */
 
 #import <Foundation/NSDateInterval.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
@@ -53,9 +54,9 @@
     self = [super init];
     if (self != nil)
     {
-        _startDate = [startDate copy];
+        NS_EXTRA(NSDateInterval, self)->_startDate = [startDate copy];
         // + 0.0 turns -0.0 into 0.0, so equal intervals hash equally.
-        _duration = duration + 0.0;
+        NS_EXTRA(NSDateInterval, self)->_duration = duration + 0.0;
     }
     return self;
 }
@@ -85,13 +86,13 @@
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeObject:_startDate forKey:@"NS.startDate"];
+    [coder encodeObject:NS_EXTRA(NSDateInterval, self)->_startDate forKey:@"NS.startDate"];
     [coder encodeObject:[self endDate] forKey:@"NS.endDate"];
 }
 
 - (void)dealloc
 {
-    [_startDate release];
+    [NS_EXTRA(NSDateInterval, self)->_startDate release];
     [super dealloc];
 }
 
@@ -102,31 +103,31 @@
 
 - (NSDate *)startDate
 {
-    return _startDate;
+    return NS_EXTRA(NSDateInterval, self)->_startDate;
 }
 
 - (NSDate *)endDate
 {
-    return [_startDate dateByAddingTimeInterval:_duration];
+    return [NS_EXTRA(NSDateInterval, self)->_startDate dateByAddingTimeInterval:NS_EXTRA(NSDateInterval, self)->_duration];
 }
 
 - (NSTimeInterval)duration
 {
-    return _duration;
+    return NS_EXTRA(NSDateInterval, self)->_duration;
 }
 
 - (NSComparisonResult)compare:(NSDateInterval *)dateInterval
 {
-    NSComparisonResult result = [_startDate compare:[dateInterval startDate]];
+    NSComparisonResult result = [NS_EXTRA(NSDateInterval, self)->_startDate compare:[dateInterval startDate]];
     if (result != NSOrderedSame)
     {
         return result;
     }
-    if (_duration < [dateInterval duration])
+    if (NS_EXTRA(NSDateInterval, self)->_duration < [dateInterval duration])
     {
         return NSOrderedAscending;
     }
-    if (_duration > [dateInterval duration])
+    if (NS_EXTRA(NSDateInterval, self)->_duration > [dateInterval duration])
     {
         return NSOrderedDescending;
     }
@@ -135,7 +136,7 @@
 
 - (BOOL)isEqualToDateInterval:(NSDateInterval *)dateInterval
 {
-    return dateInterval != nil && [_startDate isEqualToDate:[dateInterval startDate]] && _duration == [dateInterval duration];
+    return dateInterval != nil && [NS_EXTRA(NSDateInterval, self)->_startDate isEqualToDate:[dateInterval startDate]] && NS_EXTRA(NSDateInterval, self)->_duration == [dateInterval duration];
 }
 
 - (BOOL)isEqual:(id)object
@@ -150,8 +151,8 @@
 - (NSUInteger)hash
 {
     // Hash the bits: casting an infinite duration to an integer is undefined.
-    union { double d; uint64_t u; } bits = { _duration };
-    return [_startDate hash] ^ (NSUInteger)(bits.u ^ (bits.u >> 32));
+    union { double d; uint64_t u; } bits = { NS_EXTRA(NSDateInterval, self)->_duration };
+    return [NS_EXTRA(NSDateInterval, self)->_startDate hash] ^ (NSUInteger)(bits.u ^ (bits.u >> 32));
 }
 
 - (BOOL)intersectsDateInterval:(NSDateInterval *)dateInterval
@@ -161,7 +162,7 @@
 
 - (NSDateInterval *)intersectionWithDateInterval:(NSDateInterval *)dateInterval
 {
-    NSDate *start = [_startDate laterDate:[dateInterval startDate]];
+    NSDate *start = [NS_EXTRA(NSDateInterval, self)->_startDate laterDate:[dateInterval startDate]];
     NSDate *end = [[self endDate] earlierDate:[dateInterval endDate]];
     if ([start compare:end] == NSOrderedDescending)
     {
@@ -172,12 +173,12 @@
 
 - (BOOL)containsDate:(NSDate *)date
 {
-    return [_startDate compare:date] != NSOrderedDescending && [[self endDate] compare:date] != NSOrderedAscending;
+    return [NS_EXTRA(NSDateInterval, self)->_startDate compare:date] != NSOrderedDescending && [[self endDate] compare:date] != NSOrderedAscending;
 }
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"%@ to %@", _startDate, [self endDate]];
+    return [NSString stringWithFormat:@"%@ to %@", NS_EXTRA(NSDateInterval, self)->_startDate, [self endDate]];
 }
 
 @end

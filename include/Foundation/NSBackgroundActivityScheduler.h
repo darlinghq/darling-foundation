@@ -21,6 +21,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #endif
@@ -38,6 +39,7 @@ typedef void (^NSBackgroundActivityCompletionHandler)(NSBackgroundActivityResult
 
 @interface NSBackgroundActivityScheduler : NSObject {
 @private
+    NS_EXTRA_IVARS_BEGIN(NSBackgroundActivityScheduler)
     NSString *_identifier;
     NSQualityOfService _qualityOfService;
     BOOL _repeats;
@@ -55,6 +57,8 @@ typedef void (^NSBackgroundActivityCompletionHandler)(NSBackgroundActivityResult
 #endif /* __BLOCKS__ */
     NSUInteger _generation;
     BOOL _executing;
+    NS_EXTRA_IVARS_END(NSBackgroundActivityScheduler)
+    NS_LEGACY_IVAR_PAD(_NSBackgroundActivitySchedulerReserved, 16)
 }
 
 - (instancetype)initWithIdentifier:(NSString *)identifier NS_DESIGNATED_INITIALIZER;

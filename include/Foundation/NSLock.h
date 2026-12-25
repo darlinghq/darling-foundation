@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <pthread.h>
 
 @class NSDate;
@@ -12,10 +13,12 @@
 
 @interface NSLock : NSObject <NSLocking>
 {
+    NS_EXTRA_IVARS_BEGIN(NSLock)
     pthread_t _thread;
     pthread_mutex_t _lock;
     NSString *_name;
     BOOL _isInitialized;
+    NS_EXTRA_IVARS_END(NSLock)
 }
 
 - (BOOL)tryLock;
@@ -28,10 +31,12 @@
 @class NSCondition;
 @interface NSConditionLock : NSObject <NSLocking>
 {
+    NS_EXTRA_IVARS_BEGIN(NSConditionLock)
     NSCondition *_cond;
     NSInteger _value;
     pthread_t _thread;
     BOOL _locked;
+    NS_EXTRA_IVARS_END(NSConditionLock)
 }
 
 - (id)initWithCondition:(NSInteger)condition;
@@ -49,6 +54,7 @@
 
 @interface NSRecursiveLock : NSObject <NSLocking>
 {
+    NS_EXTRA_IVARS_BEGIN(NSRecursiveLock)
     pthread_mutex_t _lock;
     pthread_mutexattr_t _attrs;
     pthread_t _thread;
@@ -56,6 +62,7 @@
     NSString *_name;
     BOOL _lockIsInitialized;
     BOOL _mutexAttrsInitialized;
+    NS_EXTRA_IVARS_END(NSRecursiveLock)
 }
 
 - (BOOL)tryLock;
@@ -67,6 +74,7 @@
 
 @interface NSCondition : NSObject <NSLocking>
 {
+    NS_EXTRA_IVARS_BEGIN(NSCondition)
     pthread_mutex_t _lock;
     pthread_mutexattr_t _attrs;
     pthread_cond_t _cond;
@@ -74,6 +82,7 @@
     pthread_t _thread;
     NSString *_name;
     BOOL _isInitialized;
+    NS_EXTRA_IVARS_END(NSCondition)
 }
 
 - (void)wait;

@@ -11,6 +11,7 @@
 #import <Foundation/NSKeyedArchiver.h>
 #import "NSArchiver.h"
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDecimalNumber.h>
 
 #import "NSCoderInternal.h"
 #import <Foundation/NSDictionary.h>
@@ -300,7 +301,9 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
             }
 
         }
-        else if ([object isNSNumber__] || ([object isNSData__] && class == [NSData class]))
+        // A decimal number is an object of its own: a property list number cannot hold it.
+        else if (([object isNSNumber__] && ![object isKindOfClass:[NSDecimalNumber class]]) ||
+                 ([object isNSData__] && class == [NSData class]))
         {
             CFArraySetValueAtIndex((CFMutableArrayRef)archiver->_objects, end, object);
             if (archiver->_delegate)

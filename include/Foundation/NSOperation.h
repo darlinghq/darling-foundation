@@ -1,5 +1,6 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSProgress.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <pthread.h>
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
@@ -101,6 +102,7 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 
 @interface NSOperationQueue : NSObject <NSProgressReporting>
 {
+    NS_EXTRA_IVARS_BEGIN(NSOperationQueue)
     BOOL _suspended;
     NSString *_name;
     NSInteger _maxConcurrentOperationCount;
@@ -115,6 +117,8 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 
     BOOL _isMainQueue;
     NSQualityOfService _qualityOfService;
+    NS_EXTRA_IVARS_END(NSOperationQueue)
+    NS_LEGACY_IVAR_PAD(_NSOperationQueueReserved, 4)
 }
 
 @property NSQualityOfService qualityOfService;

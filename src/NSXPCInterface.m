@@ -1,4 +1,5 @@
 #import <Foundation/NSXPCInterface.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSString.h>
 #import <Foundation/NSMethodSignature.h>
@@ -141,7 +142,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
 @implementation NSXPCInterface
 
-@synthesize _distantObjectClass = _distantObjectClass;
+NS_EXTRA_SYNTHESIZE_READONLY_ASSIGN(NSXPCInterface, _distantObjectClass, _distantObjectClass, Class, _distantObjectClass)
 
 + (instancetype) interfaceWithProtocol: (Protocol *) protocol {
     NSXPCInterface *interface = [[NSXPCInterface alloc] init];
@@ -151,7 +152,8 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
 - (void)dealloc
 {
-    [_methods release];
+    [NS_EXTRA(NSXPCInterface, self)->_methods release];
+    NS_EXTRA_FREE(NSXPCInterface, self);
     [super dealloc];
 }
 
@@ -180,12 +182,12 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
                 SEL failedSel = NULL;
                 NS_AUTORELEASEPOOL_BEGIN
                     NSString* selKey = NSStringFromSelector(methods[i].name);
-                    if (![_methods objectForKey: selKey]) {
+                    if (![NS_EXTRA(NSXPCInterface, self)->_methods objectForKey: selKey]) {
                         _NSXPCInterfaceMethodInfo* info = [[_NSXPCInterfaceMethodInfo alloc] initWithProtocol: protocol selector: methods[i].name isRequired: isRequired fallbackTypes: methods[i].types];
                         if (!info) {
                             failedSel = methods[i].name;
                         } else {
-                            [_methods setObject: info forKey: selKey];
+                            [NS_EXTRA(NSXPCInterface, self)->_methods setObject: info forKey: selKey];
                             [info release];
                         }
                     }
@@ -243,29 +245,29 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
                     protocol_getName(protocol)];
 
         // populate method information
-        [_methods release];
-        _methods = [NSMutableDictionary new];
+        [NS_EXTRA(NSXPCInterface, self)->_methods release];
+        NS_EXTRA(NSXPCInterface, self)->_methods = [NSMutableDictionary new];
         [self _populateMethodInfo];
 
         // The class is shared by every interface of this protocol, so the find-or-create step is serialized across
         // interfaces: two threads creating interfaces for the same protocol must not both try to register the class.
         @synchronized([NSXPCInterface class]) {
-            _distantObjectClass = NSClassFromString(className);
-            if (_distantObjectClass == nil) {
-                _distantObjectClass = objc_allocateClassPair(
+            NS_EXTRA(NSXPCInterface, self)->_distantObjectClass = NSClassFromString(className);
+            if (NS_EXTRA(NSXPCInterface, self)->_distantObjectClass == nil) {
+                NS_EXTRA(NSXPCInterface, self)->_distantObjectClass = objc_allocateClassPair(
                     [_NSXPCDistantObject class],
                     [className UTF8String],
                     0
                 );
-                if (_distantObjectClass == nil) {
+                if (NS_EXTRA(NSXPCInterface, self)->_distantObjectClass == nil) {
                     _protocol = nil;   // leave the interface unset so a later -setProtocol: with the same protocol retries
                     [NSException raise: NSInternalInconsistencyException format: @"Failed to create the proxy class %@", className];
                 }
                 // Attach the protocol before registration so -conformsToProtocol: and Swift `as?` casts succeed.
                 if (protocol != nil) {
-                    class_addProtocol(_distantObjectClass, protocol);
+                    class_addProtocol(NS_EXTRA(NSXPCInterface, self)->_distantObjectClass, protocol);
                 }
-                objc_registerClassPair(_distantObjectClass);
+                objc_registerClassPair(NS_EXTRA(NSXPCInterface, self)->_distantObjectClass);
             }
         }
     }
@@ -275,7 +277,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     _NSXPCInterfaceMethodInfo* info = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -290,7 +292,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
     _NSXPCInterfaceMethodInfo* info = nil;
     
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -317,7 +319,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSSet<Class>*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -344,7 +346,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSXPCInterface*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -368,7 +370,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSSet<Class>*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -397,7 +399,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSSet<Class>*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -426,7 +428,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSXPCInterface*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -450,7 +452,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<Class>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -475,7 +477,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSXPCInterface*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -499,7 +501,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSXPCInterface*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -525,7 +527,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     _NSXPCInterfaceMethodInfo* info = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -541,7 +543,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     NSMutableArray<NSSet<Class>*>* target = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
@@ -558,7 +560,7 @@ static NSSet<Class>* _NSXPCInterfaceDefaultClasses(void)
     _NSXPCInterfaceMethodInfo* info = nil;
 
     @synchronized(self) {
-        info = _methods[NSStringFromSelector(selector)];
+        info = NS_EXTRA(NSXPCInterface, self)->_methods[NSStringFromSelector(selector)];
     }
 
     if (!info) {
