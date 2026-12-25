@@ -28,7 +28,7 @@ extract() {
       inblk == 1 && nb == 1 { next }
       inblk == 2 && nb == 0 { next }
       /^- \(id\) _volatileObjectForKey:/ { m=1 }
-      /^- \(id\)objectForKey:/ { m=1 }
+      /^- \(id\)objectForKey:\(NSString \*\)key$/ { m=1 }
       /^- \(NSArray \*\)stringArrayForKey:/ { m=1 }
       /^- \(NSDictionary \*\)dictionaryRepresentation/ { m=1 }
       /^- \(void\) setVolatileDomain:/ { m=1 }
