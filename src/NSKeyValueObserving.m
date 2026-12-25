@@ -674,33 +674,40 @@ static void NSKeyValueRaiseUnregistered(NSObject *receiver, NSObject *observer, 
     {
         NSKeyValueRaiseUnregistered(self, observer, property.keyPath, @"any");
     }
-    if (observance == nil)
+    @try
     {
-        for (NSKeyValueObservance *ob in observationInfo.observances)
+        if (observance == nil)
         {
-            if ([ob.property isEqual:property] && [ob.observer isEqual:observer])
+            for (NSKeyValueObservance *ob in observationInfo.observances)
             {
-                observance = ob;
-                break; // yeah, this really looks like we should just push it back into public removeObserver methods.
-                // maybe centralize the class reset to some other function. Leaving it like this until we can determine
-                // extent of changes required by implementing a more efficient caching/sharing strategy.
+                if ([ob.property isEqual:property] && [ob.observer isEqual:observer])
+                {
+                    observance = ob;
+                    break; // yeah, this really looks like we should just push it back into public removeObserver methods.
+                    // maybe centralize the class reset to some other function. Leaving it like this until we can determine
+                    // extent of changes required by implementing a more efficient caching/sharing strategy.
+                }
+            }
+        }
+        [observationInfo removeObservance:observance];
+        [property object:self didRemoveObservance:observance recurse:YES];
+        // release to match original allocation of NSKeyValueObservance object
+        [observance release];
+        if ([observationInfo observances].count == 0)
+        {
+            OSSpinLockLock(&_NSKeyValueObservationInfoSpinLock);
+            _NSKeyValueStoreObservationInfo(self, nil);
+            OSSpinLockUnlock(&_NSKeyValueObservationInfoSpinLock);
+            if (object_getClass(self) != containerClass.originalClass)
+            {
+                object_setClass(self, containerClass.originalClass);
             }
         }
     }
-    [observationInfo removeObservance:observance];
-    [property object:self didRemoveObservance:observance recurse:YES];
-    // release to match original allocation of NSKeyValueObservance object
-    [observance release];
-    if ([observationInfo observances].count == 0)
+    @finally
     {
-        if (object_getClass(self) != containerClass.originalClass)
-        {
-            _NSKeyValueStoreObservationInfo(self, nil);
-            [observationInfo release];
-            object_setClass(self, containerClass.originalClass);
-        }
+        [observationInfo release];
     }
-
 }
 
 - (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context
