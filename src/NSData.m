@@ -102,8 +102,8 @@ CF_PRIVATE
     unsigned int _bytesNotYetInitialized:1;
     unsigned int _hasVM:1;
     unsigned int _retainCount:29;
-    unsigned int _length;
-    unsigned int _capacity;
+    NSUInteger _length;
+    NSUInteger _capacity;
     void *_bytes;
 }
 @end
@@ -1529,9 +1529,13 @@ static inline size_t _nsdataBase64EncodeChunk(size_t naccum, const uint8_t *accu
 @end
 
 
+// The longest data: half the address space. A 32-bit process could be handed more than that, but macOS
+// 10.14 i386 refuses 2 GB: initializers return nil and growing raises NSMallocException.
+#define NSDATA_MAX_LENGTH ((NSUInteger)-1 / 2)
+
 static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required)
 {
-    const NSUInteger maxCap = 0x7fffffffUL;
+    const NSUInteger maxCap = NSDATA_MAX_LENGTH;
     if (required > maxCap)
     {
         return required;
@@ -1552,12 +1556,10 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
 
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator
 {
-    NSCapacityCheck(length, 0x80000000, @"Too huge of data length");
-
     self = [self initWithCapacity:length];
     if (self != nil)
     {
-        _length = (unsigned int)length;
+        _length = length;
         if (length > 0)
         {
             if (bytes != NULL)
@@ -1581,13 +1583,16 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
 
 - (id)initWithCapacity:(NSUInteger)capacity
 {
-    NSCapacityCheck(capacity, 0x80000000, @"Too huge of data length");
-
     self = [super init];
     if (self)
     {
+        if (capacity > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
-        _capacity = (unsigned int)capacity;
+        _capacity = capacity;
         _length = 0;
         _bytes = malloc(_capacity ? _capacity : 1);
         if (!_bytes)
@@ -1602,14 +1607,17 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
 
 - (id)initWithLength:(NSUInteger)length
 {
-    NSCapacityCheck(length, 0x80000000, @"Too huge of data length");
-
     self = [super init];
     if (self)
     {
+        if (length > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
-        _capacity = (unsigned int)length;
-        _length = (unsigned int)length;
+        _capacity = length;
+        _length = length;
         _bytes = calloc(1, _capacity ? _capacity : 1);
         if (!_bytes)
         {
@@ -1734,7 +1742,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
         [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
         return;
     }
-    if (length > (NSUInteger)0x7fffffffUL - _length)
+    if (newLength > NSDATA_MAX_LENGTH)
     {
         [NSException raise:NSMallocException format:@"Cannot append bytes: length exceeds limit"];
         return;
@@ -1760,7 +1768,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
             return;
         }
         _bytes = ptr;
-        _capacity = (unsigned int)newCap;
+        _capacity = newCap;
     }
 
     if (aliased)
@@ -1773,7 +1781,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
         memcpy((char *)_bytes + _length, buffer, length);
     }
 
-    _length = (unsigned int)newLength;
+    _length = newLength;
     _bytesNotYetInitialized = NO;
 }
 
@@ -1785,7 +1793,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
     {
         return;
     }
-    if (length >= 0x80000000UL)
+    if (length > NSDATA_MAX_LENGTH)
     {
         [NSException raise:NSMallocException format:@"Cannot set length: length exceeds limit"];
         return;
@@ -1806,7 +1814,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
             return;
         }
         _bytes = ptr;
-        _capacity = (unsigned int)newCap;
+        _capacity = newCap;
     }
 
     if (length > oldLength)
@@ -1814,7 +1822,7 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
         bzero((char *)_bytes + oldLength, length - oldLength);
     }
 
-    _length = (unsigned int)length;
+    _length = length;
     _bytesNotYetInitialized = NO;
 }
 
@@ -1902,11 +1910,15 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
 
 - (id)initWithCapacity:(NSUInteger)capacity
 {
-    NSCapacityCheck(capacity, 0x80000000, @"absurd capacity: %llu", (unsigned long long)capacity);
-
     self = [super init];
     if (self)
     {
+        if (capacity > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
+
         _length = 0;
         _dataStorage = (NSPurgeableDataStorage *)malloc(sizeof(NSPurgeableDataStorage));
         if (_dataStorage == NULL)
@@ -1938,8 +1950,6 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
 
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator
 {
-    NSCapacityCheck(length, 0x80000000, @"absurd capacity: %llu", (unsigned long long)length);
-
     self = [self initWithCapacity:length];
     if (self != nil)
     {
@@ -2042,7 +2052,7 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
     {
         return;
     }
-    if (length >= 0x80000000UL)
+    if (length > NSDATA_MAX_LENGTH)
     {
         [NSException raise:NSMallocException format:@"absurd length: %llu", (unsigned long long)length];
         return;

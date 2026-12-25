@@ -248,16 +248,13 @@ int main(void) {
     mock_drain();
 #endif
 
-    /* 8. 32-bit length cap in NSConcreteMutableData setLength: / appendBytes: */
+    /* 8. NSConcreteMutableData setLength: / appendBytes: that cannot be satisfied (lengths of 2GB and more are
+     * ordinary lengths, as on 64-bit macOS; see tests/nsdata-over-2gb.m) */
     NSMutableData *cap = [[NSMutableData alloc] initWithCapacity:8];
     BOOL capThrew = NO;
-    @try { [cap setLength:0x80000000UL]; }
+    @try { [cap setLength:(NSUInteger)-1 / 2]; }
     @catch (NSException *e) { capThrew = [[e name] isEqualToString:NSMallocException]; }
-    CHECK(capThrew, "setLength >= 2GB raises NSMallocException");
-    capThrew = NO;
-    @try { [cap appendBytes:"x" length:0x80000000UL]; }
-    @catch (NSException *e) { capThrew = [[e name] isEqualToString:NSMallocException]; }
-    CHECK(capThrew, "appendBytes >= 2GB raises NSMallocException");
+    CHECK(capThrew, "setLength that cannot be allocated raises NSMallocException");
     [cap release];
 
     CHECK(g_live_allocs == 0 && g_mmap_live == 0 && g_madvise_bad_calls == 0, "live_allocs=0 mmap_live=0 madvise_bad=0");

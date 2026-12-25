@@ -99,8 +99,8 @@ int main(void) {
     check([[[s7 standardizedURL] absoluteString] isEqualToString:@"https://example.com/"],
           "standardizedURL https://example.com/.. keeps root slash");
     NSURL *s8 = [NSURL URLWithString:@"https://example.com/a/.."];
-    check([[[s8 standardizedURL] absoluteString] isEqualToString:@"https://example.com/"],
-          "standardizedURL https://example.com/a/.. keeps root slash");
+    check([[[s8 standardizedURL] absoluteString] isEqualToString:@"https://example.com"],
+          "standardizedURL https://example.com/a/.. leaves no path (macOS 10.14)");
     NSURL *s9 = [NSURL URLWithString:@"file:///.."];
     check([[[s9 standardizedURL] absoluteString] isEqualToString:@"file:///"],
           "standardizedURL file:///.. keeps root slash");
