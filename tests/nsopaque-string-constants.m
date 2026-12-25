@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 /*
  Copyright (C) 2026 Darling Team
 
