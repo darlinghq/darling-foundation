@@ -67,3 +67,19 @@
 }
 
 @end
+
+// Private functions imported by system frameworks. The capacity hint is ignored by the runtime pool.
+// GUESS: treating NULL as a no-op in NSPopAutoreleasePool is unprobed on macOS (it avoids a crash in
+// AutoreleasePoolPage::pop(NULL), matching -[NSAutoreleasePool drain]).
+// Test: tests/autorelease-pool-push-pop.m
+void *NSPushAutoreleasePool(NSUInteger capacity)
+{
+    (void)capacity;
+    return _objc_autoreleasePoolPush();
+}
+
+void NSPopAutoreleasePool(void *token)
+{
+    if (token != NULL)
+        _objc_autoreleasePoolPop(token);
+}
