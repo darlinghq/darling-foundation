@@ -69,6 +69,7 @@ CF_PRIVATE
     NSCondition *waiter;
     BOOL *signalled;
     CFRunLoopSourceRef source;
+    CFIndex order;
 }
 @end
 
@@ -614,7 +615,10 @@ static void __NSThreadInfoPerformer(void *info)
 
 - (void)_nq:(_NSThreadPerformInfo *)info
 {
+    // CoreFoundation fires the pending sources sorted by order alone, so it must rise with each perform
     @synchronized(self) {
+        _NSThreadPerformInfo *last = [_performers lastObject];
+        info->order = last != nil ? last->order + 1 : 0;
         [_performers addObject:info];
     }
     CFRunLoopRef rl = _CFRunLoopGet0(_thread);
@@ -625,7 +629,7 @@ static void __NSThreadInfoPerformer(void *info)
     };
     // A single source, added to every mode: the selector is performed once, and the source the
     // performer removes is the one that was added
-    info->source = rl != NULL ? CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx) : NULL;
+    info->source = rl != NULL ? CFRunLoopSourceCreate(kCFAllocatorDefault, info->order, &ctx) : NULL;
     if (rl == NULL || info->source == NULL)
     {
         if (info->waiter != nil)
