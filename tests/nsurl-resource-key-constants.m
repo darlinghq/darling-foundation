@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 /*
  Copyright (C) 2026 Lubos Dolezel
 
@@ -44,6 +45,10 @@ int main(void)
     CHECK_CONST(NSURLFileIdentifierKey);
     CHECK_CONST(NSURLFileContentIdentifierKey);
     CHECK_CONST(NSURLFileProtectionKey);
+    CHECK_CONST(NSURLFileProtectionNone);
+    CHECK_CONST(NSURLFileProtectionComplete);
+    CHECK_CONST(NSURLFileProtectionCompleteUnlessOpen);
+    CHECK_CONST(NSURLFileProtectionCompleteUntilFirstUserAuthentication);
     CHECK_CONST(NSURLThumbnailDictionaryKey);
     CHECK_CONST(NSURLThumbnailKey);
     CHECK_CONST(NSURLVolumeIsEncryptedKey);
