@@ -5,6 +5,7 @@
 //  Copyright (c) 2014 Apportable. All rights reserved.
 //
 
+#import <Foundation/NSLegacyIvarAccess.h>
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #ifndef NSEC_PER_SEC
@@ -190,31 +191,31 @@ static void initializeDirectories(NSMutableSet *paths, NSSearchPathDirectory dir
 
 - (void)setDelegate:(id)delegate
 {
-    if (_delegate != delegate)
+    if (NS_EXTRA(NSFileManager, self)->_delegate != delegate)
     {
-        _delegate = delegate;
-        _flags.shouldCopyItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtPath:toPath:)];
-        _flags.shouldCopyItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtURL:toURL:)];
-        _flags.shouldProceedAfterErrorCopyingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:copyingItemAtPath:toPath:)];
-        _flags.shouldProceedAfterErrorCopyingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:copyingItemAtURL:toURL:)];
-        _flags.shouldMoveItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtPath:toPath:)];
-        _flags.shouldMoveItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtURL:toURL:)];
-        _flags.shouldProceedAfterErrorMovingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:movingItemAtPath:toPath:)];
-        _flags.shouldProceedAfterErrorMovingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:movingItemAtURL:toURL:)];
-        _flags.shouldLinkItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldLinkItemAtPath:toPath:)];
-        _flags.shouldLinkItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldLinkItemAtURL:toURL:)];
-        _flags.shouldProceedAfterErrorLinkingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:linkingItemAtPath:toPath:)];
-        _flags.shouldProceedAfterErrorLinkingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:linkingItemAtURL:toURL:)];
-        _flags.shouldRemoveItemAtPath = [delegate respondsToSelector:@selector(fileManager:shouldRemoveItemAtPath:)];
-        _flags.shouldRemoveItemAtURL = [delegate respondsToSelector:@selector(fileManager:shouldRemoveItemAtURL:)];
-        _flags.shouldProceedAfterErrorRemovingItemAtPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:removingItemAtPath:)];
-        _flags.shouldProceedAfterErrorRemovingItemAtURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:removingItemAtURL:)];
+        NS_EXTRA(NSFileManager, self)->_delegate = delegate;
+        NS_EXTRA(NSFileManager, self)->_flags.shouldCopyItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldCopyItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldCopyItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorCopyingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:copyingItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorCopyingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:copyingItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldMoveItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldMoveItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldMoveItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorMovingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:movingItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorMovingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:movingItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldLinkItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldLinkItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldLinkItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldLinkItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorLinkingItemAtPathToPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:linkingItemAtPath:toPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorLinkingItemAtURLToURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:linkingItemAtURL:toURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldRemoveItemAtPath = [delegate respondsToSelector:@selector(fileManager:shouldRemoveItemAtPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldRemoveItemAtURL = [delegate respondsToSelector:@selector(fileManager:shouldRemoveItemAtURL:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorRemovingItemAtPath = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:removingItemAtPath:)];
+        NS_EXTRA(NSFileManager, self)->_flags.shouldProceedAfterErrorRemovingItemAtURL = [delegate respondsToSelector:@selector(fileManager:shouldProceedAfterError:removingItemAtURL:)];
     }
 }
 
 - (id)delegate
 {
-    return _delegate;
+    return NS_EXTRA(NSFileManager, self)->_delegate;
 }
 
 - (BOOL)fileExistsAtPath:(NSString *)path
@@ -1388,9 +1389,9 @@ static NSError *_NSErrorWithFilePathAndErrno(id path, int code)
         *error = nil;
     }
     BOOL shouldLink = YES;
-    if (_flags.shouldLinkItemAtPathToPath)
+    if (NS_EXTRA(NSFileManager, self)->_flags.shouldLinkItemAtPathToPath)
     {
-        shouldLink = [_delegate fileManager:self shouldLinkItemAtPath:path toPath:destPath];
+        shouldLink = [NS_EXTRA(NSFileManager, self)->_delegate fileManager:self shouldLinkItemAtPath:path toPath:destPath];
     }
     if (!shouldLink)
     {
@@ -1909,7 +1910,7 @@ static NSError *_NSCocoaErrorForErrno(int err, NSString *path, BOOL reading)
     {
         *error = nil;
     }
-    if (_flags.shouldLinkItemAtPathToPath && ![_delegate fileManager:self shouldLinkItemAtPath:srcPath toPath:dstPath])
+    if (NS_EXTRA(NSFileManager, self)->_flags.shouldLinkItemAtPathToPath && ![NS_EXTRA(NSFileManager, self)->_delegate fileManager:self shouldLinkItemAtPath:srcPath toPath:dstPath])
     {
         return NO;
     }

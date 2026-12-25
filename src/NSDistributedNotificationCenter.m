@@ -19,6 +19,7 @@
 
 
 #import <NSDistributedNotificationCenter.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDictionary.h>
@@ -101,7 +102,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 - (instancetype)init
 {
 	if ((self = [super init]) != nil)
-		_registrations = [[NSMutableArray alloc] init];
+		NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations = [[NSMutableArray alloc] init];
 	return self;
 }
 
@@ -128,7 +129,7 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 	registration->name = [name copy];
 	registration->object = [object copy];
 	@synchronized (self) {
-		[_registrations addObject:registration];
+		[NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations addObject:registration];
 	}
 	CFNotificationCenterAddObserver([self _center], registration, deliverToObserver, (CFStringRef) name, (const void *) object,
 		(CFNotificationSuspensionBehavior) suspensionBehavior);
@@ -178,11 +179,11 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 {
 	NSArray *matching;
 	@synchronized (self) {
-		NSIndexSet *indexes = [_registrations indexesOfObjectsPassingTest:^BOOL(_NSDistributedNotificationRegistration *r, NSUInteger i, BOOL *stop) {
+		NSIndexSet *indexes = [NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations indexesOfObjectsPassingTest:^BOOL(_NSDistributedNotificationRegistration *r, NSUInteger i, BOOL *stop) {
 			return r->observer == observer && (aName == nil || [r->name isEqual:aName]) && (anObject == nil || [r->object isEqual:anObject]);
 		}];
-		matching = [[_registrations objectsAtIndexes:indexes] retain];
-		[_registrations removeObjectsAtIndexes:indexes];
+		matching = [[NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations objectsAtIndexes:indexes] retain];
+		[NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations removeObjectsAtIndexes:indexes];
 	}
 	for (_NSDistributedNotificationRegistration *r in matching)
 		CFNotificationCenterRemoveObserver([self _center], r, NULL, NULL);
@@ -193,11 +194,11 @@ static void deliverToObserver(CFNotificationCenterRef center, void *observer, CF
 {
 	NSMutableArray *matching = [[NSMutableArray alloc] init];
 	@synchronized (self) {
-		for (NSUInteger i = [_registrations count]; i > 0; i--) {
-			_NSDistributedNotificationRegistration *r = [_registrations objectAtIndex:i - 1];
+		for (NSUInteger i = [NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations count]; i > 0; i--) {
+			_NSDistributedNotificationRegistration *r = [NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations objectAtIndex:i - 1];
 			if (r->observer == observer && (aName == nil || [r->name isEqual:aName]) && (anObject == nil || [r->object isEqual:anObject])) {
 				[matching insertObject:r atIndex:0];
-				[_registrations removeObjectAtIndex:i - 1];
+				[NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations removeObjectAtIndex:i - 1];
 			}
 		}
 	}
@@ -254,7 +255,8 @@ static NSString *checkedObject(id object)
 
 - (void)dealloc
 {
-	[_registrations release];
+	[NS_EXTRA(NSDistributedNotificationCenter, self)->_registrations release];
+	NS_EXTRA_FREE(NSDistributedNotificationCenter, self);
 	[super dealloc];
 }
 

@@ -64,11 +64,31 @@
 static const CGFloat pi = 3.1415926535897932384626434;
 
 #if 0
-#define valid(o) NSAssert((o->_isIdentity && o->A==1.0 && o->B==0.0 && o->C==0.0 && o->D==1.0) || (o->_isFlipY && o->A==1.0 && o->B==0.0 && o->C==0.0 && o->D==-1.0) || !(o->_isIdentity||o->_isFlipY), NSInternalInconsistencyException) 
+#define valid(o) NSAssert((IS_IDENTITY(o) && o->A==1.0 && o->B==0.0 && o->C==0.0 && o->D==1.0) || (IS_FLIP_Y(o) && o->A==1.0 && o->B==0.0 && o->C==0.0 && o->D==-1.0) || !(IS_IDENTITY(o)||IS_FLIP_Y(o)), NSInternalInconsistencyException) 
 #define check() valid(self)
 #else
 #define valid(o)
 #define check()
+#endif
+
+/* The two flags cache whether the 2x2 part is the identity or a vertical flip.
+ * On the legacy ABI Apple's instance has room for the matrix only (a subclass
+ * puts its own instance variables right after it), so there they are computed
+ * from the matrix instead of stored. */
+#if __OBJC2__
+#define IS_IDENTITY(o) ((o)->_isIdentity)
+#define IS_FLIP_Y(o) ((o)->_isFlipY)
+#define SET_IDENTITY(o, v) ((o)->_isIdentity = (v))
+#define SET_FLIP_Y(o, v) ((o)->_isFlipY = (v))
+#else
+static inline BOOL _isUnitScale(NSAffineTransformStruct m, CGFloat d)
+{
+  return m.m11 == 1.0 && m.m12 == 0.0 && m.m21 == 0.0 && m.m22 == d;
+}
+#define IS_IDENTITY(o) _isUnitScale((o)->_matrix, 1.0)
+#define IS_FLIP_Y(o) _isUnitScale((o)->_matrix, -1.0)
+#define SET_IDENTITY(o, v) ((void) 0)
+#define SET_FLIP_Y(o, v) ((void) 0)
 #endif
 
 /* Quick function to multiply two coordinate matrices. C = AB */
@@ -118,7 +138,7 @@ static NSAffineTransformStruct identityTransform = {
 
   t = (NSAffineTransform*)NSAllocateObject(self, 0, NSDefaultMallocZone());
   t->_matrix = identityTransform;
-  t->_isIdentity = YES;
+  SET_IDENTITY(t, YES);
   return AUTORELEASE(t);
 }
 
@@ -131,7 +151,7 @@ static NSAffineTransformStruct identityTransform = {
 
   t = (NSAffineTransform*)NSAllocateObject(self, 0, NSDefaultMallocZone());
   t->_matrix = identityTransform;
-  t->_isIdentity = YES;
+  SET_IDENTITY(t, YES);
   return t;
 }
 
@@ -145,7 +165,7 @@ static NSAffineTransformStruct identityTransform = {
 {
   valid(aTransform);
 
-  if (aTransform->_isIdentity)
+  if (IS_IDENTITY(aTransform))
     {
       TX += aTransform->TX;
       TY += aTransform->TY;
@@ -153,27 +173,27 @@ static NSAffineTransformStruct identityTransform = {
       return;
     }
 
-  if (aTransform->_isFlipY)
+  if (IS_FLIP_Y(aTransform))
     {
       B = -B;
       D = -D;
       TX = aTransform->TX + TX;
       TY = aTransform->TY - TY;
-      if (_isIdentity)
+      if (IS_IDENTITY(self))
         {
-	  _isFlipY = YES;
-	  _isIdentity = NO;
+	  SET_FLIP_Y(self, YES);
+	  SET_IDENTITY(self, NO);
 	}
-      else if (_isFlipY)
+      else if (IS_FLIP_Y(self))
         {
-	  _isFlipY = NO;
-	  _isIdentity = YES;
+	  SET_FLIP_Y(self, NO);
+	  SET_IDENTITY(self, YES);
 	}
       check();
       return;
     }
 
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       CGFloat newTX;
 
@@ -184,13 +204,13 @@ static NSAffineTransformStruct identityTransform = {
       newTX = TX * aTransform->A + TY * aTransform->C + aTransform->TX;
       TY = TX * aTransform->B + TY * aTransform->D + aTransform->TY;
       TX = newTX;
-      _isIdentity = NO;  // because aTransform is not an identity transform.
-      _isFlipY = aTransform->_isFlipY;
+      SET_IDENTITY(self, NO);  // because aTransform is not an identity transform.
+      SET_FLIP_Y(self, IS_FLIP_Y(aTransform));
       check();
       return;
     }
 
-  if (_isFlipY)
+  if (IS_FLIP_Y(self))
     {
       CGFloat newTX;
 
@@ -201,15 +221,15 @@ static NSAffineTransformStruct identityTransform = {
       newTX  = TX * aTransform->A + TY * aTransform->C + aTransform->TX;
       TY  = TX * aTransform->B + TY * aTransform->D + aTransform->TY;
       TX = newTX;
-      _isIdentity = NO;
-      _isFlipY = NO;
+      SET_IDENTITY(self, NO);
+      SET_FLIP_Y(self, NO);
       check();
       return;
     }
 
   _matrix = matrix_multiply(_matrix, aTransform->_matrix);
-  _isIdentity = NO;
-  _isFlipY = NO;
+  SET_IDENTITY(self, NO);
+  SET_FLIP_Y(self, NO);
   check();
 }
 
@@ -226,7 +246,7 @@ static NSAffineTransformStruct identityTransform = {
 - (id) init
 {
   _matrix = identityTransform;
-  _isIdentity = YES;
+  SET_IDENTITY(self, YES);
   return self;
 }
 
@@ -237,8 +257,8 @@ static NSAffineTransformStruct identityTransform = {
 - (id) initWithTransform: (NSAffineTransform*)aTransform
 {
   _matrix = aTransform->_matrix;
-  _isIdentity = aTransform->_isIdentity;
-  _isFlipY = aTransform->_isFlipY;
+  SET_IDENTITY(self, IS_IDENTITY(aTransform));
+  SET_FLIP_Y(self, IS_FLIP_Y(aTransform));
   return self;
 }
 
@@ -251,14 +271,14 @@ static NSAffineTransformStruct identityTransform = {
   CGFloat newA, newB, newC, newD, newTX, newTY;
   CGFloat det;
 
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       TX = -TX;
       TY = -TY;
       return;
     }
 
-  if (_isFlipY)
+  if (IS_FLIP_Y(self))
     {
       TX = -TX;
       return;
@@ -299,7 +319,7 @@ static NSAffineTransformStruct identityTransform = {
 {
   valid(aTransform);
 
-  if (aTransform->_isIdentity)
+  if (IS_IDENTITY(aTransform))
     {
       CGFloat newTX;
 
@@ -310,7 +330,7 @@ static NSAffineTransformStruct identityTransform = {
       return;
     }
 
-  if (aTransform->_isFlipY)
+  if (IS_FLIP_Y(aTransform))
     {
       CGFloat newTX;
 
@@ -319,21 +339,21 @@ static NSAffineTransformStruct identityTransform = {
       TX = newTX;
       C = -C;
       D = -D;
-      if (_isIdentity)
+      if (IS_IDENTITY(self))
         {
-	  _isFlipY = YES;
-	  _isIdentity = NO;
+	  SET_FLIP_Y(self, YES);
+	  SET_IDENTITY(self, NO);
 	}
-      else if (_isFlipY)
+      else if (IS_FLIP_Y(self))
         {
-	  _isFlipY = NO;
-	  _isIdentity = YES;
+	  SET_FLIP_Y(self, NO);
+	  SET_IDENTITY(self, YES);
 	}
       check();
       return;
     }
 
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       A = aTransform->A;
       B = aTransform->B;
@@ -341,13 +361,13 @@ static NSAffineTransformStruct identityTransform = {
       D = aTransform->D;
       TX += aTransform->TX;
       TY += aTransform->TY;
-      _isIdentity = NO;
-      _isFlipY = aTransform->_isFlipY;
+      SET_IDENTITY(self, NO);
+      SET_FLIP_Y(self, IS_FLIP_Y(aTransform));
       check();
       return;
     }
 
-  if (_isFlipY)
+  if (IS_FLIP_Y(self))
     {
       A = aTransform->A;
       B = -aTransform->B;
@@ -355,15 +375,15 @@ static NSAffineTransformStruct identityTransform = {
       D = -aTransform->D;
       TX += aTransform->TX;
       TY -= aTransform->TY;
-      _isIdentity = NO;
-      _isFlipY = NO;
+      SET_IDENTITY(self, NO);
+      SET_FLIP_Y(self, NO);
       check();
       return;
     }
 
   _matrix = matrix_multiply(aTransform->_matrix, _matrix);
-  _isIdentity = NO;
-  _isFlipY = NO;
+  SET_IDENTITY(self, NO);
+  SET_FLIP_Y(self, NO);
   check();
 }
 
@@ -398,8 +418,8 @@ static NSAffineTransformStruct identityTransform = {
       rotm.m22 = cosine;
       rotm.tX = rotm.tY = 0;
       _matrix = matrix_multiply(rotm, _matrix);
-      _isIdentity = NO;
-      _isFlipY = NO;
+      SET_IDENTITY(self, NO);
+      SET_FLIP_Y(self, NO);
       check();
     }
 }
@@ -415,8 +435,8 @@ static NSAffineTransformStruct identityTransform = {
   scam.m11 = scale;
   scam.m22 = scale;
   _matrix = matrix_multiply(scam, _matrix);
-  _isIdentity = NO;
-  _isFlipY = NO;
+  SET_IDENTITY(self, NO);
+  SET_FLIP_Y(self, NO);
   check();
 }
 
@@ -426,7 +446,7 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (void) scaleXBy: (CGFloat)scaleX yBy: (CGFloat)scaleY
 {
-  if (_isIdentity && scaleX == 1.0)
+  if (IS_IDENTITY(self) && scaleX == 1.0)
     {
       if (scaleY == 1.0)
         {
@@ -435,13 +455,13 @@ static NSAffineTransformStruct identityTransform = {
       if (scaleY == -1.0)
 	{
 	  D = -1.0;
-	  _isFlipY = YES;
-	  _isIdentity = NO;
+	  SET_FLIP_Y(self, YES);
+	  SET_IDENTITY(self, NO);
 	  return;
 	}
     }
 
-  if (_isFlipY && scaleX == 1.0)
+  if (IS_FLIP_Y(self) && scaleX == 1.0)
     {
       if (scaleY == 1.0)
         {
@@ -450,8 +470,8 @@ static NSAffineTransformStruct identityTransform = {
       if (scaleY == -1.0)
 	{
 	  D = 1.0;
-	  _isFlipY = NO;
-	  _isIdentity = YES;
+	  SET_FLIP_Y(self, NO);
+	  SET_IDENTITY(self, YES);
 	  return;
 	}
     }
@@ -460,8 +480,8 @@ static NSAffineTransformStruct identityTransform = {
   B *= scaleX;
   C *= scaleY;
   D *= scaleY;
-  _isIdentity = NO;
-  _isFlipY = NO;
+  SET_IDENTITY(self, NO);
+  SET_FLIP_Y(self, NO);
 }
 
 /**
@@ -473,17 +493,17 @@ static NSAffineTransformStruct identityTransform = {
 - (void) setTransformStruct: (NSAffineTransformStruct)val
 {
   _matrix = val;
-  _isIdentity = NO;
-  _isFlipY = NO;
+  SET_IDENTITY(self, NO);
+  SET_FLIP_Y(self, NO);
   if (A == 1.0 && B == 0.0 && C == 0.0)
     {
       if (D == 1.0)
 	{
-	  _isIdentity = YES;
+	  SET_IDENTITY(self, YES);
 	}
       else if (D == -1.0)
 	{
-	  _isFlipY = YES;
+	  SET_FLIP_Y(self, YES);
 	}
     }
   check();
@@ -497,12 +517,12 @@ static NSAffineTransformStruct identityTransform = {
 {
   NSPoint new;
 
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       new.x = TX + aPoint.x;
       new.y = TY + aPoint.y;
     }
-  else if (_isFlipY)
+  else if (IS_FLIP_Y(self))
     {
       new.x = TX + aPoint.x;
       new.y = TY - aPoint.y;
@@ -524,7 +544,7 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (NSSize) transformSize: (NSSize)aSize
 {
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       return aSize;
     }
@@ -532,7 +552,7 @@ static NSAffineTransformStruct identityTransform = {
     {
       NSSize new;
 
-      if (_isFlipY)
+      if (IS_FLIP_Y(self))
         {
 	  new.width = aSize.width;
 	  new.height = -aSize.height;
@@ -566,12 +586,12 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (void) translateXBy: (CGFloat)tranX  yBy: (CGFloat)tranY
 {
-  if (_isIdentity)
+  if (IS_IDENTITY(self))
     {
       TX += tranX;
       TY += tranY;
     }
-  else if (_isFlipY)
+  else if (IS_FLIP_Y(self))
     {
       TX += tranX;
       TY -= tranY;

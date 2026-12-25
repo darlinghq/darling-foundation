@@ -1,5 +1,6 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSURLCache.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSCachedURLResponse, NSError, NSMutableURLRequest, NSURLAuthenticationChallenge;
 @class NSURLConnection, NSURLProtocol, NSURLRequest, NSURLResponse;
@@ -19,9 +20,11 @@
 
 @interface NSURLProtocol : NSObject
 {
+    NS_EXTRA_IVARS_BEGIN(NSURLProtocol)
     NSCachedURLResponse *_cachedResponse;
     NSURLRequest *_request;
     id <NSURLProtocolClient> _client;
+    NS_EXTRA_IVARS_END(NSURLProtocol)
 }
 
 + (BOOL)canInitWithRequest:(NSURLRequest *)request;

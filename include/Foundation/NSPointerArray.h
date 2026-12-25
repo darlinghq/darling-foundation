@@ -34,12 +34,14 @@ struct NSSlice {
 
 @interface NSPointerArray : NSObject <NSFastEnumeration, NSCopying, NSSecureCoding>
 {
+#if __OBJC2__
     struct NSSlice slice;
     NSUInteger count;
     NSUInteger capacity;
     NSUInteger options;
     NSUInteger mutations;
     BOOL needsCompaction;
+#endif // the legacy ABI allows no instance state here: see NSConcretePointerArray
 }
 
 + (id)pointerArrayWithOptions:(NSPointerFunctionsOptions)options;

@@ -1,6 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSURLRequest.h>
 #import <Foundation/NSHTTPCookieStorage.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 #include <Security/SecureTransport.h>
 
@@ -336,10 +337,13 @@ typedef NS_ENUM(NSInteger, NSURLSessionTaskMetricsDomainResolutionProtocol) {
 @end
 
 /* What a task's delegate is given when the task finishes. */
+#define _NS_SIDE_NSURLSessionTaskMetrics 0, 1,
 @interface NSURLSessionTaskMetrics : NSObject {
+    NS_EXTRA_IVARS_BEGIN(NSURLSessionTaskMetrics)
     // i386 has no synthesized instance variables; CFNetwork implements this.
     NSDateInterval *_taskInterval;
     NSUInteger _redirectCount;
+    NS_SIDE_IVARS_END(NSURLSessionTaskMetrics)
 }
 
 @property (copy, readonly) NSArray<NSURLSessionTaskTransactionMetrics *> *transactionMetrics;

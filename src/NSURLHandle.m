@@ -25,6 +25,7 @@
 // constant name. Test: nsurlhandle.m (quirk: property key values).
 
 #import <Foundation/NSURLHandle.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
@@ -108,7 +109,7 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
     if ((self = [super init])) {
         _clients = [[NSMutableArray alloc] init];
         _status = NSURLHandleNotLoaded;
-        _url = [url retain];
+        NS_EXTRA(NSURLHandle, self)->_url = [url retain];
         if (cached && [url absoluteString]) {
             [registryLock lock];
             [handleCache setObject:self forKey:[url absoluteString]];
@@ -120,22 +121,23 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
 
 - (void)dealloc
 {
-    if (_url && [_url absoluteString]) {
+    if (NS_EXTRA(NSURLHandle, self)->_url && [NS_EXTRA(NSURLHandle, self)->_url absoluteString]) {
         [registryLock lock];
         // The cache holds handles weakly, so a lookup answers nil for this handle, which is being deallocated.
-        id cached = [handleCache objectForKey:[_url absoluteString]];
-        if (cached == nil || cached == self) [handleCache removeObjectForKey:[_url absoluteString]];
+        id cached = [handleCache objectForKey:[NS_EXTRA(NSURLHandle, self)->_url absoluteString]];
+        if (cached == nil || cached == self) [handleCache removeObjectForKey:[NS_EXTRA(NSURLHandle, self)->_url absoluteString]];
         [registryLock unlock];
     }
-    [_url release];
+    [NS_EXTRA(NSURLHandle, self)->_url release];
     [_data release];
     [_clients release];
-    [_failure release];
+    [NS_EXTRA(NSURLHandle, self)->_failure release];
+    NS_EXTRA_FREE(NSURLHandle, self);
     [super dealloc];
 }
 
 - (NSURLHandleStatus)status { return _status; }
-- (NSString *)failureReason { return _status == NSURLHandleLoadFailed ? _failure : nil; }
+- (NSString *)failureReason { return _status == NSURLHandleLoadFailed ? NS_EXTRA(NSURLHandle, self)->_failure : nil; }
 
 - (void)addClient:(id <NSURLHandleClient>)client
 {
@@ -160,7 +162,7 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
         [self notifyClients:@selector(URLHandleResourceDidFinishLoading:) with:nil];
         return;
     }
-    [_failure release]; _failure = nil;
+    [NS_EXTRA(NSURLHandle, self)->_failure release]; NS_EXTRA(NSURLHandle, self)->_failure = nil;
     [_data release]; _data = [[NSMutableData alloc] init];
     _status = NSURLHandleLoadInProgress;
     [self notifyClients:@selector(URLHandleResourceDidBeginLoading:) with:nil];
@@ -184,8 +186,8 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
 - (void)backgroundLoadDidFailWithReason:(NSString *)reason
 {
     if (_status != NSURLHandleLoadInProgress) return;
-    [_failure release];
-    _failure = [reason copy];
+    [NS_EXTRA(NSURLHandle, self)->_failure release];
+    NS_EXTRA(NSURLHandle, self)->_failure = [reason copy];
     _status = NSURLHandleLoadFailed;
     [self endLoadInBackground];
     [self notifyClients:@selector(URLHandle:resourceDidFailLoadingWithReason:) with:reason ?: @""];
@@ -247,14 +249,14 @@ static NSMapTable *handleCache;             // absolute URL string -> weak NSURL
 - (void)beginLoadInBackground
 {
     NSError *error = nil;
-    NSData *data = [NSData dataWithContentsOfURL:_url options:0 error:&error];
+    NSData *data = [NSData dataWithContentsOfURL:NS_EXTRA(NSURLHandle, self)->_url options:0 error:&error];
     if (data) [self didLoadBytes:data loadComplete:YES];
     else [self backgroundLoadDidFailWithReason:[error localizedDescription] ?: @"The resource could not be loaded."];
 }
 
 - (BOOL)writeData:(NSData *)data
 {
-    return [_url isFileURL] && [data writeToURL:_url atomically:YES];
+    return [NS_EXTRA(NSURLHandle, self)->_url isFileURL] && [data writeToURL:NS_EXTRA(NSURLHandle, self)->_url atomically:YES];
 }
 
 @end

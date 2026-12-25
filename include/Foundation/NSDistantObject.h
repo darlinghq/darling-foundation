@@ -19,6 +19,7 @@
 
 #import <Foundation/NSProxy.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSCoder, NSConnection;
 
@@ -39,6 +40,7 @@ typedef NS_ENUM(unsigned int, NSDistantObjectType) {
 };
 
 @interface NSDistantObject : NSProxy <NSCoding> {
+    NS_EXTRA_IVARS_BEGIN(NSDistantObject)
     int _id;
     NSDistantObjectType _type;
     // For local proxies, the object they represent.
@@ -57,6 +59,8 @@ typedef NS_ENUM(unsigned int, NSDistantObjectType) {
     Protocol *_protocol;
     // Method signature cache.
     NSMutableDictionary<NSString*, NSMethodSignature *> *_knownSelectors;
+    NS_EXTRA_IVARS_END(NSDistantObject)
+    NS_LEGACY_IVAR_PAD(_NSDistantObjectReserved, 20)
 }
 
 @property (readonly, retain) NSConnection *connectionForProxy;

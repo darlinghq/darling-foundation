@@ -44,10 +44,12 @@ typedef	struct {
 {
 @private
   NSAffineTransformStruct	_matrix;
+#if __OBJC2__
   BOOL _isIdentity;	// special case: A=D=1 and B=C=0
   BOOL _isFlipY;	// special case: A=1 D=-1 and B=C=0
   BOOL _pad1 ;
   BOOL _pad2 ;
+#endif
 }
 
 + (NSAffineTransform*) transform;

@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSOperation.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSProgress.h>
 #import <objc/runtime.h>
@@ -968,7 +969,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 @implementation NSOperationQueue
 
 // The value is stored and reported but not yet applied to scheduling.
-@synthesize qualityOfService = _qualityOfService;
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSOperationQueue, qualityOfService, _qualityOfService, NSQualityOfService, qualityOfService, setQualityOfService:)
 
 + (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
 {
@@ -1008,8 +1009,8 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         NSOperationQueue *queue = [[NSOperationQueue alloc] init];
         if (queue != nil)
         {
-            queue->_isMainQueue = YES;
-            queue->_qualityOfService = NSQualityOfServiceUserInteractive;
+            NS_EXTRA(NSOperationQueue, queue)->_isMainQueue = YES;
+            NS_EXTRA(NSOperationQueue, queue)->_qualityOfService = NSQualityOfServiceUserInteractive;
             [queue setMaxConcurrentOperationCount:1];
             [queue setName:@"Main Operation Queue"];
             mainQueue = queue;
@@ -1023,18 +1024,18 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     self = [super init];
     if (self)
     {
-        _name = [[NSString alloc] initWithFormat:@"NSOperationQueue %d",OSAtomicIncrement32(&_NSOperationQueueID)];
-        _internal = [[_NSOperationQueueInternal alloc] initWithName:_name];
-        pthread_mutexattr_init(&_mta);
-        pthread_mutexattr_settype(&_mta, PTHREAD_MUTEX_RECURSIVE);
-        pthread_mutex_init(&_queuelock, &_mta);
-        _suspended = NO;
-        _pendingOperations = [[NSMutableArray alloc] initWithCapacity:5];
-        _operationsToStart = [[NSMutableArray alloc] initWithCapacity:5];
-        _operations = [[NSMutableArray alloc] initWithCapacity:5];
-        _maxConcurrentOperationCount = NSOperationQueueDefaultMaxConcurrentOperationCount;
-        _isMainQueue = NO;
-        _qualityOfService = NSQualityOfServiceDefault;
+        NS_EXTRA(NSOperationQueue, self)->_name = [[NSString alloc] initWithFormat:@"NSOperationQueue %d",OSAtomicIncrement32(&_NSOperationQueueID)];
+        NS_EXTRA(NSOperationQueue, self)->_internal = [[_NSOperationQueueInternal alloc] initWithName:NS_EXTRA(NSOperationQueue, self)->_name];
+        pthread_mutexattr_init(&NS_EXTRA(NSOperationQueue, self)->_mta);
+        pthread_mutexattr_settype(&NS_EXTRA(NSOperationQueue, self)->_mta, PTHREAD_MUTEX_RECURSIVE);
+        pthread_mutex_init(&NS_EXTRA(NSOperationQueue, self)->_queuelock, &NS_EXTRA(NSOperationQueue, self)->_mta);
+        NS_EXTRA(NSOperationQueue, self)->_suspended = NO;
+        NS_EXTRA(NSOperationQueue, self)->_pendingOperations = [[NSMutableArray alloc] initWithCapacity:5];
+        NS_EXTRA(NSOperationQueue, self)->_operationsToStart = [[NSMutableArray alloc] initWithCapacity:5];
+        NS_EXTRA(NSOperationQueue, self)->_operations = [[NSMutableArray alloc] initWithCapacity:5];
+        NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount = NSOperationQueueDefaultMaxConcurrentOperationCount;
+        NS_EXTRA(NSOperationQueue, self)->_isMainQueue = NO;
+        NS_EXTRA(NSOperationQueue, self)->_qualityOfService = NSQualityOfServiceDefault;
     }
     return self;
 }
@@ -1042,35 +1043,36 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 - (void)dealloc
 {
     pthread_mutex_lock(&_NSOperationLock);
-    for (NSOperation *op in _pendingOperations)
+    for (NSOperation *op in NS_EXTRA(NSOperationQueue, self)->_pendingOperations)
     {
         op._internal->_queue = nil;
     }
-    for (NSOperation *op in _operations)
+    for (NSOperation *op in NS_EXTRA(NSOperationQueue, self)->_operations)
     {
         op._internal->_queue = nil;
     }
     pthread_mutex_unlock(&_NSOperationLock);
-    [_pendingOperations release];
-    _pendingOperations = nil;
-    [_operationsToStart release];
-    _operationsToStart = nil;
-    [_operations release];
-    _operations = nil;
-    [_name release];
-    _name = nil;
-    [_internal release];
-    _internal = nil;
-    pthread_mutex_destroy(&_queuelock);
-    pthread_mutexattr_destroy(&_mta);
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations release];
+    NS_EXTRA(NSOperationQueue, self)->_pendingOperations = nil;
+    [NS_EXTRA(NSOperationQueue, self)->_operationsToStart release];
+    NS_EXTRA(NSOperationQueue, self)->_operationsToStart = nil;
+    [NS_EXTRA(NSOperationQueue, self)->_operations release];
+    NS_EXTRA(NSOperationQueue, self)->_operations = nil;
+    [NS_EXTRA(NSOperationQueue, self)->_name release];
+    NS_EXTRA(NSOperationQueue, self)->_name = nil;
+    [NS_EXTRA(NSOperationQueue, self)->_internal release];
+    NS_EXTRA(NSOperationQueue, self)->_internal = nil;
+    pthread_mutex_destroy(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    pthread_mutexattr_destroy(&NS_EXTRA(NSOperationQueue, self)->_mta);
+    NS_EXTRA_FREE(NSOperationQueue, self);
     [super dealloc];
 }
 
 - (NSString *)description
 {
-    pthread_mutex_lock(&_queuelock);
-    NSString *desc = [NSString stringWithFormat:@"<NSOperationQueue name:\"%@\" executing:%lu pending:%lu >",_name,(unsigned long)[_operations count],(unsigned long)[_pendingOperations count]];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    NSString *desc = [NSString stringWithFormat:@"<NSOperationQueue name:\"%@\" executing:%lu pending:%lu >",NS_EXTRA(NSOperationQueue, self)->_name,(unsigned long)[NS_EXTRA(NSOperationQueue, self)->_operations count],(unsigned long)[NS_EXTRA(NSOperationQueue, self)->_pendingOperations count]];
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     return desc;
 }
 
@@ -1083,15 +1085,15 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     }
 
     [op retain];
-    pthread_mutex_lock(&_queuelock);
-    if ([_pendingOperations indexOfObjectIdenticalTo:op] != NSNotFound)
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    if ([NS_EXTRA(NSOperationQueue, self)->_pendingOperations indexOfObjectIdenticalTo:op] != NSNotFound)
     {
-        pthread_mutex_unlock(&_queuelock);
+        pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
         [op autorelease]; //Auto releasing so we can put the op in the log message but still raise from here.
         [NSException raise:NSInvalidArgumentException format:@"operation %@ is already in the queue", op];
         return;
     }
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
 
     if (op._internal->_state >= NSOperationStateExecuting)
     {
@@ -1107,20 +1109,20 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
         //TODO.. if we can't aquire a lock, defer until later.
         [otherQueue willChangeValueForKey:@"operationCount"];
         [otherQueue willChangeValueForKey:@"operations"];
-        pthread_mutex_lock(&(otherQueue->_queuelock));
-        BOOL wasInFlight = ([otherQueue->_operations indexOfObjectIdenticalTo:op] != NSNotFound);
-        [otherQueue->_operations removeObjectIdenticalTo:op];
-        [otherQueue->_pendingOperations removeObjectIdenticalTo:op];
-        pthread_mutex_unlock(&(otherQueue->_queuelock));
+        pthread_mutex_lock(&(NS_EXTRA(NSOperationQueue, otherQueue)->_queuelock));
+        BOOL wasInFlight = ([NS_EXTRA(NSOperationQueue, otherQueue)->_operations indexOfObjectIdenticalTo:op] != NSNotFound);
+        [NS_EXTRA(NSOperationQueue, otherQueue)->_operations removeObjectIdenticalTo:op];
+        [NS_EXTRA(NSOperationQueue, otherQueue)->_pendingOperations removeObjectIdenticalTo:op];
+        pthread_mutex_unlock(&(NS_EXTRA(NSOperationQueue, otherQueue)->_queuelock));
         [otherQueue didChangeValueForKey:@"operations"];
         [otherQueue didChangeValueForKey:@"operationCount"];
         if (wasInFlight)
             [otherQueue release]; // balances the retain taken when the scheduler moved op into _operations
     }
 
-    pthread_mutex_lock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     NSOperation *barrier = [objc_getAssociatedObject(self, &DarlingBarrierKey) retain];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     if (barrier != nil && barrier != op && ![barrier isFinished])
     {
         // Operations added after a barrier block wait for it.
@@ -1131,14 +1133,14 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     op._internal->_queue = self;
     [self willChangeValueForKey:@"operationCount"];
     [self willChangeValueForKey:@"operations"];
-    pthread_mutex_lock(&_queuelock);
-    [_pendingOperations addObject:op];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations addObject:op];
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     [self didChangeValueForKey:@"operations"];
     [self didChangeValueForKey:@"operationCount"];
     [op release];
 
-    if ([op isReady] && !_suspended)
+    if ([op isReady] && !NS_EXTRA(NSOperationQueue, self)->_suspended)
     {
         [self _queueSchedulerRun];
     }
@@ -1174,18 +1176,18 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 - (NSArray *)operations
 {
-    pthread_mutex_lock(&_queuelock);
-    NSMutableArray *operations = [NSMutableArray arrayWithArray:_operations];
-    [operations addObjectsFromArray:_pendingOperations];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    NSMutableArray *operations = [NSMutableArray arrayWithArray:NS_EXTRA(NSOperationQueue, self)->_operations];
+    [operations addObjectsFromArray:NS_EXTRA(NSOperationQueue, self)->_pendingOperations];
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     return operations;
 }
 
 - (NSUInteger)operationCount
 {
-    pthread_mutex_lock(&_queuelock);
-    NSUInteger count = [_operations count] + [_pendingOperations count];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    NSUInteger count = [NS_EXTRA(NSOperationQueue, self)->_operations count] + [NS_EXTRA(NSOperationQueue, self)->_pendingOperations count];
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     return count;
 }
 
@@ -1215,16 +1217,16 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 - (NSInteger)maxConcurrentOperationCount
 {
-    return _maxConcurrentOperationCount;
+    return NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount;
 }
 
 - (void)setMaxConcurrentOperationCount:(NSInteger)count
 {
     [self willChangeValueForKey:@"maxConcurrentOperationCount"];
-    pthread_mutex_lock(&_queuelock);
-    NSInteger oldCount = _maxConcurrentOperationCount;
-    _maxConcurrentOperationCount = count;
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    NSInteger oldCount = NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount;
+    NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount = count;
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     BOOL increased = (count == NSOperationQueueDefaultMaxConcurrentOperationCount &&
                       oldCount != NSOperationQueueDefaultMaxConcurrentOperationCount) ||
                      (oldCount != NSOperationQueueDefaultMaxConcurrentOperationCount &&
@@ -1239,11 +1241,11 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 /** suspending */
 - (void)setSuspended:(BOOL)suspended
 {
-    if (_suspended != suspended)
+    if (NS_EXTRA(NSOperationQueue, self)->_suspended != suspended)
     {
         [self willChangeValueForKey:@"suspended"];
-        _suspended = suspended;
-        if (!_suspended)
+        NS_EXTRA(NSOperationQueue, self)->_suspended = suspended;
+        if (!NS_EXTRA(NSOperationQueue, self)->_suspended)
         {
             [self _queueSchedulerRun];
         }
@@ -1253,24 +1255,24 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
 - (BOOL)isSuspended
 {
-    return _suspended;
+    return NS_EXTRA(NSOperationQueue, self)->_suspended;
 }
 
 /** naming */
 - (void)setName:(NSString *)name
 {
     [self willChangeValueForKey:@"name"];
-    if (![_name isEqual:name])
+    if (![NS_EXTRA(NSOperationQueue, self)->_name isEqual:name])
     {
-        [_name release];
-        _name = [name copy];
+        [NS_EXTRA(NSOperationQueue, self)->_name release];
+        NS_EXTRA(NSOperationQueue, self)->_name = [name copy];
     }
     [self didChangeValueForKey:@"name"];
 }
 
 - (NSString *)name
 {
-    return [[_name retain] autorelease];
+    return [[NS_EXTRA(NSOperationQueue, self)->_name retain] autorelease];
 }
 
 
@@ -1285,15 +1287,15 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     //just incase some takes an operation out of being finished after we queue up doing this.
 
     NSOperation *op = nil;
-    pthread_mutex_lock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     // Finished operations are reported more than once; retain only while still owned by _operations.
     NSOperation *rawOp = opi->_operation;
-    BOOL wasQueued = (rawOp != nil) && ([_operations indexOfObjectIdenticalTo:rawOp] != NSNotFound);
+    BOOL wasQueued = (rawOp != nil) && ([NS_EXTRA(NSOperationQueue, self)->_operations indexOfObjectIdenticalTo:rawOp] != NSNotFound);
     if (wasQueued)
     {
         op = [rawOp retain];
     }
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
 
     if (!wasQueued)
     {
@@ -1303,11 +1305,11 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
 
     [self willChangeValueForKey:@"operationCount"];
     [self willChangeValueForKey:@"operations"];
-    pthread_mutex_lock(&_queuelock);
-    BOOL removed = ([_operations indexOfObjectIdenticalTo:op] != NSNotFound);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    BOOL removed = ([NS_EXTRA(NSOperationQueue, self)->_operations indexOfObjectIdenticalTo:op] != NSNotFound);
     if (removed)
-        [_operations removeObjectIdenticalTo:op];
-    pthread_mutex_unlock(&_queuelock);
+        [NS_EXTRA(NSOperationQueue, self)->_operations removeObjectIdenticalTo:op];
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     [self didChangeValueForKey:@"operations"];
     [self didChangeValueForKey:@"operationCount"];
     if (removed && objc_getAssociatedObject(op, &DarlingBarrierOpKey) == nil)
@@ -1355,7 +1357,7 @@ static char DarlingBarrierKey, DarlingBarrierOpKey, DarlingProgressKey;
     [self retain];
     
 #if __BLOCKS__
-dispatch_async(_internal->_schedule_queue, ^{
+dispatch_async(NS_EXTRA(NSOperationQueue, self)->_internal->_schedule_queue, ^{
         [self _schedulerRun];
         [self release];
     });
@@ -1392,14 +1394,14 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
 
 - (void)_sortPendingOperations {
     // _pendingOperations is assumed to be locked already
-    NSUInteger count = [_pendingOperations count];
+    NSUInteger count = [NS_EXTRA(NSOperationQueue, self)->_pendingOperations count];
     if (count <= 1) {
         return;
     }
     BOOL sorted = YES;
-    NSInteger prevWeight = operationEffectivePriority([_pendingOperations objectAtIndex:0], count);
+    NSInteger prevWeight = operationEffectivePriority([NS_EXTRA(NSOperationQueue, self)->_pendingOperations objectAtIndex:0], count);
     for (NSUInteger i = 1; i < count; i++) {
-        NSInteger weight = operationEffectivePriority([_pendingOperations objectAtIndex:i], count);
+        NSInteger weight = operationEffectivePriority([NS_EXTRA(NSOperationQueue, self)->_pendingOperations objectAtIndex:i], count);
         if (weight > prevWeight) {
             sorted = NO;
             break;
@@ -1410,55 +1412,55 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
         return;
     }
 #if !__BLOCKS__
-    [_pendingOperations sortUsingFunction:&compareOperationEffectivePriorities context:_pendingOperations];
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations sortUsingFunction:&compareOperationEffectivePriorities context:NS_EXTRA(NSOperationQueue, self)->_pendingOperations];
     return;
 #else
     const NSUInteger kMaxCount = 512;
     if (count > kMaxCount) {
-        [_pendingOperations sortUsingFunction:&compareOperationEffectivePriorities context:_pendingOperations];
+        [NS_EXTRA(NSOperationQueue, self)->_pendingOperations sortUsingFunction:&compareOperationEffectivePriorities context:NS_EXTRA(NSOperationQueue, self)->_pendingOperations];
         return;
     }
-    [_pendingOperations _mutate];
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations _mutate];
     NSRange range = NSMakeRange(0, count);
     id objs[kMaxCount];
     CFIndex indexes[kMaxCount];
-    [_pendingOperations getObjects:objs range:range];
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations getObjects:objs range:range];
     id *pobjs = objs;
     CFSortIndexes(indexes, count, 0, ^(CFIndex i1, CFIndex i2) {
-        return (CFComparisonResult)compareOperationEffectivePriorities(pobjs[i1], pobjs[i2], _pendingOperations);
+        return (CFComparisonResult)compareOperationEffectivePriorities(pobjs[i1], pobjs[i2], NS_EXTRA(NSOperationQueue, self)->_pendingOperations);
     });
     assert(sizeof(id) == sizeof(CFIndex));
     for (NSUInteger i = 0; i < count; i++) {
         indexes[i] = (CFIndex)objs[indexes[i]]; // re-use indexes allocation
     }
-    [_pendingOperations replaceObjectsInRange:range withObjects:(id *)indexes count:count];
+    [NS_EXTRA(NSOperationQueue, self)->_pendingOperations replaceObjectsInRange:range withObjects:(id *)indexes count:count];
     return;
 #endif /* !__BLOCKS__ */
 }
 
 - (void)_schedulerRun {
-    pthread_mutex_lock(&_queuelock);
-    if (_suspended)
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    if (NS_EXTRA(NSOperationQueue, self)->_suspended)
     {
-        pthread_mutex_unlock(&_queuelock);
+        pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
         return;
     }
 
     NSInteger operationsToAdd = NSIntegerMax;
-    if (_maxConcurrentOperationCount != NSOperationQueueDefaultMaxConcurrentOperationCount)
+    if (NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount != NSOperationQueueDefaultMaxConcurrentOperationCount)
     {
-        operationsToAdd = _maxConcurrentOperationCount - [_operations count];
+        operationsToAdd = NS_EXTRA(NSOperationQueue, self)->_maxConcurrentOperationCount - [NS_EXTRA(NSOperationQueue, self)->_operations count];
     }
 
     if (operationsToAdd > 0)
     {
         [self _sortPendingOperations];
-        for (NSOperation *op in _pendingOperations)
+        for (NSOperation *op in NS_EXTRA(NSOperationQueue, self)->_pendingOperations)
         {
             if (operationsToAdd > 0 && op._internal->_state == NSOperationStateReady)
             {
                 operationsToAdd--;
-                [_operationsToStart addObject:op];
+                [NS_EXTRA(NSOperationQueue, self)->_operationsToStart addObject:op];
             }
             else if (operationsToAdd <= 0)
             {
@@ -1469,10 +1471,10 @@ static NSComparisonResult compareOperationEffectivePriorities(id obj1, id obj2, 
             }
         }
 
-        for (NSOperation *op in _operationsToStart)
+        for (NSOperation *op in NS_EXTRA(NSOperationQueue, self)->_operationsToStart)
         {
-            [_pendingOperations removeObjectIdenticalTo:op];
-            [_operations addObject:op];
+            [NS_EXTRA(NSOperationQueue, self)->_pendingOperations removeObjectIdenticalTo:op];
+            [NS_EXTRA(NSOperationQueue, self)->_operations addObject:op];
             // In-flight work keeps the queue (and, through _operations, the operation) alive until
             // _removeFinishedOperation: drops it; op->_queue is unretained.
             [self retain];
@@ -1506,13 +1508,13 @@ void (^start)(void) = ^{
 
 
 #if __BLOCKS__
-            if (_isMainQueue)
+            if (NS_EXTRA(NSOperationQueue, self)->_isMainQueue)
             {
                 dispatch_async(dispatch_get_main_queue(), start);
             }
-            else if (_internal->_underlying_queue)
+            else if (NS_EXTRA(NSOperationQueue, self)->_internal->_underlying_queue)
             {
-                dispatch_async(_internal->_underlying_queue, start);
+                dispatch_async(NS_EXTRA(NSOperationQueue, self)->_internal->_underlying_queue, start);
             }
             else
             {
@@ -1523,10 +1525,10 @@ void (^start)(void) = ^{
             [NSThread detachNewThreadSelector:@selector(_startOperation:) toTarget:self withObject:op];
 #endif /* __BLOCKS__ */
         }
-        [_operationsToStart removeAllObjects];
+        [NS_EXTRA(NSOperationQueue, self)->_operationsToStart removeAllObjects];
     }
 
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
 }
 
 // The dispatch queue the operations run on: the main queue for the main
@@ -1534,11 +1536,11 @@ void (^start)(void) = ^{
 #if __BLOCKS__
 - (dispatch_queue_t)underlyingQueue
 {
-    if (_isMainQueue)
+    if (NS_EXTRA(NSOperationQueue, self)->_isMainQueue)
         return dispatch_get_main_queue();
-    pthread_mutex_lock(&_queuelock);
-    dispatch_queue_t queue = _internal->_underlying_queue;
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    dispatch_queue_t queue = NS_EXTRA(NSOperationQueue, self)->_internal->_underlying_queue;
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     return queue;
 }
 #endif /* __BLOCKS__ */
@@ -1551,21 +1553,21 @@ void (^start)(void) = ^{
     // black-box observation on macOS 26.7.3 and Mac OS X 10.14.4 (tier 2).
     // Test: "quirk: the main queue keeps the main dispatch queue" in
     // tests/nsoperationqueue-underlying-queue.m.
-    if (_isMainQueue)
+    if (NS_EXTRA(NSOperationQueue, self)->_isMainQueue)
         return;
 
-    pthread_mutex_lock(&_queuelock);
-    if ([_operations count] + [_pendingOperations count] != 0)
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    if ([NS_EXTRA(NSOperationQueue, self)->_operations count] + [NS_EXTRA(NSOperationQueue, self)->_pendingOperations count] != 0)
     {
-        pthread_mutex_unlock(&_queuelock);
+        pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
         [NSException raise: NSInvalidArgumentException
                     format: @"The underlying queue of an operation queue that has operations cannot change"];
     }
-    dispatch_queue_t oldQueue = _internal->_underlying_queue;
+    dispatch_queue_t oldQueue = NS_EXTRA(NSOperationQueue, self)->_internal->_underlying_queue;
     if (underlyingQueue)
         dispatch_retain(underlyingQueue);
-    _internal->_underlying_queue = underlyingQueue;
-    pthread_mutex_unlock(&_queuelock);
+    NS_EXTRA(NSOperationQueue, self)->_internal->_underlying_queue = underlyingQueue;
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     if (oldQueue)
         dispatch_release(oldQueue);
 }
@@ -1818,11 +1820,11 @@ if (_block != nil)
     }
     NSBlockOperation *op = [NSBlockOperation blockOperationWithBlock:barrier];
     objc_setAssociatedObject(op, &DarlingBarrierOpKey, [NSNumber numberWithBool:YES], OBJC_ASSOCIATION_RETAIN);
-    pthread_mutex_lock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     NSOperation *previous = [objc_getAssociatedObject(self, &DarlingBarrierKey) retain];
     NSArray *existingOps = [[self operations] retain];
     objc_setAssociatedObject(self, &DarlingBarrierKey, op, OBJC_ASSOCIATION_RETAIN);
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     for (NSOperation *existing in existingOps)
     {
         if (![existing isFinished])
@@ -1840,7 +1842,7 @@ if (_block != nil)
 // totalUnitCount is set; each completed user operation then adds 1 to completedUnitCount.
 - (NSProgress *)progress
 {
-    pthread_mutex_lock(&_queuelock);
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     NSProgress *progress = objc_getAssociatedObject(self, &DarlingProgressKey);
     if (progress == nil)
     {
@@ -1848,7 +1850,7 @@ if (_block != nil)
         objc_setAssociatedObject(self, &DarlingProgressKey, progress, OBJC_ASSOCIATION_RETAIN);
     }
     [progress retain];
-    pthread_mutex_unlock(&_queuelock);
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
     return [progress autorelease];
 }
 

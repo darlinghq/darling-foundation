@@ -28,6 +28,7 @@
 // together. Tests: nspersonnamecomponentsformatter.m (test_styles, test_cjk, test_parse).
 
 #import <Foundation/NSPersonNameComponentsFormatter.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSAttributedString.h>
 #import <Foundation/NSLocale.h>
@@ -68,7 +69,7 @@ static NSString *firstLetter(NSString *s)
 
 @implementation NSPersonNameComponentsFormatter
 
-@synthesize style = _style;
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSPersonNameComponentsFormatter, style, _style, NSPersonNameComponentsFormatterStyle, style, setStyle:)
 
 + (NSString *)localizedStringFromPersonNameComponents:(NSPersonNameComponents *)components style:(NSPersonNameComponentsFormatterStyle)style options:(NSPersonNameComponentsFormatterOptions)options
 {
@@ -78,38 +79,39 @@ static NSString *firstLetter(NSString *s)
     return [f stringFromPersonNameComponents:components];
 }
 
-- (void)dealloc { [_locale release]; [super dealloc]; }
-- (BOOL)isPhonetic { return _phonetic; }
-- (void)setPhonetic:(BOOL)phonetic { _phonetic = phonetic; }
-- (NSLocale *)locale { return _locale ?: [NSLocale currentLocale]; }
-- (void)setLocale:(NSLocale *)locale { if (locale != _locale) { [_locale release]; _locale = [locale copy]; } }
+- (void)dealloc { [NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale release]; NS_EXTRA_FREE(NSPersonNameComponentsFormatter, self);
+ [super dealloc]; }
+- (BOOL)isPhonetic { return NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic; }
+- (void)setPhonetic:(BOOL)phonetic { NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic = phonetic; }
+- (NSLocale *)locale { return NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale ?: [NSLocale currentLocale]; }
+- (void)setLocale:(NSLocale *)locale { if (locale != NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale) { [NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale release]; NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale = [locale copy]; } }
 
 - (id)copyWithZone:(NSZone *)zone
 {
     NSPersonNameComponentsFormatter *c = [[[self class] allocWithZone:zone] init];
-    c->_style = _style; c->_phonetic = _phonetic; c->_locale = [_locale copy];
+    NS_EXTRA(NSPersonNameComponentsFormatter, c)->_style = NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style; NS_EXTRA(NSPersonNameComponentsFormatter, c)->_phonetic = NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic; NS_EXTRA(NSPersonNameComponentsFormatter, c)->_locale = [NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale copy];
     return c;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeInteger:_style forKey:@"NS.style"];
-    [coder encodeBool:_phonetic forKey:@"NS.phonetic"];
-    [coder encodeObject:_locale forKey:@"NS.locale"];
+    [coder encodeInteger:NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style forKey:@"NS.style"];
+    [coder encodeBool:NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic forKey:@"NS.phonetic"];
+    [coder encodeObject:NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale forKey:@"NS.locale"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if (![coder allowsKeyedCoding]) { [self release]; return nil; }
     if ((self = [super initWithCoder:coder])) {
-        _style = (NSPersonNameComponentsFormatterStyle)[coder decodeIntegerForKey:@"NS.style"];
-        _phonetic = [coder decodeBoolForKey:@"NS.phonetic"];
+        NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style = (NSPersonNameComponentsFormatterStyle)[coder decodeIntegerForKey:@"NS.style"];
+        NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic = [coder decodeBoolForKey:@"NS.phonetic"];
         NSLocale *loc = [coder decodeObjectOfClass:[NSLocale class] forKey:@"NS.locale"];
         if (loc && ![loc isKindOfClass:[NSLocale class]]) {
             [self release];
             return nil;
         }
-        _locale = [loc copy];
+        NS_EXTRA(NSPersonNameComponentsFormatter, self)->_locale = [loc copy];
     }
     return self;
 }
@@ -122,7 +124,7 @@ static NSString *firstLetter(NSString *s)
     NSString *given = c.givenName, *family = c.familyName, *middle = c.middleName, *prefix = c.namePrefix, *suffix = c.nameSuffix, *nick = c.nickname;
     void (^add)(NSString *, NSString *) = ^(NSString *text, NSString *key) { if ([text length]) [p addObject:[NSArray arrayWithObjects:(id[]){ text, key } count:2]]; };
     BOOL cjk = isCJK(given) || isCJK(family);
-    switch (_style) {
+    switch (NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style) {
         case NSPersonNameComponentsFormatterStyleShort:
             if ([nick length]) add(nick, NSPersonNameComponentNickname);
             else if (cjk) { add(family, NSPersonNameComponentFamilyName); add(given, NSPersonNameComponentGivenName); }
@@ -148,7 +150,7 @@ static NSString *firstLetter(NSString *s)
 
 - (NSPersonNameComponents *)effectiveComponents:(NSPersonNameComponents *)c
 {
-    return _phonetic ? c.phoneticRepresentation : c;
+    return NS_EXTRA(NSPersonNameComponentsFormatter, self)->_phonetic ? c.phoneticRepresentation : c;
 }
 
 - (NSString *)stringFromPersonNameComponents:(NSPersonNameComponents *)components
@@ -157,7 +159,7 @@ static NSString *firstLetter(NSString *s)
     if (!c) return @"";
     NSArray *pieces = [self piecesForComponents:c];
     BOOL cjk = isCJK(c.givenName) || isCJK(c.familyName);
-    BOOL abbreviated = _style == NSPersonNameComponentsFormatterStyleAbbreviated;
+    BOOL abbreviated = NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style == NSPersonNameComponentsFormatterStyleAbbreviated;
     NSString *delimiter = (cjk || abbreviated) ? @"" : @" ";
     NSMutableString *out = [NSMutableString string];
     for (NSArray *piece in pieces) {
@@ -173,7 +175,7 @@ static NSString *firstLetter(NSString *s)
     NSMutableAttributedString *out = [[[NSMutableAttributedString alloc] init] autorelease];
     if (!c) return out;
     BOOL cjk = isCJK(c.givenName) || isCJK(c.familyName);
-    NSString *delimiter = (cjk || _style == NSPersonNameComponentsFormatterStyleAbbreviated) ? @"" : @" ";
+    NSString *delimiter = (cjk || NS_EXTRA(NSPersonNameComponentsFormatter, self)->_style == NSPersonNameComponentsFormatterStyleAbbreviated) ? @"" : @" ";
     for (NSArray *piece in [self piecesForComponents:c]) {
         if ([out length] && [delimiter length])
             [out appendAttributedString:[[[NSAttributedString alloc] initWithString:delimiter attributes:[NSDictionary dictionaryWithObjects:(id[]){ NSPersonNameComponentDelimiter } forKeys:(id[]){ NSPersonNameComponentKey } count:1]] autorelease]];

@@ -13,6 +13,7 @@
 //
 
 #import <Foundation/NSProgress.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSThread.h>
@@ -203,7 +204,7 @@ static NSObject *progressTreeLock;
 
 @implementation NSProgress
 
-@synthesize kind = _kind;
+NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:)
 
 + (void)initialize
 {
@@ -271,11 +272,11 @@ static NSObject *progressTreeLock;
         return nil;
     }
 
-    _children = [NSMutableSet new];
-    _selfFraction = fraction(0, 0);
+    NS_EXTRA(NSProgress, self)->_children = [NSMutableSet new];
+    NS_EXTRA(NSProgress, self)->_selfFraction = fraction(0, 0);
     // The child fraction's units are irrelevant as long as the total is non-zero.
-    _childFraction = fraction(0, 1);
-    _userInfo = userInfo ? [userInfo mutableCopy] : [NSMutableDictionary new];
+    NS_EXTRA(NSProgress, self)->_childFraction = fraction(0, 1);
+    NS_EXTRA(NSProgress, self)->_userInfo = userInfo ? [userInfo mutableCopy] : [NSMutableDictionary new];
 
     if (parent) {
         _NSProgressCurrentEntry *entry = currentEntry();
@@ -296,15 +297,16 @@ static NSObject *progressTreeLock;
 - (void)dealloc
 {
     [self unpublish];
-    objc_storeWeak((id *)&_parent, nil);
-    [_children release];
-    [_userInfo release];
-    [_kind release];
-    [_localizedDescription release];
-    [_localizedAdditionalDescription release];
-    [_cancellationHandler release];
-    [_pausingHandler release];
-    [_resumingHandler release];
+    objc_storeWeak((id *)&NS_EXTRA(NSProgress, self)->_parent, nil);
+    [NS_EXTRA(NSProgress, self)->_children release];
+    [NS_EXTRA(NSProgress, self)->_userInfo release];
+    [NS_EXTRA(NSProgress, self)->_kind release];
+    [NS_EXTRA(NSProgress, self)->_localizedDescription release];
+    [NS_EXTRA(NSProgress, self)->_localizedAdditionalDescription release];
+    [NS_EXTRA(NSProgress, self)->_cancellationHandler release];
+    [NS_EXTRA(NSProgress, self)->_pausingHandler release];
+    [NS_EXTRA(NSProgress, self)->_resumingHandler release];
+    NS_EXTRA_FREE(NSProgress, self);
     [super dealloc];
 }
 #endif /* __BLOCKS__ */
@@ -349,20 +351,20 @@ static NSObject *progressTreeLock;
 - (void)addChild: (NSProgress *)child withPendingUnitCount: (int64_t)unitCount
 {
     @synchronized (progressTreeLock) {
-        if (objc_loadWeak((id *)&child->_parent) != nil) {
+        if (objc_loadWeak((id *)&NS_EXTRA(NSProgress, child)->_parent) != nil) {
             [NSException raise: NSInvalidArgumentException format: @"The NSProgress is already the child of another progress"];
         }
 
-        [_children addObject: child];
-        objc_storeWeak((id *)&child->_parent, self);
-        child->_portionOfParent = unitCount;
+        [NS_EXTRA(NSProgress, self)->_children addObject: child];
+        objc_storeWeak((id *)&NS_EXTRA(NSProgress, child)->_parent, self);
+        NS_EXTRA(NSProgress, child)->_portionOfParent = unitCount;
         // Report the child's current state; its previous state is "no contribution" (0/0).
         [self _updateChild: child from: fraction(0, 0) to: [child _overallFraction] portion: unitCount];
 
-        if (_cancelled) {
+        if (NS_EXTRA(NSProgress, self)->_cancelled) {
             [child cancel];
         }
-        if (_paused) {
+        if (NS_EXTRA(NSProgress, self)->_paused) {
             [child pause];
         }
     }
@@ -370,14 +372,14 @@ static NSObject *progressTreeLock;
 
 - (NSProgressFraction)_overallFraction
 {
-    return fractionAddOrSubtract(_selfFraction, _childFraction, NO);
+    return fractionAddOrSubtract(NS_EXTRA(NSProgress, self)->_selfFraction, NS_EXTRA(NSProgress, self)->_childFraction, NO);
 }
 
 - (void)_reportChangeFrom: (NSProgressFraction)previous
 {
     NSProgressFraction next = [self _overallFraction];
     if (!fractionEqual(previous, next)) {
-        [objc_loadWeak((id *)&_parent) _updateChild: self from: previous to: next portion: _portionOfParent];
+        [objc_loadWeak((id *)&NS_EXTRA(NSProgress, self)->_parent) _updateChild: self from: previous to: next portion: NS_EXTRA(NSProgress, self)->_portionOfParent];
     }
 }
 
@@ -392,23 +394,23 @@ static NSObject *progressTreeLock;
     }
 
     NSProgressFraction overall = [self _overallFraction];
-    NSProgressFraction multiple = fraction(portion, _selfFraction.total);
+    NSProgressFraction multiple = fraction(portion, NS_EXTRA(NSProgress, self)->_selfFraction.total);
 
     // Replace the child's previous contribution with its new one; indeterminate states count as zero.
     if (!fractionIsIndeterminate(previous)) {
-        _childFraction = fractionAddOrSubtract(_childFraction, fractionMultiply(previous, multiple), YES);
+        NS_EXTRA(NSProgress, self)->_childFraction = fractionAddOrSubtract(NS_EXTRA(NSProgress, self)->_childFraction, fractionMultiply(previous, multiple), YES);
     }
     if (!fractionIsIndeterminate(next)) {
-        _childFraction = fractionAddOrSubtract(_childFraction, fractionMultiply(next, multiple), NO);
+        NS_EXTRA(NSProgress, self)->_childFraction = fractionAddOrSubtract(NS_EXTRA(NSProgress, self)->_childFraction, fractionMultiply(next, multiple), NO);
     }
 
     if (finished) {
         [[child retain] autorelease];
-        [_children removeObject: child];
+        [NS_EXTRA(NSProgress, self)->_children removeObject: child];
         if (portion != 0) {
             // A finished child's share moves from the child fraction into our own completed units.
-            _selfFraction.completed += portion;
-            _childFraction = fractionAddOrSubtract(_childFraction, fractionMultiply(multiple, next), YES);
+            NS_EXTRA(NSProgress, self)->_selfFraction.completed += portion;
+            NS_EXTRA(NSProgress, self)->_childFraction = fractionAddOrSubtract(NS_EXTRA(NSProgress, self)->_childFraction, fractionMultiply(multiple, next), YES);
         }
     }
 
@@ -423,14 +425,14 @@ static NSObject *progressTreeLock;
 - (void)_addCompletedUnitCount: (int64_t)unitCount
 {
     @synchronized (progressTreeLock) {
-        [self setCompletedUnitCount: _selfFraction.completed + unitCount];
+        [self setCompletedUnitCount: NS_EXTRA(NSProgress, self)->_selfFraction.completed + unitCount];
     }
 }
 
 - (int64_t)totalUnitCount
 {
     @synchronized (progressTreeLock) {
-        return _selfFraction.total;
+        return NS_EXTRA(NSProgress, self)->_selfFraction.total;
     }
 }
 
@@ -442,10 +444,10 @@ static NSObject *progressTreeLock;
 
         NSProgressFraction previous = [self _overallFraction];
         // Children's shares are measured against our total, so rescale them to the new one.
-        if (_selfFraction.total != unitCount && _selfFraction.total > 0 && unitCount > 0) {
-            _childFraction = fractionMultiply(_childFraction, fraction(_selfFraction.total, unitCount));
+        if (NS_EXTRA(NSProgress, self)->_selfFraction.total != unitCount && NS_EXTRA(NSProgress, self)->_selfFraction.total > 0 && unitCount > 0) {
+            NS_EXTRA(NSProgress, self)->_childFraction = fractionMultiply(NS_EXTRA(NSProgress, self)->_childFraction, fraction(NS_EXTRA(NSProgress, self)->_selfFraction.total, unitCount));
         }
-        _selfFraction.total = unitCount;
+        NS_EXTRA(NSProgress, self)->_selfFraction.total = unitCount;
         [self _reportChangeFrom: previous];
 
         [self didChangeValueForKey: @"fractionCompleted"];
@@ -456,7 +458,7 @@ static NSObject *progressTreeLock;
 - (int64_t)completedUnitCount
 {
     @synchronized (progressTreeLock) {
-        return _selfFraction.completed;
+        return NS_EXTRA(NSProgress, self)->_selfFraction.completed;
     }
 }
 
@@ -467,7 +469,7 @@ static NSObject *progressTreeLock;
         [self willChangeValueForKey: @"fractionCompleted"];
 
         NSProgressFraction previous = [self _overallFraction];
-        _selfFraction.completed = unitCount;
+        NS_EXTRA(NSProgress, self)->_selfFraction.completed = unitCount;
         [self _reportChangeFrom: previous];
 
         [self didChangeValueForKey: @"fractionCompleted"];
@@ -479,8 +481,8 @@ static NSObject *progressTreeLock;
 {
     @synchronized (progressTreeLock) {
         // With no total of our own, children do not count.
-        if (_selfFraction.total <= 0) {
-            return fractionValue(_selfFraction);
+        if (NS_EXTRA(NSProgress, self)->_selfFraction.total <= 0) {
+            return fractionValue(NS_EXTRA(NSProgress, self)->_selfFraction);
         }
         return fractionValue([self _overallFraction]);
     }
@@ -489,24 +491,24 @@ static NSObject *progressTreeLock;
 - (BOOL)isIndeterminate
 {
     @synchronized (progressTreeLock) {
-        return fractionIsIndeterminate(_selfFraction);
+        return fractionIsIndeterminate(NS_EXTRA(NSProgress, self)->_selfFraction);
     }
 }
 
 - (BOOL)isFinished
 {
     @synchronized (progressTreeLock) {
-        return fractionIsFinished(_selfFraction);
+        return fractionIsFinished(NS_EXTRA(NSProgress, self)->_selfFraction);
     }
 }
 
 - (NSString *)localizedDescription
 {
     @synchronized (progressTreeLock) {
-        if (_localizedDescription) {
-            return [[_localizedDescription retain] autorelease];
+        if (NS_EXTRA(NSProgress, self)->_localizedDescription) {
+            return [[NS_EXTRA(NSProgress, self)->_localizedDescription retain] autorelease];
         }
-        if (fractionIsIndeterminate(_selfFraction)) {
+        if (fractionIsIndeterminate(NS_EXTRA(NSProgress, self)->_selfFraction)) {
             return @"";
         }
         return [NSString stringWithFormat: @"%ld%% completed", lround(self.fractionCompleted * 100.0)];
@@ -516,8 +518,8 @@ static NSObject *progressTreeLock;
 - (void)setLocalizedDescription: (NSString *)description
 {
     @synchronized (progressTreeLock) {
-        NSString *old = _localizedDescription;
-        _localizedDescription = [description copy];
+        NSString *old = NS_EXTRA(NSProgress, self)->_localizedDescription;
+        NS_EXTRA(NSProgress, self)->_localizedDescription = [description copy];
         [old release];
     }
 }
@@ -525,21 +527,21 @@ static NSObject *progressTreeLock;
 - (NSString *)localizedAdditionalDescription
 {
     @synchronized (progressTreeLock) {
-        if (_localizedAdditionalDescription) {
-            return [[_localizedAdditionalDescription retain] autorelease];
+        if (NS_EXTRA(NSProgress, self)->_localizedAdditionalDescription) {
+            return [[NS_EXTRA(NSProgress, self)->_localizedAdditionalDescription retain] autorelease];
         }
-        if (fractionIsIndeterminate(_selfFraction)) {
+        if (fractionIsIndeterminate(NS_EXTRA(NSProgress, self)->_selfFraction)) {
             return @"";
         }
-        return [NSString stringWithFormat: @"%lld of %lld", (long long)_selfFraction.completed, (long long)_selfFraction.total];
+        return [NSString stringWithFormat: @"%lld of %lld", (long long)NS_EXTRA(NSProgress, self)->_selfFraction.completed, (long long)NS_EXTRA(NSProgress, self)->_selfFraction.total];
     }
 }
 
 - (void)setLocalizedAdditionalDescription: (NSString *)description
 {
     @synchronized (progressTreeLock) {
-        NSString *old = _localizedAdditionalDescription;
-        _localizedAdditionalDescription = [description copy];
+        NSString *old = NS_EXTRA(NSProgress, self)->_localizedAdditionalDescription;
+        NS_EXTRA(NSProgress, self)->_localizedAdditionalDescription = [description copy];
         [old release];
     }
 }
@@ -547,42 +549,42 @@ static NSObject *progressTreeLock;
 - (BOOL)isCancellable
 {
     @synchronized (progressTreeLock) {
-        return _cancellable;
+        return NS_EXTRA(NSProgress, self)->_cancellable;
     }
 }
 
 - (void)setCancellable: (BOOL)cancellable
 {
     @synchronized (progressTreeLock) {
-        _cancellable = cancellable;
+        NS_EXTRA(NSProgress, self)->_cancellable = cancellable;
     }
 }
 
 - (BOOL)isPausable
 {
     @synchronized (progressTreeLock) {
-        return _pausable;
+        return NS_EXTRA(NSProgress, self)->_pausable;
     }
 }
 
 - (void)setPausable: (BOOL)pausable
 {
     @synchronized (progressTreeLock) {
-        _pausable = pausable;
+        NS_EXTRA(NSProgress, self)->_pausable = pausable;
     }
 }
 
 - (BOOL)isCancelled
 {
     @synchronized (progressTreeLock) {
-        return _cancelled;
+        return NS_EXTRA(NSProgress, self)->_cancelled;
     }
 }
 
 - (BOOL)isPaused
 {
     @synchronized (progressTreeLock) {
-        return _paused;
+        return NS_EXTRA(NSProgress, self)->_paused;
     }
 }
 
@@ -599,7 +601,7 @@ static void runHandler(void (^handler)(void))
 - (void (^)(void))cancellationHandler
 {
     @synchronized (progressTreeLock) {
-        return [[_cancellationHandler retain] autorelease];
+        return [[NS_EXTRA(NSProgress, self)->_cancellationHandler retain] autorelease];
     }
 }
 #endif /* __BLOCKS__ */
@@ -608,11 +610,11 @@ static void runHandler(void (^handler)(void))
 - (void)setCancellationHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
-        [_cancellationHandler release];
-        _cancellationHandler = [handler copy];
+        [NS_EXTRA(NSProgress, self)->_cancellationHandler release];
+        NS_EXTRA(NSProgress, self)->_cancellationHandler = [handler copy];
         // A handler set after cancellation still runs.
-        if (_cancelled) {
-            runHandler(_cancellationHandler);
+        if (NS_EXTRA(NSProgress, self)->_cancelled) {
+            runHandler(NS_EXTRA(NSProgress, self)->_cancellationHandler);
         }
     }
 }
@@ -622,7 +624,7 @@ static void runHandler(void (^handler)(void))
 - (void (^)(void))pausingHandler
 {
     @synchronized (progressTreeLock) {
-        return [[_pausingHandler retain] autorelease];
+        return [[NS_EXTRA(NSProgress, self)->_pausingHandler retain] autorelease];
     }
 }
 #endif /* __BLOCKS__ */
@@ -631,10 +633,10 @@ static void runHandler(void (^handler)(void))
 - (void)setPausingHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
-        [_pausingHandler release];
-        _pausingHandler = [handler copy];
-        if (_paused) {
-            runHandler(_pausingHandler);
+        [NS_EXTRA(NSProgress, self)->_pausingHandler release];
+        NS_EXTRA(NSProgress, self)->_pausingHandler = [handler copy];
+        if (NS_EXTRA(NSProgress, self)->_paused) {
+            runHandler(NS_EXTRA(NSProgress, self)->_pausingHandler);
         }
     }
 }
@@ -644,7 +646,7 @@ static void runHandler(void (^handler)(void))
 - (void (^)(void))resumingHandler
 {
     @synchronized (progressTreeLock) {
-        return [[_resumingHandler retain] autorelease];
+        return [[NS_EXTRA(NSProgress, self)->_resumingHandler retain] autorelease];
     }
 }
 #endif /* __BLOCKS__ */
@@ -653,8 +655,8 @@ static void runHandler(void (^handler)(void))
 - (void)setResumingHandler: (void (^)(void))handler
 {
     @synchronized (progressTreeLock) {
-        [_resumingHandler release];
-        _resumingHandler = [handler copy];
+        [NS_EXTRA(NSProgress, self)->_resumingHandler release];
+        NS_EXTRA(NSProgress, self)->_resumingHandler = [handler copy];
     }
 }
 #endif /* __BLOCKS__ */
@@ -663,14 +665,14 @@ static void runHandler(void (^handler)(void))
 - (void)cancel
 {
     @synchronized (progressTreeLock) {
-        if (_cancelled) {
+        if (NS_EXTRA(NSProgress, self)->_cancelled) {
             return;
         }
         [self willChangeValueForKey: @"cancelled"];
-        _cancelled = YES;
+        NS_EXTRA(NSProgress, self)->_cancelled = YES;
         [self didChangeValueForKey: @"cancelled"];
-        runHandler(_cancellationHandler);
-        for (NSProgress *child in [_children allObjects]) {
+        runHandler(NS_EXTRA(NSProgress, self)->_cancellationHandler);
+        for (NSProgress *child in [NS_EXTRA(NSProgress, self)->_children allObjects]) {
             [child cancel];
         }
     }
@@ -681,14 +683,14 @@ static void runHandler(void (^handler)(void))
 - (void)pause
 {
     @synchronized (progressTreeLock) {
-        if (_paused) {
+        if (NS_EXTRA(NSProgress, self)->_paused) {
             return;
         }
         [self willChangeValueForKey: @"paused"];
-        _paused = YES;
+        NS_EXTRA(NSProgress, self)->_paused = YES;
         [self didChangeValueForKey: @"paused"];
-        runHandler(_pausingHandler);
-        for (NSProgress *child in [_children allObjects]) {
+        runHandler(NS_EXTRA(NSProgress, self)->_pausingHandler);
+        for (NSProgress *child in [NS_EXTRA(NSProgress, self)->_children allObjects]) {
             [child pause];
         }
     }
@@ -699,14 +701,14 @@ static void runHandler(void (^handler)(void))
 - (void)resume
 {
     @synchronized (progressTreeLock) {
-        if (!_paused) {
+        if (!NS_EXTRA(NSProgress, self)->_paused) {
             return;
         }
         [self willChangeValueForKey: @"paused"];
-        _paused = NO;
+        NS_EXTRA(NSProgress, self)->_paused = NO;
         [self didChangeValueForKey: @"paused"];
-        runHandler(_resumingHandler);
-        for (NSProgress *child in [_children allObjects]) {
+        runHandler(NS_EXTRA(NSProgress, self)->_resumingHandler);
+        for (NSProgress *child in [NS_EXTRA(NSProgress, self)->_children allObjects]) {
             [child resume];
         }
     }
@@ -716,7 +718,7 @@ static void runHandler(void (^handler)(void))
 - (NSDictionary *)userInfo
 {
     @synchronized (progressTreeLock) {
-        return [[_userInfo copy] autorelease];
+        return [[NS_EXTRA(NSProgress, self)->_userInfo copy] autorelease];
     }
 }
 
@@ -725,9 +727,9 @@ static void runHandler(void (^handler)(void))
     @synchronized (progressTreeLock) {
         [self willChangeValueForKey: @"userInfo"];
         if (object) {
-            [_userInfo setObject: object forKey: key];
+            [NS_EXTRA(NSProgress, self)->_userInfo setObject: object forKey: key];
         } else {
-            [_userInfo removeObjectForKey: key];
+            [NS_EXTRA(NSProgress, self)->_userInfo removeObjectForKey: key];
         }
         [self didChangeValueForKey: @"userInfo"];
     }

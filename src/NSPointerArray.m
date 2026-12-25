@@ -12,6 +12,18 @@
 
 CF_PRIVATE
 @interface NSConcretePointerArray : NSPointerArray
+#if !__OBJC2__
+// On the legacy ABI an NSPointerArray is only its isa pointer, so that an
+// application's subclass of it has the offsets it was compiled with.
+{
+    struct NSSlice slice;
+    NSUInteger count;
+    NSUInteger capacity;
+    NSUInteger options;
+    NSUInteger mutations;
+    BOOL needsCompaction;
+}
+#endif
 @end
 
 #define NSPointerArraySubclassResponsibility() [NSException raise:@"NSPointerFunctionsAbstractImplementationError" format:@"%s is a subclass responsibility", sel_getName(_cmd)];

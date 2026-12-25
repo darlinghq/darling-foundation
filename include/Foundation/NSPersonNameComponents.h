@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSString;
 
@@ -25,6 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface NSPersonNameComponents : NSObject <NSCopying, NSSecureCoding>
 {
+    NS_EXTRA_IVARS_BEGIN(NSPersonNameComponents)
     NSString *_namePrefix;
     NSString *_givenName;
     NSString *_middleName;
@@ -32,6 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSString *_nameSuffix;
     NSString *_nickname;
     NSPersonNameComponents *_phoneticRepresentation;
+    NS_EXTRA_IVARS_END(NSPersonNameComponents)
 }
 
 @property (copy, nullable) NSString *namePrefix;

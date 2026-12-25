@@ -1,4 +1,5 @@
 #import <Foundation/NSMeasurementFormatter.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSLocale.h>
@@ -105,8 +106,8 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
 @implementation NSMeasurementFormatter
 
 // The i386 runtime does not synthesize these by itself.
-@synthesize unitOptions = _unitOptions;
-@synthesize unitStyle = _unitStyle;
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSMeasurementFormatter, unitOptions, _unitOptions, NSMeasurementFormatterUnitOptions, unitOptions, setUnitOptions:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSMeasurementFormatter, unitStyle, _unitStyle, NSFormattingUnitStyle, unitStyle, setUnitStyle:)
 
 + (BOOL)supportsSecureCoding
 {
@@ -118,10 +119,10 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     self = [super init];
     if (self != nil)
     {
-        _unitStyle = NSFormattingUnitStyleMedium;
-        _locale = [[NSLocale currentLocale] copy];
-        _numberFormatter = newDefaultNumberFormatter();
-        _usesDefaultNumberFormatter = YES;
+        NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle = NSFormattingUnitStyleMedium;
+        NS_EXTRA(NSMeasurementFormatter, self)->_locale = [[NSLocale currentLocale] copy];
+        NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter = newDefaultNumberFormatter();
+        NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter = YES;
     }
     return self;
 }
@@ -131,8 +132,8 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     self = [self init];
     if (self != nil)
     {
-        _unitOptions = [coder decodeIntegerForKey:@"NS.unitOptions"];
-        _unitStyle = [coder decodeIntegerForKey:@"NS.unitStyle"];
+        NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions = [coder decodeIntegerForKey:@"NS.unitOptions"];
+        NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle = [coder decodeIntegerForKey:@"NS.unitStyle"];
         BOOL isDefault = [coder decodeBoolForKey:@"NS.usesDefaultNumberFormatter"];
         NSNumberFormatter *numberFormatter = [coder decodeObjectOfClass:[NSNumberFormatter class] forKey:@"NS.numberFormatter"];
         [self setLocale:[coder decodeObjectOfClass:[NSLocale class] forKey:@"NS.locale"]];
@@ -140,9 +141,9 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
         // which would leave the default formatter without its style.
         if (numberFormatter != nil && !(isDefault && [numberFormatter numberStyle] == NSNumberFormatterNoStyle))
         {
-            [_numberFormatter release];
-            _numberFormatter = [numberFormatter copy];
-            _usesDefaultNumberFormatter = isDefault;
+            [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter release];
+            NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter = [numberFormatter copy];
+            NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter = isDefault;
         }
     }
     return self;
@@ -151,56 +152,57 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
 // The keys are Darling's own: the archive is not meant to be read by macOS.
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeInteger:_unitOptions forKey:@"NS.unitOptions"];
-    [coder encodeInteger:_unitStyle forKey:@"NS.unitStyle"];
-    [coder encodeObject:_locale forKey:@"NS.locale"];
+    [coder encodeInteger:NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions forKey:@"NS.unitOptions"];
+    [coder encodeInteger:NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle forKey:@"NS.unitStyle"];
+    [coder encodeObject:NS_EXTRA(NSMeasurementFormatter, self)->_locale forKey:@"NS.locale"];
     // A secure archive raises on a class without secure coding, which NSNumberFormatter still is.
     // The formatter is then left out, and decoding gives the default one.
-    Class numberFormatterClass = [_numberFormatter class];
+    Class numberFormatterClass = [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter class];
     if (![coder requiresSecureCoding]
-        || ([_numberFormatter conformsToProtocol:@protocol(NSSecureCoding)]
+        || ([NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter conformsToProtocol:@protocol(NSSecureCoding)]
             && [(id)numberFormatterClass supportsSecureCoding]))
     {
-        [coder encodeObject:_numberFormatter forKey:@"NS.numberFormatter"];
+        [coder encodeObject:NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter forKey:@"NS.numberFormatter"];
     }
-    [coder encodeBool:_usesDefaultNumberFormatter forKey:@"NS.usesDefaultNumberFormatter"];
+    [coder encodeBool:NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter forKey:@"NS.usesDefaultNumberFormatter"];
 }
 
 - (void)dealloc
 {
-    [_locale release];
-    [_numberFormatter release];
+    [NS_EXTRA(NSMeasurementFormatter, self)->_locale release];
+    [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter release];
+    NS_EXTRA_FREE(NSMeasurementFormatter, self);
     [super dealloc];
 }
 
 - (NSLocale *)locale
 {
-    return _locale;
+    return NS_EXTRA(NSMeasurementFormatter, self)->_locale;
 }
 
 - (void)setLocale:(NSLocale *)locale
 {
-    NSLocale *old = _locale;
-    _locale = [locale ?: [NSLocale currentLocale] copy];
+    NSLocale *old = NS_EXTRA(NSMeasurementFormatter, self)->_locale;
+    NS_EXTRA(NSMeasurementFormatter, self)->_locale = [locale ?: [NSLocale currentLocale] copy];
     [old release];
     // QUIRK: this also replaces the locale of a number formatter that the caller set. Not documented;
     // seen on Mac OS X 10.14.4 and macOS 26.7.3 (black box). Test: measurementformatter.m.
-    [_numberFormatter setLocale:_locale];
+    [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter setLocale:NS_EXTRA(NSMeasurementFormatter, self)->_locale];
 }
 
 - (NSNumberFormatter *)numberFormatter
 {
-    return _numberFormatter;
+    return NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter;
 }
 
 - (void)setNumberFormatter:(NSNumberFormatter *)numberFormatter
 {
-    NSNumberFormatter *old = _numberFormatter;
-    _numberFormatter = numberFormatter != nil ? [numberFormatter copy] : newDefaultNumberFormatter();
-    _usesDefaultNumberFormatter = numberFormatter == nil;
-    if (_usesDefaultNumberFormatter)
+    NSNumberFormatter *old = NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter;
+    NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter = numberFormatter != nil ? [numberFormatter copy] : newDefaultNumberFormatter();
+    NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter = numberFormatter == nil;
+    if (NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter)
     {
-        [_numberFormatter setLocale:_locale];
+        [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter setLocale:NS_EXTRA(NSMeasurementFormatter, self)->_locale];
     }
     [old release];
 }
@@ -208,14 +210,14 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
 - (id)copyWithZone:(NSZone *)zone
 {
     NSMeasurementFormatter *copy = [[[self class] allocWithZone:zone] init];
-    copy->_unitOptions = _unitOptions;
-    copy->_unitStyle = _unitStyle;
-    [copy setLocale:_locale];
+    NS_EXTRA(NSMeasurementFormatter, copy)->_unitOptions = NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions;
+    NS_EXTRA(NSMeasurementFormatter, copy)->_unitStyle = NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle;
+    [copy setLocale:NS_EXTRA(NSMeasurementFormatter, self)->_locale];
     // QUIRK: the copy shares the number formatter with the original. Not documented; seen on
     // Mac OS X 10.14.4 and macOS 26.7.3 (black box). Test: "copy shares the number formatter".
-    [copy->_numberFormatter release];
-    copy->_numberFormatter = [_numberFormatter retain];
-    copy->_usesDefaultNumberFormatter = _usesDefaultNumberFormatter;
+    [NS_EXTRA(NSMeasurementFormatter, copy)->_numberFormatter release];
+    NS_EXTRA(NSMeasurementFormatter, copy)->_numberFormatter = [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter retain];
+    NS_EXTRA(NSMeasurementFormatter, copy)->_usesDefaultNumberFormatter = NS_EXTRA(NSMeasurementFormatter, self)->_usesDefaultNumberFormatter;
     return copy;
 }
 
@@ -225,7 +227,7 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
 // Test: the "mixed" formatter in measurementformatter.m.
 - (const char *)_unitLocale
 {
-    NSLocale *locale = [_numberFormatter locale] ?: _locale;
+    NSLocale *locale = [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter locale] ?: NS_EXTRA(NSMeasurementFormatter, self)->_locale;
     return [[locale localeIdentifier] UTF8String];
 }
 
@@ -240,7 +242,7 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     }
     const char *name = NULL;
     BOOL temperature = strcmp(dimension, "NSUnitTemperature") == 0;
-    if (_unitOptions & NSMeasurementFormatterUnitOptionsProvidedUnit)
+    if (NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions & NSMeasurementFormatterUnitOptionsProvidedUnit)
     {
         NSUInteger provided = indexOfUnit([measurement unit]);
         if (provided != NSNotFound)
@@ -249,10 +251,10 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
         }
     }
     // Without the unit a temperature is shown as given.
-    else if (!(temperature && (_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit)))
+    else if (!(temperature && (NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit)))
     {
         char region[ULOC_COUNTRY_CAPACITY];
-        regionOfLocale(_locale, region, sizeof(region));
+        regionOfLocale(NS_EXTRA(NSMeasurementFormatter, self)->_locale, region, sizeof(region));
         name = NSMFPreferredUnit(dimension, region);
     }
     if (name == NULL)
@@ -280,11 +282,11 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     {
         return measurement;
     }
-    if (!(_unitOptions & NSMeasurementFormatterUnitOptionsProvidedUnit))
+    if (!(NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions & NSMeasurementFormatterUnitOptionsProvidedUnit))
     {
         // A region that is given no unit for the dimension, as GB for mass, gets no scale either.
         char region[ULOC_COUNTRY_CAPACITY];
-        regionOfLocale(_locale, region, sizeof(region));
+        regionOfLocale(NS_EXTRA(NSMeasurementFormatter, self)->_locale, region, sizeof(region));
         if (NSMFPreferredUnit(dimension, region) == NULL)
         {
             return measurement;
@@ -305,14 +307,14 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     {
         return NULL;
     }
-    unum_setAttribute(format, UNUM_MIN_FRACTION_DIGITS, (int32_t)[_numberFormatter minimumFractionDigits]);
-    unum_setAttribute(format, UNUM_MAX_FRACTION_DIGITS, (int32_t)[_numberFormatter maximumFractionDigits]);
-    unum_setAttribute(format, UNUM_ROUNDING_MODE, (int32_t)[_numberFormatter roundingMode]);
-    if ([_numberFormatter usesSignificantDigits])
+    unum_setAttribute(format, UNUM_MIN_FRACTION_DIGITS, (int32_t)[NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter minimumFractionDigits]);
+    unum_setAttribute(format, UNUM_MAX_FRACTION_DIGITS, (int32_t)[NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter maximumFractionDigits]);
+    unum_setAttribute(format, UNUM_ROUNDING_MODE, (int32_t)[NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter roundingMode]);
+    if ([NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter usesSignificantDigits])
     {
         unum_setAttribute(format, UNUM_SIGNIFICANT_DIGITS_USED, 1);
-        unum_setAttribute(format, UNUM_MIN_SIGNIFICANT_DIGITS, (int32_t)[_numberFormatter minimumSignificantDigits]);
-        unum_setAttribute(format, UNUM_MAX_SIGNIFICANT_DIGITS, (int32_t)[_numberFormatter maximumSignificantDigits]);
+        unum_setAttribute(format, UNUM_MIN_SIGNIFICANT_DIGITS, (int32_t)[NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter minimumSignificantDigits]);
+        unum_setAttribute(format, UNUM_MAX_SIGNIFICANT_DIGITS, (int32_t)[NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter maximumSignificantDigits]);
     }
     return format;
 }
@@ -324,13 +326,13 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
         return @"";
     }
     measurement = [self _measurementInShownUnit:measurement];
-    if (_unitOptions & NSMeasurementFormatterUnitOptionsNaturalScale)
+    if (NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions & NSMeasurementFormatterUnitOptionsNaturalScale)
     {
         measurement = [self _measurementInNaturalUnit:measurement];
     }
     NSUInteger index = indexOfUnit([measurement unit]);
     double value = [measurement doubleValue];
-    NSString *number = [_numberFormatter stringFromNumber:[NSNumber numberWithDouble:value]];
+    NSString *number = [NS_EXTRA(NSMeasurementFormatter, self)->_numberFormatter stringFromNumber:[NSNumber numberWithDouble:value]];
     if (number == nil)
     {
         return nil;
@@ -341,7 +343,7 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     }
 
     UAMeasureUnit measureUnit = NSMFUnits[index].unit;
-    if ((_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit)
+    if ((NS_EXTRA(NSMeasurementFormatter, self)->_unitOptions & NSMeasurementFormatterUnitOptionsTemperatureWithoutUnit)
         && [[measurement unit] isKindOfClass:[NSUnitTemperature class]])
     {
         measureUnit = UAMEASUNIT_TEMPERATURE_GENERIC;
@@ -359,7 +361,7 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
     ICU_STRING(icuNumber, unum_formatDouble(numberFormat, value, buffer, capacity, &numberPosition, &status));
     UErrorCode openStatus = U_ZERO_ERROR;
     // adopts numberFormat
-    UAMeasureFormat *format = uameasfmt_open([self _unitLocale], NSMFWidth(_unitStyle),
+    UAMeasureFormat *format = uameasfmt_open([self _unitLocale], NSMFWidth(NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle),
                                              numberFormat, &openStatus);
     if (U_FAILURE(openStatus))
     {
@@ -394,7 +396,7 @@ static void regionOfLocale(NSLocale *locale, char *region, int32_t capacity)
         return [unit symbol];
     }
     UErrorCode openStatus = U_ZERO_ERROR;
-    UAMeasureFormat *format = uameasfmt_open([self _unitLocale], NSMFWidth(_unitStyle),
+    UAMeasureFormat *format = uameasfmt_open([self _unitLocale], NSMFWidth(NS_EXTRA(NSMeasurementFormatter, self)->_unitStyle),
                                              NULL, &openStatus);
     if (U_FAILURE(openStatus))
     {

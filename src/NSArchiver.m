@@ -1,4 +1,5 @@
 #import <Foundation/NSArchiver.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #include "CFOnce.h"
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSMutableData.h>
@@ -58,14 +59,15 @@ static const CFSetCallBacks identitySetCallBacks = {0, retainObject, releaseObje
 - (void)dealloc
 {
     [mdata release];
-    if (replacementTable)
-        CFRelease(replacementTable);
-    if (_objectLabels)
-        CFRelease(_objectLabels);
-    if (_unconditionalObjects)
-        CFRelease(_unconditionalObjects);
-    [_sharedStrings release];
-    [map release];
+    if (NS_EXTRA(NSArchiver, self)->replacementTable)
+        CFRelease(NS_EXTRA(NSArchiver, self)->replacementTable);
+    if (NS_EXTRA(NSArchiver, self)->_objectLabels)
+        CFRelease(NS_EXTRA(NSArchiver, self)->_objectLabels);
+    if (NS_EXTRA(NSArchiver, self)->_unconditionalObjects)
+        CFRelease(NS_EXTRA(NSArchiver, self)->_unconditionalObjects);
+    [NS_EXTRA(NSArchiver, self)->_sharedStrings release];
+    [NS_EXTRA(NSArchiver, self)->map release];
+    NS_EXTRA_FREE(NSArchiver, self);
     [super dealloc];
 }
 
@@ -112,11 +114,11 @@ static NSMutableDictionary *encodedClassNames = nil;
 
 - (NSString *)classNameEncodedForTrueClassName:(NSString *)name
 {
-    if (map == nil)
+    if (NS_EXTRA(NSArchiver, self)->map == nil)
     {
-        map = [[NSMutableDictionary alloc] init];
+        NS_EXTRA(NSArchiver, self)->map = [[NSMutableDictionary alloc] init];
     }
-    NSString *encodedName = [map objectForKey:name];
+    NSString *encodedName = [NS_EXTRA(NSArchiver, self)->map objectForKey:name];
     if (encodedName == nil)
     {
         encodedName = [NSArchiver classNameEncodedForTrueClassName:name];
@@ -130,11 +132,11 @@ static NSMutableDictionary *encodedClassNames = nil;
 
 - (void)encodeClassName:(NSString *)name intoClassName:(NSString *)encoded
 {
-    if (map == nil)
+    if (NS_EXTRA(NSArchiver, self)->map == nil)
     {
-        map = [[NSMutableDictionary alloc] init];
+        NS_EXTRA(NSArchiver, self)->map = [[NSMutableDictionary alloc] init];
     }
-    [map setObject:encoded forKey:name];
+    [NS_EXTRA(NSArchiver, self)->map setObject:encoded forKey:name];
 }
 
 - (id)initForWritingWithMutableData:(NSMutableData *)data
@@ -143,10 +145,10 @@ static NSMutableDictionary *encodedClassNames = nil;
     if (self)
     {
         mdata = [data retain];
-        replacementTable = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &identityKeyCallBacks, &objectValueCallBacks);
-        _objectLabels = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &identityKeyCallBacks, NULL);
-        _unconditionalObjects = CFSetCreateMutable(kCFAllocatorDefault, 0, &identitySetCallBacks);
-        _sharedStrings = [[NSMutableDictionary alloc] init];
+        NS_EXTRA(NSArchiver, self)->replacementTable = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &identityKeyCallBacks, &objectValueCallBacks);
+        NS_EXTRA(NSArchiver, self)->_objectLabels = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &identityKeyCallBacks, NULL);
+        NS_EXTRA(NSArchiver, self)->_unconditionalObjects = CFSetCreateMutable(kCFAllocatorDefault, 0, &identitySetCallBacks);
+        NS_EXTRA(NSArchiver, self)->_sharedStrings = [[NSMutableDictionary alloc] init];
 
         [self _writeByte:TypedStreamVersion];
         const char *header = NSHostByteOrder() == NS_BigEndian ? "typedstream" : "streamtyped";
@@ -218,13 +220,13 @@ static NSMutableDictionary *encodedClassNames = nil;
         return;
     }
     NSData *key = [NSData dataWithBytes:string length:strlen(string)];
-    NSNumber *index = [_sharedStrings objectForKey:key];
+    NSNumber *index = [NS_EXTRA(NSArchiver, self)->_sharedStrings objectForKey:key];
     if (index != nil)
     {
         [self _writeLabelReference:index.unsignedIntegerValue];
         return;
     }
-    [_sharedStrings setObject:[NSNumber numberWithUnsignedInteger:_sharedStrings.count] forKeyedSubscript:key];
+    [NS_EXTRA(NSArchiver, self)->_sharedStrings setObject:[NSNumber numberWithUnsignedInteger:NS_EXTRA(NSArchiver, self)->_sharedStrings.count] forKeyedSubscript:key];
     [self _writeByte:NewLabel];
     [self _writeInt:(int)key.length];
     [mdata appendData:key];
@@ -232,16 +234,16 @@ static NSMutableDictionary *encodedClassNames = nil;
 
 - (NSUInteger)_takeObjectLabel:(id)object
 {
-    NSUInteger label = _nextObjectLabel++;
+    NSUInteger label = NS_EXTRA(NSArchiver, self)->_nextObjectLabel++;
     if (object != nil)
-        CFDictionarySetValue(_objectLabels, object, (const void *)label);
+        CFDictionarySetValue(NS_EXTRA(NSArchiver, self)->_objectLabels, object, (const void *)label);
     return label;
 }
 
 - (BOOL)_writeReferenceIfLabeled:(id)object
 {
     const void *label;
-    if (!CFDictionaryGetValueIfPresent(_objectLabels, object, &label))
+    if (!CFDictionaryGetValueIfPresent(NS_EXTRA(NSArchiver, self)->_objectLabels, object, &label))
         return NO;
     [self _writeLabelReference:(NSUInteger)label];
     return YES;
@@ -270,11 +272,11 @@ static NSMutableDictionary *encodedClassNames = nil;
     if (object == nil)
         return nil;
     const void *replacement;
-    if (CFDictionaryGetValueIfPresent(replacementTable, object, &replacement))
+    if (CFDictionaryGetValueIfPresent(NS_EXTRA(NSArchiver, self)->replacementTable, object, &replacement))
         return (id)replacement;
     id result = [object replacementObjectForArchiver:self];
     if (result != nil)
-        CFDictionarySetValue(replacementTable, object, result);
+        CFDictionarySetValue(NS_EXTRA(NSArchiver, self)->replacementTable, object, result);
     return result;
 }
 
@@ -290,8 +292,8 @@ static NSMutableDictionary *encodedClassNames = nil;
     if ([self _writeReferenceIfLabeled:object])
         return;
 
-    if (_rootPass == NotingRootObjects)
-        CFSetAddValue(_unconditionalObjects, object);
+    if (NS_EXTRA(NSArchiver, self)->_rootPass == NotingRootObjects)
+        CFSetAddValue(NS_EXTRA(NSArchiver, self)->_unconditionalObjects, object);
     [self _writeByte:NewLabel];
     [self _takeObjectLabel:object];
     [self _writeClass:[object classForArchiver]];
@@ -465,17 +467,17 @@ static NSMutableDictionary *encodedClassNames = nil;
 // Two passes, as conditional objects are only written if the graph also encodes them unconditionally.
 - (void)encodeRootObject:(id)object
 {
-    if (_rootPass != NotEncodingRoot)
+    if (NS_EXTRA(NSArchiver, self)->_rootPass != NotEncodingRoot)
         [NSException raise:NSInvalidArgumentException format:@"NSArchiver: encodeRootObject: called while encoding a root object"];
 
     NSUInteger length = mdata.length;
-    NSUInteger nextLabel = _nextObjectLabel;
-    NSMutableDictionary *sharedStrings = [_sharedStrings mutableCopy];
-    CFMutableDictionaryRef objectLabels = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, _objectLabels);
+    NSUInteger nextLabel = NS_EXTRA(NSArchiver, self)->_nextObjectLabel;
+    NSMutableDictionary *sharedStrings = [NS_EXTRA(NSArchiver, self)->_sharedStrings mutableCopy];
+    CFMutableDictionaryRef objectLabels = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, NS_EXTRA(NSArchiver, self)->_objectLabels);
 
     @try
     {
-        _rootPass = NotingRootObjects;
+        NS_EXTRA(NSArchiver, self)->_rootPass = NotingRootObjects;
         @try
         {
             [self encodeObject:object];
@@ -483,26 +485,26 @@ static NSMutableDictionary *encodedClassNames = nil;
         @finally
         {
             mdata.length = length;
-            _nextObjectLabel = nextLabel;
-            [_sharedStrings release];
-            _sharedStrings = sharedStrings;
-            CFRelease(_objectLabels);
-            _objectLabels = objectLabels;
+            NS_EXTRA(NSArchiver, self)->_nextObjectLabel = nextLabel;
+            [NS_EXTRA(NSArchiver, self)->_sharedStrings release];
+            NS_EXTRA(NSArchiver, self)->_sharedStrings = sharedStrings;
+            CFRelease(NS_EXTRA(NSArchiver, self)->_objectLabels);
+            NS_EXTRA(NSArchiver, self)->_objectLabels = objectLabels;
         }
 
-        _rootPass = WritingRoot;
+        NS_EXTRA(NSArchiver, self)->_rootPass = WritingRoot;
         [self encodeObject:object];
     }
     @finally
     {
-        CFSetRemoveAllValues(_unconditionalObjects);
-        _rootPass = NotEncodingRoot;
+        CFSetRemoveAllValues(NS_EXTRA(NSArchiver, self)->_unconditionalObjects);
+        NS_EXTRA(NSArchiver, self)->_rootPass = NotEncodingRoot;
     }
 }
 
 - (void)encodeConditionalObject:(id)object
 {
-    if (_rootPass == NotEncodingRoot)
+    if (NS_EXTRA(NSArchiver, self)->_rootPass == NotEncodingRoot)
     {
         [NSException raise:NSInvalidArgumentException
                     format:@"-encodeConditionalObject: is only valid while encoding a root object"];
@@ -510,8 +512,8 @@ static NSMutableDictionary *encodedClassNames = nil;
     [self _writeSharedString:@encode(id)];
     id replacement = [self _replacementForObject:object];
     BOOL wanted = replacement != nil &&
-        (CFDictionaryContainsKey(_objectLabels, replacement) ||
-         (_rootPass == WritingRoot && CFSetContainsValue(_unconditionalObjects, replacement)));
+        (CFDictionaryContainsKey(NS_EXTRA(NSArchiver, self)->_objectLabels, replacement) ||
+         (NS_EXTRA(NSArchiver, self)->_rootPass == WritingRoot && CFSetContainsValue(NS_EXTRA(NSArchiver, self)->_unconditionalObjects, replacement)));
     if (wanted)
         [self _writeObject:object];
     else
@@ -526,7 +528,7 @@ static NSMutableDictionary *encodedClassNames = nil;
 
 - (void)replaceObject:(id)object withObject:(id)replacement
 {
-    CFDictionarySetValue(replacementTable, object, replacement);
+    CFDictionarySetValue(NS_EXTRA(NSArchiver, self)->replacementTable, object, replacement);
 }
 
 - (id)data
