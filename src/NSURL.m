@@ -45,12 +45,6 @@ static NSURL *_NSURLPlaceholder(void)
 }
 
 // Private classes
-@interface NSURLFileTypeMappings : NSObject
-@end
-
-@implementation NSURLFileTypeMappings
-@end
-
 @interface NSURLFileTypeMappingsInternal : NSObject
 @end
 
