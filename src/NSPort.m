@@ -20,6 +20,130 @@
 #import <mach/vm_map.h>
 #import <mach/mach_init.h>
 #import <libkern/OSAtomic.h>
+#include <stdint.h>
+
+/* NSMACHPORT_HOST_TEST_BEGIN */
+static BOOL _NSMachPortComputeSendTimeout(NSTimeInterval time, mach_msg_timeout_t *timeoutOut)
+{
+    if (!(time < (double)UINT32_MAX / 1000.0)) {
+        *timeoutOut = MACH_MSG_TIMEOUT_NONE;
+        return NO;
+    }
+    if (time <= 0.0) {
+        *timeoutOut = 0;
+        return YES;
+    }
+    double ms = time * 1000.0;
+    if (ms >= (double)UINT32_MAX) {
+        *timeoutOut = MACH_MSG_TIMEOUT_NONE;
+        return NO;
+    }
+    *timeoutOut = (mach_msg_timeout_t)ms;
+    return YES;
+}
+
+typedef enum {
+    _NSMachPortDescriptorDone = 0,
+    _NSMachPortDescriptorPort,
+    _NSMachPortDescriptorOOL,
+    _NSMachPortDescriptorUnknown,
+    _NSMachPortDescriptorTruncated
+} _NSMachPortDescriptorKind;
+
+typedef struct {
+    const char *cursor;
+    const char *end;
+    mach_msg_size_t remainingCount;
+} _NSMachPortDescriptorIter;
+
+static BOOL _NSMachPortDescriptorIterInit(
+    _NSMachPortDescriptorIter *iter,
+    const void *msg,
+    size_t msgSize,
+    mach_msg_size_t *capacityHintOut
+)
+{
+    iter->cursor = NULL;
+    iter->end = NULL;
+    iter->remainingCount = 0;
+    *capacityHintOut = 0;
+
+    if (msg == NULL || msgSize < sizeof(mach_msg_header_t)) {
+        return NO;
+    }
+
+    const mach_msg_header_t *header = (const mach_msg_header_t *)msg;
+    if ((header->msgh_bits & MACH_MSGH_BITS_COMPLEX) == 0) {
+        return YES;
+    }
+
+    if (msgSize < sizeof(mach_msg_header_t) + sizeof(mach_msg_body_t)) {
+        return NO;
+    }
+
+    const mach_msg_body_t *body = (const mach_msg_body_t *)((const char *)msg + sizeof(mach_msg_header_t));
+    const char *start = (const char *)msg + sizeof(mach_msg_header_t) + sizeof(mach_msg_body_t);
+    const char *end = (const char *)msg + msgSize;
+    size_t availBytes = (size_t)(end - start);
+    size_t maxPossible = availBytes / sizeof(mach_msg_port_descriptor_t);
+    mach_msg_size_t count = body->msgh_descriptor_count;
+
+    iter->cursor = start;
+    iter->end = end;
+    iter->remainingCount = count;
+    *capacityHintOut = (count > maxPossible) ? (mach_msg_size_t)maxPossible : count;
+    return YES;
+}
+
+static _NSMachPortDescriptorKind _NSMachPortDescriptorIterNext(
+    _NSMachPortDescriptorIter *iter,
+    const mach_msg_port_descriptor_t **portOut,
+    const mach_msg_ool_descriptor_t **oolOut
+)
+{
+    *portOut = NULL;
+    *oolOut = NULL;
+
+    if (iter->remainingCount == 0) {
+        return _NSMachPortDescriptorDone;
+    }
+
+    size_t avail = (size_t)(iter->end - iter->cursor);
+    if (avail < sizeof(mach_msg_type_descriptor_t)) {
+        iter->remainingCount = 0;
+        return _NSMachPortDescriptorTruncated;
+    }
+
+    const mach_msg_type_descriptor_t *typeDesc = (const mach_msg_type_descriptor_t *)iter->cursor;
+    if (typeDesc->type == MACH_MSG_PORT_DESCRIPTOR) {
+        if (avail < sizeof(mach_msg_port_descriptor_t)) {
+            iter->remainingCount = 0;
+            return _NSMachPortDescriptorTruncated;
+        }
+        *portOut = (const mach_msg_port_descriptor_t *)iter->cursor;
+        iter->cursor += sizeof(mach_msg_port_descriptor_t);
+        iter->remainingCount--;
+        return _NSMachPortDescriptorPort;
+    }
+    if (typeDesc->type == MACH_MSG_OOL_DESCRIPTOR) {
+        if (avail < sizeof(mach_msg_ool_descriptor_t)) {
+            iter->remainingCount = 0;
+            return _NSMachPortDescriptorTruncated;
+        }
+        *oolOut = (const mach_msg_ool_descriptor_t *)iter->cursor;
+        iter->cursor += sizeof(mach_msg_ool_descriptor_t);
+        iter->remainingCount--;
+        return _NSMachPortDescriptorOOL;
+    }
+    if (avail < sizeof(mach_msg_descriptor_t)) {
+        iter->remainingCount = 0;
+        return _NSMachPortDescriptorTruncated;
+    }
+    iter->cursor += sizeof(mach_msg_descriptor_t);
+    iter->remainingCount--;
+    return _NSMachPortDescriptorUnknown;
+}
+/* NSMACHPORT_HOST_TEST_END */
 
 extern CFMachPortContext *_CFMachPortGetContext(CFMachPortRef mp);
 
@@ -200,9 +324,12 @@ const NSNotificationName NSPortDidBecomeInvalidNotification = @"NSPortDidBecomeI
     }
     else if (CFMachPortIsValid((CFMachPortRef)self))
     {
-        CFMachPortContext ctx;
+        CFMachPortContext ctx = {0};
         CFMachPortGetContext((CFMachPortRef)self, &ctx);
-        *(id *)ctx.info = anObject;
+        if (ctx.info != NULL)
+        {
+            *(id *)ctx.info = anObject;
+        }
     }
 }
 
@@ -214,15 +341,22 @@ const NSNotificationName NSPortDidBecomeInvalidNotification = @"NSPortDidBecomeI
     }
     else if (CFMachPortIsValid((CFMachPortRef)self))
     {
-        CFMachPortContext ctx;
+        CFMachPortContext ctx = {0};
         CFMachPortGetContext((CFMachPortRef)self, &ctx);
-        return *(id *)ctx.info;
+        if (ctx.info != NULL)
+        {
+            return *(id *)ctx.info;
+        }
     }
     return nil;
 }
 
 static void __NSFireMachPort(CFMachPortRef port, void *msg, CFIndex size, void *info)
 {
+    if (info == NULL)
+    {
+        return;
+    }
     id<NSMachPortDelegate> delegate = *(id<NSMachPortDelegate> *) info;
 
     if ([delegate respondsToSelector: @selector(handleMachMessage:)])
@@ -234,41 +368,106 @@ static void __NSFireMachPort(CFMachPortRef port, void *msg, CFIndex size, void *
     {
         return;
     }
+    if (msg == NULL || size < 0 || (size_t)size < sizeof(mach_msg_header_t))
+    {
+        NSLog(@"NSMachPort: truncated Mach message header");
+        return;
+    }
 
-    struct {
-        mach_msg_header_t header;
-        mach_msg_body_t body;
-        // mach_msg_descriptor_t descriptors[];
-    } *message = msg;
+    const mach_msg_header_t *header = (const mach_msg_header_t *)msg;
+    size_t msgSize = (size_t)size;
+    if (header->msgh_size >= sizeof(mach_msg_header_t) && header->msgh_size < msgSize)
+    {
+        msgSize = header->msgh_size;
+    }
+    NSMachPort *receivePort = (header->msgh_local_port != MACH_PORT_NULL)
+        ? (NSMachPort *)[NSMachPort portWithMachPort: header->msgh_local_port]
+        : nil;
+    NSMachPort *sendPort = (header->msgh_remote_port != MACH_PORT_NULL)
+        ? (NSMachPort *)[NSMachPort portWithMachPort: header->msgh_remote_port]
+        : nil;
+    uint32_t msgid = header->msgh_id;
 
-    NSMachPort *receivePort = (NSMachPort *) [NSMachPort portWithMachPort: message->header.msgh_local_port];
-    NSMachPort *sendPort = (NSMachPort *) [NSMachPort portWithMachPort: message->header.msgh_remote_port];
-    uint32_t msgid = message->header.msgh_id;
+    _NSMachPortDescriptorIter iter;
+    mach_msg_size_t capacityHint = 0;
+    if (!_NSMachPortDescriptorIterInit(&iter, msg, msgSize, &capacityHint))
+    {
+        NSLog(@"NSMachPort: truncated Mach message body");
+        return;
+    }
 
-    NSUInteger count = message->body.msgh_descriptor_count;
-    NSMutableArray *components = [NSMutableArray arrayWithCapacity: count];
-
-    char *descriptor = (char *) (message + 1);
-    for (NSUInteger i = 0; i < count; i++) {
-        mach_msg_type_descriptor_t *type_descriptor = (mach_msg_type_descriptor_t *) descriptor;
-        if (type_descriptor->type == MACH_MSG_PORT_DESCRIPTOR) {
-            mach_msg_port_descriptor_t *port_descriptor = (mach_msg_port_descriptor_t *) descriptor;
-            NSMachPort *port = (NSMachPort *) [NSMachPort portWithMachPort: port_descriptor->name];
-            [components addObject: port];
-            descriptor += sizeof(mach_msg_port_descriptor_t);
-        } else if (type_descriptor->type == MACH_MSG_OOL_DESCRIPTOR) {
-            mach_msg_ool_descriptor_t *ool_descriptor = (mach_msg_ool_descriptor_t *) descriptor;
-            NSData *data = [[NSData alloc] initWithBytes: ool_descriptor->address
-                                                  length: ool_descriptor->size
-                                                    copy: NO
-                                            freeWhenDone: YES
-                                              bytesAreVM: YES];
-            [components addObject: data];
-            [data release];
-            descriptor += sizeof(mach_msg_ool_descriptor_t);
-        } else {
-            NSLog(@"NSMachPort: cannot decode an object");
-            descriptor += sizeof(mach_msg_descriptor_t);
+    NSMutableArray *components = [NSMutableArray arrayWithCapacity: capacityHint];
+    if ((header->msgh_bits & MACH_MSGH_BITS_COMPLEX) == 0)
+    {
+        if (msgSize > sizeof(mach_msg_header_t))
+        {
+            NSData *inlineData = [NSData dataWithBytes: (const char *)msg + sizeof(mach_msg_header_t)
+                                                length: msgSize - sizeof(mach_msg_header_t)];
+            if (inlineData != nil)
+            {
+                [components addObject: inlineData];
+            }
+        }
+    }
+    else
+    {
+        const mach_msg_port_descriptor_t *portDesc = NULL;
+        const mach_msg_ool_descriptor_t *oolDesc = NULL;
+        for (;;)
+        {
+            _NSMachPortDescriptorKind kind = _NSMachPortDescriptorIterNext(&iter, &portDesc, &oolDesc);
+            if (kind == _NSMachPortDescriptorDone)
+            {
+                break;
+            }
+            if (kind == _NSMachPortDescriptorPort)
+            {
+                if (portDesc->name != MACH_PORT_NULL)
+                {
+                    NSMachPort *descPort = (NSMachPort *)[NSMachPort portWithMachPort: portDesc->name];
+                    if (descPort != nil)
+                    {
+                        [components addObject: descPort];
+                    }
+                }
+            }
+            else if (kind == _NSMachPortDescriptorOOL)
+            {
+                if (oolDesc->size == 0)
+                {
+                    [components addObject: [NSData data]];
+                }
+                else if (oolDesc->address == NULL)
+                {
+                    NSLog(@"NSMachPort: ignoring NULL OOL descriptor with nonzero size");
+                }
+                else
+                {
+                    NSData *data = [[NSData alloc] initWithBytes: oolDesc->address
+                                                          length: oolDesc->size
+                                                            copy: NO
+                                                    freeWhenDone: YES
+                                                      bytesAreVM: YES];
+                    if (data != nil)
+                    {
+                        [components addObject: data];
+                        [data release];
+                    }
+                    else
+                    {
+                        vm_deallocate(mach_task_self(), (vm_address_t)oolDesc->address, oolDesc->size);
+                    }
+                }
+            }
+            else if (kind == _NSMachPortDescriptorUnknown)
+            {
+                NSLog(@"NSMachPort: cannot decode an object");
+            }
+            else
+            {
+                NSLog(@"NSMachPort: truncated Mach message descriptor");
+                break;
+            }
         }
     }
 
@@ -301,7 +500,10 @@ static void _NSPortDeathNotify(CFMachPortRef port, void *info) {
         // and the port rights never get released.
         (void) options;
 
-        id *delegateRef = (id *)calloc(sizeof(id), 1);
+        id *delegateRef = (id *)calloc(1, sizeof(id));
+        if (delegateRef == NULL) {
+            return nil;
+        }
         CFMachPortContext context = {
             0,
             delegateRef,
@@ -320,7 +522,9 @@ static void _NSPortDeathNotify(CFMachPortRef port, void *info) {
         if (shouldFreeInfo) {
             free(context.info);
         }
-        CFMachPortSetInvalidationCallBack((CFMachPortRef) self, _NSPortDeathNotify);
+        if (self != nil) {
+            CFMachPortSetInvalidationCallBack((CFMachPortRef) self, _NSPortDeathNotify);
+        }
     }
     return self;
 }
@@ -466,16 +670,29 @@ static void _NSPortDeathNotify(CFMachPortRef port, void *info) {
         mach_msg_body_t body;
         // mach_msg_descriptor_t descriptors[];
     } *message;
+    if (count > (SIZE_MAX - sizeof(*message)) / sizeof(mach_msg_descriptor_t) ||
+        sizeof(*message) + count * sizeof(mach_msg_descriptor_t) > UINT32_MAX) {
+        [NSException raise: NSPortSendException
+                    format: @"%s: message too large", __PRETTY_FUNCTION__];
+        return NO;
+    }
     size_t size = sizeof(*message) + count * sizeof(mach_msg_descriptor_t);
     message = calloc(1, size);
+    if (message == NULL) {
+        [NSException raise: NSPortSendException
+                    format: @"%s: out of memory", __PRETTY_FUNCTION__];
+        return NO;
+    }
 
-    mach_msg_type_name_t reply_type_name = (receivePort != MACH_PORT_NULL) ? MACH_MSG_TYPE_MAKE_SEND : 0;
+    mach_port_t remote_port = [(NSMachPort *) sendPort machPort];
+    mach_port_t local_port = [(NSMachPort *) receivePort machPort];
+    mach_msg_type_name_t reply_type_name = (local_port != MACH_PORT_NULL) ? MACH_MSG_TYPE_MAKE_SEND : 0;
     message->header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, reply_type_name) | MACH_MSGH_BITS_COMPLEX;
-    message->header.msgh_remote_port = [(NSMachPort *) sendPort machPort];
-    message->header.msgh_local_port = [(NSMachPort *) receivePort machPort];
+    message->header.msgh_remote_port = remote_port;
+    message->header.msgh_local_port = local_port;
     message->header.msgh_id = msgID;
 
-    message->body.msgh_descriptor_count = count;
+    mach_msg_size_t descriptorCount = 0;
     char *descriptor = (char *) (message + 1);
     for (NSUInteger i = 0; i < count; i++) {
         id component = [components objectAtIndex: i];
@@ -486,33 +703,44 @@ static void _NSPortDeathNotify(CFMachPortRef port, void *info) {
             port_descriptor->disposition = MACH_MSG_TYPE_COPY_SEND; // ???
             port_descriptor->type = MACH_MSG_PORT_DESCRIPTOR;
             descriptor += sizeof(mach_msg_port_descriptor_t);
+            descriptorCount++;
         } else if ([component respondsToSelector: @selector(bytes)]) {
             NSData *data = (NSData *) component;
+            NSUInteger dataLength = [data length];
+            if (dataLength > UINT32_MAX) {
+                free(message);
+                [NSException raise: NSPortSendException
+                            format: @"%s: data component too large", __PRETTY_FUNCTION__];
+                return NO;
+            }
             mach_msg_ool_descriptor_t *ool_descriptor = (mach_msg_ool_descriptor_t *) descriptor;
             ool_descriptor->address = (void *) [data bytes];
-            ool_descriptor->size = [data length];
+            ool_descriptor->size = (mach_msg_size_t)dataLength;
             ool_descriptor->deallocate = 0;
             ool_descriptor->copy = MACH_MSG_PHYSICAL_COPY;
             ool_descriptor->type = MACH_MSG_OOL_DESCRIPTOR;
             descriptor += sizeof(mach_msg_ool_descriptor_t);
+            descriptorCount++;
         } else {
             NSLog(@"%s: cannot encode an object of type %@", __PRETTY_FUNCTION__, [component class]);
         }
     }
+    message->body.msgh_descriptor_count = descriptorCount;
+    mach_msg_size_t sendSize = (mach_msg_size_t)(descriptor - (char *)message);
 
     mach_msg_option_t options = MACH_SEND_MSG;
-    BOOL useTimeout = time * 1000 < UINT_MAX;
-    if (useTimeout) {
+    mach_msg_timeout_t timeout = MACH_MSG_TIMEOUT_NONE;
+    if (_NSMachPortComputeSendTimeout(time, &timeout)) {
         options |= MACH_SEND_TIMEOUT;
     }
 
     kern_return_t kr = mach_msg(
         &message->header,
         options,
-        size,
+        sendSize,
         0,
         MACH_PORT_NULL,
-        useTimeout ? time * 1000 : MACH_MSG_TIMEOUT_NONE,
+        timeout,
         MACH_PORT_NULL
     );
     free(message);
@@ -520,6 +748,8 @@ static void _NSPortDeathNotify(CFMachPortRef port, void *info) {
     switch (kr) {
         case MACH_MSG_SUCCESS:
              return YES;
+        case MACH_SEND_TIMED_OUT:
+             return NO;
         case MACH_SEND_INVALID_DEST:
             [NSException raise: NSInvalidSendPortException
                         format: @"%s: invalid send port", __PRETTY_FUNCTION__];
