@@ -32,6 +32,9 @@
 
 @interface NSXPCConnection (NSXPCPrivateStuff)
 
+// GUESS: weak storage, type id (probe MA01 pending)
+@property(assign) id delegate;
+
 @property(readonly) audit_token_t auditToken;
 
 - (id)valueForEntitlement: (NSString*)entitlement;

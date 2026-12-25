@@ -1276,6 +1276,25 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
 
 @end
 
+static const void *delegateKey = &delegateKey;
+
+// objc_setAssociatedObject has no weak policy, so the delegate lives in a box that holds it weakly.
+@interface _NSXPCConnectionWeakDelegate : NSObject {
+    id _object;
+}
+- (id)object;
+- (void)setObject: (id)object;
+@end
+
+@implementation _NSXPCConnectionWeakDelegate
+- (id)object { return objc_loadWeak(&_object); }
+- (void)setObject: (id)object { objc_storeWeak(&_object, object); }
+- (void)dealloc {
+    objc_storeWeak(&_object, nil);
+    [super dealloc];
+}
+@end
+
 @implementation NSXPCConnection (NSXPCPrivateStuff)
 
 // The bplist version of the data the peer last sent, which is the one it understands.
@@ -1294,6 +1313,23 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 
 - (void) _setPeerBplistVersion: (unsigned char) version {
     objc_setAssociatedObject(self, peerBplistVersionKey, [NSNumber numberWithUnsignedChar: version], OBJC_ASSOCIATION_RETAIN);
+}
+
+// GUESS: weak delegate storage, mirroring NSXPCListener (probe MA01 pending). Kept in an associated object, like
+// the peer bplist version, so the public header's ivar layout does not change.
+- (id)delegate
+{
+    return [(_NSXPCConnectionWeakDelegate *)objc_getAssociatedObject(self, delegateKey) object];
+}
+
+- (void)setDelegate: (id)delegate
+{
+    _NSXPCConnectionWeakDelegate *box = objc_getAssociatedObject(self, delegateKey);
+    if (box == nil) {
+        box = [[[_NSXPCConnectionWeakDelegate alloc] init] autorelease];
+        objc_setAssociatedObject(self, delegateKey, box, OBJC_ASSOCIATION_RETAIN);
+    }
+    [box setObject: delegate];
 }
 
 - (audit_token_t) auditToken {
