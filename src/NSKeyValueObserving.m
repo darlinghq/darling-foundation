@@ -1251,17 +1251,28 @@ void _NSKVONotifyingEnableForInfoAndKey(NSKVONotifyingInfo *notifyingInfo, NSStr
 
                 // Ensuring that the setValue:forKey: for the notifying object point to the correct
                 // method implementation
-                NSKeyValueSetter *notifyingSetter = [NSObject _createValueSetterWithContainerClassID:notifyingInfo->_notifyingClass key:key];
-                [notifyingSetter setMethod:class_getInstanceMethod(notifyingInfo->_notifyingClass, selector)];
+                OSSpinLockLock(&NSKVOLock);
+                NSKeyValueSetter *notifyingSetter = _NSKeyValueSetterForClassAndKeyLocked(notifyingInfo->_notifyingClass, key);
+                if ([notifyingSetter isKindOfClass:[NSKeyValueMethodSetter class]])
+                {
+                    [(NSKeyValueMethodSetter *)notifyingSetter setMethod:class_getInstanceMethod(notifyingInfo->_notifyingClass, selector)];
+                }
+                OSSpinLockUnlock(&NSKVOLock);
 
             }
         }
     }
     else if ([setter isKindOfClass:[NSKeyValueIvarSetter class]])
     {
-        NSKeyValueSetter *notifyingSetter = [NSObject _createValueSetterWithContainerClassID:notifyingInfo->_notifyingClass key:key];
-        [(NSKeyValueIvarSetter *)notifyingSetter makeNSKVONotifying];
+        OSSpinLockLock(&NSKVOLock);
+        NSKeyValueSetter *notifyingSetter = _NSKeyValueSetterForClassAndKeyLocked(notifyingInfo->_notifyingClass, key);
+        if ([notifyingSetter isKindOfClass:[NSKeyValueIvarSetter class]])
+        {
+            [(NSKeyValueIvarSetter *)notifyingSetter makeNSKVONotifying];
+        }
+        OSSpinLockUnlock(&NSKVOLock);
     }
+    [setter release];
     // id ret = _NSKeyValueMutableArrayGetterForIsaAndKey(notifyingInfo->_originalClass, key);
     // the above is not required for NSOperation. I don't think. There are 2 further calls (and associated chunks of NSKVONotifyintSetMethodImplementation) for sets and ordered sets.
 #warning observation in an array may not work without the above.

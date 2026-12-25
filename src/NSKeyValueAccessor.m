@@ -515,10 +515,11 @@ static void _NSSetValueAndNotifyForUndefinedKey(id obj, SEL cmd, id value, NSStr
 
 - (id)initWithContainerClassID:(Class)cls key:(NSString *)key containerIsa:(Class)container
 {
+    Class target = container ?: cls;
     SEL sel = @selector(setValue:forUndefinedKey:);
-    IMP imp = method_getImplementation(class_getInstanceMethod(cls, sel));
+    IMP imp = method_getImplementation(class_getInstanceMethod(target, sel));
     
-    if (_NSKVONotifyingMutatorsShouldNotifyForIsaAndKey(cls, key))
+    if (_NSKVONotifyingMutatorsShouldNotifyForIsaAndKey(target, key))
     {
         void *extras[1] = {
             key
@@ -775,11 +776,12 @@ DEFINE_GET_VALUE_IN_IVAR(Rect, CGRect)
 
 - (id)initWithContainerClassID:(Class)cls key:(NSString *)key containerIsa:(Class)container
 {
+    Class target = container ?: cls;
     void *extras[1] = {
         key
     };
     SEL sel = @selector(valueForUndefinedKey:);
-    IMP imp = method_getImplementation(class_getInstanceMethod(cls, sel));
+    IMP imp = method_getImplementation(class_getInstanceMethod(target, sel));
     return [super initWithContainerClassID:cls key:key implementation:imp selector:sel extraArguments:extras count:1];
 }
 
@@ -804,9 +806,8 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
     return prefixLen;
 }
 
-+ (NSKeyValueSetter*)_createValueSetterWithContainerClassID:(Class)cls key:(NSString *)key
+NSKeyValueSetter *_NSKeyValueSetterForClassAndKeyLocked(Class cls, NSString *key)
 {
-    NSKeyValueSetter *setter = nil;
     NSKVOSetterStruct kvoKey = {
         .evil = NULL,
         .cls = cls,
@@ -818,18 +819,93 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
     {
         NSKVOSetters = CFSetCreateMutable(kCFAllocatorDefault, 0, &_NSKVOSetterCallbacks);
     }
-    setter = (NSKeyValueSetter *)CFSetGetValue(NSKVOSetters, &kvoKey);
+    NSKeyValueSetter *setter = (NSKeyValueSetter *)CFSetGetValue(NSKVOSetters, &kvoKey);
     if (setter != NULL)
     {
         return setter;
     }
+    OSSpinLockUnlock(&NSKVOLock);
+    setter = [cls _createValueSetterWithContainerClassID:cls key:key];
+    OSSpinLockLock(&NSKVOLock);
+    if (setter == nil)
+    {
+        return nil;
+    }
+    if (NSKVOSetters == NULL)
+    {
+        NSKVOSetters = CFSetCreateMutable(kCFAllocatorDefault, 0, &_NSKVOSetterCallbacks);
+    }
+    NSKeyValueSetter *cached = (NSKeyValueSetter *)CFSetGetValue(NSKVOSetters, setter);
+    if (cached == NULL)
+    {
+        CFSetAddValue(NSKVOSetters, setter);
+        cached = setter;
+        [setter release];
+    }
+    else
+    {
+        OSSpinLockUnlock(&NSKVOLock);
+        [setter release];
+        OSSpinLockLock(&NSKVOLock);
+    }
+    return cached;
+}
+
+NSKeyValueGetter *_NSKeyValueGetterForClassAndKeyLocked(Class cls, NSString *key)
+{
+    NSKVOGetterStruct kvoKey = {
+        .evil = NULL,
+        .cls = cls,
+        .key = key,
+        .implementation = NULL,
+        .selector = NULL
+    };
+    if (NSKVOGetters == NULL)
+    {
+        NSKVOGetters = CFSetCreateMutable(kCFAllocatorDefault, 0, &_NSKVOSetterCallbacks);
+    }
+    NSKeyValueGetter *getter = (NSKeyValueGetter *)CFSetGetValue(NSKVOGetters, &kvoKey);
+    if (getter != NULL)
+    {
+        return getter;
+    }
+    OSSpinLockUnlock(&NSKVOLock);
+    getter = [cls _createValueGetterWithContainerClassID:cls key:key];
+    OSSpinLockLock(&NSKVOLock);
+    if (getter == nil)
+    {
+        return nil;
+    }
+    if (NSKVOGetters == NULL)
+    {
+        NSKVOGetters = CFSetCreateMutable(kCFAllocatorDefault, 0, &_NSKVOSetterCallbacks);
+    }
+    NSKeyValueGetter *cached = (NSKeyValueGetter *)CFSetGetValue(NSKVOGetters, getter);
+    if (cached == NULL)
+    {
+        CFSetAddValue(NSKVOGetters, getter);
+        cached = getter;
+        [getter release];
+    }
+    else
+    {
+        OSSpinLockUnlock(&NSKVOLock);
+        [getter release];
+        OSSpinLockLock(&NSKVOLock);
+    }
+    return cached;
+}
+
++ (NSKeyValueSetter*)_createValueSetterWithContainerClassID:(Class)cls key:(NSString *)key
+{
+    NSKeyValueSetter *setter = nil;
     char *keyStr = NULL;
     NSUInteger keyLen = [key lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     NSUInteger prefixLen = __NSSetupKeyBuffer("_set", key, ":", &keyStr); // "_setFoo:"
     do {
         // setKey:
         keyStr[prefixLen] = toupper(keyStr[prefixLen]);
-        Method m = class_getInstanceMethod(cls, sel_getUid(&keyStr[1]));
+        Method m = class_getInstanceMethod(self, sel_getUid(&keyStr[1]));
         if (m != NULL)
         {
             setter = [[NSKeyValueMethodSetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -837,14 +913,14 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
         }
 
         // _setKey:
-        m = class_getInstanceMethod(cls, sel_getUid(&keyStr[0]));
+        m = class_getInstanceMethod(self, sel_getUid(&keyStr[0]));
         if (m != NULL)
         {
             setter = [[NSKeyValueMethodSetter alloc] initWithContainerClassID:cls key:key method:m];
             break;
         }
 
-        if ([cls accessInstanceVariablesDirectly])
+        if ([self accessInstanceVariablesDirectly])
         {
             Ivar iv = NULL;
             keyStr[3] = '_';
@@ -852,18 +928,18 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
             keyStr[4] = tolower(keyStr[4]);
 
             // _key
-            iv = class_getInstanceVariable(cls, &keyStr[3]);
+            iv = class_getInstanceVariable(self, &keyStr[3]);
             if (iv != NULL)
             {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls ivar:iv];
+                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
                 break;
             }
 
             // key
-            iv = class_getInstanceVariable(cls, &keyStr[4]);
+            iv = class_getInstanceVariable(self, &keyStr[4]);
             if (iv != NULL)
             {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls ivar:iv];
+                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
                 break;
             }
 
@@ -873,10 +949,10 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
             keyStr[4] = toupper(keyStr[4]);
 
             // _isKey
-            iv = class_getInstanceVariable(cls, &keyStr[1]);
+            iv = class_getInstanceVariable(self, &keyStr[1]);
             if (iv != NULL)
             {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls ivar:iv];
+                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
                 break;
             }
 
@@ -885,25 +961,23 @@ static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const ch
             keyStr[4] = toupper(keyStr[4]);
 
             // isKey
-            iv = class_getInstanceVariable(cls, &keyStr[2]);
+            iv = class_getInstanceVariable(self, &keyStr[2]);
             if (iv != NULL)
             {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls ivar:iv];
+                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
                 break;
             }
         }
 
-        setter = [NSObject _createValuePrimitiveSetterWithContainerClassID:cls key:key];
+        setter = [self _createValuePrimitiveSetterWithContainerClassID:cls key:key];
 
     } while (0);
 
     if (setter == nil)
     {
-        setter = [[NSKeyValueUndefinedSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls];
+        setter = [[NSKeyValueUndefinedSetter alloc] initWithContainerClassID:cls key:key containerIsa:self];
     }
 
-    CFSetAddValue(NSKVOSetters, setter);
-    [setter release];
     free(keyStr);
     return setter;
 }
@@ -918,19 +992,24 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
     do {
         // setPrimitiveFoo:
         keyStr[prefixLen] = toupper(keyStr[prefixLen]);
-        Method m = class_getInstanceMethod(cls, sel_getUid(&keyStr[1]));
+        Method m = class_getInstanceMethod(self, sel_getUid(&keyStr[1]));
         if (m != NULL)
         {
             setter = [[NSKeyValueMethodSetter alloc] initWithContainerClassID:cls key:key method:m];
             break;
         }
 
-        if ([cls accessInstanceVariablesDirectly])
+        if ([self accessInstanceVariablesDirectly])
         {
-            Ivar iv = __NSKeyValueIvarForPattern(cls, key, keyStr, prefixLen);
+            size_t len = strlen(keyStr);
+            if (len > prefixLen && keyStr[len - 1] == ':')
+            {
+                keyStr[len - 1] = '\0';
+            }
+            Ivar iv = __NSKeyValueIvarForPattern(self, key, keyStr, prefixLen);
             if (iv != NULL)
             {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls ivar:iv];
+                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
                 break;
             }
         }
@@ -938,7 +1017,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
     if (!setter)
     {
-        setter = [cls _createOtherValueSetterWithContainerClassID:cls key:key];
+        setter = [self _createOtherValueSetterWithContainerClassID:cls key:key];
     }
 
     free(keyStr);
@@ -947,7 +1026,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
 + (id)_createOtherValueSetterWithContainerClassID:(Class)cls key:(NSString *)key
 {
-    return [[NSKeyValueUndefinedSetter alloc] initWithContainerClassID:cls key:key containerIsa:cls];
+    return [[NSKeyValueUndefinedSetter alloc] initWithContainerClassID:cls key:key containerIsa:self];
 }
 
 static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen)
@@ -987,7 +1066,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
 + (NSKeyValueGetter*)_createOtherValueGetterWithContainerClassID:(Class)cls key:(NSString *)key
 {
-    return [[NSKeyValueUndefinedGetter alloc] initWithContainerClassID:cls key:key containerIsa:cls];
+    return [[NSKeyValueUndefinedGetter alloc] initWithContainerClassID:cls key:key containerIsa:self];
 }
 
 + (NSKeyValueGetter*)_createValuePrimitiveGetterWithContainerClassID:(Class)cls key:(NSString *)key
@@ -999,7 +1078,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
     do {
         keyStr[prefixLen] = toupper(keyStr[prefixLen]);
         SEL selector = sel_registerName(&keyStr[1]); // "getPrimitiveFoo"
-        Method m = class_getInstanceMethod(cls, selector);
+        Method m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1008,16 +1087,16 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
         keyStr[4] = tolower(keyStr[4]);
         selector = sel_registerName(&keyStr[4]); // "primitiveFoo"
-        m = class_getInstanceMethod(cls, selector);
+        m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
             break;
         }
 
-        if ([cls accessInstanceVariablesDirectly])
+        if ([self accessInstanceVariablesDirectly])
         {
-            Ivar iv = __NSKeyValueIvarForPattern(cls, key, keyStr, prefixLen);
+            Ivar iv = __NSKeyValueIvarForPattern(self, key, keyStr, prefixLen);
             if (iv != NULL)
             {
                 getter = [[NSKeyValueIvarGetter alloc] initWithContainerClassID:cls key:key ivar:iv];
@@ -1028,7 +1107,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
     if (!getter)
     {
-        getter = [NSObject _createOtherValueGetterWithContainerClassID:cls key:key];
+        getter = [self _createOtherValueGetterWithContainerClassID:cls key:key];
     }
 
     free(keyStr);
@@ -1038,22 +1117,6 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 + (NSKeyValueGetter*)_createValueGetterWithContainerClassID:(Class)cls key:(NSString *)key
 {
     NSKeyValueGetter *getter = nil;
-    NSKVOGetterStruct kvoKey = {
-        .evil = NULL,
-        .cls = cls,
-        .key = key,
-        .implementation = NULL,
-        .selector = NULL
-    };
-    if (NSKVOGetters == NULL)
-    {
-        NSKVOGetters = CFSetCreateMutable(kCFAllocatorDefault, 0, &_NSKVOSetterCallbacks);
-    }
-    getter = (NSKeyValueGetter *)CFSetGetValue(NSKVOGetters, &kvoKey);
-    if (getter != NULL)
-    {
-        return getter;
-    }
     char *keyStr = NULL;
     NSUInteger prefixLen = __NSSetupKeyBuffer("_get", key, "", &keyStr); // "_get"
     char firstCharOriginal = keyStr[4];
@@ -1062,7 +1125,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
     do {
         keyStr[4] = firstCharUpper;
         SEL selector = sel_registerName(&keyStr[1]); // _"getFoo"
-        Method m = class_getInstanceMethod(cls, selector);
+        Method m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1071,7 +1134,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
         keyStr[4] = firstCharOriginal;
         selector = sel_registerName(&keyStr[4]); // _get"foo"
-        m = class_getInstanceMethod(cls, selector);
+        m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1082,7 +1145,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
         keyStr[3] = 's';
         keyStr[4] = firstCharUpper;
         selector = sel_registerName(&keyStr[2]); // _g"isFoo"
-        m = class_getInstanceMethod(cls, selector);
+        m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1092,7 +1155,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
         keyStr[2] = 'e';
         keyStr[3] = 't';
         selector = sel_registerName(&keyStr[0]); // "_getFoo"
-        m = class_getInstanceMethod(cls, selector);
+        m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1102,7 +1165,7 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
         keyStr[3] = '_';
         keyStr[4] = firstCharOriginal;
         selector = sel_registerName(&keyStr[3]); // _ge"_foo"
-        m = class_getInstanceMethod(cls, selector);
+        m = class_getInstanceMethod(self, selector);
         if (m != NULL)
         {
             getter = [[NSKeyValueMethodGetter alloc] initWithContainerClassID:cls key:key method:m];
@@ -1110,15 +1173,15 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
         }
 
         keyStr[4] = firstCharUpper;
-        Method countOf = NSKeyValueMethodForPattern(cls, "countOf%s", &keyStr[4]);
-        Method objectIn = NSKeyValueMethodForPattern(cls, "objectIn%sAtIndex:", &keyStr[4]);
-        Method indexIn = NSKeyValueMethodForPattern(cls, "indexIn%sOfObject:", &keyStr[4]);
-        Method enumeratorOf = NSKeyValueMethodForPattern(cls, "enumeratorOf%s", &keyStr[4]);
-        Method memberOf = NSKeyValueMethodForPattern(cls, "memberOf%s:", &keyStr[4]);
-        Method getRange = NSKeyValueMethodForPattern(cls, "get%s:range:", &keyStr[4]);
+        Method countOf = NSKeyValueMethodForPattern(self, "countOf%s", &keyStr[4]);
+        Method objectIn = NSKeyValueMethodForPattern(self, "objectIn%sAtIndex:", &keyStr[4]);
+        Method indexIn = NSKeyValueMethodForPattern(self, "indexIn%sOfObject:", &keyStr[4]);
+        Method enumeratorOf = NSKeyValueMethodForPattern(self, "enumeratorOf%s", &keyStr[4]);
+        Method memberOf = NSKeyValueMethodForPattern(self, "memberOf%s:", &keyStr[4]);
+        Method getRange = NSKeyValueMethodForPattern(self, "get%s:range:", &keyStr[4]);
 
         keyStr[4] = firstCharOriginal;
-        Method atIndexes = NSKeyValueMethodForPattern(cls, "%sAtIndexes:", &keyStr[4]);
+        Method atIndexes = NSKeyValueMethodForPattern(self, "%sAtIndexes:", &keyStr[4]);
 
         if (countOf && indexIn && (objectIn || atIndexes)) {
             NSKeyValueNonmutatingOrderedSetMethodSet* methodSet = [[NSKeyValueNonmutatingOrderedSetMethodSet alloc] init];
@@ -1156,9 +1219,9 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
             break;
         }
 
-        if ([cls accessInstanceVariablesDirectly])
+        if ([self accessInstanceVariablesDirectly])
         {
-            Ivar iv = __NSKeyValueIvarForPattern(cls, key, keyStr, prefixLen);
+            Ivar iv = __NSKeyValueIvarForPattern(self, key, keyStr, prefixLen);
             if (iv != NULL)
             {
                 getter = [[NSKeyValueIvarGetter alloc] initWithContainerClassID:cls key:key ivar:iv];
@@ -1169,13 +1232,10 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
 
     if (!getter)
     {
-        getter = [NSObject _createValuePrimitiveGetterWithContainerClassID:cls key:key];
+        getter = [self _createValuePrimitiveGetterWithContainerClassID:cls key:key];
     }
 
-    CFSetAddValue(NSKVOGetters, getter);
-    [getter release];
     free(keyStr);
-
     return getter;
 }
 
@@ -1212,8 +1272,23 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
         if (arrayGetter == nil)
         {
             arrayGetter = [NSObject _createMutableArrayValueGetterWithContainerClassID:originalClass key:key];
-            CFSetAddValue(NSKVOMutableArrayGetters, arrayGetter);
-            [arrayGetter release];
+            if (arrayGetter != nil)
+            {
+                NSKeyValueProxyGetter *cached = (NSKeyValueProxyGetter *)CFSetGetValue(NSKVOMutableArrayGetters, arrayGetter);
+                if (cached == NULL)
+                {
+                    CFSetAddValue(NSKVOMutableArrayGetters, arrayGetter);
+                    cached = arrayGetter;
+                    [arrayGetter release];
+                }
+                else
+                {
+                    OSSpinLockUnlock(&NSKVOLock);
+                    [arrayGetter release];
+                    OSSpinLockLock(&NSKVOLock);
+                }
+                arrayGetter = cached;
+            }
         }
         
         return [[NSKeyValueNotifyingMutableCollectionGetter alloc] initWithContainerClassID:cls key:key mutableCollectionGetter:arrayGetter proxyClass:[NSKeyValueNotifyingMutableArray class]];
@@ -1232,7 +1307,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
         // We already hold NSKVOLock
         // Must always have getter to be able to obtain original array
         // TODO Create macro for this code?
-        NSKeyValueGetter *getter = [NSObject _createValueGetterWithContainerClassID:cls key:key];
+        NSKeyValueGetter *getter = _NSKeyValueGetterForClassAndKeyLocked(cls, key);
         // Which "setters" have we got?
         Method insertObjectAtIndex = NSKeyValueMethodForPattern(cls, "insertObject:in%sAtIndex:", keyBuffer);
         Method insertObjectsAtIndexes = NSKeyValueMethodForPattern(cls, "insert%s:atIndexes:", keyBuffer);
@@ -1243,7 +1318,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
                                              (removeObjectAtIndex || removeObjectsAtIndexes);
         if (!hasInsertionAndRemovalMethods)
         {
-            NSKeyValueSetter *setter = [NSObject _createValueSetterWithContainerClassID:cls key:key];
+            NSKeyValueSetter *setter = _NSKeyValueSetterForClassAndKeyLocked(cls, key);
             
             if ([setter isKindOfClass:[NSKeyValueIvarSetter class]])
             {
@@ -1307,8 +1382,23 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
         if (orderedSetGetter == nil)
         {
             orderedSetGetter = [NSObject _createMutableOrderedSetValueGetterWithContainerClassID:originalClass key:key];
-            CFSetAddValue(NSKVOMutableOrderedSetGetters, orderedSetGetter);
-            [orderedSetGetter release];
+            if (orderedSetGetter != nil)
+            {
+                NSKeyValueProxyGetter *cached = (NSKeyValueProxyGetter *)CFSetGetValue(NSKVOMutableOrderedSetGetters, orderedSetGetter);
+                if (cached == NULL)
+                {
+                    CFSetAddValue(NSKVOMutableOrderedSetGetters, orderedSetGetter);
+                    cached = orderedSetGetter;
+                    [orderedSetGetter release];
+                }
+                else
+                {
+                    OSSpinLockUnlock(&NSKVOLock);
+                    [orderedSetGetter release];
+                    OSSpinLockLock(&NSKVOLock);
+                }
+                orderedSetGetter = cached;
+            }
         }
         
         return [[NSKeyValueNotifyingMutableCollectionGetter alloc] initWithContainerClassID:cls key:key mutableCollectionGetter:orderedSetGetter proxyClass:[NSKeyValueNotifyingMutableOrderedSet class]];
@@ -1324,7 +1414,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
             keyBuffer[0] = toupper(keyBuffer[0]);
         }
         
-        NSKeyValueGetter *getter = [NSObject _createValueGetterWithContainerClassID:cls key:key];
+        NSKeyValueGetter *getter = _NSKeyValueGetterForClassAndKeyLocked(cls, key);
         
         Method insertObjectAtIndex = NSKeyValueMethodForPattern(cls, "insertObject:in%sAtIndex:", keyBuffer);
         Method insertObjectsAtIndexes = NSKeyValueMethodForPattern(cls, "insert%s:atIndexes:", keyBuffer);
@@ -1335,7 +1425,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
                                              (removeObjectAtIndex || removeObjectsAtIndexes);
         if (!hasInsertionAndRemovalMethods)
         {
-            NSKeyValueSetter *setter = [NSObject _createValueSetterWithContainerClassID:cls key:key];
+            NSKeyValueSetter *setter = _NSKeyValueSetterForClassAndKeyLocked(cls, key);
             if ([setter isKindOfClass:[NSKeyValueIvarSetter class]])
             {
                 NSKeyValueIvarSetter *ivarSetter = (NSKeyValueIvarSetter*)setter;
@@ -1396,8 +1486,23 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
         if (setGetter == nil)
         {
             setGetter = [NSObject _createMutableSetValueGetterWithContainerClassID:originalClass key:key];
-            CFSetAddValue(NSKVOMutableSetGetters, setGetter);
-            [setGetter release];
+            if (setGetter != nil)
+            {
+                NSKeyValueProxyGetter *cached = (NSKeyValueProxyGetter *)CFSetGetValue(NSKVOMutableSetGetters, setGetter);
+                if (cached == NULL)
+                {
+                    CFSetAddValue(NSKVOMutableSetGetters, setGetter);
+                    cached = setGetter;
+                    [setGetter release];
+                }
+                else
+                {
+                    OSSpinLockUnlock(&NSKVOLock);
+                    [setGetter release];
+                    OSSpinLockLock(&NSKVOLock);
+                }
+                setGetter = cached;
+            }
         }
         
         return [[NSKeyValueNotifyingMutableCollectionGetter alloc] initWithContainerClassID:cls key:key mutableCollectionGetter:setGetter proxyClass:[NSKeyValueNotifyingMutableSet class]];
@@ -1413,7 +1518,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
             keyBuffer[0] = toupper(keyBuffer[0]);
         }
         
-        NSKeyValueGetter *getter = [NSObject _createValueGetterWithContainerClassID:cls key:key];
+        NSKeyValueGetter *getter = _NSKeyValueGetterForClassAndKeyLocked(cls, key);
         
         Method addObject = NSKeyValueMethodForPattern(cls, "add%sObject:", keyBuffer);
         Method unionSet = NSKeyValueMethodForPattern(cls, "add%s:", keyBuffer);
@@ -1424,7 +1529,7 @@ static Method NSKeyValueMethodForPattern(Class cls, const char* pattern, const c
                                             (removeObject || minusSet);
         if (!hasAdditionAndRemovalMethods)
         {
-            NSKeyValueSetter *setter = [NSObject _createValueSetterWithContainerClassID:cls key:key];
+            NSKeyValueSetter *setter = _NSKeyValueSetterForClassAndKeyLocked(cls, key);
             if ([setter isKindOfClass:[NSKeyValueIvarSetter class]])
             {
                 NSKeyValueIvarSetter *ivarSetter = (NSKeyValueIvarSetter*)setter;
