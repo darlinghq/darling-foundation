@@ -18,6 +18,7 @@ grep -q '^@implementation NSNotificationCenter$' "$temp/source.inc" ||
 
 # shellcheck disable=SC2086
 ${CC:-cc} -x objective-c -fobjc-runtime="${OBJC_RUNTIME:-gnustep-1.7}" -fblocks -fno-objc-arc \
+    -fobjc-exceptions -fexceptions \
     -Wall -Wno-objc-root-class -Wno-unused-function -Wno-#warnings -Wno-incomplete-implementation \
     -DSOURCE_INC="\"$temp/source.inc\"" \
     "${prefix_flags[@]}" "$root/tests/notification-center-weak-observers-host.m" ${OBJC_LIBS:--lobjc -lpthread} \

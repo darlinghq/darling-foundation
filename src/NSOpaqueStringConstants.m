@@ -37,7 +37,6 @@
 #define DARLING_OPAQUE_STRING(name) DARLING_OPAQUE_STRING_VALUE(name, @#name)
 
 DARLING_OPAQUE_STRING_VALUE(NSAssertionHandlerKey, @"NSAssertionHandler")
-DARLING_OPAQUE_STRING(NSBundleResourceRequestLowDiskSpaceNotification)
 DARLING_OPAQUE_STRING_VALUE(NSDetailedErrorsKey, @"NSDetailedErrors")
 DARLING_OPAQUE_STRING(NSExtensionErrorDomain)
 DARLING_OPAQUE_STRING(NSExtensionHostDidBecomeActiveNotification)

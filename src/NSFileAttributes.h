@@ -4,7 +4,7 @@
 CF_PRIVATE
 @interface NSFileAttributes : NSDictionary
 {
-    NSMutableDictionary *dict;
+    NSDictionary *dict;
     struct stat statInfo;
     struct {
         char extensionHidden;

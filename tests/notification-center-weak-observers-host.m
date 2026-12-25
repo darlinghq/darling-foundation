@@ -6,6 +6,7 @@
  * center must never message a deallocated one. Deallocated objects are not freed; messages to them are counted. */
 #include <objc/runtime.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,10 +177,23 @@ typedef struct { unsigned long state; id *itemsPtr; unsigned long *mutationsPtr;
 @end
 @interface NSMutableArray : NSArray
 - (void)addObject:(id)object;
+- (NSUInteger)count;
+- (id)objectAtIndex:(NSUInteger)idx;
+- (void)removeObjectAtIndex:(NSUInteger)idx;
 - (void)removeObjectsAtIndexes:(NSIndexSet *)indexes;
 @end
 @implementation NSMutableArray
 - (void)addObject:(id)object { _items[_count++] = [object retain]; _mutations++; }
+- (NSUInteger)count { return _count; }
+- (id)objectAtIndex:(NSUInteger)idx { return _items[idx]; }
+- (void)removeObjectAtIndex:(NSUInteger)idx
+{
+    id removed = _items[idx];
+    for (NSUInteger i = idx + 1; i < _count; i++) _items[i - 1] = _items[i];
+    _count--;
+    _mutations++;
+    [removed release];
+}
 - (void)removeObjectsAtIndexes:(NSIndexSet *)indexes
 {
     NSUInteger kept = 0, n = _count, nremoved = 0;
@@ -191,6 +205,90 @@ typedef struct { unsigned long state; id *itemsPtr; unsigned long *mutationsPtr;
     while (nremoved > 0) [removed[--nremoved] release];
 }
 @end
+
+typedef struct _CFMockDict *CFMutableDictionaryRef;
+static int kCFTypeDictionaryValueCallBacks;
+@interface NSMutableDictionary : NSObject {
+@public
+    id _keys[64];
+    id _vals[64];
+    NSUInteger _count;
+    unsigned long _mutations;
+}
+- (id)objectForKey:(id)key;
+- (void)setObject:(id)obj forKey:(id)key;
+- (void)removeObjectForKey:(id)key;
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id *)buf count:(NSUInteger)len;
+@end
+@implementation NSMutableDictionary
+- (id)objectForKey:(id)key
+{
+    for (NSUInteger i = 0; i < _count; i++) if ([_keys[i] isEqualToString:key]) return _vals[i];
+    return nil;
+}
+- (void)setObject:(id)obj forKey:(id)key
+{
+    for (NSUInteger i = 0; i < _count; i++) {
+        if ([_keys[i] isEqualToString:key]) { id old = _vals[i]; _vals[i] = [obj retain]; [old release]; return; }
+    }
+    _keys[_count] = [key copy]; _vals[_count] = [obj retain]; _count++; _mutations++;
+}
+- (void)removeObjectForKey:(id)key
+{
+    for (NSUInteger i = 0; i < _count; i++) {
+        if ([_keys[i] isEqualToString:key]) {
+            id ok = _keys[i], ov = _vals[i];
+            _keys[i] = _keys[_count - 1]; _vals[i] = _vals[_count - 1];
+            _count--; _mutations++; [ok release]; [ov release]; return;
+        }
+    }
+}
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id *)buf count:(NSUInteger)len
+{
+    (void)buf; (void)len;
+    if (state->state++) return 0;
+    state->itemsPtr = _keys; state->mutationsPtr = &_mutations;
+    return _count;
+}
+- (void)dealloc
+{
+    for (NSUInteger i = 0; i < _count; i++) { [_keys[i] release]; [_vals[i] release]; }
+    [super dealloc];
+}
+@end
+struct _CFMockDict { const void *keys[64]; id vals[64]; NSUInteger count; };
+static CFMutableDictionaryRef CFDictionaryCreateMutable(void *a, long cap, const void *kcb, const void *vcb)
+{
+    (void)a; (void)cap; (void)kcb; (void)vcb;
+    return calloc(1, sizeof(struct _CFMockDict));
+}
+static const void *CFDictionaryGetValue(CFMutableDictionaryRef d, const void *k)
+{
+    for (NSUInteger i = 0; i < d->count; i++) if (d->keys[i] == k) return d->vals[i];
+    return NULL;
+}
+static void CFDictionarySetValue(CFMutableDictionaryRef d, const void *k, const void *v)
+{
+    for (NSUInteger i = 0; i < d->count; i++) {
+        if (d->keys[i] == k) { id old = d->vals[i]; d->vals[i] = [(id)v retain]; [old release]; return; }
+    }
+    d->keys[d->count] = k; d->vals[d->count] = [(id)v retain]; d->count++;
+}
+static void CFDictionaryRemoveValue(CFMutableDictionaryRef d, const void *k)
+{
+    for (NSUInteger i = 0; i < d->count; i++) {
+        if (d->keys[i] == k) {
+            id old = d->vals[i];
+            d->keys[i] = d->keys[d->count - 1]; d->vals[i] = d->vals[d->count - 1];
+            d->count--; [old release]; return;
+        }
+    }
+}
+static void CFRelease(CFMutableDictionaryRef d)
+{
+    for (NSUInteger i = 0; i < d->count; i++) [d->vals[i] release];
+    free(d);
+}
 
 @class NSDictionary;
 // Operation queues are not exercised here (every observer in this test is a selector observer); these only satisfy the
@@ -241,6 +339,14 @@ typedef struct { unsigned long state; id *itemsPtr; unsigned long *mutationsPtr;
 - (id)object { return object; }
 - (void)recycle { [self release]; }
 @end
+
+@interface NSException : NSObject
++ (void)raise:(id)name format:(id)fmt, ...;
+@end
+@implementation NSException
++ (void)raise:(id)name format:(id)fmt, ... { (void)name; (void)fmt; @throw [self alloc]; }
+@end
+static id NSMallocException = nil;
 
 @interface NSNotificationCenter : NSObject {
 @public
@@ -306,6 +412,13 @@ static int weakRefsTo(id object)
     for (int i = 0; i < weakCount; i++) n += weakObjects[i] == object;
     return n;
 }
+static NSUInteger observerCount(NSNotificationCenter *c)
+{
+    _NSNotificationRegistry *reg = _registry(c);
+    NSUInteger total = [reg->_unnamed count];
+    for (id k in reg->_byName) total += [[reg->_byName objectForKey:k] count];
+    return total;
+}
 static void post(NSNotificationCenter *center) { [center postNotificationName:@"Ping" object:nil]; drain(); }
 
 int main(void)
@@ -323,19 +436,19 @@ int main(void)
     CK(deadMessages == 0 && received == 0,
        "an observer deallocated without removing itself is not messaged (%d messages to it)", deadMessages);
     [center removeObserver:o];
-    CK(center->_observers->_count == 0, "removeObserver: drops a dead observer (%lu left)", center->_observers->_count);
+    CK(observerCount(center) == 0, "removeObserver: drops a dead observer (%lu left)", observerCount(center));
 
     o = observe(center, [Observer class]);
     o->removeInDealloc = 1;
     [o release];
-    CK(center->_observers->_count == 0, "removeObserver:self from -dealloc removes the registration (%lu left)",
-       center->_observers->_count);
+    CK(observerCount(center) == 0, "removeObserver:self from -dealloc removes the registration (%lu left)",
+       observerCount(center));
 
     o = observe(center, [Observer class]);
     o->removeInDealloc = 2;
     [o release];
-    CK(center->_observers->_count == 0, "removeObserver:self name:object: from -dealloc removes the registration "
-       "(%lu left)", center->_observers->_count);
+    CK(observerCount(center) == 0, "removeObserver:self name:object: from -dealloc removes the registration "
+       "(%lu left)", observerCount(center));
 
     o = observe(center, [Observer class]);
     o->releaseInHandler = 1;
@@ -351,7 +464,7 @@ int main(void)
     post(center);
     CK(received == 1, "an observer that refuses weak references is registered and receives the notification");
     [center removeObserver:o];
-    CK(center->_observers->_count == 0, "and removeObserver: removes it (%lu left)", center->_observers->_count);
+    CK(observerCount(center) == 0, "and removeObserver: removes it (%lu left)", observerCount(center));
     received = 0;
     post(center);
     CK(received == 0, "and it receives nothing after removal");
@@ -363,8 +476,8 @@ int main(void)
     [o release];
     CK(isDeallocating(o), "setup: the observer is deallocated");
     [center addObserver:o selector:@selector(handle:) name:@"Ping" object:nil];
-    CK(center->_observers->_count == 0, "an observer that is already deallocating is not registered (%lu)",
-       center->_observers->_count);
+    CK(observerCount(center) == 0, "an observer that is already deallocating is not registered (%lu)",
+       observerCount(center));
     received = deadMessages = 0;
     post(center);
     CK(deadMessages == 0 && received == 0, "and it is not messaged (%d messages to it)", deadMessages);

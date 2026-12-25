@@ -14,6 +14,7 @@
 #import <CoreFoundation/CFPropertyList.h>
 #import <objc/runtime.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
@@ -31,9 +32,21 @@ static NSBundle *mainBundle = nil;
 // Keyed by the Class pointer itself: an NSDictionary would copy its keys, and a Swift class that
 // does not inherit from NSObject (SwiftPM's resource BundleFinder, for one) cannot be copied.
 static NSMutableDictionary *classToBundle = nil;
+static NSMutableDictionary<NSString *, NSBundle *> *imagePathToBundle = nil;
 static NSMutableDictionary<NSString *, NSBundle *> *bundlesByPath = nil;
 static NSMutableDictionary<NSString *, NSBundle *> *frameworkBundlesByPath = nil;
 static NSMutableDictionary<NSString *, NSBundle *> *otherBundlesByPath = nil;
+
+static NSString *_nsBundlePathFromCopiedURL(CFURLRef url)
+{
+    if (url == NULL)
+    {
+        return nil;
+    }
+    NSString *path = [[(NSURL *)url path] retain];
+    CFRelease(url);
+    return [path autorelease];
+}
 
 __attribute__((visibility("hidden")))
 NSString * _NSFrameworkPathFromLibraryPath(NSString *path)
@@ -77,7 +90,7 @@ NSString * _NSBundlePathFromExecutablePath(NSString *path)
 
 	while ([last compare:@"Contents"] != NSOrderedSame)
 	{
-		if ([path compare:@"Executables"] == NSOrderedSame)
+		if ([last compare:@"Executables"] == NSOrderedSame)
 		{
 			return oneGone;
 		}
@@ -101,6 +114,11 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     return filePath;
 };
 
+// Optional hook a class can implement to name its own bundle
+@interface NSObject (NSBundleForClassHook)
++ (NSBundle *)bundleForClass;
+@end
+
 @implementation NSBundle
 
 + (void)initialize
@@ -109,6 +127,7 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     CF_ONCE_BEGIN(once)
         bundlesByIdentifier = [[NSMutableDictionary alloc] init];
         classToBundle = (NSMutableDictionary *) CFDictionaryCreateMutable(NULL, 0, NULL, &kCFTypeDictionaryValueCallBacks);
+        imagePathToBundle = [[NSMutableDictionary alloc] init];
         bundlesByPath = [NSMutableDictionary new];
         frameworkBundlesByPath = [NSMutableDictionary new];
         otherBundlesByPath = [NSMutableDictionary new];
@@ -148,11 +167,8 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     }
 }
 
-- (void)_addToGlobalTables
+- (void)_registerWithPath:(NSString *)bundlePath identifier:(NSString *)bundleIdentifier isMain:(BOOL)isMain isFramework:(BOOL)isFramework
 {
-    NSString* bundleIdentifier = [self bundleIdentifier];
-    NSString* bundlePath = [self bundlePath];
-
     if (bundleIdentifier != nil) {
         @synchronized(bundlesByIdentifier) {
             [bundlesByIdentifier setObject:self forKeyedSubscript:bundleIdentifier];
@@ -164,11 +180,11 @@ static NSString* frameworkPathForPath(NSString *filePath) {
             [bundlesByPath setObject:self forKeyedSubscript:bundlePath];
         }
 
-        if (self != [NSBundle mainBundle] && frameworkPathForPath([self executablePath]) != nil) {
+        if (!isMain && isFramework) {
             @synchronized(frameworkBundlesByPath) {
                 [frameworkBundlesByPath setObject:self forKeyedSubscript:bundlePath];
             }
-        } else if (self != [NSBundle mainBundle]) {
+        } else if (!isMain) {
             // otherwise, it's not a framework and not the main bundle; it's some other bundle of code
             @synchronized(otherBundlesByPath) {
                 [otherBundlesByPath setObject:self forKeyedSubscript:bundlePath];
@@ -177,6 +193,17 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     }
 
     [self _setIsRegistered: YES];
+}
+
+- (void)_addToGlobalTables
+{
+    BOOL isMain = (self == mainBundle);
+    NSString *execPath = [self executablePath];
+    BOOL isFramework = (!isMain && execPath != nil && _NSFrameworkPathFromLibraryPath(execPath) != nil);
+    [self _registerWithPath:[self bundlePath]
+                 identifier:[self bundleIdentifier]
+                     isMain:isMain
+                isFramework:isFramework];
 }
 
 - (void)_removeFromGlobalTables
@@ -190,21 +217,38 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
     if (bundleIdentifier != nil) {
         @synchronized(bundlesByIdentifier) {
-            [bundlesByIdentifier removeObjectForKey: bundleIdentifier];
+            if ([bundlesByIdentifier objectForKey:bundleIdentifier] == self) {
+                [bundlesByIdentifier removeObjectForKey:bundleIdentifier];
+            }
         }
     }
 
     if (bundlePath != nil) {
         @synchronized(bundlesByPath) {
-            [bundlesByPath removeObjectForKey: bundlePath];
+            if ([bundlesByPath objectForKey:bundlePath] == self) {
+                [bundlesByPath removeObjectForKey:bundlePath];
+            }
         }
         @synchronized(frameworkBundlesByPath) {
-            [frameworkBundlesByPath removeObjectForKey: bundlePath];
+            if ([frameworkBundlesByPath objectForKey:bundlePath] == self) {
+                [frameworkBundlesByPath removeObjectForKey:bundlePath];
+            }
         }
         @synchronized(otherBundlesByPath) {
-            [otherBundlesByPath removeObjectForKey: bundlePath];
+            if ([otherBundlesByPath objectForKey:bundlePath] == self) {
+                [otherBundlesByPath removeObjectForKey:bundlePath];
+            }
         }
     }
+    @synchronized(classToBundle) {
+        NSArray *imgKeys = [imagePathToBundle allKeys];
+        for (NSString *imgKey in imgKeys) {
+            if ([imagePathToBundle objectForKey:imgKey] == self) {
+                [imagePathToBundle removeObjectForKey:imgKey];
+            }
+        }
+    }
+    [self _setIsRegistered:NO];
 }
 
 + (NSBundle *)bundleWithPath:(NSString *)path
@@ -228,7 +272,7 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     @synchronized (classToBundle) {
         NSBundle *bundle = (NSBundle *) CFDictionaryGetValue((CFDictionaryRef) classToBundle, aClass);
         if (bundle != nil) {
-            return bundle;
+            return [[bundle retain] autorelease];
         }
     }
 
@@ -239,24 +283,33 @@ static NSString* frameworkPathForPath(NSString *filePath) {
         return [self mainBundle];
     }
 
-    NSString *filePath = [NSString stringWithUTF8String: fileName];
-    
-    NSString *frameworkPath = _NSFrameworkPathFromLibraryPath(filePath);
-    if (frameworkPath)
-    {
-	filePath = frameworkPath;
-    }
-    else
-    {
-	NSString *executablePath = _NSBundlePathFromExecutablePath(filePath);
-	if (!executablePath) return nil;
-	filePath = executablePath;
+    NSString *imagePath = [NSString stringWithUTF8String: fileName];
+    if ([imagePath length] > 0) {
+        @synchronized (classToBundle) {
+            NSBundle *cached = [imagePathToBundle objectForKey:imagePath];
+            if (cached != nil) {
+                CFDictionarySetValue((CFMutableDictionaryRef) classToBundle, aClass, cached);
+                return [[cached retain] autorelease];
+            }
+        }
     }
 
-    NSBundle *bundle = [self bundleWithPath:filePath];
+    NSString *resolvedPath = _NSFrameworkPathFromLibraryPath(imagePath);
+    if (!resolvedPath)
+    {
+        resolvedPath = _NSBundlePathFromExecutablePath(imagePath);
+        if (!resolvedPath) return nil;
+    }
 
-    @synchronized (classToBundle) {
-        if (bundle != nil) CFDictionarySetValue((CFMutableDictionaryRef) classToBundle, aClass, bundle);
+    NSBundle *bundle = [self bundleWithPath:resolvedPath];
+
+    if (bundle != nil) {
+        @synchronized (classToBundle) {
+            CFDictionarySetValue((CFMutableDictionaryRef) classToBundle, aClass, bundle);
+            if ([imagePath length] > 0 && [imagePathToBundle objectForKey:imagePath] == nil) {
+                [imagePathToBundle setObject:bundle forKey:imagePath];
+            }
+        }
     }
 
     return bundle;
@@ -337,6 +390,11 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
 - (id)initWithPath:(NSString *)path
 {
+    if (path == nil)
+    {
+        [self release];
+        return nil;
+    }
     NSURL *url = [[NSURL alloc] initFileURLWithPath:path isDirectory:YES];
     self = [self initWithURL:url];
     [url release];
@@ -346,27 +404,67 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 - (id)initWithURL:(NSURL *)url
 {
     self = [super init];
-    if (self)
+    if (!self)
     {
-        _cfBundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)url);
-        if (!_cfBundle)
+        return nil;
+    }
+    if (url == nil)
+    {
+        [self release];
+        [NSException raise:NSInvalidArgumentException format:@"-[NSBundle initWithURL:]: nil URL argument"];
+    }
+    if (![url isFileURL])
+    {
+        [self release];
+        return nil;
+    }
+
+    NSString *urlPath = [url path];
+    if (urlPath != nil)
+    {
+        NSBundle *cached = nil;
+        @synchronized(bundlesByPath) {
+            cached = [[bundlesByPath objectForKey:urlPath] retain];
+        }
+        if (cached != nil)
         {
             [self release];
-            return nil;
+            return cached;
         }
+    }
 
-        // only add it to the global table after we've initialized `_cfBundle`
-        NSBundle *existingOne = nil;
-        @synchronized(bundlesByPath) {
-            existingOne = [bundlesByPath objectForKey:[url path]];
-            if (existingOne == nil) {
-                [self _addToGlobalTables];
-            }
+    _cfBundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)url);
+    if (!_cfBundle)
+    {
+        [self release];
+        return nil;
+    }
+
+    // Resolve paths and identifier outside bundlesByPath lock; compare mainBundle directly to avoid CF_ONCE deadlock.
+    NSString *bundlePath = [self bundlePath];
+    NSString *bundleIdentifier = [self bundleIdentifier];
+    BOOL isMain = (self == mainBundle);
+    NSString *execPath = [self executablePath];
+    BOOL isFramework = (!isMain && execPath != nil && _NSFrameworkPathFromLibraryPath(execPath) != nil);
+
+    NSBundle *existingOne = nil;
+    @synchronized(bundlesByPath) {
+        if (bundlePath != nil) {
+            existingOne = [[bundlesByPath objectForKey:bundlePath] retain];
         }
-        if (existingOne != nil) {
-            [self release];
-            return [existingOne retain];
+        if (existingOne == nil && urlPath != nil && ![urlPath isEqualToString:bundlePath]) {
+            existingOne = [[bundlesByPath objectForKey:urlPath] retain];
         }
+        if (existingOne == nil) {
+            [self _registerWithPath:bundlePath
+                         identifier:bundleIdentifier
+                             isMain:isMain
+                        isFramework:isFramework];
+        }
+    }
+    if (existingOne != nil) {
+        [self release];
+        return existingOne;
     }
     return self;
 }
@@ -490,10 +588,12 @@ static void __NSBundleMainBundleDealloc()
 
 - (NSString*)bundlePath
 {
-    NSURL *url = (NSURL *)CFBundleCopyBundleURL(_cfBundle);
-    NSString *path = [url path];
-    CFRelease(url);
-    return path;
+    CFBundleRef bundle = [self _cfBundle];
+    if (bundle == NULL)
+    {
+        return nil;
+    }
+    return _nsBundlePathFromCopiedURL(CFBundleCopyBundleURL(bundle));
 }
 
 - (NSURL *)bundleURL
@@ -509,115 +609,37 @@ static void __NSBundleMainBundleDealloc()
 - (NSString *)executablePath
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopyExecutableURL(bundle);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopyExecutableURL(bundle)) : nil;
 }
 
 - (NSString *)pathForAuxiliaryExecutable:(NSString *)executableName
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopyAuxiliaryExecutableURL(bundle, (CFStringRef)executableName);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopyAuxiliaryExecutableURL(bundle, (CFStringRef)executableName)) : nil;
 }
 
 - (NSString *)privateFrameworksPath
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopyPrivateFrameworksURL(bundle);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopyPrivateFrameworksURL(bundle)) : nil;
 }
 
 - (NSString *)sharedFrameworksPath
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopySharedFrameworksURL(bundle);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopySharedFrameworksURL(bundle)) : nil;
 }
 
 - (NSString *)sharedSupportPath
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopySharedSupportURL(bundle);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopySharedSupportURL(bundle)) : nil;
 }
 
 - (NSString *)builtInPlugInsPath
 {
     CFBundleRef bundle = [self _cfBundle];
-    if (bundle != NULL)
-    {
-        CFURLRef url = CFBundleCopyBuiltInPlugInsURL(bundle);
-        NSString *path = [(NSURL *)url path];
-        if (url != NULL)
-        {
-            CFRelease(url);
-        }
-        return path;
-    }
-    else
-    {
-        return nil;
-    }
+    return bundle != NULL ? _nsBundlePathFromCopiedURL(CFBundleCopyBuiltInPlugInsURL(bundle)) : nil;
 }
 
 - (NSURL *)resourceURL
@@ -770,7 +792,13 @@ static void __NSBundleMainBundleDealloc()
     {
         *error = nil;
     }
-    return CFBundlePreflightExecutable(_cfBundle, (CFErrorRef *)error);
+    CFErrorRef cfError = NULL;
+    BOOL ok = CFBundlePreflightExecutable(_cfBundle, error != NULL ? &cfError : NULL);
+    if (!ok && error != NULL && cfError != NULL)
+    {
+        *error = [(NSError *)cfError autorelease];
+    }
+    return ok;
 }
 
 // CFBundleIsExecutableLoaded only knows about loads that went through this
@@ -802,11 +830,15 @@ static void __NSBundleMainBundleDealloc()
 {
     *classCount = 0;
     NSString *executablePath = [self executablePath];
+    if (executablePath == nil)
+    {
+        return NULL;
+    }
     const char **classNames = objc_copyClassNamesForImage([executablePath fileSystemRepresentation], classCount);
     if (classNames == NULL)
     {
         NSString *resolvedPath = [executablePath stringByResolvingSymlinksInPath];
-        if (![resolvedPath isEqualToString:executablePath])
+        if (resolvedPath != nil && ![resolvedPath isEqualToString:executablePath])
         {
             classNames = objc_copyClassNamesForImage([resolvedPath fileSystemRepresentation], classCount);
         }
@@ -819,11 +851,14 @@ static void __NSBundleMainBundleDealloc()
     unsigned int classCount = 0;
     const char **classNames = [self _copyExecutableClassNames:&classCount];
     NSMutableArray *loadedClasses = [NSMutableArray arrayWithCapacity:classCount];
-    for (unsigned int i = 0; i < classCount; i++)
+    if (classNames != NULL)
     {
-        [loadedClasses addObject:[NSString stringWithUTF8String:classNames[i]]];
+        for (unsigned int i = 0; i < classCount; i++)
+        {
+            [loadedClasses addObject:[NSString stringWithUTF8String:classNames[i]]];
+        }
+        free(classNames);
     }
-    free(classNames);
 
     [[NSNotificationCenter defaultCenter] postNotificationName:NSBundleDidLoadNotification
                                                         object:self
@@ -839,19 +874,25 @@ static void __NSBundleMainBundleDealloc()
     // Already-loaded code counts as success, as on macOS.
     Boolean loaded = true;
     BOOL loadedByThisCall = NO;
+    CFErrorRef cfError = NULL;
     // synchronize this entire block to prevent simultaneous loads
     @synchronized(self)
     {
         if (![self isLoaded])
         {
             BOOL wasInProcess = [self _isExecutableInProcess];
-            loaded = CFBundleLoadExecutableAndReturnError(_cfBundle, (CFErrorRef *)error);
+            loaded = CFBundleLoadExecutableAndReturnError(_cfBundle, error != NULL ? &cfError : NULL);
             if (loaded)
             {
                 [self _setIsLoaded: YES];
                 loadedByThisCall = !wasInProcess;
             }
         }
+    }
+
+    if (!loaded && error != NULL && cfError != NULL)
+    {
+        *error = [(NSError *)cfError autorelease];
     }
 
     // GUESS: nothing is posted when the code was already in the process, as this
@@ -887,34 +928,49 @@ static void __NSBundleMainBundleDealloc()
     unsigned int classCount = 0;
     const char **classNames = [self _copyExecutableClassNames:&classCount];
 
-    Class firstClass = classCount > 0 ? objc_lookUpClass(classNames[0]) : Nil;
+    Class firstClass = (classNames != NULL && classCount > 0) ? objc_lookUpClass(classNames[0]) : Nil;
     free(classNames);
     return firstClass;
 }
 
 - (Class)principalClass
 {
-    if (![self isLoaded])
+    if (![self isLoaded] && ![self load])
     {
-        [self load];
+        return Nil;
     }
-    if (_principalClass == Nil)
+    Class cached = Nil;
+    @synchronized(self)
     {
-        NSString *principalClassName = [[self infoDictionary] objectForKey:@"NSPrincipalClass"];
-        Class cls = NSClassFromString(principalClassName);
-        if (cls == Nil)
+        cached = _principalClass;
+    }
+    if (cached != Nil)
+    {
+        return cached;
+    }
+
+    NSString *principalClassName = [[self infoDictionary] objectForKey:@"NSPrincipalClass"];
+    Class cls = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
+    if (cls == Nil)
+    {
+        // A loadable bundle with no resolvable class name uses its first class.
+        cls = [self _firstClassInLoadableBundle];
+    }
+    if (cls != Nil)
+    {
+        // A designated Objective-C root class can lack +self. Initialize
+        // classes that implement it without discarding other valid classes.
+        cls = class_respondsToSelector(object_getClass(cls), @selector(self)) ? [cls self] : cls;
+        @synchronized(self)
         {
-            // A loadable bundle with no resolvable class name uses its first class.
-            cls = [self _firstClassInLoadableBundle];
-        }
-        if (cls != Nil)
-        {
-            // A designated Objective-C root class can lack +self. Initialize
-            // classes that implement it without discarding other valid classes.
-            _principalClass = class_respondsToSelector(object_getClass(cls), @selector(self)) ? [cls self] : cls;
+            if (_principalClass == Nil)
+            {
+                _principalClass = cls;
+            }
+            cached = _principalClass;
         }
     }
-    return _principalClass;
+    return cached;
 }
 
 - (NSArray *)localizations
@@ -929,7 +985,13 @@ static void __NSBundleMainBundleDealloc()
 
 - (NSString *)developmentLocalization
 {
-    return [(NSString *)CFBundleGetDevelopmentRegion(_cfBundle) autorelease];
+    CFBundleRef bundle = [self _cfBundle];
+    if (bundle == NULL)
+    {
+        return nil;
+    }
+    CFStringRef region = CFBundleGetDevelopmentRegion(bundle);
+    return region != NULL ? [[(NSString *)region retain] autorelease] : nil;
 }
 
 + (NSArray *)preferredLocalizationsFromArray:(NSArray *)localizationsArray

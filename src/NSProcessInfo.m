@@ -28,9 +28,25 @@
 #import <mach/mach_time.h>
 #import <stdio.h>
 #import <stdlib.h>
+#include <pthread.h>
 #import <objc/objc-internal.h>
 
 extern char ***_NSGetEnviron();
+
+static int hasPrefixCaseInsensitive(const char *s, const char *p)
+{
+    while (*p != '\0')
+    {
+        unsigned char a = (unsigned char)*s++;
+        unsigned char b = (unsigned char)*p++;
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b + ('a' - 'A'));
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+static pthread_mutex_t _processNameLock = PTHREAD_MUTEX_INITIALIZER;
 
 /*
  TODO: this probably should be more thread safe since some of the underpinnings may not necessarily be
@@ -53,92 +69,114 @@ SINGLETON_RR()
 
 - (NSDictionary *)environment
 {
-    NSDictionary *e = nil;
-    char **env = *_NSGetEnviron();
-    NSMutableArray *keys = [[NSMutableArray alloc] init];
-    NSMutableArray *values = [[NSMutableArray alloc] init];
+    char ***envp = _NSGetEnviron();
+    char **env = envp != NULL ? *envp : NULL;
+    if (env == NULL)
+    {
+        return [NSDictionary dictionary];
+    }
+    NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
     while (*env != NULL)
     {
-        char *v = strchr(*env, '=');
-        if (v == NULL)
+        char *eq = strchr(*env, '=');
+        if (eq == NULL)
         {
             env++;
             continue;
         }
-        
-        char *k = NULL;
-        if (v != NULL)
+        size_t len = (size_t)(eq - *env);
+        NSString *key = [[NSString alloc] initWithBytes:*env length:len encoding:NSUTF8StringEncoding];
+        NSString *value = [[NSString alloc] initWithUTF8String:eq + 1];
+        if (key != nil && value != nil)
         {
-            size_t len = v - *env;
-            k = strndup(*env, len);
-            if (k == NULL)
-            {
-                env++;
-                continue;
-            }
-            
-            v++;
-            NSString *key = [[NSString alloc] initWithUTF8String:k];
-            NSString *value = [[NSString alloc] initWithUTF8String:v];
-            [keys addObject:key];
-            [key release];
-            [values addObject:value];
-            [value release];
-            free(k);
+            [dict setObject:value forKey:key];
         }
+        [key release];
+        [value release];
         env++;
     }
-    e = [[NSDictionary alloc] initWithObjects:values forKeys:keys];
-    [values release];
-    [keys release];
-    return [e autorelease];
+    NSDictionary *result = [dict copy];
+    [dict release];
+    return [result autorelease];
 }
 
 - (NSArray *)arguments
 {
-    if (arguments == nil)
-    {
-        arguments = [[NSMutableArray alloc] init];
-        char **argv = *_NSGetArgv();
-        while (*argv != NULL)
+    static NSArray *cachedArgs = nil;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        NSMutableArray *list = [[NSMutableArray alloc] init];
+        char ***argvp = _NSGetArgv();
+        char **argv = argvp != NULL ? *argvp : NULL;
+        while (argv != NULL && *argv != NULL)
         {
             NSString *argument = [[NSString alloc] initWithUTF8String:*argv];
-            [(NSMutableArray *)arguments addObject:argument];
-            [argument release];
+            if (argument == nil)
+            {
+                argument = [[NSString alloc] initWithCString:*argv encoding:NSISOLatin1StringEncoding];
+            }
+            if (argument != nil)
+            {
+                [list addObject:argument];
+                [argument release];
+            }
             argv++;
         }
+        cachedArgs = [list copy];
+        [list release];
+    CF_ONCE_END(once);
+    if (__atomic_load_n((void **)&arguments, __ATOMIC_ACQUIRE) == NULL)
+    {
+        __atomic_store_n((void **)&arguments, (void *)cachedArgs, __ATOMIC_RELEASE);
     }
-    return [[arguments copy] autorelease];
+    return cachedArgs;
 }
 
 - (NSString *)hostName
 {
-    if (hostName == nil)
-    {
+    static NSString *cachedHostName = nil;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
         char hname[MAXHOSTNAMELEN];
         if (gethostname(hname, MAXHOSTNAMELEN) == 0)
         {
-            hostName = [[NSString alloc] initWithUTF8String:hname];
+            hname[MAXHOSTNAMELEN - 1] = '\0';
+            NSString *created = [[NSString alloc] initWithUTF8String:hname];
+            cachedHostName = created != nil ? created : @"localhost";
         }
         else
         {
-            hostName = @"localhost";
+            cachedHostName = @"localhost";
         }
+    CF_ONCE_END(once);
+    if (__atomic_load_n((void **)&hostName, __ATOMIC_ACQUIRE) == NULL)
+    {
+        __atomic_store_n((void **)&hostName, (void *)cachedHostName, __ATOMIC_RELEASE);
     }
-    return hostName;
+    return cachedHostName;
 }
 
 - (NSString *)processName
 {
-    if ([[self arguments] count] > 0)
+    pthread_mutex_lock(&_processNameLock);
+    NSString *snap = [name retain];
+    pthread_mutex_unlock(&_processNameLock);
+    if (snap != nil)
     {
-        name = [[[[self arguments] objectAtIndex:0] lastPathComponent] copy];
+        return [snap autorelease];
     }
-    else
+    NSArray *args = [self arguments];
+    NSString *defaultName = ([args count] > 0) ? ([[[args objectAtIndex:0] lastPathComponent] copy] ?: @"") : @"";
+    pthread_mutex_lock(&_processNameLock);
+    if (name == nil)
     {
-        name = @"";
+        name = defaultName;
+        defaultName = nil;
     }
-    return name;
+    snap = [name retain];
+    pthread_mutex_unlock(&_processNameLock);
+    [defaultName release];
+    return [snap autorelease];
 }
 
 - (int)processIdentifier
@@ -148,11 +186,22 @@ SINGLETON_RR()
 
 - (void)setProcessName:(NSString *)newName
 {
-    if (![name isEqualToString:newName])
+    NSString *copied = [newName copy];
+    if (newName != nil && copied == nil)
     {
-        [name release];
-        name = [newName copy];
+        return;
     }
+    pthread_mutex_lock(&_processNameLock);
+    if (name == copied || (name != nil && copied != nil && [name isEqualToString:copied]))
+    {
+        pthread_mutex_unlock(&_processNameLock);
+        [copied release];
+        return;
+    }
+    NSString *old = name;
+    name = copied;
+    pthread_mutex_unlock(&_processNameLock);
+    [old release];
 }
 
 - (NSString *)globallyUniqueString
@@ -160,12 +209,24 @@ SINGLETON_RR()
     NSString *unique = nil;
     char buffer[128];
     CFUUIDRef uuid = CFUUIDCreate(kCFAllocatorDefault);
+    if (uuid == NULL)
+    {
+        return nil;
+    }
     CFStringRef str = CFUUIDCreateString(kCFAllocatorDefault, uuid);
-    if (CFStringGetCString(str, buffer, 128, kCFStringEncodingASCII))
+    if (str == NULL)
+    {
+        CFRelease(uuid);
+        return nil;
+    }
+    if (CFStringGetCString(str, buffer, sizeof(buffer), kCFStringEncodingASCII))
     {
         size_t buffer_len = strlen(buffer);
-        snprintf(buffer + buffer_len, 128 - buffer_len, "-%ld-%016llX", (long)getpid(), mach_absolute_time());
-        unique = [NSString stringWithUTF8String:buffer];
+        if (buffer_len < sizeof(buffer))
+        {
+            snprintf(buffer + buffer_len, sizeof(buffer) - buffer_len, "-%ld-%016llX", (long)getpid(), (unsigned long long)mach_absolute_time());
+            unique = [NSString stringWithUTF8String:buffer];
+        }
     }
     CFRelease(str);
     CFRelease(uuid);
@@ -174,45 +235,45 @@ SINGLETON_RR()
 
 - (NSUInteger)operatingSystem
 {
-    struct utsname n;
-    NSUInteger os = 0;
-    if (uname(&n) == 0)
-    {
-#define HAS_PREFIX(s, p) ({ \
-    size_t s_len = strlen(s); \
-    size_t p_len = strlen(p); \
-    (s_len >= p_len) && strncmp(s, p, p_len) == 0; \
-})
-        if (HAS_PREFIX(n.sysname, "darwin"))
+    static NSUInteger cachedOS = 0;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        struct utsname n;
+        NSUInteger os = 0;
+        if (uname(&n) == 0)
         {
-            os = NSMACHOperatingSystem;
+            if (hasPrefixCaseInsensitive(n.sysname, "darwin"))
+            {
+                os = NSMACHOperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "android"))
+            {
+                os = NSAndroidOperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "mingw"))
+            {
+                os = NSWindowsNTOperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "solaris"))
+            {
+                os = NSSolarisOperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "hpux"))
+            {
+                os = NSHPUXOperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "osf"))
+            {
+                os = NSOSF1OperatingSystem;
+            }
+            else if (hasPrefixCaseInsensitive(n.sysname, "sunos"))
+            {
+                os = NSSunOSOperatingSystem;
+            }
         }
-        else if (HAS_PREFIX(n.sysname, "android"))
-        {
-            os = NSAndroidOperatingSystem;
-        }
-        else if (HAS_PREFIX(n.sysname, "mingw"))
-        {
-            os = NSWindowsNTOperatingSystem;
-        }
-        else if (HAS_PREFIX(n.sysname, "solaris"))
-        {
-            os = NSSolarisOperatingSystem;
-        }
-        else if (HAS_PREFIX(n.sysname, "hpux"))
-        {
-            os = NSHPUXOperatingSystem;
-        }
-        else if (HAS_PREFIX(n.sysname, "osf"))
-        {
-            os = NSOSF1OperatingSystem;
-        }
-        else if (HAS_PREFIX(n.sysname, "sunos"))
-        {
-            os = NSSunOSOperatingSystem;
-        }
-    }
-    return os;
+        cachedOS = os;
+    CF_ONCE_END(once);
+    return cachedOS;
 }
 
 - (NSString *)operatingSystemName
@@ -265,25 +326,29 @@ SINGLETON_RR()
 
 - (NSUInteger)processorCount
 {
-    int count = 1;
-    size_t len = sizeof(int);
-    if (sysctlbyname("hw.ncpu", &count, &len, 0, 0) != 0)
-    {
-        count = 1; // reset it to a reasonable value if it fails...
-    }
-    return count;
+    static NSUInteger cachedCount = 1;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        int count = 1;
+        size_t len = sizeof(int);
+        if (sysctlbyname("hw.ncpu", &count, &len, 0, 0) != 0 || count <= 0)
+        {
+            count = 1; // reset it to a reasonable value if it fails...
+        }
+        cachedCount = (NSUInteger)count;
+    CF_ONCE_END(once);
+    return cachedCount;
 }
 
 - (NSUInteger)activeProcessorCount
 {
     int count = 1;
     size_t len = sizeof(int);
-    if (sysctlbyname("hw.availcpu", &count, &len, 0, 0) != 0)
+    if (sysctlbyname("hw.availcpu", &count, &len, 0, 0) != 0 || count <= 0)
     {
         count = 1;
     }
-    return count;
-    
+    return (NSUInteger)count;
 }
 
 - (unsigned long long)physicalMemory
@@ -300,8 +365,13 @@ SINGLETON_RR()
 - (NSTimeInterval)systemUptime
 {
     // Time since the system started, on the same clock as mach_absolute_time().
-    mach_timebase_info_data_t timebase;
-    if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.denom == 0)
+    static mach_timebase_info_data_t timebase = { 0, 0 };
+    static BOOL timebaseValid = NO;
+    static __CFOnceToken once = 0L;
+    CF_ONCE_BEGIN(once)
+        timebaseValid = (mach_timebase_info(&timebase) == KERN_SUCCESS && timebase.denom != 0);
+    CF_ONCE_END(once);
+    if (!timebaseValid)
     {
         return 0.0;
     }

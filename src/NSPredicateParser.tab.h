@@ -1,14 +1,14 @@
-/* A Bison parser, made by GNU Bison 2.3.  */
+/* A Bison parser, made by GNU Bison 3.8.2.  */
 
-/* Skeleton interface for Bison's Yacc-like parsers in C
+/* Bison interface for Yacc-like parsers in C
 
-   Copyright (C) 1984, 1989, 1990, 2000, 2001, 2002, 2003, 2004, 2005, 2006
-   Free Software Foundation, Inc.
+   Copyright (C) 1984, 1989-1990, 2000-2015, 2018-2021 Free Software Foundation,
+   Inc.
 
-   This program is free software; you can redistribute it and/or modify
+   This program is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
-   the Free Software Foundation; either version 2, or (at your option)
-   any later version.
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
 
    This program is distributed in the hope that it will be useful,
    but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -16,9 +16,7 @@
    GNU General Public License for more details.
 
    You should have received a copy of the GNU General Public License
-   along with this program; if not, write to the Free Software
-   Foundation, Inc., 51 Franklin Street, Fifth Floor,
-   Boston, MA 02110-1301, USA.  */
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
 /* As a special exception, you may create a larger work that contains
    part or all of the Bison parser skeleton and distribute that work
@@ -33,121 +31,115 @@
    This special exception was added by the Free Software Foundation in
    version 2.2 of Bison.  */
 
-/* Tokens.  */
+/* DO NOT RELY ON FEATURES THAT ARE NOT DOCUMENTED in the manual,
+   especially those whose name start with YY_ or yy_.  They are
+   private implementation details that can be changed or removed.  */
+
+#ifndef YY_PREDICATE_NSPREDICATEPARSER_TAB_H_INCLUDED
+# define YY_PREDICATE_NSPREDICATEPARSER_TAB_H_INCLUDED
+/* Debug traces.  */
+#ifndef YYDEBUG
+# define YYDEBUG 0
+#endif
+#if YYDEBUG
+extern int predicate_debug;
+#endif
+/* "%code requires" blocks.  */
+#line 77 "NSPredicateParser.ym"
+
+    #import <Foundation/NSPredicate.h>
+    #import <Foundation/NSComparisonPredicate.h>
+    #import <Foundation/NSExpression.h>
+
+    #ifndef YY_TYPEDEF_YY_SCANNER_T
+    #define YY_TYPEDEF_YY_SCANNER_T
+    typedef void *yyscan_t;
+    #endif
+
+#if __BLOCKS__
+    typedef id (^argBlock)(NSString *formatType);
+#else
+    typedef struct _PredicateArguments {
+        id (*function)(void *context, NSString *formatType);
+        void *context;
+    } *argBlock;
+#endif
+
+#line 69 "NSPredicateParser.tab.h"
+
+/* Token kinds.  */
 #ifndef YYTOKENTYPE
 # define YYTOKENTYPE
-   /* Put the tokens into the symbol table, so that GDB and other debuggers
-      know about them.  */
-   enum yytokentype {
-     LPAREN = 258,
-     RPAREN = 259,
-     LCURLY = 260,
-     RCURLY = 261,
-     LSQUARE = 262,
-     RSQUARE = 263,
-     EQUAL = 264,
-     NOT_EQUAL = 265,
-     LESS_THAN = 266,
-     GREATER_THAN = 267,
-     LESS_THAN_OR_EQUAL = 268,
-     GREATER_THAN_OR_EQUAL = 269,
-     AND = 270,
-     OR = 271,
-     NOT = 272,
-     PERIOD = 273,
-     MINUS = 274,
-     PLUS = 275,
-     DIVIDE = 276,
-     TIMES = 277,
-     POWER = 278,
-     ASSIGN = 279,
-     COMMA = 280,
-     DOLLAR = 281,
-     PERCENT = 282,
-     BETWEEN = 283,
-     CONTAINS = 284,
-     IN = 285,
-     BEGINS_WITH = 286,
-     ENDS_WITH = 287,
-     LIKE = 288,
-     MATCHES = 289,
-     ANY = 290,
-     ALL = 291,
-     NONE = 292,
-     SOME = 293,
-     TRUE_PREDICATE = 294,
-     FALSE_PREDICATE = 295,
-     NULL_TOK = 296,
-     TRUE_TOK = 297,
-     FALSE_TOK = 298,
-     SELF = 299,
-     FIRST = 300,
-     LAST = 301,
-     SIZE = 302,
-     AT = 303,
-     NUMBER = 304,
-     STRING = 305,
-     IDENTIFIER = 306
-   };
+  enum yytokentype
+  {
+    YYEMPTY = -2,
+    YYEOF = 0,                     /* "end of file"  */
+    YYerror = 256,                 /* error  */
+    YYUNDEF = 257,                 /* "invalid token"  */
+    LPAREN = 258,                  /* LPAREN  */
+    RPAREN = 259,                  /* RPAREN  */
+    LCURLY = 260,                  /* LCURLY  */
+    RCURLY = 261,                  /* RCURLY  */
+    LSQUARE = 262,                 /* LSQUARE  */
+    RSQUARE = 263,                 /* RSQUARE  */
+    EQUAL = 264,                   /* EQUAL  */
+    NOT_EQUAL = 265,               /* NOT_EQUAL  */
+    LESS_THAN = 266,               /* LESS_THAN  */
+    GREATER_THAN = 267,            /* GREATER_THAN  */
+    LESS_THAN_OR_EQUAL = 268,      /* LESS_THAN_OR_EQUAL  */
+    GREATER_THAN_OR_EQUAL = 269,   /* GREATER_THAN_OR_EQUAL  */
+    AND = 270,                     /* AND  */
+    OR = 271,                      /* OR  */
+    NOT = 272,                     /* NOT  */
+    PERIOD = 273,                  /* PERIOD  */
+    BITOR = 274,                   /* BITOR  */
+    BITXOR = 275,                  /* BITXOR  */
+    BITAND = 276,                  /* BITAND  */
+    PLUS = 277,                    /* PLUS  */
+    MINUS = 278,                   /* MINUS  */
+    TIMES = 279,                   /* TIMES  */
+    DIVIDE = 280,                  /* DIVIDE  */
+    POWER = 281,                   /* POWER  */
+    ASSIGN = 282,                  /* ASSIGN  */
+    COMMA = 283,                   /* COMMA  */
+    DOLLAR = 284,                  /* DOLLAR  */
+    PERCENT = 285,                 /* PERCENT  */
+    BETWEEN = 286,                 /* BETWEEN  */
+    CONTAINS = 287,                /* CONTAINS  */
+    IN = 288,                      /* IN  */
+    BEGINS_WITH = 289,             /* BEGINS_WITH  */
+    ENDS_WITH = 290,               /* ENDS_WITH  */
+    LIKE = 291,                    /* LIKE  */
+    MATCHES = 292,                 /* MATCHES  */
+    ANY = 293,                     /* ANY  */
+    ALL = 294,                     /* ALL  */
+    NONE = 295,                    /* NONE  */
+    SOME = 296,                    /* SOME  */
+    TRUE_PREDICATE = 297,          /* TRUE_PREDICATE  */
+    FALSE_PREDICATE = 298,         /* FALSE_PREDICATE  */
+    NULL_TOK = 299,                /* NULL_TOK  */
+    TRUE_TOK = 300,                /* TRUE_TOK  */
+    FALSE_TOK = 301,               /* FALSE_TOK  */
+    SELF = 302,                    /* SELF  */
+    SUBQUERY = 303,                /* SUBQUERY  */
+    FIRST = 304,                   /* FIRST  */
+    LAST = 305,                    /* LAST  */
+    SIZE = 306,                    /* SIZE  */
+    AT = 307,                      /* AT  */
+    NUMBER = 308,                  /* NUMBER  */
+    STRING = 309,                  /* STRING  */
+    IDENTIFIER = 310,              /* IDENTIFIER  */
+    CUSTOM_SELECTOR = 311          /* CUSTOM_SELECTOR  */
+  };
+  typedef enum yytokentype yytoken_kind_t;
 #endif
-/* Tokens.  */
-#define LPAREN 258
-#define RPAREN 259
-#define LCURLY 260
-#define RCURLY 261
-#define LSQUARE 262
-#define RSQUARE 263
-#define EQUAL 264
-#define NOT_EQUAL 265
-#define LESS_THAN 266
-#define GREATER_THAN 267
-#define LESS_THAN_OR_EQUAL 268
-#define GREATER_THAN_OR_EQUAL 269
-#define AND 270
-#define OR 271
-#define NOT 272
-#define PERIOD 273
-#define MINUS 274
-#define PLUS 275
-#define DIVIDE 276
-#define TIMES 277
-#define POWER 278
-#define ASSIGN 279
-#define COMMA 280
-#define DOLLAR 281
-#define PERCENT 282
-#define BETWEEN 283
-#define CONTAINS 284
-#define IN 285
-#define BEGINS_WITH 286
-#define ENDS_WITH 287
-#define LIKE 288
-#define MATCHES 289
-#define ANY 290
-#define ALL 291
-#define NONE 292
-#define SOME 293
-#define TRUE_PREDICATE 294
-#define FALSE_PREDICATE 295
-#define NULL_TOK 296
-#define TRUE_TOK 297
-#define FALSE_TOK 298
-#define SELF 299
-#define FIRST 300
-#define LAST 301
-#define SIZE 302
-#define AT 303
-#define NUMBER 304
-#define STRING 305
-#define IDENTIFIER 306
 
-
-
-
+/* Value type.  */
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
-typedef union YYSTYPE
-#line 66 "NSPredicateParser.ym"
+union YYSTYPE
 {
+#line 97 "NSPredicateParser.ym"
+
     NSPredicate *predicate;
     NSExpression *expression;
     NSMutableArray *mutableArray;
@@ -158,21 +150,28 @@ typedef union YYSTYPE
         NSExpression *rhs;
         NSPredicateOperatorType type;
         NSComparisonPredicateOptions options;
+        SEL customSelector;
     } comparison;
     struct {
         NSPredicateOperatorType type;
         NSComparisonPredicateOptions options;
+        SEL customSelector;
     } operator;
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
-}
-/* Line 1529 of yacc.c.  */
-#line 171 "NSPredicateParser.tab.h"
-	YYSTYPE;
-# define yystype YYSTYPE /* obsolescent; will be withdrawn */
-# define YYSTYPE_IS_DECLARED 1
+
+#line 164 "NSPredicateParser.tab.h"
+
+};
+typedef union YYSTYPE YYSTYPE;
 # define YYSTYPE_IS_TRIVIAL 1
+# define YYSTYPE_IS_DECLARED 1
 #endif
 
 
 
+
+int predicate_parse (yyscan_t scanner, argBlock args, NSPredicate **predicate);
+
+
+#endif /* !YY_PREDICATE_NSPREDICATEPARSER_TAB_H_INCLUDED  */

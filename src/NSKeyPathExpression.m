@@ -45,14 +45,12 @@ static BOOL isSingleKey(id keyPath)
 
 - (id)initWithOperand:(id)operand andKeyPath:(id)keyPath
 {
+    BOOL isSelf = [operand isKindOfClass:[NSSelfExpression self]];
+    NSExpressionType type = isSelf ? NSKeyPathExpressionType : NSFunctionExpressionType;
+    SEL selector = (isSelf && isSingleKey(keyPath)) ? @selector(valueForKey:) : @selector(valueForKeyPath:);
     NSMutableArray *args = [[NSMutableArray alloc] init];
-    SEL selector = @selector(valueForKeyPath:);
-    if (isSingleKey(keyPath))
-    {
-        selector = @selector(valueForKey:);
-    }
     [args addObject:keyPath];
-    self = [super initWithExpressionType:NSKeyPathExpressionType operand:operand selector:selector argumentArray:args];
+    self = [super initWithExpressionType:type operand:operand selector:selector argumentArray:args];
     [args release];
     return self;
 }

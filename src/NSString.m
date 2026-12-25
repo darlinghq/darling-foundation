@@ -887,11 +887,21 @@ SINGLETON_RR()
 - (id)_initWithBytesOfUnknownEncoding:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy usedEncoding:(NSStringEncoding *)usedEncoding
 {
     NSStringEncoding encoding = 0;
-    uint32_t BOM;
-    if (length > 4)
+    NSUInteger BOMLength = 0;
+    _NSDetectEncodingFromBOM(bytes, length, &encoding, &BOMLength);
+    if (BOMLength > 0)
     {
-        memcpy(&BOM, bytes, 4);
-        _NSDetectEncodingFromBOM(BOM, &encoding, NULL);
+        if (usedEncoding != NULL)
+        {
+            // As on macOS, not the encoding that names the byte order.
+            *usedEncoding = encoding == NSUTF8StringEncoding ? encoding : BOMLength == 2 ? NSUTF16StringEncoding : NSUTF32StringEncoding;
+        }
+        self = [self initWithBytes:(const char *)bytes + BOMLength length:length - BOMLength encoding:encoding];
+        if (!shouldCopy)
+        {
+            free(bytes);
+        }
+        return self;
     }
 
     if (encoding == 0)
@@ -936,7 +946,7 @@ SINGLETON_RR()
             }
             else if (strcmp(matchName, "UTF-16LE") == 0)
             {
-                encoding = NSUTF16BigEndianStringEncoding;
+                encoding = NSUTF16LittleEndianStringEncoding;
             }
             else if (strcmp(matchName, "UTF-32BE") == 0)
             {
@@ -1724,14 +1734,14 @@ CF_INLINE Boolean isALineSeparatorTypeCharacter(UniChar ch, Boolean includeLineE
     NSUInteger length = [self length];
     CFStringEncoding enc = CFStringConvertNSStringEncodingToEncoding(encoding);
     CFIndex byteLength = 0;
-    CFIndex converted = __CFStringEncodeByteStream((CFStringRef)self, 0, length, false, enc, lossy ? '?' : 0, NULL, 0, &byteLength);
+    CFIndex converted = __CFStringEncodeByteStream((CFStringRef)self, 0, length, true, enc, lossy ? '?' : 0, NULL, 0, &byteLength);
     if (converted != length)
     {
         return nil;
     }
 
     NSMutableData *data = [[NSMutableData alloc] initWithLength:byteLength];
-    converted = __CFStringEncodeByteStream((CFStringRef)self, 0, length, false, enc, lossy ? '?' : 0, [data mutableBytes], byteLength, NULL);
+    converted = __CFStringEncodeByteStream((CFStringRef)self, 0, length, true, enc, lossy ? '?' : 0, [data mutableBytes], byteLength, NULL);
     if (converted != length)
     {
         [NSException raise:NSInternalInconsistencyException format:@"Unable to convert all of the characters expected"];

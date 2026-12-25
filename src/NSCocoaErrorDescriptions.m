@@ -20,6 +20,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFError_Private.h>
 #include <stdlib.h>
+#include "darling-ustring.h"
 
 typedef struct {
     NSInteger code;
@@ -609,7 +610,7 @@ static NSString *volumeNameOfDirectory(NSString *directory) {
 }
 
 static NSString *quoted(NSString *s) {
-    return [NSString stringWithFormat: @"“%@”", s];
+    return [NSString stringWithFormat: DARLING_USTR("“%@”"), s];
 }
 
 static NSString *fill(const char *text, NSDictionary<NSString *, NSString *> *values) {

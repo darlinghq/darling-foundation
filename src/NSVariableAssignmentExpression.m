@@ -11,6 +11,7 @@
 
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSNull.h>
 
 static NSString * const NSAssignmentVariableKey = @"NSAssignmentVariable";
 static NSString * const NSSubexpressionKey = @"NSSubexpression";
@@ -225,7 +226,7 @@ static NSString * const NSSubexpressionKey = @"NSSubexpression";
     }
 
     id value = [[self subexpression] expressionValueWithObject:object context:context];
-    [context setObject:value forKey:[self variable]];
+    [context setObject:(value != nil ? value : [NSNull null]) forKey:[self variable]];
     return value;
 }
 

@@ -6,6 +6,8 @@
 //
 
 #include <limits.h>
+#include <pthread.h>
+#include <stdint.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
 #import <Foundation/NSLocale.h>
@@ -15,12 +17,6 @@
 #import <Foundation/NSDecimal.h>
 #import <Foundation/NSDecimalNumber.h>
 
-#ifndef ULONG_LONG_MAX
-#	define ULONG_LONG_MAX 0xffffffffffffffffull
-#	define LONG_LONG_MAX 0x7fffffffffffffffll
-#	define LONG_LONG_MIN 0x8fffffffffffffffll
-#endif
-
 @interface NSScanner(Private)
 - (id)_invertedSkipSet;
 - (BOOL)_scanDecimal:(unsigned int)decimal into:(int *)addr;
@@ -29,16 +25,175 @@
 
 @implementation NSScanner
 
-static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSCharacterSet* skipSet)
+#define SCAN_CHUNK_SIZE 128
+
+static NSCharacterSet *sDefaultSkipSet = nil;
+static pthread_once_t sDefaultSkipSetOnce = PTHREAD_ONCE_INIT;
+
+static void _initDefaultSkipSet(void)
 {
-    NSUInteger i = 0;
-    if (skipSet)
+    sDefaultSkipSet = [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
+}
+
+static inline NSCharacterSet *_defaultSkipSet(void)
+{
+    pthread_once(&sDefaultSkipSetOnce, _initDefaultSkipSet);
+    return sDefaultSkipSet;
+}
+
+typedef struct {
+    NSString *string;
+    NSUInteger start;
+    NSUInteger length;
+    NSUInteger chunkStart;
+    NSUInteger chunkLen;
+    unichar buf[SCAN_CHUNK_SIZE];
+} _NSScannerCursor;
+
+static inline void _cursorInit(_NSScannerCursor *c, NSString *s, NSUInteger start, NSUInteger strLen)
+{
+    c->string = s;
+    c->start = start;
+    c->length = (start < strLen) ? (strLen - start) : 0;
+    c->chunkStart = 0;
+    c->chunkLen = 0;
+}
+
+static inline BOOL _cursorPeek(_NSScannerCursor *c, NSUInteger offset, unichar *out)
+{
+    if (offset >= c->length)
     {
-        unichar* ptr = *ptrRef;
-        for (; i < length && [skipSet characterIsMember:*ptr]; i++, ptr++) { }
-        *ptrRef = ptr;
+        return NO;
     }
-    return i;
+    if (offset < c->chunkStart || offset - c->chunkStart >= c->chunkLen)
+    {
+        NSUInteger remaining = c->length - offset;
+        NSUInteger n = remaining < SCAN_CHUNK_SIZE ? remaining : SCAN_CHUNK_SIZE;
+        [c->string getCharacters:c->buf range:NSMakeRange(c->start + offset, n)];
+        c->chunkStart = offset;
+        c->chunkLen = n;
+    }
+    *out = c->buf[offset - c->chunkStart];
+    return YES;
+}
+
+static inline NSUInteger _cursorSkipLeading(_NSScannerCursor *c, NSUInteger offset, NSCharacterSet *skipSet)
+{
+    if (!skipSet)
+    {
+        return offset;
+    }
+    unichar ch = 0;
+    while (_cursorPeek(c, offset, &ch) && [skipSet characterIsMember:ch])
+    {
+        offset++;
+    }
+    return offset;
+}
+
+static inline int _hexDigitValue(unichar ch)
+{
+    if (ch >= '0' && ch <= '9')
+    {
+        return ch - '0';
+    }
+    if (ch >= 'A' && ch <= 'F')
+    {
+        return ch - 'A' + 10;
+    }
+    if (ch >= 'a' && ch <= 'f')
+    {
+        return ch - 'a' + 10;
+    }
+    return -1;
+}
+
+static inline BOOL _scanDecimalDigits(_NSScannerCursor *c, NSUInteger *offset,
+    unsigned long long limit, unsigned long long *outAcc, BOOL *outOverflow)
+{
+    unsigned long long acc = 0;
+    BOOL found = NO;
+    BOOL overflow = NO;
+    unichar ch = 0;
+    while (_cursorPeek(c, *offset, &ch) && ch >= '0' && ch <= '9')
+    {
+        found = YES;
+        if (!overflow)
+        {
+            unsigned int digit = (unsigned int)(ch - '0');
+            if (acc > limit / 10ULL || (acc == limit / 10ULL && digit > limit % 10ULL))
+            {
+                overflow = YES;
+            }
+            else
+            {
+                acc = acc * 10ULL + digit;
+            }
+        }
+        (*offset)++;
+    }
+    *outAcc = acc;
+    *outOverflow = overflow;
+    return found;
+}
+
+static BOOL _scanHexCursor(NSScanner *self, unsigned long long limit,
+    unsigned long long *outAcc, BOOL *outOverflow)
+{
+    NSString *scanString = [self string];
+    NSUInteger strLen = [scanString length];
+    NSUInteger scanLocation = [self scanLocation];
+    _NSScannerCursor c;
+    _cursorInit(&c, scanString, scanLocation, strLen);
+    if (c.length == 0)
+    {
+        return NO;
+    }
+
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
+    {
+        return NO;
+    }
+
+    unichar next = 0;
+    if (ch == '0' && _cursorPeek(&c, offset + 1, &next) && (next == 'x' || next == 'X'))
+    {
+        offset += 2;
+    }
+
+    unsigned long long acc = 0;
+    BOOL found = NO;
+    BOOL overflow = NO;
+    while (_cursorPeek(&c, offset, &ch))
+    {
+        int digit = _hexDigitValue(ch);
+        if (digit < 0)
+        {
+            break;
+        }
+        found = YES;
+        if (!overflow)
+        {
+            if (acc > limit / 16ULL || (acc == limit / 16ULL && (unsigned int)digit > limit % 16ULL))
+            {
+                overflow = YES;
+            }
+            else
+            {
+                acc = acc * 16ULL + (unsigned long long)digit;
+            }
+        }
+        offset++;
+    }
+    if (found)
+    {
+        [self setScanLocation:scanLocation + offset];
+        *outAcc = acc;
+        *outOverflow = overflow;
+    }
+    return found;
 }
 
 + (id)allocWithZone:(NSZone *)zone
@@ -100,12 +255,7 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
 
 - (NSCharacterSet *)charactersToBeSkipped
 {
-    static NSCharacterSet *defaultSkipSet = nil;
-    if (defaultSkipSet == nil)
-    {
-        defaultSkipSet = [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
-    }
-    return defaultSkipSet;
+    return _defaultSkipSet();
 }
 
 - (BOOL)caseSensitive
@@ -131,154 +281,32 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
 
 - (BOOL)scanHexInt:(unsigned *)value
 {
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    NSUInteger i = skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    if (*ptr == '0' && i < length - 1 && (ptr[1] == 'x' || ptr[1] == 'X'))
-    {
-        ptr += 2;
-        i += 2;
-    }
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    long long counter = 0;
-    BOOL foundInt = NO;
+    unsigned long long acc = 0;
     BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-
-    for (; *ptr; ptr++)
+    if (!_scanHexCursor(self, (unsigned long long)UINT_MAX, &acc, &overflow))
     {
-        int increment;
-        if ([digits characterIsMember:*ptr])
-        {
-            increment = *ptr - '0';
-        }
-        else if (*ptr >= 'A' && *ptr <= 'F')
-        {
-            increment = *ptr - 'A' + 10;
-        }
-        else if (*ptr >= 'a' && *ptr <= 'f')
-        {
-            increment = *ptr - 'a' + 10;
-        }
-        else
-        {
-            break;
-        }
-        foundInt = YES;
-        counter = counter * 16 + increment;
-        if (counter > (long long)UINT_MAX)
-        {
-            overflow = YES;
-        }
+        return NO;
     }
-    if (foundInt)
+    if (value)
     {
-        [self setScanLocation:scanLocation+(ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? UINT_MAX : (int)counter;
-        }
+        *value = overflow ? UINT_MAX : (unsigned)acc;
     }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 - (BOOL)scanHexLongLong:(unsigned long long *)value
 {
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
-    {
-        return NO;
-    }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    NSUInteger i = skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    if (*ptr == '0' && i < length - 1 && (ptr[1] == 'x' || ptr[1] == 'X'))
-    {
-        ptr += 2;
-        i += 2;
-    }
-    if (i == length)
-    {
-        free(buf);
-        return NO;
-    }
-
-    unsigned long long counter = 0;
-    BOOL foundInt = NO;
+    unsigned long long acc = 0;
     BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-
-    for (; *ptr; ptr++)
+    if (!_scanHexCursor(self, ULLONG_MAX, &acc, &overflow))
     {
-        int increment;
-        if ([digits characterIsMember:*ptr])
-        {
-            increment = *ptr - '0';
-        }
-        else if (*ptr >= 'A' && *ptr <= 'F')
-        {
-            increment = *ptr - 'A' + 10;
-        }
-        else if (*ptr >= 'a' && *ptr <= 'f')
-        {
-            increment = *ptr - 'a' + 10;
-        }
-        else
-        {
-            break;
-        }
-        foundInt = YES;
-
-        if (counter > ULONG_LONG_MAX / 16 ||
-            (counter == ULONG_LONG_MAX / 16 && increment > ULONG_LONG_MAX % 16))
-        {
-            overflow = YES;
-        }
-        counter = counter * 16 + increment;
+        return NO;
     }
-    if (foundInt)
+    if (value)
     {
-        [self setScanLocation:scanLocation+(ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? ULONG_LONG_MAX : counter;
-        }
+        *value = overflow ? ULLONG_MAX : acc;
     }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 - (NSCharacterSet *)_invertedSkipSet
@@ -286,72 +314,72 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
     return [[self charactersToBeSkipped] invertedSet];
 }
 
-- (BOOL)scanLongLong:(long long *)value
+static BOOL _scanSignedDecimalCursor(NSScanner *self, long long minVal, long long maxVal, long long *outVal)
 {
     NSString *scanString = [self string];
+    NSUInteger strLen = [scanString length];
     NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
+    _NSScannerCursor c;
+    _cursorInit(&c, scanString, scanLocation, strLen);
+    if (c.length == 0)
     {
         return NO;
     }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
 
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
     {
-        free(buf);
         return NO;
     }
 
-    BOOL isNegative;
-    if (*ptr == '-') {
+    BOOL isNegative = NO;
+    if (ch == '-')
+    {
         isNegative = YES;
-        ptr++;
+        offset++;
+    }
+    else if (ch == '+')
+    {
+        offset++;
+    }
+
+    unsigned long long negMag = (unsigned long long)(-(minVal + 1)) + 1ULL;
+    unsigned long long limit = isNegative ? negMag : (unsigned long long)maxVal;
+    unsigned long long acc = 0;
+    BOOL overflow = NO;
+    if (!_scanDecimalDigits(&c, &offset, limit, &acc, &overflow))
+    {
+        return NO;
+    }
+    [self setScanLocation:scanLocation + offset];
+    if (overflow)
+    {
+        *outVal = isNegative ? minVal : maxVal;
+    }
+    else if (isNegative)
+    {
+        *outVal = (acc == negMag) ? minVal : -(long long)acc;
     }
     else
     {
-        isNegative = NO;
+        *outVal = (long long)acc;
     }
-    long long counter = 0;
-    BOOL foundInt = NO;
-    BOOL overflow = NO;
+    return YES;
+}
 
-    while (*ptr >= '0' && *ptr <= '9')
+- (BOOL)scanLongLong:(long long *)value
+{
+    long long parsed = 0;
+    if (!_scanSignedDecimalCursor(self, LLONG_MIN, LLONG_MAX, &parsed))
     {
-        if (!overflow)
-        {
-            foundInt = YES;
-            int increment = *ptr - '0';
-            if (counter > LONG_LONG_MAX / 10 ||
-                (counter == LONG_LONG_MAX / 10 && increment > LONG_LONG_MAX % 10))
-            {
-                overflow = YES;
-            }
-            counter = counter * 10 + increment;
-        }
-        ptr++;
+        return NO;
     }
-    if (foundInt)
+    if (value)
     {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            if (overflow)
-            {
-                *value = isNegative ? LONG_LONG_MIN : LONG_LONG_MAX;
-            }
-            else
-            {
-                *value = isNegative ? -counter : counter;
-            }
-        }
+        *value = parsed;
     }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 // QUIRK: a leading "+" is accepted and a leading "-" is not (the scan fails and the location
@@ -362,121 +390,52 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
 - (BOOL)scanUnsignedLongLong:(unsigned long long *)value
 {
     NSString *scanString = [self string];
+    NSUInteger strLen = [scanString length];
     NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
+    _NSScannerCursor c;
+    _cursorInit(&c, scanString, scanLocation, strLen);
+    if (c.length == 0)
     {
         return NO;
     }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
 
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
     {
-        free(buf);
         return NO;
     }
-    if (*ptr == '+')
+    if (ch == '+')
     {
-        ptr++;
+        offset++;
     }
 
-    unsigned long long counter = 0;
-    BOOL found = NO;
+    unsigned long long acc = 0;
     BOOL overflow = NO;
-    while (*ptr >= '0' && *ptr <= '9')
+    if (!_scanDecimalDigits(&c, &offset, ULLONG_MAX, &acc, &overflow))
     {
-        found = YES;
-        unsigned int digit = *ptr - '0';
-        if (!overflow)
-        {
-            if (counter > ULLONG_MAX / 10 || (counter == ULLONG_MAX / 10 && digit > ULLONG_MAX % 10))
-            {
-                overflow = YES;
-            }
-            else
-            {
-                counter = counter * 10 + digit;
-            }
-        }
-        ptr++;
+        return NO;
     }
-    if (found)
+    [self setScanLocation:scanLocation + offset];
+    if (value)
     {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            *value = overflow ? ULLONG_MAX : counter;
-        }
+        *value = overflow ? ULLONG_MAX : acc;
     }
-    free(buf);
-    return found;
+    return YES;
 }
 
 - (BOOL)scanInt:(int *)value
 {
-    NSString *scanString = [self string];
-    NSUInteger scanLocation = [self scanLocation];
-    NSUInteger length = [scanString length] - scanLocation;
-    if (length == 0)
+    long long parsed = 0;
+    if (!_scanSignedDecimalCursor(self, INT_MIN, INT_MAX, &parsed))
     {
         return NO;
     }
-    unichar *buf = malloc((length+1) * sizeof(unichar));
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [scanString getCharacters:ptr range:NSMakeRange(scanLocation, length)];
-
-    length -= skipLeading(&ptr, length, [self charactersToBeSkipped]);
-    if (length == 0)
+    if (value)
     {
-        free(buf);
-        return NO;
+        *value = (int)parsed;
     }
-
-    BOOL isNegative;
-    if (*ptr == '-') {
-        isNegative = YES;
-        ptr++;
-    }
-    else
-    {
-        isNegative = NO;
-    }
-    long long counter = 0;
-    BOOL foundInt = NO;
-    BOOL overflow = NO;
-    NSCharacterSet *digits = [NSCharacterSet decimalDigitCharacterSet];
-    while ([digits characterIsMember:*ptr])
-    {
-        foundInt = YES;
-        counter = counter * 10 + *ptr - '0';
-        ptr++;
-        if (counter > (long long)INT_MAX)
-        {
-            overflow = YES;
-        }
-    }
-    if (foundInt)
-    {
-        [self setScanLocation:scanLocation + (ptr - buf)];
-        if (value)
-        {
-            if (overflow)
-            {
-                *value = isNegative ? INT_MIN : INT_MAX;
-            }
-            else
-            {
-                *value = (int)(isNegative ? -counter : counter);
-            }
-        }
-    }
-    free(buf);
-    return foundInt;
+    return YES;
 }
 
 - (BOOL)scanDouble:(double *)value
@@ -504,29 +463,31 @@ static inline NSUInteger skipLeading(unichar** ptrRef, NSUInteger length, NSChar
     return scanned;
 }
 
-static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
+static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger location, NSUInteger strLength)
 {
-    NSUInteger strLength = [s length];
+    if (location >= strLength)
+    {
+        return strLength;
+    }
     if (![self charactersToBeSkipped])
     {
-        return [self scanLocation];
+        return location;
     }
-    NSCharacterSet* inverted = [self _invertedSkipSet];
+    NSCharacterSet *inverted = [self _invertedSkipSet];
     if (!inverted)
     {
-        return [self scanLocation];
+        return location;
     }
-    NSUInteger location = [self scanLocation];
-    NSUInteger length = strLength - location;
-    NSRange skipRange = [s rangeOfCharacterFromSet:inverted options:0 range:NSMakeRange(location, length)];
+    NSRange skipRange = [s rangeOfCharacterFromSet:inverted options:0 range:NSMakeRange(location, strLength - location)];
     return skipRange.location == NSNotFound ? strLength : skipRange.location;
 }
 
 - (BOOL)scanUpToCharactersFromSet:(NSCharacterSet *)set intoString:(NSString **)value
 {
     NSString *s = [self string];
-    NSUInteger location = skipSkipSet(self, s);
-    NSUInteger length = [[self string] length] - location;
+    NSUInteger strLen = [s length];
+    NSUInteger location = _skipLeading(self, s, [self scanLocation], strLen);
+    NSUInteger length = strLen - location;
     if (length == 0)
     {
         return NO;
@@ -550,8 +511,9 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 - (BOOL)scanCharactersFromSet:(NSCharacterSet *)set intoString:(NSString **)value
 {
     NSString *s = [self string];
-    NSUInteger location = skipSkipSet(self, s);
-    NSUInteger length = [[self string] length] - location;
+    NSUInteger strLen = [s length];
+    NSUInteger location = _skipLeading(self, s, [self scanLocation], strLen);
+    NSUInteger length = strLen - location;
     if (length == 0)
     {
         return NO;
@@ -575,8 +537,9 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 - (BOOL)scanUpToString:(NSString *)string intoString:(NSString **)value
 {
     NSString *s = [self string];
-    NSUInteger location = skipSkipSet(self, s);
-    NSUInteger length = [[self string] length] - location;
+    NSUInteger strLen = [s length];
+    NSUInteger location = _skipLeading(self, s, [self scanLocation], strLen);
+    NSUInteger length = strLen - location;
     if (length == 0)
     {
         return NO;
@@ -600,8 +563,9 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 - (BOOL)scanString:(NSString *)string intoString:(NSString **)value
 {
     NSString *s = [self string];
-    NSUInteger location = skipSkipSet(self, s);
-    NSUInteger length = [[self string] length] - location;
+    NSUInteger strLen = [s length];
+    NSUInteger location = _skipLeading(self, s, [self scanLocation], strLen);
+    NSUInteger length = strLen - location;
     if (length == 0)
     {
         return NO;
@@ -625,8 +589,9 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 - (BOOL)isAtEnd
 {
     NSString *s = [self string];
-    NSUInteger length = [s length];
-    return [self scanLocation] == length || skipSkipSet(self, s) == length;
+    NSUInteger strLen = [s length];
+    NSUInteger location = [self scanLocation];
+    return location >= strLen || _skipLeading(self, s, location, strLen) >= strLen;
 }
 
 @end
@@ -636,208 +601,211 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 - (BOOL)scanDecimal:(NSDecimal *)dcm
 {
     NSString *s = [self string];
-    NSUInteger location = skipSkipSet(self, s);
-    NSUInteger length = [[self string] length] - location;
-    if (length == 0)
+    NSUInteger strLen = [s length];
+    NSUInteger scanLocation = [self scanLocation];
+    _NSScannerCursor c;
+    _cursorInit(&c, s, scanLocation, strLen);
+    if (c.length == 0)
     {
         return NO;
     }
+
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
+    {
+        return NO;
+    }
+
     NSLocale *locale = [self locale];
     NSString *separator = [locale objectForKey:NSLocaleDecimalSeparator] ?: @".";
-    if ([separator length] > 1)
+    if ([separator length] == 0)
+    {
+        separator = @".";
+    }
+    else if ([separator length] > 1)
     {
         RELEASE_LOG("Unimplemented decimal separator length > 1");
         DEBUG_BREAK(); // TODO - handle bigger separators
     }
     unichar sepChar = [separator characterAtIndex:0];
 
-    unichar *buf = malloc((length+1) * sizeof(unichar) );
-    buf[length] = (unichar)0x0;
-    unichar *ptr = buf;
-    [s getCharacters:ptr range:NSMakeRange(location, length)];
-
-    const int MIN_EXPONENT = -128;
-    const int MAX_EXPONENT = 127;
+    const long long MIN_EXPONENT = -128;
+    const long long MAX_EXPONENT = 127;
+    const long long MAX_EXPLICIT_EXPONENT = 10000;
     BOOL sawValue = NO;
-    BOOL isNegative;
-    if (*ptr == '-')
+    BOOL isNegative = NO;
+    if (ch == '-')
     {
         isNegative = YES;
-        ptr++;
+        offset++;
     }
-    else
+    else if (ch == '+')
     {
-        if (*ptr == '+')
-        {
-            ptr++;
-            // FIXME: Single '+' is not a value in and of itself, but multiple +'s are. Go figure.
-        }
-        isNegative = NO;
+        offset++;
     }
+
+    NSUInteger numStart = offset;
     BOOL sawDecimal = NO;
     BOOL valueIsNonZero = NO;
-    
-    int exponent = 0; // Both location of decimal separator, and explicit 'e'
-    int valueDigitsScanned = 0;
-    int totalDigitsScanned = 0;
-    int exponentDigitsScanned = 0;
-    
-    // Go through the entire string in a first pass
-    // to get the real start and end, as well as the
-    // exponent. A second pass actually loads the mantissa.
-    for (;*ptr != '\0'; ptr++)
+    long long exponent = 0;
+    NSUInteger valueDigitsScanned = 0;
+    NSUInteger totalDigitsScanned = 0;
+
+    while (_cursorPeek(&c, offset, &ch))
     {
-        if (*ptr == sepChar)
+        if (ch == sepChar)
         {
             if (sawDecimal)
             {
-                break; // Two decimal separators
+                break;
             }
             sawDecimal = YES;
             totalDigitsScanned++;
+            offset++;
             continue;
         }
-        
-        if (*ptr < '0' || *ptr > '9')
+
+        if (ch < '0' || ch > '9')
         {
-            // Sub-scan: Scan for an explicit exponent
-            if (*ptr == 'e' || *ptr == 'E')
+            if (ch == 'e' || ch == 'E')
             {
-                ptr++;
-                exponentDigitsScanned++;
-                
-                int explicitExponent = 0;
-                int explicitExponentSign = +1;
+                NSUInteger expStart = offset;
+                offset++;
+
+                long long explicitExponent = 0;
+                long long explicitExponentSign = +1;
                 BOOL sawExponentSign = NO;
                 BOOL sawExponentValue = NO;
-                
-                for (;*ptr != '\0'; ptr++, exponentDigitsScanned++)
+
+                while (_cursorPeek(&c, offset, &ch))
                 {
-                    // Collect exponent sign
-                    if (*ptr == '+' || *ptr == '-')
+                    if (ch == '+' || ch == '-')
                     {
                         if (sawExponentSign || sawExponentValue)
                         {
                             break;
                         }
                         sawExponentSign = YES;
-                        
-                        if (*ptr == '-' )
+                        if (ch == '-')
                         {
                             explicitExponentSign = -1;
                         }
                     }
-                    else if (*ptr >= '0' && *ptr <= '9')
+                    else if (ch >= '0' && ch <= '9')
                     {
                         sawExponentValue = YES;
-                        // Collect exponent magnitude
-                        unichar cDigit = *ptr;
-                        explicitExponent *= 10;
-                        explicitExponent += (cDigit - '0');
+                        if (explicitExponent < MAX_EXPLICIT_EXPONENT)
+                        {
+                            explicitExponent = explicitExponent * 10 + (ch - '0');
+                        }
                     }
                     else
                     {
-                        break; // Unrecognized character
+                        break;
                     }
-                    
-                    // Check for overflow
-                    int tmpExponent = explicitExponentSign * explicitExponent + exponent;
-                    if (tmpExponent < MIN_EXPONENT || tmpExponent > MAX_EXPONENT)
-                    {
-                        // FIXME exponent overflow should produce NaN
-                        // break;
-                    }
+                    offset++;
                 }
-                
-                exponent += explicitExponentSign * explicitExponent;
+
+                if (sawExponentValue)
+                {
+                    exponent += explicitExponentSign * explicitExponent;
+                }
+                else
+                {
+                    offset = expStart;
+                }
             }
-            
-            break; // Unrecognized character, or exponent parsed
+            break;
         }
-        else
+
+        if (exponent <= MIN_EXPONENT)
         {
-            
-            if (exponent <= MIN_EXPONENT)
-            {
-                totalDigitsScanned++;
-                continue; // Scan but don't store any subsequent digits. Reached maximum precision.
-            }
-            
-            sawValue = YES;
-            valueDigitsScanned++;
             totalDigitsScanned++;
-            
-            if (*ptr - '0')
-            {
-                valueIsNonZero = YES;
-            }
-            
-            // if we saw the decimal point, track the exponent that the
-            // value will have.
-            if (sawDecimal)
-            {
-                exponent--;
-            }
+            offset++;
+            continue;
         }
+
+        sawValue = YES;
+        valueDigitsScanned++;
+        totalDigitsScanned++;
+        if (ch != '0')
+        {
+            valueIsNonZero = YES;
+        }
+        if (sawDecimal)
+        {
+            exponent--;
+        }
+        offset++;
     }
-    
+
     if (sawValue)
     {
-        [self setScanLocation:location + (ptr - buf)];
+        [self setScanLocation:scanLocation + offset];
         if (dcm)
         {
+            const NSUInteger MAX_SIG_DIGITS = 38;
             NSDecimal tempDcm = {0};
             *dcm = tempDcm;
-            int secondValueDigitsScanned = 0;
-            dcm->_length = 0;
-            // tempDcm will only have a value in the first
-            // short of the mantissa, and only added if
-            // non zero.
-            tempDcm._length = 1;
-            
-            // restore ptr to the start of the number
-            ptr = ptr - totalDigitsScanned - exponentDigitsScanned;
-            
-            for (int i = 0; i < totalDigitsScanned; i++)
+            if (valueIsNonZero)
             {
-                unichar cDigit = ptr[i];
-                if (cDigit == sepChar)
+                NSUInteger secondValueDigitsScanned = 0;
+                NSUInteger sigDigitsTaken = 0;
+                NSUInteger sigDigitsLimit = 0;
+                BOOL foundFirstNonZero = NO;
+                tempDcm._length = 1;
+
+                for (NSUInteger i = 0; i < totalDigitsScanned && secondValueDigitsScanned < valueDigitsScanned; i++)
                 {
-                    continue;
+                    unichar cDigit = 0;
+                    if (!_cursorPeek(&c, numStart + i, &cDigit) || cDigit == sepChar)
+                    {
+                        continue;
+                    }
+                    if (!foundFirstNonZero)
+                    {
+                        if (cDigit == '0')
+                        {
+                            secondValueDigitsScanned++;
+                            continue;
+                        }
+                        foundFirstNonZero = YES;
+                        NSUInteger remaining = valueDigitsScanned - secondValueDigitsScanned;
+                        sigDigitsLimit = remaining < MAX_SIG_DIGITS ? remaining : MAX_SIG_DIGITS;
+                        exponent += (long long)(remaining - sigDigitsLimit);
+                    }
+                    if (sigDigitsTaken >= sigDigitsLimit)
+                    {
+                        break;
+                    }
+
+                    tempDcm._mantissa[0] = (unsigned short)(cDigit - '0');
+                    tempDcm._exponent = (int)(sigDigitsLimit - (sigDigitsTaken + 1));
+                    sigDigitsTaken++;
+                    secondValueDigitsScanned++;
+
+                    if (tempDcm._mantissa[0])
+                    {
+                        NSDecimalAdd(dcm, dcm, &tempDcm, NSRoundPlain);
+                    }
                 }
-                
-                // read in and append the digit to value
-                tempDcm._mantissa[0] = (cDigit - '0');
-                // store the 10's digit place - should be zero at the rightmost value
-                tempDcm._exponent = valueDigitsScanned - (secondValueDigitsScanned + 1);
-                secondValueDigitsScanned++;
-                
-                if (tempDcm._mantissa[0])
+                long long tmpExponent = (long long)dcm->_exponent + exponent;
+                // Clamp instead of producing NaN: existing NIBs store 1.79769e+308 for +inf.
+                if (tmpExponent < MIN_EXPONENT)
                 {
-                    NSDecimalAdd(dcm, dcm, &tempDcm, NSRoundPlain);
+                    tmpExponent = MIN_EXPONENT;
                 }
+                if (tmpExponent > MAX_EXPONENT)
+                {
+                    tmpExponent = MAX_EXPONENT;
+                }
+                dcm->_exponent = (int)tmpExponent;
+                dcm->_isNegative = isNegative;
             }
-            // adjust for the decimal place as scanned
-            // on the first pass.
-            int tmpExponent = dcm->_exponent + exponent;
-            // Clamp the exponent in order not to overflow the field.
-            // Per comment above, this should actually produce a NaN, but
-            // real existing NIBs use values like 1.79769e+308 (for positive
-            // infinity), so just parse it as a positive infinity of our own.
-            if (tmpExponent < MIN_EXPONENT)
-            {
-                tmpExponent = MIN_EXPONENT;
-            }
-            if (tmpExponent > MAX_EXPONENT)
-            {
-                tmpExponent = MAX_EXPONENT;
-            }
-            dcm->_exponent = tmpExponent;
-            dcm->_isNegative = (valueIsNonZero && isNegative);
         }
     }
 
-    free(buf);
     return sawValue;
 }
 @end
@@ -886,6 +854,10 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
 
 - (void)setCharactersToBeSkipped:(NSCharacterSet *)set
 {
+    if (skipSet == set)
+    {
+        return;
+    }
     if (![skipSet isEqual:set])
     {
         [skipSet release];
@@ -934,14 +906,9 @@ static inline NSUInteger skipSkipSet(NSScanner *self, NSString *s)
     self = [super init];
     if (self)
     {
-        static NSCharacterSet *singletonSaveSkipSet = nil;
         scanLocation = 0;
         scanString = [string copy];
-        if (!singletonSaveSkipSet)
-        {
-            singletonSaveSkipSet = [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
-        }
-        skipSet = [singletonSaveSkipSet retain];
+        skipSet = [_defaultSkipSet() retain];
     }
     return self;
 }

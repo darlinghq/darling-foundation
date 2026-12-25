@@ -12,9 +12,85 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSURL.h>
 #import "NSStringInternal.h"
+#include <stdint.h>
 #import "NSObjectInternal.h"
 
+static const NSUInteger kPathStackChars = 256;
+static const NSUInteger kPathStackComponents = 64;
+
+static NSUInteger _normalizePathChars(unichar *characters, NSUInteger length)
+{
+    if (length == 0)
+    {
+        return 0;
+    }
+    NSUInteger src = 0;
+    NSUInteger dst = 0;
+    BOOL lastCharWasSlash = NO;
+    for (src = 0; src < length; ++src)
+    {
+        if (characters[src] == PATH_SEP)
+        {
+            if (src == 0)
+            {
+                characters[dst++] = PATH_SEP;
+            }
+            lastCharWasSlash = YES;
+        }
+        else
+        {
+            if (lastCharWasSlash && dst > 0 && characters[dst - 1] != PATH_SEP)
+            {
+                characters[dst++] = PATH_SEP;
+            }
+            characters[dst++] = characters[src];
+            lastCharWasSlash = NO;
+        }
+    }
+    return dst;
+}
+
+static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInteger *capIO)
+{
+    if (*capIO > SIZE_MAX / 2 / sizeof(id))
+    {
+        return NULL;
+    }
+    NSUInteger newCap = (*capIO) * 2;
+    id *tmp = (buf == stackBuf)
+        ? malloc(newCap * sizeof(id))
+        : realloc(buf, newCap * sizeof(id));
+    if (tmp == NULL)
+    {
+        return NULL;
+    }
+    if (buf == stackBuf)
+    {
+        memcpy(tmp, stackBuf, count * sizeof(id));
+    }
+    *capIO = newCap;
+    return tmp;
+}
+
 @implementation NSPathStore2
+
++ (id)_allocPathStoreWithCharacters:(const unichar *)characters length:(NSUInteger)length
+{
+    if (length > (NSUIntegerMax >> 20))
+    {
+        return [NSString stringWithCharacters:characters length:length];
+    }
+    NSUInteger extraBytes = length * sizeof(unichar);
+    NSPathStore2 *store = NSAllocateObject(self, extraBytes, NSDefaultMallocZone());
+    store = [store init];
+    store->_components = nil;
+    store->_lengthAndRefCount = length << 20;
+    if (length > 0)
+    {
+        memcpy(store->_characters, characters, extraBytes);
+    }
+    return [store autorelease];
+}
 
 + (NSPathStore2 *)pathWithComponents:(NSArray *)components
 {
@@ -51,120 +127,40 @@
     // Multiple contiguous slashes are reduced to a single slash.
     // Trailing slashes are removed.
     // If the first component starts with a slash, this is preserved.
-    NSUInteger length = dst;
-    BOOL lastCharWasSlash = NO;
-    NSUInteger src;
-    for (src=0, dst=0; src<length; ++src)
-    {
-        if (characters[src] == PATH_SEP)
-        {
-            if (src == 0)
-            {
-                // Keep first slash
-                ++dst;
-            }
-            lastCharWasSlash = YES;
-        }
-        else
-        {
-            if (lastCharWasSlash && characters[dst-1] != PATH_SEP)
-            {
-                characters[dst] = PATH_SEP;
-                ++dst;
-            }
-
-            characters[dst] = characters[src];
-            ++dst;
-            lastCharWasSlash = NO;
-        }
-    }
-
-    length = dst;
-
-    NSMutableArray *extractedComponents = [[NSMutableArray alloc] init];
-
-    NSUInteger componentStart = 0;
-    for (src=0; src<length; ++src)
-    {
-        if (characters[src] == PATH_SEP)
-        {
-            if (src == 0)
-            {
-                [extractedComponents addObject:NSPathSep];
-            }
-            else
-            {
-                NSAssert(src > componentStart, @"Empty component");
-                NSString* component = [[NSString alloc] initWithCharacters:&characters[componentStart] length:src-componentStart];
-                [extractedComponents addObject:component];
-                [component release];
-            }
-            componentStart = src + 1;
-        }
-    }
-
-    // Add last component
-    if (src > componentStart)
-    {
-        NSString* component = [[NSString alloc] initWithCharacters:&characters[componentStart] length:src-componentStart];
-        [extractedComponents addObject:component];
-        [component release];
-    }
-    
-    NSUInteger extraBytes = length * sizeof(unichar);
-    NSPathStore2 *store = NSAllocateObject(self, extraBytes, NSDefaultMallocZone());
-    store = [store init];
-    
-    store->_components = [[NSArray alloc] initWithArray:extractedComponents];
-    store->_lengthAndRefCount = length << 20;
-    memcpy(store->_characters, characters, extraBytes);
-    
-    [extractedComponents release];
-
-    return [store autorelease];
+    NSUInteger length = _normalizePathChars(characters, dst);
+    return [self _allocPathStoreWithCharacters:characters length:length];
 }
 
 + (id)pathStoreWithCharacters:(const unichar *)characters length:(NSUInteger)length
 {
-    NSMutableArray *components = [NSMutableArray array];
-
-    NSUInteger idx = 0;
-
-    if (characters[0] == PATH_SEP)
+    if (length == 0)
     {
-        [components addObject:NSPathSep];
-        idx++;
+        return [self _allocPathStoreWithCharacters:NULL length:0];
     }
 
-    if (characters[0] == PATH_HOME)
+    unichar stackBuf[kPathStackChars];
+    unichar *buf = _acquireUnicharBuf(stackBuf, kPathStackChars, length);
+    if (buf == NULL)
     {
-        [components addObject:NSPathHome];
-        idx++;
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return nil;
     }
 
-    while (idx < length)
+    id result = nil;
+    @try
     {
-        if (characters[idx] == PATH_SEP)
+        memcpy(buf, characters, length * sizeof(unichar));
+        NSUInteger normLen = _normalizePathChars(buf, length);
+        result = [self _allocPathStoreWithCharacters:buf length:normLen];
+    }
+    @finally
+    {
+        if (buf != stackBuf)
         {
-            idx++;
-            continue;
-        }
-        else
-        {
-            NSUInteger end = idx;
-
-            while (end < length && characters[end] != PATH_SEP)
-            {
-                end++;
-            }
-
-            [components addObject:[NSString stringWithCharacters:(characters + idx) length:(end - idx)]];
-
-            idx = end;
+            free(buf);
         }
     }
-
-    return [self pathWithComponents:components];
+    return result;
 }
 
 - (void)dealloc
@@ -241,20 +237,42 @@
 
     NSUInteger len1 = [self length];
     NSUInteger len2 = [ext length];
-
-    unichar *buffer = malloc((len1 + 1 + len2)  * sizeof(unichar));
-    if (buffer == NULL)
+    if (len1 > SIZE_MAX - 1 || len1 + 1 > SIZE_MAX - len2)
     {
-        // exception?
+        [NSException raise:NSMallocException format:@"Path too long"];
         return nil;
     }
 
-    [self getCharacters:buffer range:NSMakeRange(0, len1)];
-    buffer[len1] = (unichar)PATH_DOT;
-    [ext getCharacters:buffer + 1 + len1 range:NSMakeRange(0, len2)];
+    NSUInteger totalLen = len1 + 1 + len2;
+    unichar stackBuf[kPathStackChars];
+    unichar *buffer = _acquireUnicharBuf(stackBuf, kPathStackChars, totalLen);
+    if (buffer == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return nil;
+    }
 
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:len1 + 1 + len2];
-    free(buffer);
+    NSString *str = nil;
+    @try
+    {
+        if (len1 > 0)
+        {
+            memcpy(buffer, _characters, len1 * sizeof(unichar));
+        }
+        buffer[len1] = (unichar)PATH_DOT;
+        if (len2 > 0)
+        {
+            [ext getCharacters:buffer + 1 + len1 range:NSMakeRange(0, len2)];
+        }
+        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:totalLen];
+    }
+    @finally
+    {
+        if (buffer != stackBuf)
+        {
+            free(buffer);
+        }
+    }
     return str;
 }
 
@@ -311,33 +329,98 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
 
 - (NSString *)stringByAppendingPathComponent:(NSString *)component
 {
-    return [NSPathStore2 pathWithComponents:[_components arrayByAddingObject:component]];
+    if (component == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"attempt to append nil path component"];
+        return nil;
+    }
+    NSUInteger compLen = [component length];
+    if (compLen == 0)
+    {
+        return [[self retain] autorelease];
+    }
+    NSUInteger selfLen = [self length];
+    if (selfLen > 0 && (selfLen > SIZE_MAX - 1 || selfLen + 1 > SIZE_MAX - compLen))
+    {
+        [NSException raise:NSMallocException format:@"Path too long"];
+        return nil;
+    }
+
+    NSUInteger totalLen = (selfLen > 0) ? (selfLen + 1 + compLen) : compLen;
+    unichar stackBuf[kPathStackChars];
+    unichar *buf = _acquireUnicharBuf(stackBuf, kPathStackChars, totalLen);
+    if (buf == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return nil;
+    }
+
+    NSString *result = nil;
+    @try
+    {
+        NSUInteger pos = 0;
+        if (selfLen > 0)
+        {
+            memcpy(buf, _characters, selfLen * sizeof(unichar));
+            pos = selfLen;
+            buf[pos++] = PATH_SEP;
+        }
+        [component getCharacters:buf + pos range:NSMakeRange(0, compLen)];
+        NSUInteger normLen = _normalizePathChars(buf, totalLen);
+        result = [NSPathStore2 _allocPathStoreWithCharacters:buf length:normLen];
+    }
+    @finally
+    {
+        if (buf != stackBuf)
+        {
+            free(buf);
+        }
+    }
+    return result;
 }
 
 - (NSString *)stringByDeletingLastPathComponent
 {
-    if ([_components count] > 0)
-    {
-        NSArray *components = [_components subarrayWithRange:NSMakeRange(0, [_components count] - 1)];
-        NSString *string = [NSPathStore2 pathWithComponents:components];
-        return string;
-    }
-    else
+    NSUInteger length = [self length];
+    if (length == 0 || (length == 1 && _characters[0] == PATH_SEP))
     {
         return self;
     }
+
+    NSUInteger idx = length;
+    while (idx > 0 && _characters[idx - 1] != PATH_SEP)
+    {
+        idx--;
+    }
+    if (idx == 0)
+    {
+        return [NSPathStore2 _allocPathStoreWithCharacters:NULL length:0];
+    }
+    if (idx == 1)
+    {
+        return [NSPathStore2 _allocPathStoreWithCharacters:_characters length:1];
+    }
+    return [NSPathStore2 _allocPathStoreWithCharacters:_characters length:idx - 1];
 }
 
 - (NSString *)lastPathComponent
 {
-    if ([_components count] > 0)
-    {
-        return [_components lastObject];
-    }
-    else
+    NSUInteger length = [self length];
+    if (length == 0)
     {
         return @"";
     }
+    if (length == 1 && _characters[0] == PATH_SEP)
+    {
+        return NSPathSep;
+    }
+
+    NSUInteger start = length;
+    while (start > 0 && _characters[start - 1] != PATH_SEP)
+    {
+        start--;
+    }
+    return [NSString stringWithCharacters:_characters + start length:length - start];
 }
 
 - (BOOL)isAbsolutePath
@@ -355,7 +438,76 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
 
 - (NSArray *)pathComponents
 {
-    return _components;
+    NSArray *existing = (NSArray *)__atomic_load_n((void **)&_components, __ATOMIC_ACQUIRE);
+    if (existing != nil)
+    {
+        return existing;
+    }
+
+    NSUInteger length = [self length];
+    id stackItems[kPathStackComponents];
+    id * volatile items = stackItems;
+    NSUInteger cap = kPathStackComponents;
+    volatile NSUInteger count = 0;
+    NSArray *built = nil;
+
+    @try
+    {
+        NSUInteger componentStart = 0;
+        for (NSUInteger src = 0; src <= length; ++src)
+        {
+            BOOL atEnd = (src == length);
+            if (!atEnd && _characters[src] != PATH_SEP)
+            {
+                continue;
+            }
+            if (atEnd && src <= componentStart)
+            {
+                break;
+            }
+            id comp = (!atEnd && src == 0)
+                ? [NSPathSep retain]
+                : [[NSString alloc] initWithCharacters:&_characters[componentStart] length:src - componentStart];
+            if (comp == nil)
+            {
+                [NSException raise:NSMallocException format:@"Could not allocate path component"];
+                return nil;
+            }
+            if (count == cap)
+            {
+                id *tmp = _growPathComponentBuf(items, stackItems, count, &cap);
+                if (tmp == NULL)
+                {
+                    [comp release];
+                    [NSException raise:NSMallocException format:@"Could not allocate path components"];
+                    return nil;
+                }
+                items = tmp;
+            }
+            items[count++] = comp;
+            componentStart = src + 1;
+        }
+        built = [[NSArray alloc] initWithObjects:items count:count];
+    }
+    @finally
+    {
+        for (NSUInteger i = 0; i < count; ++i)
+        {
+            [items[i] release];
+        }
+        if (items != stackItems)
+        {
+            free(items);
+        }
+    }
+
+    void *expected = NULL;
+    if (!__atomic_compare_exchange_n((void **)&_components, &expected, (void *)built, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        [built release];
+        return (NSArray *)expected;
+    }
+    return built;
 }
 
 - (BOOL)isEqualToString:(NSString *)other
@@ -364,21 +516,47 @@ static int _pathExtensionIndex(NSPathStore2 *aPathStore)
     {
         return YES;
     }
+    if (other == nil)
+    {
+        return NO;
+    }
 
     NSUInteger length = [self length];
     if (length != [other length])
     {
         return NO;
     }
+    if (length == 0)
+    {
+        return YES;
+    }
+    if ([other isMemberOfClass:[NSPathStore2 class]])
+    {
+        return memcmp(_characters, ((NSPathStore2 *)other)->_characters, length * sizeof(unichar)) == 0;
+    }
 
+    unichar stackBuf[kPathStackChars];
+    unichar *otherChars = _acquireUnicharBuf(stackBuf, kPathStackChars, length);
+    if (otherChars == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return NO;
+    }
     NSUInteger byteLength = length * sizeof(unichar);
-    unichar* otherChars = (unichar*)malloc(byteLength);
-    [other getCharacters:otherChars range:NSMakeRange(0, length)];
 
-    BOOL result = memcmp(self->_characters, otherChars, byteLength) == 0;
-
-    free(otherChars);
-
+    BOOL result = NO;
+    @try
+    {
+        [other getCharacters:otherChars range:NSMakeRange(0, length)];
+        result = memcmp(self->_characters, otherChars, byteLength) == 0;
+    }
+    @finally
+    {
+        if (otherChars != stackBuf)
+        {
+            free(otherChars);
+        }
+    }
     return result;
 }
 

@@ -1,0 +1,2 @@
+add_darling_executable(foundation_compound_predicate_isequal CompoundPredicateIsEqual.m)
+target_link_libraries(foundation_compound_predicate_isequal Foundation)

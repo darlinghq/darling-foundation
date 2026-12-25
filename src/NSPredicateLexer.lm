@@ -89,6 +89,7 @@ YES                { return TRUE_TOK; }
 FALSE              |
 NO                 { return FALSE_TOK; }
 SELF               { return SELF; }
+SUBQUERY           { return SUBQUERY; }
 
 FIRST              { return FIRST; }
 LAST               { return LAST; }
@@ -101,6 +102,9 @@ SIZE               { return SIZE; }
 "*"                { return TIMES; }
 "/"                { return DIVIDE; }
 "**"               { return POWER; }
+"&"                { return BITAND; }
+"|"                { return BITOR; }
+"^"                { return BITXOR; }
 
 "@"                { yylval->string = @"@"; return AT; }
 
@@ -111,7 +115,8 @@ SIZE               { return SIZE; }
 "#"                { BEGIN(ESCAPED_IDENT); }
 
 <INITIAL,ESCAPED_IDENT>{
-    [[:alpha:]_][[:alnum:]_]* { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return IDENTIFIER; }
+    [[:alpha:]_][[:alnum:]_]*:/[^=] { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return CUSTOM_SELECTOR; }
+    [[:alpha:]_][[:alnum:]_]*        { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return IDENTIFIER; }
 }
 
 [[:space:]]+             { }
