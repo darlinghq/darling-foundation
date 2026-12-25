@@ -83,8 +83,8 @@ FOUNDATION_EXPORT NSString * const NSFileHandleNotificationMonitorModes;
 
 @interface NSPipe : NSObject
 
-+ (id)pipe;
-- (id)init;
++ (NSPipe * _Nonnull)pipe;
+- (instancetype _Nonnull)init;
 @property (readonly, retain) NSFileHandle * _Nonnull fileHandleForReading;
 @property (readonly, retain) NSFileHandle * _Nonnull fileHandleForWriting;
 
