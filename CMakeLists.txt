@@ -62,6 +62,7 @@ set(foundation_sources
 	src/NSBlockPredicate.m
 	src/NSBOMEncoding.m
 	src/NSBundle.m
+	src/NSBundleResourceRequest.m
 	src/NSByteCountFormatter.m
 	src/NSCalendar.m
 	src/NSCalendarDate.m
