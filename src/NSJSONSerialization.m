@@ -680,17 +680,7 @@ static NSDictionary *parseDictionary(_NSJSONReader *reader, const unichar **buff
         }
         if (**buffer == ',')
         {
-            (*buffer)++;
-            if (!skipWhitespace(reader, buffer))
-            {
-                failure = JSONErrorData;
-                break;
-            }
-            if (**buffer == '}')
-            {
-                failure = JSONErrorMalformedDictionary;
-                break;
-            }
+            (*buffer)++; // macOS accepts one before the closing bracket
         }
         else if (**buffer == '}')
         {
@@ -810,17 +800,7 @@ static NSArray *parseArray(_NSJSONReader *reader, const unichar **buffer, NSJSON
         }
         if (**buffer == ',')
         {
-            (*buffer)++;
-            if (!skipWhitespace(reader, buffer))
-            {
-                failure = JSONErrorData;
-                break;
-            }
-            if (**buffer == ']')
-            {
-                failure = JSONErrorMalformedArray;
-                break;
-            }
+            (*buffer)++; // macOS accepts one before the closing bracket
         }
         else if (**buffer == ']')
         {
