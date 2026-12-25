@@ -17,8 +17,9 @@ int main(void) {
 		data = [[NSMutableData alloc] initWithLength:0x80000001UL];
 		CHECK(data != nil && [data length] == 0x80000001UL);
 		[data release];
-#endif
+		// (a 32-bit allocator may hand out half of the address space)
 		CHECK([[[NSMutableData alloc] initWithCapacity:NSUIntegerMax / 2] autorelease] == nil);
+#endif
 		CHECK([[[NSMutableData alloc] initWithLength:NSUIntegerMax / 2] autorelease] == nil);
 		BOOL raised = NO;
 		NSMutableData *small = [NSMutableData dataWithLength:16];
