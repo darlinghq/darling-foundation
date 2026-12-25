@@ -1028,11 +1028,17 @@ OBJC_PROTOCOL_IMPL_POP
     else
     {
         NSURLRequest *request = [[NSURLRequest alloc] initWithURL:url];
-        NSHTTPURLResponse *response = nil;
+        NSURLResponse *response = nil;
         NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:errorPtr];
         [request release];
-        NSInteger statusCode = [response statusCode];
-        BOOL isError = [NSHTTPURLResponse isErrorStatusCode:statusCode];
+        // only an HTTP response has a status: that of a data: URL, for one, is a plain NSURLResponse
+        NSInteger statusCode = 0;
+        BOOL isError = NO;
+        if ([response isKindOfClass:[NSHTTPURLResponse class]])
+        {
+            statusCode = [(NSHTTPURLResponse *)response statusCode];
+            isError = [NSHTTPURLResponse isErrorStatusCode:statusCode];
+        }
         // 404 and whatnot should return nil bytes, not the error page
         if (data && !isError)
         {
