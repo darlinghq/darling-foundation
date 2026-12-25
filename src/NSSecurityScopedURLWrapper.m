@@ -1,6 +1,7 @@
 // On macOS 26.1 this is an NSObject subclass that conforms to NSSecureCoding but not to NSCopying and has -initWithURL:
-// and -url. GUESS: everything else, such as -init giving no URL and equality being that of the URLs. The native class
-// is larger; this one keeps only the URL and no security scope.
+// and -url. On macOS 26.7.3 -init gives no URL, two wrappers of one URL are not equal (10.14.4 too), and an archive
+// has the keys "url" and "readonly", the latter NO after -initWithURL:. GUESS: the description. The native class is
+// larger; this one keeps only the URL and no security scope.
 #import <Foundation/NSObject.h>
 #import <Foundation/NSURL.h>
 #import <Foundation/NSCoder.h>
@@ -34,39 +35,20 @@
     return self;
 }
 
-// GUESS: the archive key is not observable without reading the archive format of the native class.
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self initWithURL:[coder decodeObjectOfClass:[NSURL class] forKey:@"NS.url"]];
+    return [self initWithURL:[coder decodeObjectOfClass:[NSURL class] forKey:@"url"]];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeObject:_url forKey:@"NS.url"];
+    [coder encodeObject:_url forKey:@"url"];
+    [coder encodeBool:NO forKey:@"readonly"];
 }
 
 - (NSURL *)url
 {
     return _url;
-}
-
-- (BOOL)isEqual:(id)other
-{
-    if (other == self)
-    {
-        return YES;
-    }
-    if (![other isKindOfClass:[NSSecurityScopedURLWrapper class]])
-    {
-        return NO;
-    }
-    NSURL *otherURL = ((NSSecurityScopedURLWrapper *)other)->_url;
-    return _url == otherURL || [_url isEqual:otherURL];
-}
-
-- (NSUInteger)hash
-{
-    return [_url hash];
 }
 
 // GUESS: the native description format was not probed.

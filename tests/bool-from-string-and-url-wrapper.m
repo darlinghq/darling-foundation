@@ -34,20 +34,16 @@ int main(void)
         CHECK(![class conformsToProtocol:@protocol(NSCopying)]);
         CHECK([class supportsSecureCoding]);
 
-        // The rest follows from the names; only their presence was seen on macOS.
         NSURL *url = [NSURL fileURLWithPath:@"/tmp/a"];
         NSSecurityScopedURLWrapper *wrapper = [[class alloc] initWithURL:url];
-        NSSecurityScopedURLWrapper *same = [[class alloc] initWithURL:[NSURL fileURLWithPath:@"/tmp/a"]];
-        NSSecurityScopedURLWrapper *other = [[class alloc] initWithURL:[NSURL fileURLWithPath:@"/tmp/b"]];
+        NSSecurityScopedURLWrapper *same = [[class alloc] initWithURL:url];
         CHECK([[wrapper url] isEqual:url]);
-        CHECK([wrapper isEqual:same] && [wrapper hash] == [same hash]);
-        CHECK(![wrapper isEqual:other]);
-        CHECK(![wrapper isEqual:url]);
+        CHECK([wrapper isEqual:wrapper] && ![wrapper isEqual:same]);
         CHECK([[class alloc] init] != nil && [[[class alloc] init] url] == nil);
 
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:wrapper requiringSecureCoding:YES error:NULL];
         CHECK(data != nil);
-        CHECK(data && [[NSKeyedUnarchiver unarchivedObjectOfClass:class fromData:data error:NULL] isEqual:wrapper]);
+        CHECK(data && [[[NSKeyedUnarchiver unarchivedObjectOfClass:class fromData:data error:NULL] url] isEqual:url]);
     }
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures != 0;
