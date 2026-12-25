@@ -404,6 +404,14 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
     }
 }
 
+- (void)_addObserver:(id)observer selector:(SEL)aSelector name:(NSString *)aName object:(id)anObject options:(NSUInteger)options
+{
+    // GUESS: non-zero option bits have not been probed on macOS yet; observed
+    // runtime callers pass 0, so delegate to addObserver:selector:name:object:.
+    (void)options;
+    [self addObserver:observer selector:aSelector name:aName object:anObject];
+}
+
 - (void)postNotification:(NSNotification *)notification
 {
     NSString *name = [notification name];
