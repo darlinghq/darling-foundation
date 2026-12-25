@@ -7,7 +7,7 @@
 
 static int failures;
 
-static void check(const char *text, id expected, NSJSONReadingOptions options)
+static void expect(const char *text, id expected, NSJSONReadingOptions options)
 {
     NSData *data = [NSData dataWithBytes: text length: strlen(text)];
     NSError *error = nil;
@@ -26,15 +26,15 @@ int main(void)
         NSJSONReadingOptions options[] = { 0, NSJSONReadingMutableContainers, NSJSONReadingAllowFragments };
 
         for (int i = 0; i < 3; i++) {
-            check("[1,]", @[ @1 ], options[i]);
-            check("[1 , \n]", @[ @1 ], options[i]);
-            check("{\"a\":1,}", @{ @"a": @1 }, options[i]);
-            check("{\"a\":[1,],}", @{ @"a": @[ @1 ] }, options[i]);
-            check("[{\"a\":1,},]", @[ @{ @"a": @1 } ], options[i]);
+            expect("[1,]", @[ @1 ], options[i]);
+            expect("[1 , \n]", @[ @1 ], options[i]);
+            expect("{\"a\":1,}", @{ @"a": @1 }, options[i]);
+            expect("{\"a\":[1,],}", @{ @"a": @[ @1 ] }, options[i]);
+            expect("[{\"a\":1,},]", @[ @{ @"a": @1 } ], options[i]);
             for (const char *const *bad = (const char *const[]) { "[,]", "[,1]", "[1,,2]", "[1,,]", "{,}", "{\"a\":1,,}",
                                                                   "{\"a\":1,,\"b\":2}", "[1,", "{\"a\":1,", "[1,}",
                                                                   "{\"a\":1,]", "[1,]x", "[1],", NULL }; *bad != NULL; bad++)
-                check(*bad, nil, options[i]);
+                expect(*bad, nil, options[i]);
         }
     }
     puts(failures ? "FAIL" : "PASS");
