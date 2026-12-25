@@ -8,6 +8,7 @@
 #import "NSKeyValueObservance.h"
 #import "NSKeyValueAccessor.h"
 #import <Foundation/NSArray.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
 #import "NSKeyValueProperty.h"
 #import <libkern/OSAtomic.h>
@@ -133,7 +134,7 @@ static OSSpinLock _NSKeyValueNestedObservedLock = OS_SPINLOCK_INIT;
     struct NSKeyValueNestedObservedNode *node = calloc(1, sizeof(*node));
     if (node == NULL)
     {
-        return;
+        [NSException raise:NSMallocException format:@"Could not allocate nested KVO tracking node"];
     }
 
     node->property = property;

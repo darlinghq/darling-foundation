@@ -3,6 +3,14 @@
 // KVO: NSKeyValueNestedProperty must remove observers from the exact child objects it registered on,
 // even when the relationship getter returns fresh/transient objects (e.g. a computed array of fresh
 // NSDictionary instances) or when overlapping willChange/didChange pairs occur.
+//
+// macOS 26.1 (25B78, arm64) black-box probes:
+// - X75: direct addObserver:forKeyPath: across an NSArray (plain NSArray, computed NSArray of fresh
+//   NSDictionary, and +keyPathsForValuesAffecting... crossing an NSArray) raises NSInvalidArgumentException.
+// - P20: NSPopUpButton displayValues.title bindings succeed and element dicts have observationInfo != NULL,
+//   while Foundation raises NSInternalInconsistencyException on non-KVO-compliant to-one computed getters.
+// The collection tests below cover Darling's existing #209/#279 collection member-forwarding path;
+// testComputedToOneStillRaises covers macOS to-one raise parity.
 #import <Foundation/Foundation.h>
 
 static int failures;
@@ -84,28 +92,39 @@ static int failures;
 @interface KVOContainer : NSObject {
     NSArray *_items;
     KVOMember *_child;
+    KVOMember *_alt;
     KVOContainer *_mid;
     KVOMember *_leaf;
 }
 @property (retain) NSArray *items;
 @property (retain) KVOMember *child;
+@property (retain) KVOMember *alt;
 @property (retain) KVOContainer *mid;
 @property (retain) KVOMember *leaf;
 @property (readonly) NSString *summary;
+@property (readonly) NSString *combined;
+- (void)setAltUnnotified:(KVOMember *)m;
 @end
 
 @implementation KVOContainer
 @synthesize items = _items;
 @synthesize child = _child;
+@synthesize alt = _alt;
 @synthesize mid = _mid;
 @synthesize leaf = _leaf;
 - (void)dealloc
 {
     [_items release];
     [_child release];
+    [_alt release];
     [_mid release];
     [_leaf release];
     [super dealloc];
+}
+- (void)setAltUnnotified:(KVOMember *)m
+{
+    [_alt autorelease];
+    _alt = [m retain];
 }
 - (NSString *)summary
 {
@@ -119,6 +138,14 @@ static int failures;
 + (NSSet *)keyPathsForValuesAffectingSummary
 {
     return [NSSet setWithObject:@"items.name"];
+}
+- (NSString *)combined
+{
+    return [NSString stringWithFormat:@"%@:%@", (_child.name ?: @""), (_alt.name ?: @"")];
+}
++ (NSSet *)keyPathsForValuesAffectingCombined
+{
+    return [NSSet setWithObjects:@"child.name", @"alt.name", nil];
 }
 @end
 
@@ -379,14 +406,162 @@ static void testRetainedAndDuplicatePaths(void)
     }
 }
 
+static int gNoWeakLiveCount;
+static int gLiveNoWeakArrayCount;
+static id gLiveNoWeaks[32];
+
+@interface NoWeakMember : NSObject {
+    NSString *_title;
+}
+@property (copy) NSString *title;
+@end
+
+@implementation NoWeakMember
+@synthesize title = _title;
+- (id)init
+{
+    if ((self = [super init]))
+    {
+        if (gLiveNoWeakArrayCount < 32)
+        {
+            gLiveNoWeaks[gLiveNoWeakArrayCount++] = self;
+        }
+        gNoWeakLiveCount++;
+    }
+    return self;
+}
+- (void)dealloc
+{
+    int i;
+    for (i = 0; i < gLiveNoWeakArrayCount; i++)
+    {
+        if (gLiveNoWeaks[i] == self)
+        {
+            int j;
+            for (j = i; j < gLiveNoWeakArrayCount - 1; j++)
+            {
+                gLiveNoWeaks[j] = gLiveNoWeaks[j + 1];
+            }
+            gLiveNoWeaks[--gLiveNoWeakArrayCount] = nil;
+            break;
+        }
+    }
+    [_title release];
+    gNoWeakLiveCount--;
+    [super dealloc];
+}
+- (BOOL)allowsWeakReference
+{
+    return NO;
+}
+@end
+
+@interface NoWeakOwner : NSObject
+@end
+
+@implementation NoWeakOwner
+- (NSArray *)noWeakValues
+{
+    NoWeakMember *m = [[NoWeakMember new] autorelease];
+    m.title = @"v";
+    return [NSArray arrayWithObject:m];
+}
+@end
+
+static void testNonWeakCollectionMember(void)
+{
+    gNoWeakLiveCount = 0;
+    @autoreleasepool {
+        NoWeakOwner *owner = [NoWeakOwner new];
+        KVOTraceObserver *obs = [KVOTraceObserver new];
+
+        @autoreleasepool {
+            [owner addObserver:obs forKeyPath:@"noWeakValues.title" options:NSKeyValueObservingOptionNew context:NULL];
+        }
+        CHECK(gNoWeakLiveCount == 1, "non-weak member live count after add=%d, want 1", gNoWeakLiveCount);
+        obs->hits = 0;
+        if (gNoWeakLiveCount == 1)
+        {
+            ((NoWeakMember *)gLiveNoWeaks[0]).title = @"changed";
+            CHECK(obs->hits == 1, "non-weak member title change hits=%d, want 1", obs->hits);
+        }
+
+        BOOL threw = NO;
+        @autoreleasepool {
+            @try {
+                [owner willChangeValueForKey:@"noWeakValues"];
+                [owner didChangeValueForKey:@"noWeakValues"];
+            } @catch (NSException *e) {
+                printf("FAIL: testNonWeakCollectionMember change threw %s: %s\n", [[e name] UTF8String], [[e reason] UTF8String]);
+                threw = YES;
+            }
+        }
+        CHECK(!threw, "non-weak member change threw");
+        CHECK(gNoWeakLiveCount == 1, "non-weak member live count after change=%d, want 1", gNoWeakLiveCount);
+        obs->hits = 0;
+        if (gNoWeakLiveCount == 1)
+        {
+            ((NoWeakMember *)gLiveNoWeaks[0]).title = @"changed2";
+            CHECK(obs->hits == 1, "non-weak member second title change hits=%d, want 1", obs->hits);
+        }
+
+        threw = NO;
+        @autoreleasepool {
+            @try {
+                [owner removeObserver:obs forKeyPath:@"noWeakValues.title"];
+            } @catch (NSException *e) {
+                printf("FAIL: testNonWeakCollectionMember remove threw %s: %s\n", [[e name] UTF8String], [[e reason] UTF8String]);
+                threw = YES;
+            }
+        }
+        CHECK(!threw, "non-weak member remove threw");
+        CHECK(gNoWeakLiveCount == 0, "non-weak member live count after remove=%d, want 0", gNoWeakLiveCount);
+
+        [obs release];
+        [owner release];
+    }
+}
+
+static void testRemovalContextMatching(void)
+{
+    @autoreleasepool {
+        KVOMember *m1 = [[KVOMember new] autorelease]; m1.name = @"m1";
+        KVOMember *m2 = [[KVOMember new] autorelease]; m2.name = @"m2";
+        KVOContainer *c = [[KVOContainer new] autorelease];
+        c.child = m1;
+        c.alt = m2;
+        KVOTraceObserver *obs = [[KVOTraceObserver new] autorelease];
+        [c addObserver:obs forKeyPath:@"combined" options:NSKeyValueObservingOptionNew context:NULL];
+
+        // m1 is registered only under child's property context (propChild), not alt's (propAlt).
+        [c setAltUnnotified:m1];
+        BOOL raised = NO;
+        NSString *exName = nil;
+        @try {
+            [c willChangeValueForKey:@"alt"];
+            [c didChangeValueForKey:@"alt"];
+        } @catch (NSException *e) {
+            raised = YES;
+            exName = [e name];
+        }
+        CHECK(raised && [exName isEqualToString:NSRangeException], "alt didChange raised=%d name=%s, want NSRangeException", raised, [exName UTF8String]);
+
+        obs->hits = 0;
+        m1.name = @"still-observed";
+        CHECK(obs->hits >= 1, "child.name observer on m1 was stolen by alt removal: hits=%d", obs->hits);
+    }
+}
+
 int main(void)
 {
     testComputedCollectionSamePool();
     testComputedCollectionAfterPoolDrain();
     testOverlappingWillDidChange();
     testRetainedAndDuplicatePaths();
-    // Last: a raise mid-notification leaves stale recursion/observationInfo state that could disturb later tests.
+    testNonWeakCollectionMember();
+    // Last: raises mid-notification leave stale recursion/observationInfo state that could disturb later tests.
     testComputedToOneStillRaises();
+    testRemovalContextMatching();
 
     if (failures) return 1;
     printf("PASS: kvo_nested_computed_collection_change\n");

@@ -61,6 +61,39 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
     return [observance.property isEqual:property] ? NULL : (void *)property;
 }
 
+static void _NSKeyValueNestedAddObservables(NSKeyValueNestedProperty *property, NSObject *object, NSKeyValueObservance *observance, NSKeyValueObservingOptions options, void *context)
+{
+    NSKeyValueImplicitObservanceAdditionInfo *additionInfoPtr = _NSKeyValueGetImplicitObservanceAdditionInfo();
+    NSKeyValueImplicitObservanceAdditionInfo saved = *additionInfoPtr;
+    additionInfoPtr->originalObservable = object;
+    additionInfoPtr->observance = observance;
+    @try
+    {
+        NSObject *nextObject = [object valueForKey:property.relationshipKey];
+        BOOL isCollection = _NSKeyValueNestedIsCollection(nextObject);
+        for (NSObject *observable in _NSKeyValueNestedObservables(nextObject))
+        {
+            [observable addObserver:observance forKeyPath:property.keyPathFromRelatedObject options:options context:context];
+            if (isCollection)
+            {
+                @try
+                {
+                    [observance _addNestedObservable:observable forProperty:property];
+                }
+                @catch (id ex)
+                {
+                    [observable removeObserver:observance forKeyPath:property.keyPathFromRelatedObject context:context];
+                    @throw;
+                }
+            }
+        }
+    }
+    @finally
+    {
+        *additionInfoPtr = saved;
+    }
+}
+
 @implementation NSKeyValueNestedProperty
 @synthesize relationshipKey = _relationshipKey;
 @synthesize keyPathFromRelatedObject = _keyPathFromRelatedObject;
@@ -109,27 +142,20 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         lastImplicitRemovalInfo->keyPath = self.keyPathFromRelatedObject;
         lastImplicitRemovalInfo->originalObservable = object;
         lastImplicitRemovalInfo->isRecursing = YES;
-        for (NSObject *observable in prevObservables)
+        @try
         {
-            lastImplicitRemovalInfo->nextObject = observable;
-            [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject context:newContext];
-        }
-        *lastImplicitRemovalInfo = saved;
-
-        NSKeyValueImplicitObservanceAdditionInfo *additionInfoPtr = _NSKeyValueGetImplicitObservanceAdditionInfo();
-        NSKeyValueImplicitObservanceAdditionInfo savedAddtionInfo = *additionInfoPtr;
-        additionInfoPtr->originalObservable = object;
-        additionInfoPtr->observance = observance;
-        NSObject *firstLevel = [object valueForKey:self.relationshipKey];
-        for (NSObject *observable in _NSKeyValueNestedObservables(firstLevel))
-        {
-            [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext]; //this is the scariest line of code I think I've written yet
-            if (_NSKeyValueNestedIsCollection(firstLevel))
+            for (NSObject *observable in prevObservables)
             {
-                [observance _addNestedObservable:observable forProperty:self];
+                lastImplicitRemovalInfo->nextObject = observable;
+                [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject context:newContext];
             }
         }
-        *additionInfoPtr = savedAddtionInfo;
+        @finally
+        {
+            *lastImplicitRemovalInfo = saved;
+        }
+
+        _NSKeyValueNestedAddObservables(self, object, observance, newOptions, newContext);
     }
     if (forwardingValues.recursedMutableDictionary != nil)
     {
@@ -165,7 +191,8 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
     if (self.isAllowedToResultInForwarding)
     {
         void *childContext = _NSKeyValueNestedChildContext(self, observance);
-        NSArray *prevObservables = _NSKeyValueNestedRemovalTargets([observance _takeNestedObservablesForProperty:self], [object valueForKey:self.relationshipKey]);
+        NSArray *tracked = [observance _takeNestedObservablesForProperty:self];
+        NSArray *prevObservables = (tracked.count > 0) ? tracked : _NSKeyValueNestedRemovalTargets(tracked, [object valueForKey:self.relationshipKey]);
         NSKeyValueImplicitObservanceRemovalInfo* lastImplicitRemovalInfo = _NSKeyValueGetImplicitObservanceRemovalInfo(); // load it.
         NSKeyValueImplicitObservanceRemovalInfo saved = *lastImplicitRemovalInfo; // save it.
         lastImplicitRemovalInfo->observingObservance = observance;
@@ -173,12 +200,18 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         lastImplicitRemovalInfo->originalObservable = object;
         lastImplicitRemovalInfo->isRecursing = YES;
         lastImplicitRemovalInfo->property = (childContext == NULL) ? nil : self;
-        for (NSObject *observable in prevObservables)
+        @try
         {
-            lastImplicitRemovalInfo->nextObject = observable;
-            [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject context:childContext];
+            for (NSObject *observable in prevObservables)
+            {
+                lastImplicitRemovalInfo->nextObject = observable;
+                [observable removeObserver:observance forKeyPath:self.keyPathFromRelatedObject context:childContext];
+            }
         }
-        *lastImplicitRemovalInfo = saved;
+        @finally
+        {
+            *lastImplicitRemovalInfo = saved;
+        }
     }
     [self.relationshipProperty object:object didRemoveObservance:observance recurse:shouldRecurse];
 }
@@ -197,21 +230,7 @@ static void *_NSKeyValueNestedChildContext(NSKeyValueNestedProperty *property, N
         {
             newOptions = NSKeyValueObservingOptionNestedChain | NSKeyValueObservingOptionPrior;
         }
-        NSKeyValueImplicitObservanceAdditionInfo *additionInfoPtr = _NSKeyValueGetImplicitObservanceAdditionInfo();
-        NSKeyValueImplicitObservanceAdditionInfo saved = *additionInfoPtr;
-        additionInfoPtr->originalObservable = object;
-        additionInfoPtr->observance = observance;
-
-        NSObject *nextObject = [object valueForKey:self.relationshipKey];
-        for (NSObject *observable in _NSKeyValueNestedObservables(nextObject))
-        {
-            [observable addObserver:observance forKeyPath:self.keyPathFromRelatedObject options:newOptions context:newContext];
-            if (_NSKeyValueNestedIsCollection(nextObject))
-            {
-                [observance _addNestedObservable:observable forProperty:self];
-            }
-        }
-        *additionInfoPtr = saved;
+        _NSKeyValueNestedAddObservables(self, object, observance, newOptions, newContext);
     }
     [self.relationshipProperty object:object didAddObservance:observance recurse:shouldRecurse];
 }
