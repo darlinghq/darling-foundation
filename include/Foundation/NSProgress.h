@@ -1,6 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSNumber;
 @class NSMutableSet;
@@ -22,6 +23,7 @@ typedef struct {
 
 @interface NSProgress : NSObject {
 @private
+    NS_EXTRA_IVARS_BEGIN(NSProgress)
     NSProgress *_parent; // weak, accessed with objc_loadWeak/objc_storeWeak
     NSMutableSet *_children;
     NSProgressFraction _selfFraction;
@@ -44,6 +46,8 @@ typedef struct {
     BOOL _paused;
     BOOL _cancellable;
     BOOL _pausable;
+    NS_EXTRA_IVARS_END(NSProgress)
+    NS_LEGACY_IVAR_PAD(_NSProgressReserved, 80)
 }
 
 + (nullable NSProgress *)currentProgress;

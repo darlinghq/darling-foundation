@@ -22,6 +22,7 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
     NSUserNotificationActivationTypeNone = 0,
@@ -35,6 +36,7 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
 
 @interface NSUserNotification : NSObject <NSCopying, NSSecureCoding> {
 @package
+    NS_EXTRA_IVARS_BEGIN(NSUserNotification)
     NSString *_identifier;
     NSString *_title;
     NSString *_subtitle;
@@ -52,6 +54,7 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
     NSUserNotificationActivationType _activationType;
     NSUserNotificationAction *_additionalActivationAction;
     NSArray<NSUserNotificationAction *> *_additionalActions;
+    NS_EXTRA_IVARS_END(NSUserNotification)
 }
 
 @property (copy) NSString *identifier;
@@ -74,10 +77,13 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
 
 @end
 
+#define _NS_SIDE_NSUserNotificationAction 0, 1,
 @interface NSUserNotificationAction : NSObject <NSCopying, NSSecureCoding> {
 @package
+    NS_EXTRA_IVARS_BEGIN(NSUserNotificationAction)
     NSString *_identifier;
     NSString *_title;
+    NS_SIDE_IVARS_END(NSUserNotificationAction)
 }
 
 + (instancetype)actionWithIdentifier:(NSString *)identifier title:(NSString *)title;
@@ -97,9 +103,11 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
 @end
 
 @interface NSUserNotificationCenter : NSObject {
+    NS_EXTRA_IVARS_BEGIN(NSUserNotificationCenter)
     id<NSUserNotificationCenterDelegate> _delegate;
     NSMutableArray<NSUserNotification *> *_deliveredNotifications;
     NSMutableArray<NSUserNotification *> *_scheduledNotifications;
+    NS_EXTRA_IVARS_END(NSUserNotificationCenter)
 }
 
 @property(class, readonly, strong) NSUserNotificationCenter *defaultUserNotificationCenter;

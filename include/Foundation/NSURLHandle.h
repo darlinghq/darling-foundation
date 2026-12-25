@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSData, NSString, NSMutableArray, NSMutableData, NSURLHandle, NSURL;
 
@@ -40,11 +41,14 @@ typedef NSUInteger NSURLHandleStatus;
 @interface NSURLHandle : NSObject
 {
 @protected
-    id _data;
     NSMutableArray *_clients;
-    NSString *_failure;
+    id _data;
     NSURLHandleStatus _status;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSURLHandle)
+    NS_EXTRA_IVARS_BEGIN(NSURLHandle)
+    NSString *_failure;
     NSURL *_url;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSURLHandle)
 }
 
 + (void)registerURLHandleClass:(Class)anURLHandleSubclass;

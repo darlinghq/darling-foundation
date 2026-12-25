@@ -2,6 +2,7 @@
 #import <Foundation/NSEnumerator.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSPathUtilities.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <CoreFoundation/CFBase.h>
 
 #define NSFoundationVersionWithFileManagerResourceForkSupport 412
@@ -95,8 +96,10 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 
 @end
 
+#define _NS_SIDE_NSFileManager 0, 1,
 @interface NSFileManager : NSObject
 {
+    NS_EXTRA_IVARS_BEGIN(NSFileManager)
     id _delegate;
     struct {
         int shouldCopyItemAtPathToPath:1;
@@ -116,6 +119,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
         int shouldProceedAfterErrorRemovingItemAtPath:1;
         int shouldProceedAfterErrorRemovingItemAtURL:1;
     } _flags;
+    NS_SIDE_IVARS_END(NSFileManager)
 }
 
 @property (class, readonly, retain) NSFileManager * _Nonnull defaultManager;

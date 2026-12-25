@@ -1,5 +1,6 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSSet.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <libkern/OSAtomic.h>
 
 @class NSString, NSCache;
@@ -12,6 +13,10 @@
 typedef struct __CFDictionary* CFMutableDictionaryRef;
 
 @interface NSCache : NSObject {
+    id _delegate;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSCache)
+    NS_LEGACY_IVAR_PAD(_NSCacheReserved1, 20)
+    NS_EXTRA_IVARS_BEGIN(NSCache)
     CFMutableDictionaryRef _objects;
     NSMutableSet *_discardableObjects;
     NSString *_cacheName;
@@ -20,11 +25,11 @@ typedef struct __CFDictionary* CFMutableDictionaryRef;
     NSInteger _currentCost;
     BOOL _evictsContent;
     OSSpinLock _accessLock;
-    id _delegate;
     
     struct {
         unsigned willEvictObject : 1;
     } _delegateHas;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSCache)
 }
 
 - (void)setName:(NSString *)n;

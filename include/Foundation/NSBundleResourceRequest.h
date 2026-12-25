@@ -21,6 +21,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSProgress.h>
 #import <Foundation/NSSet.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSError;
 
@@ -28,12 +29,15 @@ FOUNDATION_EXPORT NSString * const NSBundleResourceRequestLowDiskSpaceNotificati
 FOUNDATION_EXPORT double const NSBundleResourceRequestLoadingPriorityUrgent;
 
 // Access to the on-demand resources that carry one of the given tags.
+#define _NS_SIDE_NSBundleResourceRequest 0, 1,
 @interface NSBundleResourceRequest : NSObject <NSProgressReporting>
 {
+    NS_EXTRA_IVARS_BEGIN(NSBundleResourceRequest)
     NSSet *_tags;
     NSBundle *_bundle;
     NSProgress *_progress;
     double _loadingPriority;
+    NS_SIDE_IVARS_END(NSBundleResourceRequest)
 }
 
 - (instancetype)init NS_UNAVAILABLE;

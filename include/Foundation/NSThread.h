@@ -1,5 +1,6 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 #import <pthread.h>
 
 @class NSArray, NSMutableDictionary, NSDate, NSMutableArray;
@@ -24,6 +25,7 @@ typedef enum {
 @interface NSThread : NSObject
 {
 @package
+    NS_EXTRA_IVARS_BEGIN(NSThread)
     pthread_t _thread;
     pthread_attr_t _attr;
     NSString *_name;
@@ -42,6 +44,8 @@ typedef enum {
     NSLock *_sharedObjectLock;
 #endif
     NSQualityOfService _qualityOfService;
+    NS_EXTRA_IVARS_END(NSThread)
+    NS_LEGACY_IVAR_PAD(_NSThreadReserved, 44)
 }
 
 @property NSQualityOfService qualityOfService;

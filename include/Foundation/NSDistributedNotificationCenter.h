@@ -19,6 +19,7 @@
 
 #import <Foundation/NSNotification.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSOperationQueue;
 
@@ -40,8 +41,10 @@ typedef NS_OPTIONS(NSUInteger, NSDistributedNotificationOptions) {
 
 @interface NSDistributedNotificationCenter : NSNotificationCenter
 {
+    NS_EXTRA_IVARS_BEGIN(NSDistributedNotificationCenter)
 	BOOL _suspended;
 	NSMutableArray *_registrations;
+    NS_EXTRA_IVARS_END(NSDistributedNotificationCenter)
 }
 
 @property BOOL suspended;

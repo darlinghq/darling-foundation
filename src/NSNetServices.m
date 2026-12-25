@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSNetServices.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSRunLoop.h>
@@ -450,6 +451,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         CFNetServiceBrowserInvalidate(_netServiceBrowser);
         CFRelease(_netServiceBrowser);
     }
+    NS_EXTRA_FREE(NSNetServiceBrowser, self);
     [super dealloc];
 }
 

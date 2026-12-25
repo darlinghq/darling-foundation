@@ -1,5 +1,6 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 typedef NS_ENUM(NSInteger, NSNetServicesError) {
     NSNetServicesUnknownError = -72000L,
@@ -91,8 +92,11 @@ typedef struct __CFNetServiceBrowser* CFNetServiceBrowserRef;
 {
     CFNetServiceBrowserRef _netServiceBrowser;
     id _delegate;
+    NS_EXTRA_SLOT_FOR_SUBCLASS(NSNetServiceBrowser)
+    NS_EXTRA_IVARS_BEGIN(NSNetServiceBrowser)
     void *_tbd;
     BOOL _includesPeerToPeer;
+    NS_EXTRA_IVARS_END_IN_SUPER(NSNetServiceBrowser)
 }
 
 - (id)init;

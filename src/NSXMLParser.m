@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <Foundation/NSAutoreleasePool.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSMutableArray.h>
 #import <Foundation/NSMutableDictionary.h>
@@ -55,29 +56,29 @@ enum {
 @implementation NSXMLParser
 
 - (void)recordParseFailure:(NSString *)reason code:(NSXMLParserError)code {
-    if (_parserError != nil) return;
-    _parserError = [[NSError alloc] initWithDomain:NSXMLParserErrorDomain
+    if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return;
+    NS_EXTRA(NSXMLParser, self)->_parserError = [[NSError alloc] initWithDomain:NSXMLParserErrorDomain
         code:code userInfo:[NSDictionary dictionaryWithObjects:(id[]){ reason } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
     if ([_delegate respondsToSelector:@selector(parser:parseErrorOccurred:)])
-        [_delegate parser:self parseErrorOccurred:_parserError];
+        [_delegate parser:self parseErrorOccurred:NS_EXTRA(NSXMLParser, self)->_parserError];
 }
 
 - (instancetype) initWithData: (NSData *) data {
-    _data = [data retain];
+    NS_EXTRA(NSXMLParser, self)->_data = [data retain];
 
-    _bytes = [data bytes];
-    _length = [data length];
-    _range = NSMakeRange(0, 0);
+    NS_EXTRA(NSXMLParser, self)->_bytes = [data bytes];
+    NS_EXTRA(NSXMLParser, self)->_length = [data length];
+    NS_EXTRA(NSXMLParser, self)->_range = NSMakeRange(0, 0);
 
-    _entityRefContents = [NSMutableDictionary new];
-    [_entityRefContents setObject: @"&" forKey: @"amp"];
-    [_entityRefContents setObject: @"<" forKey: @"lt"];
-    [_entityRefContents setObject: @">" forKey: @"gt"];
-    [_entityRefContents setObject: @"\'" forKey: @"apos"];
-    [_entityRefContents setObject: @"\"" forKey: @"quot"];
+    NS_EXTRA(NSXMLParser, self)->_entityRefContents = [NSMutableDictionary new];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents setObject: @"&" forKey: @"amp"];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents setObject: @"<" forKey: @"lt"];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents setObject: @">" forKey: @"gt"];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents setObject: @"\'" forKey: @"apos"];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents setObject: @"\"" forKey: @"quot"];
 
-    _state = STATE_content;
-    _elementNameStack = [[NSMutableArray alloc] init];
+    NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
+    NS_EXTRA(NSXMLParser, self)->_elementNameStack = [[NSMutableArray alloc] init];
 
     return self;
 }
@@ -94,12 +95,13 @@ enum {
 }
 
 - (void) dealloc {
-    [_parserError release];
-    [_currentAttributeName release];
-    [_data release];
-    [_entityRefContents release];
-    [_elementNameStack release];
-    [_currentAttributes release];
+    [NS_EXTRA(NSXMLParser, self)->_parserError release];
+    [NS_EXTRA(NSXMLParser, self)->_currentAttributeName release];
+    [NS_EXTRA(NSXMLParser, self)->_data release];
+    [NS_EXTRA(NSXMLParser, self)->_entityRefContents release];
+    [NS_EXTRA(NSXMLParser, self)->_elementNameStack release];
+    [NS_EXTRA(NSXMLParser, self)->_currentAttributes release];
+    NS_EXTRA_FREE(NSXMLParser, self);
     [super dealloc];
 }
 
@@ -108,15 +110,15 @@ enum {
 }
 
 - (BOOL) shouldProcessNamespaces {
-    return _shouldProcessNamespaces;
+    return NS_EXTRA(NSXMLParser, self)->_shouldProcessNamespaces;
 }
 
 - (BOOL) shouldReportNamespacePrefixes {
-    return _shouldReportNamespacePrefixes;
+    return NS_EXTRA(NSXMLParser, self)->_shouldReportNamespacePrefixes;
 }
 
 - (BOOL) shouldResolveExternalEntities {
-    return _shouldResolveExternalEntities;
+    return NS_EXTRA(NSXMLParser, self)->_shouldResolveExternalEntities;
 }
 
 - (void) setDelegate: delegate {
@@ -124,20 +126,20 @@ enum {
 }
 
 - (void) setShouldProcessNamespaces: (BOOL) flag {
-    _shouldProcessNamespaces = flag;
+    NS_EXTRA(NSXMLParser, self)->_shouldProcessNamespaces = flag;
 }
 
 - (void) setShouldReportNamespacePrefixes: (BOOL) flag {
-    _shouldReportNamespacePrefixes = flag;
+    NS_EXTRA(NSXMLParser, self)->_shouldReportNamespacePrefixes = flag;
 }
 
 - (void) setShouldResolveExternalEntities: (BOOL) flag {
-    _shouldResolveExternalEntities = flag;
+    NS_EXTRA(NSXMLParser, self)->_shouldResolveExternalEntities = flag;
 }
 
 - (NSString *) createCurrentString {
-    return [[NSString alloc] initWithBytes: _bytes + _range.location
-                                    length: _range.length
+    return [[NSString alloc] initWithBytes: NS_EXTRA(NSXMLParser, self)->_bytes + NS_EXTRA(NSXMLParser, self)->_range.location
+                                    length: NS_EXTRA(NSXMLParser, self)->_range.length
                                   encoding: NSUTF8StringEncoding];
 }
 
@@ -159,7 +161,7 @@ enum {
 
 - (void) entityRef: (NSString *) entityRef {
     NSString *key = [self createCurrentString];
-    NSString *contents = [_entityRefContents objectForKey: key];
+    NSString *contents = [NS_EXTRA(NSXMLParser, self)->_entityRefContents objectForKey: key];
 
     if (contents != nil) {
         if ([_delegate respondsToSelector: @selector(parser:foundCharacters:)])
@@ -171,19 +173,19 @@ enum {
 }
 
 - (void) sTag: (NSString *) sTag {
-    if ([_elementNameStack count] == 0) {
-        if (_sawRootElement) {
+    if ([NS_EXTRA(NSXMLParser, self)->_elementNameStack count] == 0) {
+        if (NS_EXTRA(NSXMLParser, self)->_sawRootElement) {
             [self recordParseFailure:@"Document contains multiple root elements" code:NSXMLParserExtraContentError];
             return;
         }
-        _sawRootElement = YES;
+        NS_EXTRA(NSXMLParser, self)->_sawRootElement = YES;
     }
-    [_elementNameStack addObject: sTag];
+    [NS_EXTRA(NSXMLParser, self)->_elementNameStack addObject: sTag];
 }
 
 - (void) didStartElement {
-    if (_parserError != nil) return;
-    NSString *elementName = [_elementNameStack lastObject];
+    if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return;
+    NSString *elementName = [NS_EXTRA(NSXMLParser, self)->_elementNameStack lastObject];
 
     if ([_delegate respondsToSelector: @selector
                    (parser:
@@ -193,25 +195,25 @@ enum {
                 didStartElement: elementName
                    namespaceURI: nil
                   qualifiedName: nil
-                     attributes: _currentAttributes];
+                     attributes: NS_EXTRA(NSXMLParser, self)->_currentAttributes];
 
-    [_currentAttributes release];
-    _currentAttributes = nil;
+    [NS_EXTRA(NSXMLParser, self)->_currentAttributes release];
+    NS_EXTRA(NSXMLParser, self)->_currentAttributes = nil;
 }
 
 - (void) didEndElement {
-    if (_parserError != nil) return;
-    NSString *elementName = [_elementNameStack lastObject];
+    if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return;
+    NSString *elementName = [NS_EXTRA(NSXMLParser, self)->_elementNameStack lastObject];
     if ([_delegate respondsToSelector:@selector(parser:didEndElement:namespaceURI:qualifiedName:)])
         [_delegate parser: self
             didEndElement: elementName
              namespaceURI: nil
             qualifiedName: nil];
-    [_elementNameStack removeLastObject];
+    [NS_EXTRA(NSXMLParser, self)->_elementNameStack removeLastObject];
 }
 
 - (void) eTag: (NSString *) eTag {
-    if (![[_elementNameStack lastObject] isEqualToString:eTag]) {
+    if (![[NS_EXTRA(NSXMLParser, self)->_elementNameStack lastObject] isEqualToString:eTag]) {
         [self recordParseFailure:@"Closing tag does not match the open element" code:NSXMLParserTagNameMismatchError];
         return;
     }
@@ -219,17 +221,17 @@ enum {
 }
 
 - (void) attributeName: (NSString *) name {
-    _currentAttributeName = [name copy];
+    NS_EXTRA(NSXMLParser, self)->_currentAttributeName = [name copy];
 }
 
 - (void) attributeValue: (NSString *) value {
-    if (_currentAttributes == nil)
-        _currentAttributes = [[NSMutableDictionary alloc] init];
+    if (NS_EXTRA(NSXMLParser, self)->_currentAttributes == nil)
+        NS_EXTRA(NSXMLParser, self)->_currentAttributes = [[NSMutableDictionary alloc] init];
 
-    [_currentAttributes setObject: value forKey: _currentAttributeName];
+    [NS_EXTRA(NSXMLParser, self)->_currentAttributes setObject: value forKey: NS_EXTRA(NSXMLParser, self)->_currentAttributeName];
 
-    [_currentAttributeName release];
-    _currentAttributeName = nil;
+    [NS_EXTRA(NSXMLParser, self)->_currentAttributeName release];
+    NS_EXTRA(NSXMLParser, self)->_currentAttributeName = nil;
 }
 
 - (NSString *) currentString {
@@ -276,16 +278,16 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
     @try {
     if ([_delegate respondsToSelector:@selector(parserDidStartDocument:)])
         [_delegate parserDidStartDocument:self];
-    while (_parserError == nil && NSMaxRange(_range) < _length) {
+    while (NS_EXTRA(NSXMLParser, self)->_parserError == nil && NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range) < NS_EXTRA(NSXMLParser, self)->_length) {
 
         if (pool == nil)
             pool = [NSAutoreleasePool new];
 
-        uint8_t code = _bytes[NSMaxRange(_range)];
-        if ((_state == STATE_content || _state == STATE_ignoreable_content) &&
-            [_elementNameStack count] == 0 && code != '<' && !codeIsWhitespace(code)) {
+        uint8_t code = NS_EXTRA(NSXMLParser, self)->_bytes[NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range)];
+        if ((NS_EXTRA(NSXMLParser, self)->_state == STATE_content || NS_EXTRA(NSXMLParser, self)->_state == STATE_ignoreable_content) &&
+            [NS_EXTRA(NSXMLParser, self)->_elementNameStack count] == 0 && code != '<' && !codeIsWhitespace(code)) {
             [self recordParseFailure:@"Character data outside the root element"
-                code:(_sawRootElement ? NSXMLParserExtraContentError : NSXMLParserDocumentStartError)];
+                code:(NS_EXTRA(NSXMLParser, self)->_sawRootElement ? NSXMLParserExtraContentError : NSXMLParserDocumentStartError)];
             break;
         }
         enum {
@@ -294,45 +296,45 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
             advanceLocationToCurrent,
         } rangeAction = extendLength;
 
-        switch (_state) {
+        switch (NS_EXTRA(NSXMLParser, self)->_state) {
 
         case STATE_content:
             if (code == '&') {
-                if (_range.length > 0)
+                if (NS_EXTRA(NSXMLParser, self)->_range.length > 0)
                     [self content: [self currentString]];
-                _state = STATE_Reference;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Reference;
                 rangeAction = advanceLocationToNext;
             } else if (code == '<') {
-                if (_range.length > 0)
+                if (NS_EXTRA(NSXMLParser, self)->_range.length > 0)
                     [self content: [self currentString]];
-                _state = STATE_Tag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Tag;
                 rangeAction = advanceLocationToNext;
             } else if (codeIsIgnoreableWhitespace(code)) {
-                if (_range.length > 0)
+                if (NS_EXTRA(NSXMLParser, self)->_range.length > 0)
                     [self content: [self currentString]];
-                _state = STATE_ignoreable_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ignoreable_content;
                 rangeAction = advanceLocationToCurrent;
             } else {
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
             }
             break;
 
         case STATE_ignoreable_content:
             if (!codeIsIgnoreableWhitespace(code)) {
-                if (_range.length > 0)
+                if (NS_EXTRA(NSXMLParser, self)->_range.length > 0)
                     [self ignoreableWhitespace: [self currentString]];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToCurrent;
             }
             break;
 
         case STATE_Reference:
             if (code == '#') {
-                _charRef = 0;
-                _state = STATE_CharRef;
+                NS_EXTRA(NSXMLParser, self)->_charRef = 0;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef;
                 rangeAction = advanceLocationToNext;
             } else if (codeIsNameStart(code)) {
-                _state = STATE_EntityRef_Name;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_EntityRef_Name;
                 rangeAction = advanceLocationToCurrent;
             } else {
                 [self unexpectedIn: @"Reference"];
@@ -342,11 +344,11 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_CharRef:
             if (code == 'x') {
-                _state = STATE_CharRef_hex;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_hex;
                 rangeAction = advanceLocationToCurrent;
             } else if (code >= '0' && code <= '9') {
-                _charRef = code - '0';
-                _state = STATE_CharRef_decimal;
+                NS_EXTRA(NSXMLParser, self)->_charRef = code - '0';
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_decimal;
                 rangeAction = advanceLocationToCurrent;
             } else {
                 [self unexpectedIn: @"CharRef"];
@@ -356,18 +358,18 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_CharRef_hex:
             if (code >= '0' && code <= '9') {
-                _charRef = _charRef * 16 + code - '0';
-                _state = STATE_CharRef_hex;
+                NS_EXTRA(NSXMLParser, self)->_charRef = NS_EXTRA(NSXMLParser, self)->_charRef * 16 + code - '0';
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_hex;
             } else if (code >= 'a' && code <= 'z') {
-                _charRef = _charRef * 16 + code - 'a' + 10;
-                _state = STATE_CharRef_hex;
+                NS_EXTRA(NSXMLParser, self)->_charRef = NS_EXTRA(NSXMLParser, self)->_charRef * 16 + code - 'a' + 10;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_hex;
             } else if (code >= 'A' && code <= 'Z') {
-                _charRef = _charRef * 16 + code - 'A' + 10;
-                _state = STATE_CharRef_hex;
+                NS_EXTRA(NSXMLParser, self)->_charRef = NS_EXTRA(NSXMLParser, self)->_charRef * 16 + code - 'A' + 10;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_hex;
             } else if (code == ';') {
-                [self charRef: [NSString stringWithCharacters: &_charRef
+                [self charRef: [NSString stringWithCharacters: &NS_EXTRA(NSXMLParser, self)->_charRef
                                                        length: 1]];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"hexadecimal CharRef"];
@@ -377,12 +379,12 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_CharRef_decimal:
             if (code >= '0' && code <= '9') {
-                _charRef = _charRef * 10 + code - '0';
-                _state = STATE_CharRef_decimal;
+                NS_EXTRA(NSXMLParser, self)->_charRef = NS_EXTRA(NSXMLParser, self)->_charRef * 10 + code - '0';
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_CharRef_decimal;
             } else if (code == ';') {
-                [self charRef: [NSString stringWithCharacters: &_charRef
+                [self charRef: [NSString stringWithCharacters: &NS_EXTRA(NSXMLParser, self)->_charRef
                                                        length: 1]];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"decimal CharRef"];
@@ -392,10 +394,10 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_EntityRef_Name:
             if (codeIsNameContinue(code))
-                _state = STATE_EntityRef_Name;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_EntityRef_Name;
             else if (code == ';') {
                 [self entityRef: [self currentString]];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"EntityRef Name"];
@@ -405,25 +407,25 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_Tag:
             if (code == '/') {
-                _state = STATE_ETag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ETag;
                 rangeAction = advanceLocationToNext;
             } else if (codeIsNameStart(code)) {
-                _state = STATE_STag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_STag;
                 rangeAction = advanceLocationToCurrent;
             } else if (code == '?') { // FIX, to just get through ?xml
-                _state = STATE_ignore_unhandled;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ignore_unhandled;
                 rangeAction = advanceLocationToNext;
             } else if (code == '!') {
-                if (NSMaxRange(_range) + 8 < _length) {
+                if (NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range) + 8 < NS_EXTRA(NSXMLParser, self)->_length) {
                     if (0 ==
-                        memcmp(_bytes + NSMaxRange(_range), "![CDATA[", 8)) {
-                        _state = STATE_CDATA;
-                        _range.length += 8;
+                        memcmp(NS_EXTRA(NSXMLParser, self)->_bytes + NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range), "![CDATA[", 8)) {
+                        NS_EXTRA(NSXMLParser, self)->_state = STATE_CDATA;
+                        NS_EXTRA(NSXMLParser, self)->_range.length += 8;
                         rangeAction = advanceLocationToCurrent;
                     }
                 }
-                if (_state != STATE_CDATA) { // get through !DOCTYPE
-                    _state = STATE_ignore_unhandled;
+                if (NS_EXTRA(NSXMLParser, self)->_state != STATE_CDATA) { // get through !DOCTYPE
+                    NS_EXTRA(NSXMLParser, self)->_state = STATE_ignore_unhandled;
                     rangeAction = advanceLocationToNext;
                 }
             } else {
@@ -433,13 +435,13 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
             break;
 
         case STATE_CDATA:
-            if (code == ']' && NSMaxRange(_range) + 3 < _length) {
-                if (0 == memcmp(_bytes + NSMaxRange(_range), "]]>", 3)) {
-                    if (_range.length > 0)
+            if (code == ']' && NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range) + 3 < NS_EXTRA(NSXMLParser, self)->_length) {
+                if (0 == memcmp(NS_EXTRA(NSXMLParser, self)->_bytes + NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range), "]]>", 3)) {
+                    if (NS_EXTRA(NSXMLParser, self)->_range.length > 0)
                         [self content: [self currentString]];
 
-                    _state = STATE_content;
-                    _range.length += 3;
+                    NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
+                    NS_EXTRA(NSXMLParser, self)->_range.length += 3;
                     rangeAction = advanceLocationToCurrent;
                 }
             }
@@ -448,34 +450,34 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
         case STATE_ignore_unhandled:
             rangeAction = advanceLocationToNext;
             if (code == '>')
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
             break;
 
         case STATE_STag:
             if (codeIsNameContinue(code))
-                _state = STATE_STag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_STag;
             else {
                 [self sTag: [self currentString]];
-                _state = STATE_Attributes;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attributes;
                 rangeAction = advanceLocationToCurrent;
             }
             break;
 
         case STATE_ETag:
             if (codeIsNameContinue(code))
-                _state = STATE_ETag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ETag;
             else {
                 [self eTag: [self currentString]];
-                _state = STATE_ETag_whitespace;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ETag_whitespace;
                 rangeAction = advanceLocationToCurrent;
             }
             break;
 
         case STATE_ETag_whitespace:
             if (codeIsWhitespace(code))
-                _state = STATE_ETag_whitespace;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_ETag_whitespace;
             else if (code == '>') {
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"ETag"];
@@ -485,15 +487,15 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_Attributes:
             if (codeIsWhitespace(code))
-                _state = STATE_Attributes;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attributes;
             else if (code == '/')
-                _state = STATE_EmptyElementTag;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_EmptyElementTag;
             else if (code == '>') {
                 [self didStartElement];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else if (codeIsNameStart(code)) {
-                _state = STATE_Attribute_Name;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Name;
                 rangeAction = advanceLocationToCurrent;
             }
             break;
@@ -502,7 +504,7 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
             if (code == '>') {
                 [self didStartElement];
                 [self didEndElement];
-                _state = STATE_content;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"EmptyElementTag"];
@@ -512,36 +514,36 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         case STATE_Attribute_Name:
             if (codeIsNameContinue(code))
-                _state = STATE_Attribute_Name;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Name;
             else {
                 [self attributeName: [self currentString]];
-                _state = STATE_Attribute_Name_whitespace;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Name_whitespace;
                 rangeAction = advanceLocationToCurrent;
             }
             break;
 
         case STATE_Attribute_Name_whitespace:
             if (codeIsWhitespace(code))
-                _state = STATE_Attribute_Name_whitespace;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Name_whitespace;
             else if (code == '=')
-                _state = STATE_Attribute_Equal;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Equal;
             break;
 
         case STATE_Attribute_Equal:
             if (codeIsWhitespace(code))
-                _state = STATE_Attribute_Equal;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Equal;
             else {
                 rangeAction = advanceLocationToCurrent;
-                _state = STATE_Attribute_Value;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Value;
             }
             break;
 
         case STATE_Attribute_Value:
             if (code == '\"') {
-                _state = STATE_Attribute_Value_DoubleQuote;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Value_DoubleQuote;
                 rangeAction = advanceLocationToNext;
             } else if (code == '\'') {
-                _state = STATE_Attribute_Value_SingleQuote;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attribute_Value_SingleQuote;
                 rangeAction = advanceLocationToNext;
             } else {
                 [self unexpectedIn: @"Attribute Value"];
@@ -552,7 +554,7 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
         case STATE_Attribute_Value_DoubleQuote:
             if (code == '\"') {
                 [self attributeValue: [self currentString]];
-                _state = STATE_Attributes;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attributes;
                 rangeAction = advanceLocationToNext;
             }
             break;
@@ -560,7 +562,7 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
         case STATE_Attribute_Value_SingleQuote:
             if (code == '\'') {
                 [self attributeValue: [self currentString]];
-                _state = STATE_Attributes;
+                NS_EXTRA(NSXMLParser, self)->_state = STATE_Attributes;
                 rangeAction = advanceLocationToNext;
             }
             break;
@@ -568,17 +570,17 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 
         switch (rangeAction) {
         case extendLength:
-            _range.length++;
+            NS_EXTRA(NSXMLParser, self)->_range.length++;
             break;
 
         case advanceLocationToNext:
-            _range.location = NSMaxRange(_range) + 1;
-            _range.length = 0;
+            NS_EXTRA(NSXMLParser, self)->_range.location = NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range) + 1;
+            NS_EXTRA(NSXMLParser, self)->_range.length = 0;
             break;
 
         case advanceLocationToCurrent:
-            _range.location = NSMaxRange(_range);
-            _range.length = 0;
+            NS_EXTRA(NSXMLParser, self)->_range.location = NSMaxRange(NS_EXTRA(NSXMLParser, self)->_range);
+            NS_EXTRA(NSXMLParser, self)->_range.length = 0;
             break;
         }
         createNewPool++;
@@ -588,15 +590,15 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
             pool = nil;
         }
     }
-    if (_parserError == nil && !_sawRootElement)
+    if (NS_EXTRA(NSXMLParser, self)->_parserError == nil && !NS_EXTRA(NSXMLParser, self)->_sawRootElement)
         [self recordParseFailure:@"Document has no root element" code:NSXMLParserEmptyDocumentError];
-    if (_parserError == nil && ([_elementNameStack count] != 0 ||
-        (_state != STATE_content && _state != STATE_ignoreable_content)))
+    if (NS_EXTRA(NSXMLParser, self)->_parserError == nil && ([NS_EXTRA(NSXMLParser, self)->_elementNameStack count] != 0 ||
+        (NS_EXTRA(NSXMLParser, self)->_state != STATE_content && NS_EXTRA(NSXMLParser, self)->_state != STATE_ignoreable_content)))
         [self recordParseFailure:@"Document ended before markup was complete" code:NSXMLParserPrematureDocumentEndError];
-    if (_parserError != nil) return NO;
+    if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return NO;
     if ([_delegate respondsToSelector:@selector(parserDidEndDocument:)])
         [_delegate parserDidEndDocument:self];
-    return _parserError == nil;
+    return NS_EXTRA(NSXMLParser, self)->_parserError == nil;
     }
     @finally {
         [pool release];
@@ -608,23 +610,23 @@ static inline BOOL codeIsNameContinue(uint8_t code) {
 }
 
 - (NSError *) parserError {
-    return _parserError;
+    return NS_EXTRA(NSXMLParser, self)->_parserError;
 }
 
 - (NSString *) systemID {
-    return _systemID;
+    return NS_EXTRA(NSXMLParser, self)->_systemID;
 }
 
 - (NSString *) publicID {
-    return _publicID;
+    return NS_EXTRA(NSXMLParser, self)->_publicID;
 }
 
 - (NSInteger) columnNumber {
-    return _columnNumber;
+    return NS_EXTRA(NSXMLParser, self)->_columnNumber;
 }
 
 - (NSInteger) lineNumber {
-    return _lineNumber;
+    return NS_EXTRA(NSXMLParser, self)->_lineNumber;
 }
 
 @end

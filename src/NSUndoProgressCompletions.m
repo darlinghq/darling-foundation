@@ -21,6 +21,7 @@
 // and documentation.
 
 #import <Foundation/Foundation.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSUndoGroup.h>
 #import <objc/runtime.h>
 
@@ -82,30 +83,30 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
 // probe, evidence tier 2; the methods are absent from Mac OS X 10.14.4). Test: tests/nsundo-progress-completions.m
 - (void)setActionIsDiscardable:(BOOL)discardable
 {
-    if (_currentGroup == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise:NSInternalInconsistencyException format:@"setActionIsDiscardable:: NSUndoManager %p is in invalid state, must begin a group before setting undo action discardability", self];
-    objc_setAssociatedObject(_currentGroup, &DarlingUndoDiscardableKey, [NSNumber numberWithBool:discardable], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(NS_EXTRA(NSUndoManager, self)->_currentGroup, &DarlingUndoDiscardableKey, [NSNumber numberWithBool:discardable], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (BOOL)undoActionIsDiscardable
 {
-    id group = (_state == DarlingUndoStateUndoing) ? [_undoStack lastObject] : (_currentGroup ?: [_undoStack lastObject]);
+    id group = (NS_EXTRA(NSUndoManager, self)->_state == DarlingUndoStateUndoing) ? [_undoStack lastObject] : (NS_EXTRA(NSUndoManager, self)->_currentGroup ?: [_undoStack lastObject]);
     return [objc_getAssociatedObject(group, &DarlingUndoDiscardableKey) boolValue];
 }
 
 - (BOOL)redoActionIsDiscardable
 {
-    id group = (_state == DarlingUndoStateUndoing) ? (_currentGroup ?: [_redoStack lastObject]) : [_redoStack lastObject];
+    id group = (NS_EXTRA(NSUndoManager, self)->_state == DarlingUndoStateUndoing) ? (NS_EXTRA(NSUndoManager, self)->_currentGroup ?: [_redoStack lastObject]) : [_redoStack lastObject];
     return [objc_getAssociatedObject(group, &DarlingUndoDiscardableKey) boolValue];
 }
 
 - (void)setActionUserInfoValue:(id)value forKey:(NSUndoManagerUserInfoKey)key
 {
-    if (_currentGroup == nil)
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise:NSInternalInconsistencyException format:@"setActionUserInfoValue:forKey:: NSUndoManager %p is in invalid state, must begin a group before setting undo action user info", self];
     if (!key)
         return;
-    id group = _currentGroup;
+    id group = NS_EXTRA(NSUndoManager, self)->_currentGroup;
     NSMutableDictionary *info = objc_getAssociatedObject(group, &DarlingUndoUserInfoKey);
     if (!info)
     {
@@ -122,7 +123,7 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
 {
     if (!key)
         return nil;
-    id group = (_state == DarlingUndoStateUndoing) ? [_undoStack lastObject] : (_currentGroup ?: [_undoStack lastObject]);
+    id group = (NS_EXTRA(NSUndoManager, self)->_state == DarlingUndoStateUndoing) ? [_undoStack lastObject] : (NS_EXTRA(NSUndoManager, self)->_currentGroup ?: [_undoStack lastObject]);
     return [(NSDictionary *)objc_getAssociatedObject(group, &DarlingUndoUserInfoKey) objectForKey:key];
 }
 
@@ -130,7 +131,7 @@ void _NSUndoGroupFoldIntoParent(id child, id parent)
 {
     if (!key)
         return nil;
-    id group = (_state == DarlingUndoStateUndoing) ? (_currentGroup ?: [_redoStack lastObject]) : [_redoStack lastObject];
+    id group = (NS_EXTRA(NSUndoManager, self)->_state == DarlingUndoStateUndoing) ? (NS_EXTRA(NSUndoManager, self)->_currentGroup ?: [_redoStack lastObject]) : [_redoStack lastObject];
     return [(NSDictionary *)objc_getAssociatedObject(group, &DarlingUndoUserInfoKey) objectForKey:key];
 }
 

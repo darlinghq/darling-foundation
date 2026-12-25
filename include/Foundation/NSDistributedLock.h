@@ -18,14 +18,17 @@
 */
 
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSString, NSDate;
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface NSDistributedLock : NSObject {
+    NS_EXTRA_IVARS_BEGIN(NSDistributedLock)
     NSString *_path;
     BOOL _isLocked;
+    NS_EXTRA_IVARS_END(NSDistributedLock)
 }
 
 @property (readonly, copy) NSDate *lockDate;

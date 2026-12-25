@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSDistributedLock.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSException.h>
@@ -47,30 +48,31 @@
             return nil;
         }
         
-        _path = [path copy];
-        _isLocked = NO;
+        NS_EXTRA(NSDistributedLock, self)->_path = [path copy];
+        NS_EXTRA(NSDistributedLock, self)->_isLocked = NO;
     }
     return self;
 }
 
 - (void)dealloc {
-    if (_isLocked) {
+    if (NS_EXTRA(NSDistributedLock, self)->_isLocked) {
         [self unlock];
     }
-    [_path release];
+    [NS_EXTRA(NSDistributedLock, self)->_path release];
+    NS_EXTRA_FREE(NSDistributedLock, self);
     [super dealloc];
 }
 
 - (BOOL)tryLock {
-    if (_isLocked) {
+    if (NS_EXTRA(NSDistributedLock, self)->_isLocked) {
         return NO; // Apple's implementation returns NO if called twice on the same lock object
     }
 
     // Atomically create the directory
-    const char *cPath = [_path fileSystemRepresentation];
+    const char *cPath = [NS_EXTRA(NSDistributedLock, self)->_path fileSystemRepresentation];
     if (mkdir(cPath, 0777) == 0) {
         // Success: we created the directory and acquired the lock
-        _isLocked = YES;
+        NS_EXTRA(NSDistributedLock, self)->_isLocked = YES;
         return YES;
     }
 
@@ -84,37 +86,37 @@
 }
 
 - (void)unlock {
-    if (!_isLocked) {
+    if (!NS_EXTRA(NSDistributedLock, self)->_isLocked) {
         return;
     }
 
-    const char *cPath = [_path fileSystemRepresentation];
+    const char *cPath = [NS_EXTRA(NSDistributedLock, self)->_path fileSystemRepresentation];
     rmdir(cPath); // Ignore errors, as Apple's implementation does not raise exceptions here either
 
-    _isLocked = NO;
+    NS_EXTRA(NSDistributedLock, self)->_isLocked = NO;
 }
 
 - (void)breakLock {
-    const char *cPath = [_path fileSystemRepresentation];
+    const char *cPath = [NS_EXTRA(NSDistributedLock, self)->_path fileSystemRepresentation];
     
     // We attempt to remove the directory regardless of who owns it.
     if (rmdir(cPath) == 0) {
         // Lock broken successfully
         // If we held the lock locally, we no longer do
-        _isLocked = NO;
+        NS_EXTRA(NSDistributedLock, self)->_isLocked = NO;
     } else {
         if (errno != ENOENT) {
             // It might be an actual file instead of a directory (e.g. if someone else used an incompatible lock mechanism)
             // or the directory is not empty. Let's try unlink as a fallback, or raise on severe failure.
             if (unlink(cPath) == 0) {
-                 _isLocked = NO;
+                 NS_EXTRA(NSDistributedLock, self)->_isLocked = NO;
             }
         }
     }
 }
 
 - (NSDate *)lockDate {
-    const char *cPath = [_path fileSystemRepresentation];
+    const char *cPath = [NS_EXTRA(NSDistributedLock, self)->_path fileSystemRepresentation];
     struct stat st;
     
     if (stat(cPath, &st) == 0) {

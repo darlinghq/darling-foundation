@@ -1,5 +1,6 @@
 #import <Foundation/NSFormatter.h>
 #import <Foundation/NSMeasurement.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSLocale, NSNumberFormatter;
 
@@ -13,11 +14,13 @@ typedef NS_OPTIONS(NSUInteger, NSMeasurementFormatterUnitOptions) {
 
 @interface NSMeasurementFormatter : NSFormatter <NSSecureCoding>
 {
+    NS_EXTRA_IVARS_BEGIN(NSMeasurementFormatter)
     NSMeasurementFormatterUnitOptions _unitOptions;
     NSFormattingUnitStyle _unitStyle;
     NSLocale *_locale;
     NSNumberFormatter *_numberFormatter;
     BOOL _usesDefaultNumberFormatter;
+    NS_EXTRA_IVARS_END(NSMeasurementFormatter)
 }
 
 @property NSMeasurementFormatterUnitOptions unitOptions;

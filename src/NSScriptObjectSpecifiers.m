@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSScriptObjectSpecifiers.h>
+#import <Foundation/NSLegacyIvarAccess.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
@@ -1089,57 +1090,58 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
 {
     self = [super init];
     if (self != nil) {
-        _position = position;
-        _objectSpecifier = [specifier retain];
+        NS_EXTRA(NSPositionalSpecifier, self)->_position = position;
+        NS_EXTRA(NSPositionalSpecifier, self)->_objectSpecifier = [specifier retain];
     }
     return self;
 }
 
 - (void)dealloc
 {
-    [_objectSpecifier release];
-    [_insertionClassDescription release];
-    [_insertionContainer release];
-    [_insertionKey release];
+    [NS_EXTRA(NSPositionalSpecifier, self)->_objectSpecifier release];
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionClassDescription release];
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionContainer release];
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionKey release];
+    NS_EXTRA_FREE(NSPositionalSpecifier, self);
     [super dealloc];
 }
 
 - (NSInsertionPosition)position
 {
-    return _position;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_position;
 }
 
 - (NSScriptObjectSpecifier *)objectSpecifier
 {
-    return _objectSpecifier;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_objectSpecifier;
 }
 
 - (void)setInsertionClassDescription:(NSScriptClassDescription *)classDescription
 {
     [classDescription retain];
-    [_insertionClassDescription release];
-    _insertionClassDescription = classDescription;
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionClassDescription release];
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionClassDescription = classDescription;
 }
 
 - (void)_insertInto:(id)container key:(NSString *)key index:(NSInteger)index
 {
     // Autoreleased: a caller can still hold what an earlier evaluation found.
-    [_insertionContainer autorelease];
-    _insertionContainer = [container retain];
-    [_insertionKey autorelease];
-    _insertionKey = [key copy];
-    _insertionIndex = index;
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionContainer autorelease];
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionContainer = [container retain];
+    [NS_EXTRA(NSPositionalSpecifier, self)->_insertionKey autorelease];
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionKey = [key copy];
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionIndex = index;
 }
 
 // A failed evaluation leaves no container. GUESS for every case that fails here; only another call of this
 // method tries again.
 - (void)evaluate
 {
-    _evaluated = YES;
-    _insertionReplaces = NO;
+    NS_EXTRA(NSPositionalSpecifier, self)->_evaluated = YES;
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionReplaces = NO;
     [self _insertInto:nil key:nil index:0];
 
-    NSScriptObjectSpecifier *specifier = _objectSpecifier;
+    NSScriptObjectSpecifier *specifier = NS_EXTRA(NSPositionalSpecifier, self)->_objectSpecifier;
     [specifier setEvaluationErrorNumber:NSNoSpecifierError];
     NSScriptObjectSpecifier *outer = [specifier containerSpecifier];
     id container = outer != nil ? [outer objectsByEvaluatingSpecifier] : [specifier _containerFromContext];
@@ -1157,7 +1159,7 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
         return;
     BOOL found;
 
-    if (_position == NSPositionBeginning || _position == NSPositionEnd) {
+    if (NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionBeginning || NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionEnd) {
         // A container's own method speaks of the collection, also when it answers one object of it: what it names
         // has to be there, or this is not its beginning or end.
         id value;
@@ -1166,7 +1168,7 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
             NSArray *elements = [NSArray arrayWithArray:value];
             if ([specifier _placesNamedByContainer:container inElements:elements] != nil)
                 [self _insertInto:container key:[specifier key]
-                            index:_position == NSPositionEnd ? [elements count] : 0];
+                            index:NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionEnd ? [elements count] : 0];
             return;
         }
         id named = [specifier objectsByEvaluatingWithContainers:container];
@@ -1181,7 +1183,7 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
             key = [specifier key];
             elements = elementsOfValue([specifier _valueInContainer:container found:&found]);
         } else if (!several && (key = [[NSScriptClassDescription classDescriptionForClass:[named class]]
-                                  _toManyKeyForClass:_insertionClassDescription]) != nil) {
+                                  _toManyKeyForClass:NS_EXTRA(NSPositionalSpecifier, self)->_insertionClassDescription]) != nil) {
             container = named;
             // GUESS: an object without the key its class description declares is a failure like the others.
             @try {
@@ -1194,11 +1196,11 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
         } else {
             return;
         }
-        [self _insertInto:container key:key index:_position == NSPositionEnd ? [elements count] : 0];
+        [self _insertInto:container key:key index:NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionEnd ? [elements count] : 0];
         return;
     }
 
-    if (_position != NSPositionBefore && _position != NSPositionAfter && _position != NSPositionReplace)
+    if (NS_EXTRA(NSPositionalSpecifier, self)->_position != NSPositionBefore && NS_EXTRA(NSPositionalSpecifier, self)->_position != NSPositionAfter && NS_EXTRA(NSPositionalSpecifier, self)->_position != NSPositionReplace)
         return;
     NSArray *elements = elementsOfValue([specifier _valueInContainer:container found:&found]);
     if (!found)
@@ -1207,48 +1209,48 @@ static BOOL hasAccessor(id container, NSString *format, NSString *key, id value)
     NSUInteger number = [specifier _getFirst:&first last:&last ofElements:elements inContainer:container];
     // QUIRK: before "every" element of an empty collection is the start of that collection. Black-box
     // observation on macOS 10.14.4 and 26.7.3. Test: testBeforeNothing in tests/nsscriptpositionalspecifier.m.
-    if (number == 0 && _position == NSPositionBefore && [elements count] == 0
+    if (number == 0 && NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionBefore && [elements count] == 0
         && [specifier isKindOfClass:[NSPropertySpecifier class]] && [specifier evaluationErrorNumber] == 0) {
         [self _insertInto:container key:[specifier key] index:0];
         return;
     }
     // One index cannot stand for replacing several objects.
-    if (number == 0 || (_position == NSPositionReplace && number != 1))
+    if (number == 0 || (NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionReplace && number != 1))
         return;
-    _insertionReplaces = _position == NSPositionReplace;
-    [self _insertInto:container key:[specifier key] index:_position == NSPositionAfter ? last + 1 : first];
+    NS_EXTRA(NSPositionalSpecifier, self)->_insertionReplaces = NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionReplace;
+    [self _insertInto:container key:[specifier key] index:NS_EXTRA(NSPositionalSpecifier, self)->_position == NSPositionAfter ? last + 1 : first];
 }
 
 // The accessors keep what the first evaluation found.
 - (void)_evaluateOnce
 {
-    if (!_evaluated)
+    if (!NS_EXTRA(NSPositionalSpecifier, self)->_evaluated)
         [self evaluate];
 }
 
 - (id)insertionContainer
 {
     [self _evaluateOnce];
-    return _insertionContainer;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_insertionContainer;
 }
 
 - (NSString *)insertionKey
 {
     [self _evaluateOnce];
-    return _insertionKey;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_insertionKey;
 }
 
 - (NSInteger)insertionIndex
 {
     [self _evaluateOnce];
     // GUESS: -1 when there is no insertion point.
-    return _insertionContainer != nil ? _insertionIndex : -1;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_insertionContainer != nil ? NS_EXTRA(NSPositionalSpecifier, self)->_insertionIndex : -1;
 }
 
 - (BOOL)insertionReplaces
 {
     [self _evaluateOnce];
-    return _insertionReplaces;
+    return NS_EXTRA(NSPositionalSpecifier, self)->_insertionReplaces;
 }
 
 @end

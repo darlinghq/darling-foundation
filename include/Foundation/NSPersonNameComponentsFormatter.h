@@ -1,5 +1,6 @@
 #import <Foundation/NSPersonNameComponents.h>
 #import <Foundation/NSFormatter.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 @class NSLocale, NSAttributedString;
 
@@ -22,9 +23,11 @@ NS_SWIFT_SENDABLE
 @interface NSPersonNameComponentsFormatter : NSFormatter
 {
 @private
+    NS_EXTRA_IVARS_BEGIN(NSPersonNameComponentsFormatter)
     NSPersonNameComponentsFormatterStyle _style;
     BOOL _phonetic;
     NSLocale * _Nullable _locale;
+    NS_EXTRA_IVARS_END(NSPersonNameComponentsFormatter)
 }
 
 @property NSPersonNameComponentsFormatterStyle style;

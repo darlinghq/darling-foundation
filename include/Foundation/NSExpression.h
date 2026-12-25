@@ -28,7 +28,9 @@ NS_ASSUME_NONNULL_BEGIN
 {
 @package
     NSUInteger _expressionFlags;
+#if __OBJC2__
     NSUInteger reserved;
+#endif
     NSExpressionType _expressionType;
 }
 

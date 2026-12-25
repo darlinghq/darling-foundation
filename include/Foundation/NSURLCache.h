@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSLegacyIvarLayout.h>
 
 typedef NS_ENUM(NSUInteger, NSURLCacheStoragePolicy) {
     NSURLCacheStorageAllowed,
@@ -16,12 +17,14 @@ typedef struct _CFCachedURLResponse* CFCachedURLResponseRef;
 
 @interface NSCachedURLResponse : NSObject <NSCoding, NSCopying>
 {
+    NS_EXTRA_IVARS_BEGIN(NSCachedURLResponse)
     NSURLResponse* _response;
 #ifdef DARLING
     CFCachedURLResponseRef _cachedResponseRef;
 #else
     void *_cachedResponseRef; // a CFCachedURLResponseRef
 #endif
+    NS_EXTRA_IVARS_END(NSCachedURLResponse)
 }
 
 - (id)initWithResponse:(NSURLResponse *)response data:(NSData *)data;
