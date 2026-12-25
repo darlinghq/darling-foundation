@@ -18,15 +18,31 @@
 */
 
 // NSXPCConnection and NSXPCListener -activate, and NSXPCConnection -scheduleSendBarrierBlock:, from the public header
-// documentation. -setCodeSigningRequirement: and -setConnectionCodeSigningRequirement: are not implemented: they
-// restrict who may connect, and there is no code signature check behind this Foundation to enforce them, so accepting
-// them silently would give a false assurance.
+// documentation, and the code signing requirements, which libxpc enforces.
 
 #import <Foundation/Foundation.h>
 #include "CFOnce.h"
 #import <Foundation/NSXPCConnection.h>
+#include <objc/runtime.h>
+#include <errno.h>
 
 extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_block_t barrier);
+
+static char requirementKey;
+
+// Whether the string is a requirement, found by giving it to a connection that
+// is never used.
+static void raiseUnlessRequirement(NSString *requirement)
+{
+    xpc_connection_t scratch = xpc_connection_create(NULL, NULL);
+    xpc_connection_set_event_handler(scratch, ^(xpc_object_t object) {});
+    int error = requirement == nil ? EINVAL : xpc_connection_set_peer_code_signing_requirement(scratch, requirement.UTF8String);
+    xpc_connection_resume(scratch);
+    xpc_connection_cancel(scratch);
+    xpc_release(scratch);
+    if (error != 0)
+        [NSException raise:NSInvalidArgumentException format:@"Invalid code signing requirement: %@", requirement];
+}
 
 @implementation NSXPCConnection (NSXPCConnectionActivation)
 
@@ -68,6 +84,34 @@ extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_bl
         return;
     }
     xpc_connection_activate(_xpcConnection);
+}
+
+@end
+
+@implementation NSXPCConnection (NSXPCConnectionCodeSigning)
+
+- (void)setCodeSigningRequirement:(NSString *)requirement
+{
+    raiseUnlessRequirement(requirement);
+    xpc_connection_set_peer_code_signing_requirement(_xpcConnection, requirement.UTF8String);
+}
+
+@end
+
+@implementation NSXPCListener (NSXPCListenerCodeSigning)
+
+- (NSString *)_connectionCodeSigningRequirement
+{
+    return objc_getAssociatedObject(self, &requirementKey);
+}
+
+- (void)setConnectionCodeSigningRequirement:(NSString *)requirement
+{
+    raiseUnlessRequirement(requirement);
+    objc_setAssociatedObject(self, &requirementKey, requirement, OBJC_ASSOCIATION_COPY);
+    // The service listener has no connection of its own; see process_connection.
+    if (_xpcConnection != NULL)
+        xpc_connection_set_peer_code_signing_requirement(_xpcConnection, requirement.UTF8String);
 }
 
 @end

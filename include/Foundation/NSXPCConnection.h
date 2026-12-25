@@ -149,6 +149,15 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
 
 @end
 
+/* A string that is not a code requirement raises NSInvalidArgumentException. */
+@interface NSXPCConnection (NSXPCConnectionCodeSigning)
+- (void)setCodeSigningRequirement:(NSString *)requirement;
+@end
+
+@interface NSXPCListener (NSXPCListenerCodeSigning)
+- (void)setConnectionCodeSigningRequirement:(NSString *)requirement;
+@end
+
 @interface NSXPCConnection (NSXPCConnectionActivation)
 - (void)activate;
 #if __BLOCKS__

@@ -41,6 +41,12 @@
 #import <Foundation/NSProgress.h>
 #import "NSProgressInternal.h"
 #import "NSXPCCoderInternal.h"
+
+extern bool _xpc_connection_peer_meets_requirement(xpc_connection_t connection, const char* requirement);
+
+@interface NSXPCListener (NSXPCListenerCodeSigningInternal)
+- (NSString*)_connectionCodeSigningRequirement;
+@end
 #import <CoreFoundation/NSObjCRuntimeInternal.h>
 #import <CoreFoundation/NSInvocationInternal.h>
 
@@ -870,6 +876,9 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
                 } else if (reply == XPC_ERROR_CONNECTION_INVALID) {
                     code = NSXPCConnectionInvalid;
                     desc = @"The connection was invalidated";
+                } else if (reply == XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT) {
+                    code = NSXPCConnectionCodeSigningRequirementFailure;
+                    desc = @"The peer does not meet the code signing requirement";
                 } else {
                     [NSException raise: NSInvalidArgumentException format: @"Invalid error (not XPC_ERROR_CONNECTION_INTERRUPTED and not XPC_ERROR_CONNECTION_INVALID)"];
                 }
@@ -1359,6 +1368,15 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 }
 
 static void process_connection(NSXPCListener* self, xpc_connection_t connection) {
+    // The peers of an anonymous or Mach service listener are checked by libxpc;
+    // those of the service listener come from xpc_main and are checked here.
+    NSString* requirement = self == [NSXPCListener serviceListener] ? [self _connectionCodeSigningRequirement] : nil;
+    if (requirement != nil && !_xpc_connection_peer_meets_requirement(connection, requirement.UTF8String)) {
+        xpc_connection_set_event_handler(connection, ^(xpc_object_t object) {});
+        xpc_connection_resume(connection);
+        xpc_connection_cancel(connection);
+        return;
+    }
     NSXPCConnection* peer = [[NSXPCConnection alloc] _initWithPeerConnection: connection name: self->_serviceName options: 0];
     id<NSXPCListenerDelegate> delegate = self.delegate;
     BOOL acceptIt = NO;
