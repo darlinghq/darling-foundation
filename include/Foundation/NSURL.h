@@ -219,7 +219,7 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (instancetype)initWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
 - (instancetype)initAbsoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
 @property (readonly, copy) NSData *dataRepresentation;
-- (NSString *)absoluteString;
+@property (nullable, readonly, copy) NSString *absoluteString;
 - (NSString *)relativeString;
 - (NSURL *)baseURL;
 - (NSURL *)absoluteURL;
