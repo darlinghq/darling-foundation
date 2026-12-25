@@ -789,6 +789,8 @@ DEFINE_GET_VALUE_IN_IVAR(Rect, CGRect)
 
 @implementation NSObject (NSKeyValueCodingPrivate)
 
+static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen);
+
 static NSUInteger __NSSetupKeyBuffer(const char *prefix, NSString *key, const char *suffix, char **keyStrRet)
 {
     NSUInteger prefixLen = strlen(prefix);
@@ -922,46 +924,8 @@ NSKeyValueGetter *_NSKeyValueGetterForClassAndKeyLocked(Class cls, NSString *key
 
         if ([self accessInstanceVariablesDirectly])
         {
-            Ivar iv = NULL;
-            keyStr[3] = '_';
-            keyStr[4 + keyLen] = '\0';
-            keyStr[4] = tolower(keyStr[4]);
-
-            // _key
-            iv = class_getInstanceVariable(self, &keyStr[3]);
-            if (iv != NULL)
-            {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
-                break;
-            }
-
-            // key
-            iv = class_getInstanceVariable(self, &keyStr[4]);
-            if (iv != NULL)
-            {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
-                break;
-            }
-
-            keyStr[1] = '_';
-            keyStr[2] = 'i';
-            keyStr[3] = 's';
-            keyStr[4] = toupper(keyStr[4]);
-
-            // _isKey
-            iv = class_getInstanceVariable(self, &keyStr[1]);
-            if (iv != NULL)
-            {
-                setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
-                break;
-            }
-
-            keyStr[2] = 'i';
-            keyStr[3] = 's';
-            keyStr[4] = toupper(keyStr[4]);
-
-            // isKey
-            iv = class_getInstanceVariable(self, &keyStr[2]);
+            keyStr[prefixLen + keyLen] = '\0'; // drop the ':'
+            Ivar iv = __NSKeyValueIvarForPattern(self, key, keyStr, prefixLen);
             if (iv != NULL)
             {
                 setter = [[NSKeyValueIvarSetter alloc] initWithContainerClassID:cls key:key containerIsa:self ivar:iv];
@@ -981,8 +945,6 @@ NSKeyValueGetter *_NSKeyValueGetterForClassAndKeyLocked(Class cls, NSString *key
     free(keyStr);
     return setter;
 }
-
-static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen);
 
 + (NSKeyValueSetter*)_createValuePrimitiveSetterWithContainerClassID:(Class)cls key:(NSString *)key
 {
@@ -1029,12 +991,15 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
     return [[NSKeyValueUndefinedSetter alloc] initWithContainerClassID:cls key:key containerIsa:self];
 }
 
+// The search order of the Key-Value Coding Programming Guide: _<key>, _is<Key>, <key>, is<Key>. On macOS 26.7.3 a
+// capitalized key such as "URL" finds _URL, and "Foo" does not find _foo.
 static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, NSUInteger prefixLen)
 {
     Ivar iv = NULL;
+    char first = [key UTF8String][0]; // the accessor lookups have changed its case in keyStr
 
     keyStr[prefixLen-1] = '_';
-    keyStr[prefixLen] = tolower(keyStr[prefixLen]);
+    keyStr[prefixLen] = first;
     iv = class_getInstanceVariable(cls, &keyStr[prefixLen-1]); // "_foo"
     if (iv != NULL)
     {
@@ -1044,21 +1009,21 @@ static Ivar __NSKeyValueIvarForPattern(Class cls, NSString *key, char *keyStr, N
     keyStr[prefixLen-3] = '_';
     keyStr[prefixLen-2] = 'i';
     keyStr[prefixLen-1] = 's';
-    keyStr[prefixLen] = toupper(keyStr[prefixLen]);
+    keyStr[prefixLen] = toupper(first);
     iv = class_getInstanceVariable(cls, &keyStr[prefixLen-3]); // "_isFoo"
     if (iv != NULL)
     {
         return iv;
     }
 
-    keyStr[prefixLen] = tolower(keyStr[prefixLen]);
+    keyStr[prefixLen] = first;
     iv = class_getInstanceVariable(cls, &keyStr[prefixLen]); // "foo"
     if (iv != NULL)
     {
         return iv;
     }
 
-    keyStr[prefixLen] = toupper(keyStr[prefixLen]);
+    keyStr[prefixLen] = toupper(first);
     iv = class_getInstanceVariable(cls, &keyStr[prefixLen-2]); // "isFoo"
 
     return iv;

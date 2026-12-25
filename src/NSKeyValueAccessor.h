@@ -34,6 +34,7 @@
 #pragma mark -
 #pragma mark NSKeyValueSetter and subclasses
 
+CF_PRIVATE
 @interface NSKeyValueMethodSetter : NSKeyValueSetter {
     Method _method;
 }
@@ -44,6 +45,7 @@
 
 @end
 
+CF_PRIVATE
 @interface NSKeyValueIvarSetter : NSKeyValueSetter {
 }
 
@@ -53,6 +55,7 @@
 
 @end
 
+CF_PRIVATE
 @interface NSKeyValueUndefinedSetter : NSKeyValueSetter
 {
 }
@@ -67,6 +70,7 @@
 @interface NSKeyValueGetter : NSKeyValueAccessor
 @end
 
+CF_PRIVATE
 @interface NSKeyValueMethodGetter : NSKeyValueGetter{
     Method _method;
 }
@@ -76,12 +80,14 @@
 
 @end
 
+CF_PRIVATE
 @interface NSKeyValueIvarGetter : NSKeyValueGetter
 
 - (id)initWithContainerClassID:(Class)cls key:(NSString *)key ivar:(Ivar)ivar;
 
 @end
 
+CF_PRIVATE
 @interface NSKeyValueUndefinedGetter : NSKeyValueGetter
 
 - (id)initWithContainerClassID:(Class)cls key:(NSString *)key containerIsa:(Class)container;

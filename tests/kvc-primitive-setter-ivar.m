@@ -1,6 +1,7 @@
+// CFLAGS: -framework Foundation
 // Regression test for KVC primitive setter ivar lookup (trailing ':' strip),
 // +1 ownership of _createValue{Getter,Setter}WithContainerClassID:key:,
-// self-vs-cls dispatch, and exported NSKeyValue{Method,Ivar,Undefined}{Getter,Setter} classes.
+// self-vs-cls dispatch, the NSKeyValue{Method,Ivar,Undefined}{Getter,Setter} classes and the ivar search order.
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -58,6 +59,18 @@ extern id _NSGetUsingKeyValueGetter(id obj, id getter);
     [lastSetValue release];
     [super dealloc];
 }
+@end
+
+@interface OrderBox : NSObject {
+@public
+    short _isB;
+    short b;
+    short _URL;
+    short _low;
+}
+@end
+
+@implementation OrderBox
 @end
 
 static IvarBox *gReentrantHelper = nil;
@@ -233,6 +246,22 @@ int main(void) {
         [obs release];
 
         [box release];
+
+        // 7. Ivar search order _<key>, _is<Key>, <key>, is<Key>, with the key's own case for _<key> and <key>.
+        OrderBox *order = [[OrderBox alloc] init];
+        [order setValue:[NSNumber numberWithShort:2] forKey:@"b"];
+        expect_true(order->_isB == 2 && order->b == 0, "_isB is set before b");
+        [order setValue:[NSNumber numberWithShort:3] forKey:@"URL"];
+        expect_true(order->_URL == 3, "key URL sets _URL");
+        expect_true([[order valueForKey:@"URL"] shortValue] == 3, "key URL reads _URL");
+        BOOL raised = NO;
+        @try {
+            [order setValue:[NSNumber numberWithShort:4] forKey:@"Low"];
+        } @catch (NSException *e) {
+            raised = [[e name] isEqualToString:NSUndefinedKeyException];
+        }
+        expect_true(raised && order->_low == 0, "key Low does not find _low");
+        [order release];
     }
 
     if (failures == 0) {
