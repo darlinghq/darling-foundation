@@ -25,6 +25,7 @@
 #import "NSObjectInternal.h"
 #import "NSRangeCheck.h"
 #import "_NSFileIO.h"
+#import "NSDataInternal.h"
 #import <objc/runtime.h>
 #import <compression.h>
 #import <limits.h>
@@ -46,6 +47,10 @@ FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorFree = ^(void *bytes,
 FOUNDATION_EXPORT const NSDataDeallocator NSDataDeallocatorNone = ^(void *bytes, NSUInteger length) {
     // do nothing
 };
+static const NSDataDeallocator NSDataDeallocatorZeroAndFree = ^(void *bytes, NSUInteger length) {
+    memset_s(bytes, length, 0, length);
+    free(bytes);
+};
 #else
 // Without Blocks (Mac OS X 10.5) a deallocator is a function: the public NSDataDeallocator constants are post-10.5, but
 // the same ways of releasing the bytes are used inside
@@ -54,15 +59,16 @@ static void NSDataDeallocatorVMFunction(void *bytes, NSUInteger length) { }
 static void NSDataDeallocatorUnmapFunction(void *bytes, NSUInteger length) { munmap(bytes, length); }
 static void NSDataDeallocatorFreeFunction(void *bytes, NSUInteger length) { free(bytes); }
 static void NSDataDeallocatorNoneFunction(void *bytes, NSUInteger length) { }
+static void NSDataDeallocatorZeroAndFreeFunction(void *bytes, NSUInteger length) { memset_s(bytes, length, 0, length); free(bytes); }
 static const NSDataDeallocator NSDataDeallocatorVM = NSDataDeallocatorVMFunction;
 static const NSDataDeallocator NSDataDeallocatorUnmap = NSDataDeallocatorUnmapFunction;
 static const NSDataDeallocator NSDataDeallocatorFree = NSDataDeallocatorFreeFunction;
 static const NSDataDeallocator NSDataDeallocatorNone = NSDataDeallocatorNoneFunction;
+static const NSDataDeallocator NSDataDeallocatorZeroAndFree = NSDataDeallocatorZeroAndFreeFunction;
 #endif /* __BLOCKS__ */
 
 @interface NSData (NSData)
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator;
-- (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy freeWhenDone:(BOOL)shouldFree bytesAreVM:(BOOL)vm;
 @end
 
 #define NSCONCRETEDATA_BUFFER_SIZE 12
@@ -96,8 +102,8 @@ CF_PRIVATE
     unsigned int _bytesNotYetInitialized:1;
     unsigned int _hasVM:1;
     unsigned int _retainCount:29;
-    unsigned int _length;
-    unsigned int _capacity;
+    NSUInteger _length;
+    NSUInteger _capacity;
     void *_bytes;
 }
 @end
@@ -221,7 +227,9 @@ SINGLETON_RR()
         if (deallocator != nil)
         {
 #if __BLOCKS__
-            _u._deallocator = [deallocator retain];
+            // Copied, not retained: the caller may pass a block that still lives on its stack, and retaining one
+            // of those keeps nothing alive.
+            _u._deallocator = [deallocator copy];
 #else
             _u._deallocator = deallocator;
 #endif
@@ -242,9 +250,12 @@ SINGLETON_RR()
 
 - (void)dealloc
 {
-    if (!_isInline && _u._deallocator != nil && _bytes != NULL)
+    if (!_isInline && _u._deallocator != nil)
     {
-        _u._deallocator(_bytes, _length);
+        if (_bytes != NULL)
+        {
+            _u._deallocator(_bytes, _length);
+        }
 #if __BLOCKS__
         [_u._deallocator release];
 #endif
@@ -359,6 +370,30 @@ SINGLETON_RR()
     return nil;
 }
 
+static inline const void *_nsdataCopyIfOverlaps(const void *buffer, NSUInteger bufferLength, const void *base, NSUInteger baseLength, uint8_t *stackBuf, size_t stackSize, void **heapOut)
+{
+    *heapOut = NULL;
+    if (buffer == NULL || base == NULL || bufferLength == 0 || baseLength == 0)
+    {
+        return buffer;
+    }
+    uintptr_t bufStart = (uintptr_t)buffer;
+    uintptr_t dataStart = (uintptr_t)base;
+    uintptr_t dataEnd = dataStart + baseLength;
+    if (!(bufStart < dataEnd && (bufStart >= dataStart || bufferLength > dataStart - bufStart)))
+    {
+        return buffer;
+    }
+    void *copyBuf = bufferLength <= stackSize ? (void *)stackBuf : (*heapOut = malloc(bufferLength));
+    if (copyBuf == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Cannot copy overlapping buffer of length %lu", (unsigned long)bufferLength];
+        return NULL;
+    }
+    memcpy(copyBuf, buffer, bufferLength);
+    return copyBuf;
+}
+
 - (void)replaceBytesInRange:(NSRange)range withBytes:(const void *)buffer length:(NSUInteger)bufferLength
 {
     NSUInteger oldLength = [self length];
@@ -380,86 +415,53 @@ SINGLETON_RR()
 
     char *bytes = [self mutableBytes];
     NSUInteger newLength = oldLength - range.length + bufferLength;
-    char *tailSource = bytes + NSMaxRange(range); // get the tail
-    void *tailDest = tailSource + bufferLength - range.length; // second two terms are how far to shift
     size_t tailLength = oldLength - NSMaxRange(range); // how much should be shifted
 
-    BOOL bufferLivesInBytes = (uintptr_t)buffer > (uintptr_t)bytes && (uintptr_t)buffer + bufferLength < (uintptr_t)bytes + oldLength;
+    uint8_t stackCopy[256];
+    void *heapCopy = NULL;
+    const void *source = _nsdataCopyIfOverlaps(buffer, bufferLength, bytes, oldLength, stackCopy, sizeof(stackCopy), &heapCopy);
 
-    if (newLength > oldLength)
+    @try
     {
-        [self setLength:newLength];
-        if (bytes != [self mutableBytes]) // ugly, but necessary in case increasing the length required the realloc to allocate a new _bytes.
-        {                                 // TODO: verify how we're invalidating the bytes/mutableBytes pointers under similar circumstances as we do.
-
-            uintptr_t bufferOffset = (uintptr_t)buffer - (uintptr_t)bytes; // yuck
-            bytes = [self mutableBytes];
-            tailSource = bytes + NSMaxRange(range);
-            tailDest = tailSource + bufferLength - range.length;
-            tailLength = oldLength - NSMaxRange(range);
-
-            if (bufferLivesInBytes)
-            {
-                buffer = bytes + bufferOffset; // ugly, but that's the price for a correct, non-copying implementation
-                                               // that doesn't use memory after freeing it.
-            }
-
-        }
-        memmove(tailDest, tailSource, tailLength); // shift the tail first
-                                                   // so we don't overwrite it with the contents of buffer
-
-        BOOL bufferStartsInTail = (uintptr_t)buffer > (uintptr_t)bytes + range.location + range.length && (uintptr_t)buffer < (uintptr_t)bytes + oldLength;
-        uintptr_t middleSource = (uintptr_t)buffer;
-        if (bufferStartsInTail)
+        if (newLength > oldLength)
         {
-            middleSource += bufferLength - range.length;
-        }
-
-        void *middleDest = bytes + range.location;
-        size_t middleLength = bufferLength;
-        if (buffer == NULL)
-        {
-            bzero(middleDest, middleLength);
-        }
-        else
-        {
-            memmove(middleDest, (void *)middleSource, middleLength);
-        }
-    }
-    else
-    {
-        uintptr_t middleSource = (uintptr_t)buffer;
-        void *middleDest = bytes + range.location;
-        size_t middleLength = bufferLength;
-        if (buffer == NULL)
-        {
-            bzero(middleDest, middleLength);
-        }
-        else
-        {
-            memmove(middleDest, (void *)middleSource, middleLength);
-        }
-        if (newLength < oldLength)
-        {
-            memmove(tailDest, tailSource, tailLength);
-
             [self setLength:newLength];
+            bytes = [self mutableBytes];
+            if (tailLength > 0)
+            {
+                memmove(bytes + range.location + bufferLength, bytes + NSMaxRange(range), tailLength);
+            }
+        }
+        else if (newLength < oldLength)
+        {
+            if (tailLength > 0)
+            {
+                memmove(bytes + range.location + bufferLength, bytes + NSMaxRange(range), tailLength);
+            }
+            [self setLength:newLength];
+            bytes = [self mutableBytes];
         }
 
+        if (bufferLength > 0)
+        {
+            void *middleDest = bytes + range.location;
+            if (source == NULL)
+            {
+                bzero(middleDest, bufferLength);
+            }
+            else
+            {
+                memmove(middleDest, source, bufferLength);
+            }
+        }
     }
-/*
-    if will grow
-        grow data
-        shift tail
-        if buffer starts in tail
-            add offset to buffer
-        memmove buffer to range.location
-    if will shrink
-        memmove buffer to range.location
-        shift tail
-        shrink data
-*/
-
+    @finally
+    {
+        if (heapCopy != NULL)
+        {
+            free(heapCopy);
+        }
+    }
 }
 
 - (void)replaceBytesInRange:(NSRange)range withBytes:(const void *)buffer
@@ -478,7 +480,22 @@ SINGLETON_RR()
 
     if (NSMaxRange(range) > oldLength)
     {
-        [self setLength:NSMaxRange(range)];
+        uint8_t stackCopy[256];
+        void *heapCopy = NULL;
+        const void *source = _nsdataCopyIfOverlaps(buffer, range.length, [self mutableBytes], oldLength, stackCopy, sizeof(stackCopy), &heapCopy);
+        @try
+        {
+            [self setLength:NSMaxRange(range)];
+            memmove((char *)[self mutableBytes] + range.location, source, range.length);
+        }
+        @finally
+        {
+            if (heapCopy != NULL)
+            {
+                free(heapCopy);
+            }
+        }
+        return;
     }
 
     memmove((char *)[self mutableBytes] + range.location, buffer, range.length);
@@ -521,8 +538,21 @@ SINGLETON_RR()
         return;
     }
 
-    [self setLength:newLength];
-    memmove((char *)[self mutableBytes] + oldLength, buffer, bufferLength);
+    uint8_t stackCopy[256];
+    void *heapCopy = NULL;
+    const void *source = _nsdataCopyIfOverlaps(buffer, bufferLength, [self mutableBytes], oldLength, stackCopy, sizeof(stackCopy), &heapCopy);
+    @try
+    {
+        [self setLength:newLength];
+        memmove((char *)[self mutableBytes] + oldLength, source, bufferLength);
+    }
+    @finally
+    {
+        if (heapCopy != NULL)
+        {
+            free(heapCopy);
+        }
+    }
 }
 
 - (void)appendData:(NSData *)otherData
@@ -537,7 +567,9 @@ SINGLETON_RR()
 
     [self increaseLengthBy:otherLength];
 
-    memcpy((char *)[self mutableBytes] + oldLength, [otherData bytes], otherLength);
+    char *dst = (char *)[self mutableBytes];
+    const void *src = (otherData == self) ? dst : [otherData bytes];
+    memmove(dst + oldLength, src, otherLength);
 }
 
 OBJC_PROTOCOL_IMPL_PUSH
@@ -595,10 +627,19 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSString *)description
 {
-    uint8_t *bytes = (uint8_t *)[self bytes];
     NSUInteger length = [self length];
+    if (length == 0)
+    {
+        return @"<>";
+    }
+    if (length > (SIZE_MAX - 2) / 3)
+    {
+        return nil;
+    }
+    const uint8_t *bytes = (const uint8_t *)[self bytes];
+    static const char hex[] = "0123456789abcdef";
     NSUInteger strIdx = 0;
-    char *buffer = malloc(1 + 2 * length + (length / 4) + 1);
+    char *buffer = malloc(1 + 2 * length + ((length - 1) / 4) + 1);
     if (buffer == NULL)
     {
         return nil;
@@ -606,22 +647,26 @@ OBJC_PROTOCOL_IMPL_POP
     buffer[strIdx++] = '<';
     for (NSUInteger idx = 0; idx < length; idx++)
     {
-        sprintf(&buffer[strIdx], "%02x", bytes[idx]);
-        strIdx += 2;
+        uint8_t b = bytes[idx];
+        buffer[strIdx++] = hex[b >> 4];
+        buffer[strIdx++] = hex[b & 0x0f];
         if (idx % 4 == 3 && idx < length - 1)
         {
-            buffer[strIdx] = ' ';
-            strIdx += 1;
+            buffer[strIdx++] = ' ';
         }
     }
-    buffer[strIdx] = '>';
-    strIdx++;
+    buffer[strIdx++] = '>';
     return [[[NSString alloc] initWithBytesNoCopy:buffer length:strIdx encoding:NSASCIIStringEncoding freeWhenDone:YES] autorelease];
 }
 
 - (void)getBytes:(void *)buffer length:(NSUInteger)length
 {
-    memcpy(buffer, [self bytes], MIN(length, [self length]));
+    NSUInteger n = MIN(length, [self length]);
+    if (n == 0)
+    {
+        return;
+    }
+    memcpy(buffer, [self bytes], n);
 }
 
 - (void)getBytes:(void *)buffer range:(NSRange)range
@@ -665,14 +710,26 @@ OBJC_PROTOCOL_IMPL_POP
     {
         return YES;
     }
+    if (other == nil)
+    {
+        return NO;
+    }
     NSUInteger len1 = [self length];
     NSUInteger len2 = [other length];
     if (len1 != len2)
     {
         return NO;
     }
+    if (len1 == 0)
+    {
+        return YES;
+    }
     const void *buffer1 = [self bytes];
     const void *buffer2 = [other bytes];
+    if (buffer1 == NULL || buffer2 == NULL)
+    {
+        return NO;
+    }
     if (buffer1 == buffer2)
     {
         return YES;
@@ -747,45 +804,49 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSRange)rangeOfData:(NSData *)dataToFind options:(NSDataSearchOptions)mask range:(NSRange)searchRange
 {
+    NSUInteger length = [self length];
+    if (!NSRangeCheckException(searchRange, length))
+    {
+        return NSMakeRange(NSNotFound, 0);
+    }
+
     NSUInteger needleLength = [dataToFind length];
     if (needleLength == 0 || needleLength > searchRange.length)
     {
         return NSMakeRange(NSNotFound, 0);
     }
 
-    NSUInteger length = [self length];
-
-    uint8_t *bytes = (uint8_t *)[self bytes];
-    uint8_t *needle = (uint8_t *)[dataToFind bytes];
-
-    if (NSMaxRange(searchRange) > length)
+    const uint8_t *bytes = (const uint8_t *)[self bytes];
+    const uint8_t *needle = (const uint8_t *)[dataToFind bytes];
+    if (bytes == NULL || needle == NULL)
     {
-        [NSException raise:NSRangeException format:@"Search range {%lu, %lu} out of bounds of length %lu", (unsigned long)searchRange.location, (unsigned long)searchRange.length, (unsigned long)length];
         return NSMakeRange(NSNotFound, 0);
     }
-    else if (length < needleLength)
-    {
-        [NSException raise:NSRangeException format:@"Search data length %lu is greater than data length %lu", (unsigned long)needleLength, (unsigned long)length];
-        return NSMakeRange(NSNotFound, 0);
-    }
-
 
     bytes += searchRange.location;
+    NSUInteger maxOffset = searchRange.length - needleLength;
     if ((mask & NSDataSearchBackwards) != 0 && (mask & NSDataSearchAnchored) != 0)
     {
-        if (memcmp(bytes + searchRange.length - needleLength, needle, needleLength) == 0)
+        if (memcmp(bytes + maxOffset, needle, needleLength) == 0)
         {
-            return NSMakeRange(searchRange.location + searchRange.length - needleLength, needleLength);
+            return NSMakeRange(searchRange.location + maxOffset, needleLength);
         }
     }
     else if ((mask & NSDataSearchBackwards) != 0)
     {
-        for (uint8_t *haystack = bytes + searchRange.length - needleLength; haystack != bytes; haystack--)
+        NSUInteger pos = maxOffset;
+        for (;;)
         {
-            if (memcmp(haystack, needle, needleLength) == 0)
+            if (bytes[pos] == needle[0] &&
+                (needleLength == 1 || memcmp(bytes + pos + 1, needle + 1, needleLength - 1) == 0))
             {
-                return NSMakeRange(haystack - bytes + searchRange.location, needleLength);
+                return NSMakeRange(searchRange.location + pos, needleLength);
             }
+            if (pos == 0)
+            {
+                break;
+            }
+            pos--;
         }
     }
     else if ((mask & NSDataSearchAnchored) != 0)
@@ -797,12 +858,20 @@ OBJC_PROTOCOL_IMPL_POP
     }
     else
     {
-        for (uint8_t *haystack = bytes; haystack != bytes + searchRange.length; haystack++)
+        const uint8_t *end = bytes + maxOffset;
+        const uint8_t *p = bytes;
+        while (p <= end)
         {
-            if (memcmp(haystack, needle, needleLength) == 0)
+            const uint8_t *hit = memchr(p, needle[0], (size_t)(end - p) + 1);
+            if (hit == NULL)
             {
-                return NSMakeRange(haystack - bytes + searchRange.location, needleLength);
+                break;
             }
+            if (needleLength == 1 || memcmp(hit + 1, needle + 1, needleLength - 1) == 0)
+            {
+                return NSMakeRange(searchRange.location + (NSUInteger)(hit - bytes), needleLength);
+            }
+            p = hit + 1;
         }
     }
     return NSMakeRange(NSNotFound, 0);
@@ -868,6 +937,11 @@ OBJC_PROTOCOL_IMPL_POP
 
 + (id)dataWithData:(NSData *)data
 {
+    if (data == nil)
+    {
+        return [self data];
+    }
+
     if ([self class] == [NSData class])
     {
         return [[data copy] autorelease];
@@ -954,11 +1028,17 @@ OBJC_PROTOCOL_IMPL_POP
     else
     {
         NSURLRequest *request = [[NSURLRequest alloc] initWithURL:url];
-        NSHTTPURLResponse *response = nil;
+        NSURLResponse *response = nil;
         NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:&response error:errorPtr];
         [request release];
-        NSInteger statusCode = [response statusCode];
-        BOOL isError = [NSHTTPURLResponse isErrorStatusCode:statusCode];
+        // only an HTTP response has a status: that of a data: URL, for one, is a plain NSURLResponse
+        NSInteger statusCode = 0;
+        BOOL isError = NO;
+        if ([response isKindOfClass:[NSHTTPURLResponse class]])
+        {
+            statusCode = [(NSHTTPURLResponse *)response statusCode];
+            isError = [NSHTTPURLResponse isErrorStatusCode:statusCode];
+        }
         // 404 and whatnot should return nil bytes, not the error page
         if (data && !isError)
         {
@@ -1015,7 +1095,12 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (void)getBytes:(void *)buffer
 {
-    memcpy(buffer, [self bytes], [self length]);
+    NSUInteger n = [self length];
+    if (n == 0)
+    {
+        return;
+    }
+    memcpy(buffer, [self bytes], n);
 }
 
 - (id)initWithContentsOfMappedFile:(NSString *)path
@@ -1155,12 +1240,17 @@ OBJC_PROTOCOL_IMPL_POP
 #if __BLOCKS__
 - (NSString *)base64EncodedStringWithOptions:(NSDataBase64EncodingOptions)options
 {
-    return [[NSString alloc] initWithData:[self base64EncodedDataWithOptions:options] encoding:NSASCIIStringEncoding];
+    NSData *encoded = [self base64EncodedDataWithOptions:options];
+    if (encoded == nil)
+    {
+        return nil;
+    }
+    return [[[NSString alloc] initWithData:encoded encoding:NSASCIIStringEncoding] autorelease];
 }
 
 #define xx 65 // xx is used to mark invalid Base64 characters
 #define EQ 66 // 66 is the sentinel value for the padding '=' character
-static uint8_t base64DecodeLookup[256] =
+static const uint8_t base64DecodeLookup[256] =
 {
     xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx,
     xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, 62, xx, xx, xx, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, xx, xx, xx, EQ, xx, xx,
@@ -1172,37 +1262,49 @@ static uint8_t base64DecodeLookup[256] =
     xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx, xx,
 };
 
+static inline size_t _nsdataBase64DecodeChunk(const uint8_t *accumulated, size_t naccum, uint8_t *outbuf)
+{
+    for (size_t idx = 0; idx + 1 < naccum; ++idx)
+    {
+        outbuf[idx] = (uint8_t)((accumulated[idx] << ((idx << 1) + 2)) | (accumulated[idx + 1] >> (4 - (idx << 1))));
+    }
+    return naccum ? naccum - 1 : 0;
+}
+
 #if __BLOCKS__
 - (id)initWithBase64EncodedData:(NSData *)base64Data options:(NSDataBase64DecodingOptions)options
 {
-    // Length calculation: Number of Base64 units rounding up times binary unit
-    //  size - e.g. 3 bytes of binary output for every 4 bytes of Base64 input.
-    NSUInteger outputLen = ((base64Data.length + 3) >> 2) * 3;
-    uint8_t *outbytes = calloc(1, outputLen), _acc_bytes[4] = {0}, *acc_bytes = &_acc_bytes[0];
+    if (base64Data == nil)
+    {
+        [self release];
+        return nil;
+    }
+    NSUInteger inLen = [base64Data length];
+    if (inLen == 0)
+    {
+        return [self initWithBytes:NULL length:0 copy:NO freeWhenDone:NO bytesAreVM:NO];
+    }
+    if (inLen > (SIZE_MAX - 3) / 3)
+    {
+        [self release];
+        return nil;
+    }
+    NSUInteger outputLen = ((inLen + 3) >> 2) * 3;
+    uint8_t *outbytes = calloc(1, outputLen);
     if (!outbytes)
     {
         [self release];
         return nil;
     }
+    uint8_t _acc_bytes[4] = {0}, *acc_bytes = &_acc_bytes[0];
     __block NSUInteger outpos = 0, j = 0;
 
-    size_t (^convert)(uint8_t *, size_t, uint8_t *) = ^ size_t (uint8_t *accumulated, size_t naccum, uint8_t *outbuf)
-    {
-        NSAssert(naccum < 5, @"You can't accumulate more than 4 bytes at a time!");
-        for (ssize_t idx = 0; idx < (ssize_t)naccum - 1; ++idx)
-        {
-            // idx cycles 0,1,2 << 1 == 0,2,4; +2 == 2,4,6; 4- == 4,2,0
-            outbuf[idx] = (accumulated[idx] << ((idx << 1) + 2)) | (accumulated[idx + 1] >> (4 - (idx << 1)));
-        }
-        return naccum ? naccum - 1 : 0;
-    };
     [base64Data enumerateByteRangesUsingBlock:(void (^)(const void *, NSRange, BOOL *))^ (const uint8_t *bytes, NSRange byteRange, BOOL *stop)
     {
         for (size_t i = 0; i < byteRange.length; ++i)
         {
             uint8_t decode = base64DecodeLookup[bytes[i]];
 
-            // Die if we're not ignoring unknown characters.
             if (decode == xx && (options & NSDataBase64DecodingIgnoreUnknownCharacters) == 0)
             {
                 *stop = YES, j = 1; // use as sentinel
@@ -1213,16 +1315,19 @@ static uint8_t base64DecodeLookup[256] =
                 acc_bytes[j++] = decode;
                 if (j >= 4)
                 {
-                    outpos += convert(acc_bytes, j, outbytes + outpos);
-                    j = 0; // bzero(acc_bytes, 4);
+                    outpos += _nsdataBase64DecodeChunk(acc_bytes, j, outbytes + outpos);
+                    j = 0;
                 }
             }
         }
     }];
     if (j != 1) // success
     {
-        outpos += convert(acc_bytes, j, outbytes + outpos); // harmless for j == 0
-        NSAssert(outpos <= outputLen, @"Overran the output buffer!"); // outputLen is not exact
+        if (j > 0)
+        {
+            outpos += _nsdataBase64DecodeChunk(acc_bytes, j, outbytes + outpos);
+        }
+        NSAssert(outpos <= outputLen, @"Overran the output buffer!");
         self = [self initWithBytesNoCopy:outbytes length:outpos freeWhenDone:YES];
     }
     else // j == 1 means truncated data or unignored unknown character, both fatal
@@ -1238,11 +1343,22 @@ static uint8_t base64DecodeLookup[256] =
 #undef xx
 #undef EQ
 
-static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+static const uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static inline size_t _nsdataBase64EncodeChunk(size_t naccum, const uint8_t *accumulated, uint8_t *outbuf)
+{
+    outbuf[0] =              base64EncodeLookup[(accumulated[0] & 0xfc) >> 2];
+    outbuf[1] =              base64EncodeLookup[((accumulated[0] & 0x03) << 4) | (naccum > 1 ? ((accumulated[1] & 0xf0) >> 4) : 0)];
+    outbuf[2] = naccum > 1 ? base64EncodeLookup[((accumulated[1] & 0x0f) << 2) | (naccum > 2 ? ((accumulated[2] & 0xc0) >> 6) : 0)] : '=';
+    outbuf[3] = naccum > 2 ? base64EncodeLookup[accumulated[2] & 0x3f] : '=';
+    return 4;
+}
+
 #if __BLOCKS__
 - (NSData *)base64EncodedDataWithOptions:(NSDataBase64EncodingOptions)options
 {
-    if (self.length < 1) return [NSData data]; // speed optimization
+    NSUInteger len = [self length];
+    if (len < 1) return [NSData data];
 
     size_t lineLen = ((options & NSDataBase64Encoding64CharacterLineLength) ? 64 :
                      ((options & NSDataBase64Encoding76CharacterLineLength) ? 76 :
@@ -1256,41 +1372,26 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         newlineLen = 2;
     }
 
-    // Length calculation: length in binary units + 1 unit padding if needed,
-    //  times size of base64 unit; e.g. 4 bytes Base64 output for every 3 bytes
-    //  binary input, rounded up.
-    NSUInteger outputLen = (((self.length / 3) + !!(self.length % 3)) << 2);
-    outputLen += (lineLen ? (outputLen / lineLen) * newlineLen : 0);
+    if (len > (SIZE_MAX / 4) * 3)
+    {
+        return nil;
+    }
+    size_t rawChars = (((len / 3) + (len % 3 != 0 ? 1 : 0)) << 2);
+    size_t numBreaks = (lineLen != 0 && rawChars > lineLen) ? ((rawChars - 1) / lineLen) : 0;
+    if (numBreaks > 0 && numBreaks > (SIZE_MAX - rawChars) / newlineLen)
+    {
+        return nil;
+    }
+    NSUInteger outputLen = rawChars + numBreaks * newlineLen;
     NSMutableData *outputData = [[NSMutableData alloc] initWithLength:outputLen];
-    uint8_t *outBytes = outputData.mutableBytes, _acc_bytes[3] = {0}, *acc_bytes = &_acc_bytes[0];
+    if (outputData == nil)
+    {
+        return nil;
+    }
+    uint8_t *outBytes = [outputData mutableBytes];
+    uint8_t _acc_bytes[3] = {0}, *acc_bytes = &_acc_bytes[0];
     __block size_t outpos = 0, outchars = 0, j = 0;
 
-    size_t (^convert)(uint8_t, uint8_t *, uint8_t *, size_t, size_t *) = ^ size_t (uint8_t naccum, uint8_t *accumulated, uint8_t *outbuf, size_t lineLength, size_t *nusedsofar)
-    {
-        size_t nused = 0;
-
-        NSAssert(naccum < 4, @"Can't accumulate more than 3 bytes at a time!");
-        if (naccum > 0)
-        {
-            outbuf[nused++] =              base64EncodeLookup[((accumulated[0] & 0xfc) >> 2) | 0];
-            outbuf[nused++] =              base64EncodeLookup[((accumulated[0] & 0x03) << 4) | (naccum > 1 ? ((accumulated[1] & 0xf0) >> 4) : 0)];
-            outbuf[nused++] = naccum > 1 ? base64EncodeLookup[((accumulated[1] & 0x0f) << 2) | (naccum > 2 ? ((accumulated[2] & 0xc0) >> 6) : 0)] : '=';
-            outbuf[nused++] = naccum > 2 ? base64EncodeLookup[((accumulated[2] & 0x3f) << 0) | 0] : '=';
-        }
-        *nusedsofar += 4;
-        if (lineLength && (*nusedsofar % lineLength) == 0)
-        {
-            if ((options & NSDataBase64EncodingEndLineWithCarriageReturn))
-            {
-                outbuf[nused++] = '\r';
-            }
-            if ((options & NSDataBase64EncodingEndLineWithLineFeed))
-            {
-                outbuf[nused++] = '\n';
-            }
-        }
-        return nused;
-    };
     [self enumerateByteRangesUsingBlock:(void (^)(const void *, NSRange, BOOL *))^ (const uint8_t *bytes, NSRange byteRange, BOOL *stop)
     {
         for (size_t pos = 0; pos < byteRange.length; ++pos)
@@ -1298,21 +1399,41 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
             acc_bytes[j++] = bytes[pos];
             if (j >= 3)
             {
-                NSAssert(j < 4, @"Can only accumulate 3 bytes at a time!");
-                outpos += convert(j, acc_bytes, outBytes + outpos, lineLen, &outchars);
+                if (lineLen != 0 && outchars > 0 && (outchars % lineLen) == 0)
+                {
+                    if (options & NSDataBase64EncodingEndLineWithCarriageReturn) outBytes[outpos++] = '\r';
+                    if (options & NSDataBase64EncodingEndLineWithLineFeed) outBytes[outpos++] = '\n';
+                }
+                outpos += _nsdataBase64EncodeChunk(3, acc_bytes, outBytes + outpos);
+                outchars += 4;
                 j = 0;
             }
         }
     }];
-    outpos += convert(j, acc_bytes, outBytes + outpos, lineLen, &outchars);
+    if (j > 0)
+    {
+        if (lineLen != 0 && outchars > 0 && (outchars % lineLen) == 0)
+        {
+            if (options & NSDataBase64EncodingEndLineWithCarriageReturn) outBytes[outpos++] = '\r';
+            if (options & NSDataBase64EncodingEndLineWithLineFeed) outBytes[outpos++] = '\n';
+        }
+        outpos += _nsdataBase64EncodeChunk(j, acc_bytes, outBytes + outpos);
+    }
     NSAssert(outpos == outputData.length, @"STOP RIGHT HERE, YOU OVERRAN (or underran) THE BUFFER (expected %lu bytes got %zu)", (unsigned long)outputData.length, outpos);
-    return outputData;
+    return [outputData autorelease];
 }
 #endif /* __BLOCKS__ */
 #endif /* __BLOCKS__ */
 
+// The result is owned by the caller ("new"), and its copy of the bytes is cleared before it is freed ("zeroing")
 + (id)_newZeroingDataWithBytes:(void const*)bytes length:(size_t)len {
-     NSLog(@"Stub called: _newZeroingDataWithBytes: in NSData(NSData)");
+    void *copy = malloc(len);
+    if (copy == NULL)
+    {
+        return nil;
+    }
+    memcpy(copy, bytes, len);
+    return [[NSData alloc] initWithBytes:copy length:len copy:NO deallocator:NSDataDeallocatorZeroAndFree];
 }
 
 #if __BLOCKS__
@@ -1414,17 +1535,48 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 @end
 
 
+// The longest data: half the address space. A 32-bit process could be handed more than that, but macOS
+// 10.14 i386 refuses 2 GB: initializers return nil and growing raises NSMallocException.
+#define NSDATA_MAX_LENGTH ((NSUInteger)-1 / 2)
+
+static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required)
+{
+    const NSUInteger maxCap = NSDATA_MAX_LENGTH;
+    if (required > maxCap)
+    {
+        return required;
+    }
+    NSUInteger cap = currentCap < 32 ? 32 : currentCap;
+    while (cap < required)
+    {
+        if (cap > maxCap / 2)
+        {
+            return maxCap;
+        }
+        cap *= 2;
+    }
+    return cap;
+}
+
 @implementation NSConcreteMutableData
 
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator
 {
-    NSCapacityCheck(length, 0x80000000, @"Too huge of data length");
-
     self = [self initWithCapacity:length];
     if (self != nil)
     {
         _length = length;
-        memcpy(_bytes, bytes, length);
+        if (length > 0)
+        {
+            if (bytes != NULL)
+            {
+                memcpy(_bytes, bytes, length);
+            }
+            else
+            {
+                bzero(_bytes, length);
+            }
+        }
         _bytesNotYetInitialized = NO;
 
         if (deallocator != nil)
@@ -1437,15 +1589,18 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (id)initWithCapacity:(NSUInteger)capacity
 {
-    NSCapacityCheck(capacity, 0x80000000, @"Too huge of data length");
-
     self = [super init];
     if (self)
     {
+        if (capacity > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
         _capacity = capacity;
         _length = 0;
-        _bytes = malloc(_capacity);
+        _bytes = malloc(_capacity ? _capacity : 1);
         if (!_bytes)
         {
             [self release];
@@ -1458,15 +1613,18 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (id)initWithLength:(NSUInteger)length
 {
-    NSCapacityCheck(length, 0x80000000, @"Too huge of data length");
-
     self = [super init];
     if (self)
     {
+        if (length > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
         _capacity = length;
         _length = length;
-        _bytes = calloc(1, _capacity);
+        _bytes = calloc(1, _capacity ? _capacity : 1);
         if (!_bytes)
         {
             [self release];
@@ -1535,10 +1693,25 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
     NSUInteger rangeLimit = NSMaxRange(range);
     if (rangeLimit > _length)
     {
-        [self setLength:rangeLimit];
+        uint8_t stackCopy[256];
+        void *heapCopy = NULL;
+        const void *source = _nsdataCopyIfOverlaps(buffer, range.length, _bytes, _capacity, stackCopy, sizeof(stackCopy), &heapCopy);
+        @try
+        {
+            [self setLength:rangeLimit];
+            memmove((char *)_bytes + range.location, source, range.length);
+        }
+        @finally
+        {
+            if (heapCopy != NULL)
+            {
+                free(heapCopy);
+            }
+        }
+        return;
     }
 
-    memcpy((char *)_bytes + range.location, buffer, range.length);
+    memmove((char *)_bytes + range.location, buffer, range.length);
 }
 
 - (void)increaseLengthBy:(NSUInteger)length
@@ -1555,6 +1728,10 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 - (void)appendData:(NSData *)data
 {
+    if (data == nil)
+    {
+        return;
+    }
     [self appendBytes:[data bytes] length:[data length]];
 }
 
@@ -1571,79 +1748,88 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
         [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
         return;
     }
-
-    if (_capacity <= newLength)
+    if (newLength > NSDATA_MAX_LENGTH)
     {
-        _bytesNotYetInitialized = NO;
+        [NSException raise:NSMallocException format:@"Cannot append bytes: length exceeds limit"];
+        return;
     }
+
+    BOOL aliased = (_bytes != NULL && buffer != NULL &&
+                    (uintptr_t)buffer >= (uintptr_t)_bytes &&
+                    (uintptr_t)buffer < (uintptr_t)_bytes + _capacity);
+    uintptr_t offset = aliased ? ((uintptr_t)buffer - (uintptr_t)_bytes) : 0;
 
     if (_capacity < newLength)
     {
-        void *ptr = realloc(_bytes, newLength);
+        NSUInteger newCap = _nsdataNextCapacity(_capacity, newLength);
+        void *ptr = realloc(_bytes, newCap);
+        if (!ptr && newCap > newLength)
+        {
+            newCap = newLength;
+            ptr = realloc(_bytes, newCap);
+        }
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot appends bytes"];
             return;
         }
         _bytes = ptr;
-        _capacity = newLength;
+        _capacity = newCap;
     }
 
-    memcpy((char *)_bytes + _length, buffer, length);
+    if (aliased)
+    {
+        buffer = (const char *)_bytes + offset;
+        memmove((char *)_bytes + _length, buffer, length);
+    }
+    else
+    {
+        memcpy((char *)_bytes + _length, buffer, length);
+    }
 
     _length = newLength;
+    _bytesNotYetInitialized = NO;
 }
 
 - (void)setLength:(NSUInteger)length
 {
     NSUInteger oldLength = _length;
-    NSUInteger oldCapacity = _capacity;
 
     if (oldLength == length)
     {
         return;
     }
+    if (length > NSDATA_MAX_LENGTH)
+    {
+        [NSException raise:NSMallocException format:@"Cannot set length: length exceeds limit"];
+        return;
+    }
 
     if (_capacity < length)
     {
-        void *ptr = realloc(_bytes, length);
+        NSUInteger newCap = _nsdataNextCapacity(_capacity, length);
+        void *ptr = realloc(_bytes, newCap);
+        if (!ptr && newCap > length)
+        {
+            newCap = length;
+            ptr = realloc(_bytes, newCap);
+        }
         if (!ptr)
         {
             [NSException raise:NSMallocException format:@"Cannot set length"];
             return;
         }
         _bytes = ptr;
-        _length = length;
-        _capacity = length;
-
-        if (_bytesNotYetInitialized)
-        {
-            bzero((char *)_bytes + oldLength, length - oldLength);
-        }
-        else
-        {
-            bzero((char *)_bytes + oldCapacity, length - oldCapacity);
-        }
-
-        _bytesNotYetInitialized = NO;
-
-        return;
+        _capacity = newCap;
     }
-    else if (_capacity == length)
+
+    if (length > oldLength)
     {
-        if (_bytesNotYetInitialized)
-        {
-            bzero((char *)_bytes + oldLength, length - oldLength);
-        }
-        _bytesNotYetInitialized = NO;
+        bzero((char *)_bytes + oldLength, length - oldLength);
     }
 
     _length = length;
-
-    if (length < oldLength)
-    {
-        _bytesNotYetInitialized = YES;
-    }
+    _bytesNotYetInitialized = NO;
 }
 
 - (void)_freeBytes
@@ -1673,17 +1859,30 @@ static uint8_t base64EncodeLookup[65] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm
 
 static void NSPurgeableDataStorageConvert(NSPurgeableDataStorage *storage, NSUInteger length)
 {
-    storage->capacity = (length + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
-    void *data = mmap(NULL, storage->capacity, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-    if ((storage->flags & NSPurgeableDataStorageMapped) != 0)
+    NSUInteger capacity = (length + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+    if (capacity == 0)
     {
-        madvise(storage->data, length, MADV_WILLNEED);
+        return;
     }
-    memcpy(data, storage->data, length);
-    if ((storage->flags & NSPurgeableDataStorageNeedsFree) != 0)
+    void *data = mmap(NULL, capacity, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (data == MAP_FAILED)
+    {
+        [NSException raise:NSMallocException format:@"Cannot allocate purgeable data backing"];
+        return;
+    }
+    if (storage->data != NULL && length > 0)
+    {
+        if ((storage->flags & NSPurgeableDataStorageMapped) != 0)
+        {
+            madvise(storage->data, length, MADV_WILLNEED);
+        }
+        memcpy(data, storage->data, length);
+    }
+    if (storage->data != NULL && (storage->flags & NSPurgeableDataStorageNeedsFree) != 0)
     {
         free(storage->data);
     }
+    storage->capacity = capacity;
     storage->flags = NSPurgeableDataStorageMapped | NSPurgeableDataStorageAvailable;
     storage->data = data;
 }
@@ -1692,12 +1891,18 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
 {
     if ((storage->flags & NSPurgeableDataStorageMapped) != 0)
     {
-        madvise(storage->data, length, MADV_DONTNEED);
+        if (storage->data != NULL && length > 0)
+        {
+            madvise(storage->data, length, MADV_DONTNEED);
+        }
     }
     else
     {
         NSPurgeableDataStorageConvert(storage, length);
-        madvise(storage->data, length, MADV_DONTNEED);
+        if (storage->data != NULL && length > 0)
+        {
+            madvise(storage->data, length, MADV_DONTNEED);
+        }
     }
     storage->flags &= ~NSPurgeableDataStorageAvailable;
 }
@@ -1711,11 +1916,15 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
 
 - (id)initWithCapacity:(NSUInteger)capacity
 {
-    NSCapacityCheck(capacity, 0x80000000, @"absurd capacity: %llu", (unsigned long long)capacity);
-
     self = [super init];
     if (self)
     {
+        if (capacity > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
+
         _length = 0;
         _dataStorage = (NSPurgeableDataStorage *)malloc(sizeof(NSPurgeableDataStorage));
         if (_dataStorage == NULL)
@@ -1738,8 +1947,8 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
                 [self release];
                 return nil;
             }
+            madvise(_dataStorage->data, _dataStorage->capacity, MADV_NORMAL);
         }
-        madvise(_dataStorage->data, _dataStorage->capacity, MADV_NORMAL);
         _accessCount = 1;
     }
     return self;
@@ -1747,13 +1956,14 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
 
 - (id)initWithBytes:(void *)bytes length:(NSUInteger)length copy:(BOOL)shouldCopy deallocator:(NSDataDeallocator)deallocator
 {
-    NSCapacityCheck(length, 0x80000000, @"absurd capacity: %llu", (unsigned long long)length);
-
     self = [self initWithCapacity:length];
     if (self != nil)
     {
         _length = length;
-        memmove(_dataStorage->data, bytes, _dataStorage->capacity);
+        if (length > 0 && bytes != NULL && _dataStorage->data != NULL)
+        {
+            memmove(_dataStorage->data, bytes, length);
+        }
         if (deallocator != nil)
         {
             deallocator(bytes, length);
@@ -1833,7 +2043,7 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
 {
     @synchronized(self)
     {
-        if (_accessCount == 0)
+        if (_accessCount == 0 && _dataStorage->data != NULL && _length > 0)
         {
             madvise(_dataStorage->data, _length, MADV_WILLNEED);
         }
@@ -1848,24 +2058,41 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
     {
         return;
     }
+    if (length > NSDATA_MAX_LENGTH)
+    {
+        [NSException raise:NSMallocException format:@"absurd length: %llu", (unsigned long long)length];
+        return;
+    }
 
+    NSUInteger oldLength = _length;
     if (_dataStorage->capacity < length)
     {
         NSUInteger capacity = (length + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
-        void *data = mmap(NULL, capacity, PROT_READ | PROT_WRITE, MAP_ANON, -1, 0);
-        if ((_dataStorage->flags & NSPurgeableDataStorageMapped) != 0)
+        void *data = mmap(NULL, capacity, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        if (data == MAP_FAILED)
         {
-            madvise(_dataStorage->data, _length, MADV_WILLNEED);
+            [NSException raise:NSMallocException format:@"Cannot set purgeable data length"];
+            return;
         }
-        memcpy(data, _dataStorage->data, _length);
+        if (_dataStorage->data != NULL && oldLength > 0)
+        {
+            if ((_dataStorage->flags & NSPurgeableDataStorageMapped) != 0)
+            {
+                madvise(_dataStorage->data, oldLength, MADV_WILLNEED);
+            }
+            memcpy(data, _dataStorage->data, oldLength);
+        }
         _length = length;
-        if ((_dataStorage->flags & NSPurgeableDataStorageMapped) != 0)
+        if (_dataStorage->data != NULL)
         {
-            munmap(_dataStorage->data, _dataStorage->capacity);
-        }
-        else if ((_dataStorage->flags & NSPurgeableDataStorageNeedsFree) != 0)
-        {
-            free(_dataStorage->data);
+            if ((_dataStorage->flags & NSPurgeableDataStorageMapped) != 0)
+            {
+                munmap(_dataStorage->data, _dataStorage->capacity);
+            }
+            else if ((_dataStorage->flags & NSPurgeableDataStorageNeedsFree) != 0)
+            {
+                free(_dataStorage->data);
+            }
         }
         _dataStorage->capacity = capacity;
         _dataStorage->flags = NSPurgeableDataStorageMapped | NSPurgeableDataStorageAvailable;
@@ -1873,6 +2100,10 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
     }
     else
     {
+        if (length > oldLength && _dataStorage->data != NULL)
+        {
+            bzero((char *)_dataStorage->data + oldLength, length - oldLength);
+        }
         _length = length;
     }
 }

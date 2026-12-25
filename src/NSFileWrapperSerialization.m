@@ -46,6 +46,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -258,6 +259,11 @@ static BOOL readBytes(Cursor *cursor, uint32_t count, const unsigned char **byte
     cursor->offset += count;
     return YES;
 }
+
+// Deprecated initializer implemented in NSFileWrapper.m, declared in no header
+@interface NSFileWrapper (DeprecatedSymbolicLink)
+- (id)initSymbolicLinkWithDestination:(NSString *)path;
+@end
 
 @interface NSFileWrapper (SerializedRepresentationReading)
 + (NSFileWrapper *) _wrapperFromDictionaryAt: (Cursor *) cursor depth: (int) depth isRoot: (BOOL) isRoot;

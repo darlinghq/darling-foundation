@@ -23,6 +23,7 @@
 #import <Foundation/NSData.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSNumber.h>
+#import <Foundation/NSNull.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
@@ -379,6 +380,10 @@ static BOOL findObject(
                             [NSException raise: NSInvalidArgumentException format: @"Received proxy object for argument %lu, but interface did not expect one there", (long unsigned)(i - (isReply ? 1 : 2))];
                         }
                         ((_NSXPCDistantObject*)object)._remoteInterface = argumentInterface;
+                        Class proxyClass = [argumentInterface _distantObjectClass];
+                        if (proxyClass != nil && [object class] == [_NSXPCDistantObject class]) {
+                            object_setClass(object, proxyClass);
+                        }
                     }
                 }
             }
@@ -552,7 +557,7 @@ static BOOL findObject(
         [NSException raise: NSInvalidUnarchiveOperationException format: @"No class for key %@", key];
     }
 
-    if (!_currentWhitelist || _currentWhitelist == [NSNull null]) {
+    if (!_currentWhitelist || _currentWhitelist == (NSSet *)[NSNull null]) {
         // no whitelist? everything's allowed.
         return;
     }

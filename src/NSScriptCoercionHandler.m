@@ -76,14 +76,10 @@ struct NSScriptCoercer {
         return ((id (*)(id, SEL, id, Class))objc_msgSend)(entry.coercer, entry.selector, value, toClass);
     }
 
-    // Built-in string and number conversions.
-    if ([toClass isSubclassOfClass:[NSString class]] && [value respondsToSelector:@selector(stringValue)]) {
-        return [value stringValue];
-    }
-    if ([toClass isSubclassOfClass:[NSNumber class]] && [value isKindOfClass:[NSString class]]) {
-        return [NSNumber numberWithDouble:[(NSString *)value doubleValue]];
-    }
-    return nil;
+    // QUIRK: without a registered coercer the value is returned unchanged: text is not converted to a number, nor
+    // a number to text. Not documented. Evidence: black-box observation on macOS 10.14.4, also in a scriptable
+    // application with its suites loaded, and on macOS 26.7.3 (tier 2). Test: tests/nsscriptcoercionhandler.m
+    return value;
 }
 
 @end

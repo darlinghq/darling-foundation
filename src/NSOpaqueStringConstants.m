@@ -24,7 +24,7 @@
 // faults on the address the loader keeps for a missing data export. Each constant is an NSString; its value is the
 // constant's own name unless the table below says otherwise (the name differs from the value for a handful of them).
 // Evidence (tier 2, black-box observation): the symbol is exported, and its value read through dlsym(), on macOS 26.7.3
-// for every name in this file, and on Mac OS X 10.14.4 for the 46 of the earlier names that exist there (NSItemProviderPreferredImageSizeKey was added later and was observed on 26.7.3 only), with the same values (on 10.14.4
+// for every name in this file but the last group, and on Mac OS X 10.14.4 for the 46 of the earlier names that exist there (NSItemProviderPreferredImageSizeKey was added later and was observed on 26.7.3 only), with the same values (on 10.14.4
 // NSDetailedErrorsKey lives in CoreData and reads "NSDetailedErrors"; macOS 26.7.3 exports it from Foundation with the
 // value "NSDetailedErrorsKey". Where the two systems differ the older value is followed, so it reads "NSDetailedErrors"
 // here, the same as in the CoreData stand-ins of this tree). The meaning of the private ones (a leading underscore) is not
@@ -37,7 +37,6 @@
 #define DARLING_OPAQUE_STRING(name) DARLING_OPAQUE_STRING_VALUE(name, @#name)
 
 DARLING_OPAQUE_STRING_VALUE(NSAssertionHandlerKey, @"NSAssertionHandler")
-DARLING_OPAQUE_STRING(NSBundleResourceRequestLowDiskSpaceNotification)
 DARLING_OPAQUE_STRING_VALUE(NSDetailedErrorsKey, @"NSDetailedErrors")
 DARLING_OPAQUE_STRING(NSExtensionErrorDomain)
 DARLING_OPAQUE_STRING(NSExtensionHostDidBecomeActiveNotification)
@@ -85,3 +84,32 @@ DARLING_OPAQUE_STRING(_NSProgressRemoteLocalizedAdditionalDescriptionKey)
 DARLING_OPAQUE_STRING(_NSProgressRemoteLocalizedDescriptionKey)
 DARLING_OPAQUE_STRING(_NSXPCConnectionInvocationReplyToSelectorKey)
 DARLING_OPAQUE_STRING(_NSXPCConnectionInvocationReplyUserInfoKey)
+
+// These were observed on macOS 26.1, not 26.7.3.
+DARLING_OPAQUE_STRING(NSFileExtendedAttributes)
+DARLING_OPAQUE_STRING(NSFileProtectionCompleteUntilUserAuthentication)
+DARLING_OPAQUE_STRING(NSFileProtectionWriteOnly)
+DARLING_OPAQUE_STRING(NSItemProviderOptionsDispatchModeAsynchronous)
+DARLING_OPAQUE_STRING(NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope)
+DARLING_OPAQUE_STRING(NSMetadataQueryExternalDocumentsScope)
+DARLING_OPAQUE_STRING(NSMetadataUbiquitousSharedItemPermissionsReadOnly)
+DARLING_OPAQUE_STRING(NSMetadataUbiquitousSharedItemPermissionsReadWrite)
+DARLING_OPAQUE_STRING(NSMetadataUbiquitousSharedItemRoleOwner)
+DARLING_OPAQUE_STRING(NSMetadataUbiquitousSharedItemRoleParticipant)
+DARLING_OPAQUE_STRING(NSProgressFileOperationKindArchiving)
+DARLING_OPAQUE_STRING(NSProgressFileOperationKindDuplicating)
+DARLING_OPAQUE_STRING(NSProgressFileOperationKindUnarchiving)
+DARLING_OPAQUE_STRING(NSProgressFileOperationKindUploading)
+DARLING_OPAQUE_STRING(NSUserActivityContentUserActionPlay)
+DARLING_OPAQUE_STRING_VALUE(NSExtensionAdditionalServiceName, @"apple-extension-service")
+DARLING_OPAQUE_STRING_VALUE(NSExtensionContainingAppName, @"NSExtensionContainingApp")
+DARLING_OPAQUE_STRING_VALUE(NSExtensionIdentifierName, @"NSExtensionIdentifier")
+DARLING_OPAQUE_STRING_VALUE(NSMetadataQueryPerAppExternalDocumentsScope, @"NSMetadataQueryExternalDocumentsScope")
+DARLING_OPAQUE_STRING_VALUE(NSProgressFileOperationKindAirDropping, @"NSProgressFileOperationKindReceiving")
+DARLING_OPAQUE_STRING_VALUE(NSTypeIdentifierAddressText, @"com.apple.structured-text.address")
+DARLING_OPAQUE_STRING_VALUE(NSTypeIdentifierDateText, @"com.apple.structured-text.date")
+DARLING_OPAQUE_STRING_VALUE(NSTypeIdentifierPhoneNumberText, @"com.apple.structured-text.telephone-number")
+DARLING_OPAQUE_STRING_VALUE(NSTypeIdentifierTransitInformationText, @"com.apple.structured-text.transit-information")
+DARLING_OPAQUE_STRING_VALUE(_NSPersonNameComponentPhoneticFamilyNameKeyPath, @"phoneticRepresentation.familyName")
+DARLING_OPAQUE_STRING_VALUE(_NSPersonNameComponentPhoneticGivenNameKeyPath, @"phoneticRepresentation.givenName")
+DARLING_OPAQUE_STRING_VALUE(_NSPersonNameComponentPhoneticMiddleNameKeyPath, @"phoneticRepresentation.middleName")

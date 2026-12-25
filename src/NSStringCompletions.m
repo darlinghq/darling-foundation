@@ -23,6 +23,7 @@
 #import <Foundation/Foundation.h>
 #import <stdarg.h>
 #import <string.h>
+#include "darling-ustring.h"
 
 // The argument slots a format string consumes: for each conversion its argument position (explicit "n$" or the next
 // running one) and its argument class. Integer conversions (d i u x X o c C p U D O, any length modifier up to ll/z/t/j)
@@ -304,7 +305,7 @@ static NSString *DarlingDecodeLossyUTF8(NSData *data, NSString *substitution)
         [NSException raise:NSInvalidArgumentException format:@"+[NSString stringEncodingForData:encodingOptions:convertedString:usedLossyConversion:]: encoding option arrays must be NSArrays"];
     BOOL only = [[opts objectForKey:NSStringEncodingDetectionUseOnlySuggestedEncodingsKey] boolValue];
     BOOL allowLossy = [opts objectForKey:NSStringEncodingDetectionAllowLossyKey] ? [[opts objectForKey:NSStringEncodingDetectionAllowLossyKey] boolValue] : YES;
-    NSString *substitution = [opts objectForKey:NSStringEncodingDetectionLossySubstitutionKey] ?: @"�";
+    NSString *substitution = [opts objectForKey:NSStringEncodingDetectionLossySubstitutionKey] ?: DARLING_USTR("�");
     NSMutableArray *candidates = [NSMutableArray array];
     const uint8_t *b = [data bytes];
     NSUInteger n = [data length];

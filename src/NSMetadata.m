@@ -50,6 +50,7 @@ NSString * const NSMetadataUbiquitousItemDownloadingStatusNotDownloaded = @"NSMe
 NSString * const NSMetadataUbiquitousItemDownloadingStatusDownloaded = @"NSMetadataUbiquitousItemDownloadingStatusDownloaded";
 NSString * const NSMetadataUbiquitousItemDownloadingStatusCurrent = @"NSMetadataUbiquitousItemDownloadingStatusCurrent";
 NSString * const NSMetadataQueryLocalComputerScope = @"kMDQueryScopeComputer";
+NSString * const NSMetadataQueryUserHomeScope = @"kMDQueryScopeHome";
 /* String values as observed on macOS 27 (the constants are opaque to callers). */
 NSString * const NSMetadataQueryNetworkScope = @"kMDQueryScopeNetwork";
 NSString * const NSMetadataQueryIndexedLocalComputerScope = @"kMDQueryScopeComputerIndexed";

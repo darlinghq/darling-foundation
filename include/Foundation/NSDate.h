@@ -10,16 +10,16 @@ typedef double NSTimeInterval;
 
 @interface NSDate : NSObject <NSCopying, NSSecureCoding>
 
-- (NSTimeInterval)timeIntervalSinceReferenceDate;
+@property (readonly) NSTimeInterval timeIntervalSinceReferenceDate;
 
 @end
 
 @interface NSDate (NSExtendedDate)
 
-+ (NSTimeInterval)timeIntervalSinceReferenceDate;
+@property (class, readonly) NSTimeInterval timeIntervalSinceReferenceDate;
 - (NSTimeInterval)timeIntervalSinceDate:(NSDate *)other;
-- (NSTimeInterval)timeIntervalSinceNow;
-- (NSTimeInterval)timeIntervalSince1970;
+@property (readonly) NSTimeInterval timeIntervalSinceNow;
+@property (readonly) NSTimeInterval timeIntervalSince1970;
 - (id)addTimeInterval:(NSTimeInterval)seconds;
 - (id)dateByAddingTimeInterval:(NSTimeInterval)ti;
 - (NSDate *)earlierDate:(NSDate *)other;

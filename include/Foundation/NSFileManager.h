@@ -22,6 +22,13 @@ typedef NS_OPTIONS(NSUInteger, NSFileManagerItemReplacementOptions) {
     NSFileManagerItemReplacementWithoutDeletingBackupItem = 1UL << 1
 };
 
+// Values as in FileManager.URLRelationship of Darling's swift-corelibs-foundation.
+typedef NS_ENUM(NSInteger, NSURLRelationship) {
+    NSURLRelationshipContains,
+    NSURLRelationshipSame,
+    NSURLRelationshipOther
+};
+
 // The keys of a file's attributes, the types of file, and the protection a file has.
 typedef NSString *NSFileAttributeKey NS_TYPED_EXTENSIBLE_ENUM;
 typedef NSString *NSFileAttributeType NS_TYPED_ENUM;
@@ -112,8 +119,11 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 }
 
 @property (class, readonly, retain) NSFileManager * _Nonnull defaultManager;
-@property (copy, readonly) NSURL *homeDirectoryForCurrentUser;
-@property (readonly) NSURL *temporaryDirectory;
+@property (copy, readonly) NSURL * _Nonnull homeDirectoryForCurrentUser;
+- (NSURL *)homeDirectoryForUser:(NSString *)userName;
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectoryAtURL:(NSURL *)directoryURL toItemAtURL:(NSURL *)otherURL error:(NSError **)error;
+- (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domainMask toItemAtURL:(NSURL *)url error:(NSError **)error;
+@property (readonly, copy) NSURL * _Nonnull temporaryDirectory;
 - (NSArray *)mountedVolumeURLsIncludingResourceValuesForKeys:(NSArray *)propertyKeys options:(NSVolumeEnumerationOptions)options;
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error;
 - (NSArray<NSURL *> *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;

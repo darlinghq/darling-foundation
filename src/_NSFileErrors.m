@@ -38,19 +38,61 @@ NSInteger _NSFileErrorCodeForErrno(int err, BOOL reading)
     }
 }
 
-NSError *_NSFileErrorWithErrno(int err, NSString *path, BOOL reading, NSDictionary *extraInfo)
+static NSError *_NSFileErrorWithLocationAndCode(NSInteger err, id location, NSInteger code, NSDictionary *extraInfo)
 {
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
     if (extraInfo != nil)
     {
         [info addEntriesFromDictionary:extraInfo];
     }
-    if (path != nil)
+    if (location != nil)
     {
-        [info setObject:path forKey:NSFilePathErrorKey];
+        NSString *key = [location isKindOfClass:[NSURL class]] ? NSURLErrorKey : NSFilePathErrorKey;
+        [info setObject:location forKey:key];
     }
     [info setObject:[NSError errorWithDomain:NSPOSIXErrorDomain code:err userInfo:nil] forKey:NSUnderlyingErrorKey];
-    return [NSError errorWithDomain:NSCocoaErrorDomain code:_NSFileErrorCodeForErrno(err, reading) userInfo:info];
+    return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:info];
+}
+
+NSError *_NSFileErrorWithErrno(int err, NSString *path, BOOL reading, NSDictionary *extraInfo)
+{
+    return _NSFileErrorWithLocationAndCode(err, path, _NSFileErrorCodeForErrno(err, reading), extraInfo);
+}
+
+static NSInteger _NSFileErrorCodeForPathVariant(NSInteger err, BOOL reading)
+{
+    if (reading)
+    {
+        switch (err)
+        {
+            case EFBIG:
+                return NSFileReadTooLargeError;
+            case ENAMETOOLONG:
+                return NSFileReadInvalidFileNameError;
+            case ENOENT:
+            case EACCES:
+            case EPERM:
+                return _NSFileErrorCodeForErrno((int)err, YES);
+            default:
+                return NSFileReadUnknownError;
+        }
+    }
+
+    if (err == EDQUOT)
+    {
+        return NSFileWriteOutOfSpaceError;
+    }
+    if (err < INT_MIN || err > INT_MAX)
+    {
+        return NSFileWriteUnknownError;
+    }
+    return _NSFileErrorCodeForErrno((int)err, NO);
+}
+
+NSError *_NSErrorWithFilePathErrnoAndVariant(NSInteger err, id location, BOOL reading, NSString *variant)
+{
+    NSDictionary *extra = variant ? [NSDictionary dictionaryWithObject: [NSArray arrayWithObject: variant] forKey: @"NSUserStringVariant"] : nil;
+    return _NSFileErrorWithLocationAndCode(err, location, _NSFileErrorCodeForPathVariant(err, reading), extra);
 }
 
 NSError *_NSFileTransferErrorWithErrno(int err, NSString *source, NSString *destination, NSString *variant, BOOL reading)

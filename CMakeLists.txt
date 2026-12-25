@@ -15,6 +15,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -nostdinc -mmacosx-version-min=10.10 \
 include(darling_framework)
 
 include_directories(
+	${CMAKE_SOURCE_DIR}/src/external/darlingserver/include # for the launch requirement spawn policy
 	${CMAKE_SOURCE_DIR}/src/external/corefoundation # for `ForFoundationOnly.h`
 	${CMAKE_CURRENT_SOURCE_DIR}/include/Foundation
 	${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -36,6 +37,7 @@ set(foundation_sources
 	src/NSDataCompletions.m
 	src/NSKeyValueCodingValidation.m
 	src/NSObjectScriptKeyValueCoding.m
+	src/NSObjectScripting.m
 	src/NSNumberFormatterSettings.m
 	src/NSBundleLocalizationCompletions.m
 	src/NSUndoProgressCompletions.m
@@ -52,6 +54,7 @@ set(foundation_sources
 	src/NSArchiver.m
 	src/NSArray.m
 	src/NSAttributedString.m
+	src/NSAttributedStringMarkdown.m
 	src/NSAutoreleasePool.m
 	src/NSBackgroundActivityScheduler.m
 	src/NSBetweenPredicateOperator.m
@@ -59,6 +62,7 @@ set(foundation_sources
 	src/NSBlockPredicate.m
 	src/NSBOMEncoding.m
 	src/NSBundle.m
+	src/NSBundleResourceRequest.m
 	src/NSByteCountFormatter.m
 	src/NSCalendar.m
 	src/NSCalendarDate.m
@@ -109,6 +113,7 @@ set(foundation_sources
 	src/NSIndexSet.m
 	src/NSInPredicateOperator.m
 	src/NSItemProvider.m
+	src/NSItemProvider+FoundationClasses.m
 	src/NSJSONSerialization.m
 	src/NSKeyedArchiver.m
 	src/_NSKeyedCoderOldStyleArray.m
@@ -233,6 +238,7 @@ set(foundation_sources
 	src/NSURLHandle.m
 	src/NSStreamConstants.m
 	src/NSURL.m
+	src/NSURLFileTypeMappings.m
 	src/NSUUID.m
 	src/NSValue.m
 	src/NSValueTransformer.m
@@ -256,6 +262,7 @@ set(foundation_sources
 	src/NSXPCSerializationObjC.m
 
 	src/NSZone.m
+	src/NSSecurityScopedURLWrapper.m
 
 	src/NSConcreteHashTable.m
 	src/NSConcreteMapTable.m
@@ -266,6 +273,7 @@ set(foundation_sources
 	src/NSFileWrapper.m
 	src/NSFileWrapperSerialization.m
 	src/NSAppleEventDescriptor.m
+	src/NSAEDescriptorTranslator.m
 
 	src/NSXPCConnection.m
 	src/NSAppleEventManager.m
@@ -275,6 +283,7 @@ set(foundation_sources
 	src/NSAppleScript.m
 	src/NSMetadata.m
 	src/NSExtensionContext.m
+	src/NSFileVersion.m
 	src/NSExtensionItem.m
 	src/NSISO8601DateFormatter.m
 	src/NSScriptObjectSpecifiers.m

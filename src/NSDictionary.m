@@ -17,6 +17,7 @@
 #import <Foundation/NSArray.h>
 #import "NSCoderInternal.h"
 #import <Foundation/NSData.h>
+#import <Foundation/NSURL.h>
 #import "NSObjectInternal.h"
 #import <Foundation/NSString.h>
 #import "NSStringInternal.h"

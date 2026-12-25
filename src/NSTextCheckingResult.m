@@ -15,6 +15,12 @@
 #import "NSSpellCheckingResult.h"
 #import "NSOrthographyCheckingResult.h"
 #import "NSAddressCheckingResult.h"
+#import <Foundation/NSRegularExpression.h>
+#import <Foundation/NSException.h>
+
+@interface NSRegularExpression (NSNamedCaptureGroupLookup)
+- (NSUInteger)_captureGroupIndexWithName:(NSString *)name;
+@end
 
 NSString * const NSTextCheckingNameKey = @"Name";
 NSString * const NSTextCheckingJobTitleKey = @"JobTitle";
@@ -121,9 +127,99 @@ NSString * const NSTextCheckingFlightKey = @"Flight";
     return [[[NSOrthographyCheckingResult alloc] initWithRange:range orthography:orthography] autorelease];
 }
 
+- (NSRange)rangeWithName:(NSString *)name
+{
+    if (self.resultType == NSTextCheckingTypeRegularExpression)
+    {
+        NSRegularExpression *expression = self.regularExpression;
+        if (expression != nil)
+        {
+            NSUInteger index = [expression _captureGroupIndexWithName:name];
+            if (index < self.numberOfRanges)
+            {
+                return [self rangeAtIndex:index];
+            }
+        }
+    }
+    return NSMakeRange(NSNotFound, 0);
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
     return [self retain];
+}
+
+// The properties of the other kinds of result are declared on NSTextCheckingResult itself. A result that is not of
+// their kind answers nil or zero, and has the one range that it covers.
+
+- (NSOrthography *)orthography
+{
+    return nil;
+}
+
+- (NSArray *)grammarDetails
+{
+    return nil;
+}
+
+- (NSDate *)date
+{
+    return nil;
+}
+
+- (NSTimeZone *)timeZone
+{
+    return nil;
+}
+
+- (NSTimeInterval)duration
+{
+    return 0;
+}
+
+- (NSDictionary *)components
+{
+    return nil;
+}
+
+- (NSURL *)URL
+{
+    return nil;
+}
+
+- (NSString *)replacementString
+{
+    return nil;
+}
+
+- (NSRegularExpression *)regularExpression
+{
+    return nil;
+}
+
+- (NSString *)phoneNumber
+{
+    return nil;
+}
+
+- (NSDictionary *)addressComponents
+{
+    return nil;
+}
+
+- (NSUInteger)numberOfRanges
+{
+    return 1;
+}
+
+// QUIRK: the documentation only promises the range at index 0. A result without capture groups (a link
+// result, for example) raises NSRangeException for any other index. Evidence: black-box observation on
+// macOS 26.7.3 (tier 2). Test: tests/text-checking-result-optional-properties.m
+- (NSRange)rangeAtIndex:(NSUInteger)idx
+{
+    if (idx != 0)
+        [NSException raise:NSRangeException format:@"-[%@ rangeAtIndex:]: index %lu is beyond the only range", [self class], (unsigned long)idx];
+    return [self range];
 }
 
 

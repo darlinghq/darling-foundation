@@ -1,0 +1,2 @@
+add_darling_executable(foundation_sortdescriptor_properties SortDescriptorProperties.m)
+target_link_libraries(foundation_sortdescriptor_properties Foundation)

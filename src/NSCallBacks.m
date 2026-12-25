@@ -269,5 +269,5 @@ _NS_owned_id_release(void *table, id <NSObject> o)
 NSString *
 _NS_owned_id_describe(void *table, id <NSObject> o)
 {
-  return [o describe];
+  return [o description];
 }

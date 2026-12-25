@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -lobjc -DDARLING=1
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
@@ -5,7 +6,8 @@
  * method +[NSBundle pathsForResourcesOfType:inDirectory:], NSTask launch info
  * that is not copyable, NSScanner without a skip set, NSMapTable nil
  * arguments, NSUserNotification and its center, NSAppleScript and the script
- * task stubs, and the NSMetadataQuery scope constants.
+ * task stubs, the NSMetadataQuery scope constants, and the
+ * NSAEDescriptorTranslator class.
  *
  * Build: clang -target <arch>-apple-macos... -framework Foundation
  *        -lobjc foundation-fervi-api.m
@@ -13,6 +15,7 @@
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
+#include <objc/runtime.h>
 
 static int failures;
 
@@ -113,6 +116,7 @@ static void testUserNotification(void)
 	expect([c.title isEqualToString:@"T"] && [c.informativeText isEqualToString:@"Body"], "copy keeps title and text");
 	expect([c.userInfo isEqualToDictionary:n.userInfo] && c.hasActionButton, "copy keeps userInfo and flags");
 
+#ifdef DARLING
 	NSUserNotificationCenter* center = [NSUserNotificationCenter defaultUserNotificationCenter];
 	[center removeAllDeliveredNotifications];
 	[center deliverNotification:n];
@@ -123,6 +127,7 @@ static void testUserNotification(void)
 	expect([[center scheduledNotifications] containsObject:n], "a scheduled notification is listed");
 	[center removeScheduledNotification:n];
 	expect(![[center scheduledNotifications] containsObject:n], "a removed scheduled notification is no longer listed");
+#endif
 }
 
 static void testAppleScript(void)
@@ -139,11 +144,12 @@ static void testScriptTaskStubs(void)
 {
 	Class unixTask = NSClassFromString(@"NSUserUnixTask");
 	expect(unixTask != Nil, "NSUserUnixTask exists");
-	expect(NSClassFromString(@"NSUserAutomatorTask") != Nil, "NSUserAutomatorTask exists");
+	Class automatorTask = NSClassFromString(@"NSUserAutomatorTask");
+	expect(automatorTask != Nil, "NSUserAutomatorTask exists");
 	/* Darling forwards unimplemented methods of these classes to a stub; the stub must hand back nil, not whatever
 	 * was left in the return register. macOS implements the classes, so the probe there may raise instead. */
 	@try {
-		id task = [[[unixTask alloc] init] autorelease];
+		id task = [[[automatorTask alloc] init] autorelease];
 		if (task != nil) {
 			id value = [task performSelector:NSSelectorFromString(@"vd214UnimplementedGetter")];
 			expect(value == nil, "an unimplemented method on a stubbed script task returns nil");
@@ -155,6 +161,7 @@ static void testScriptTaskStubs(void)
 
 static void testMetadataScopes(void)
 {
+	expect([NSMetadataQueryUserHomeScope isEqualToString:@"kMDQueryScopeHome"] && [NSMetadataQueryUserHomeScope length] == 17, "user home scope value");
 	expect([NSMetadataQueryLocalComputerScope isEqualToString:@"kMDQueryScopeComputer"], "local computer scope value");
 	expect([NSMetadataQueryNetworkScope isEqualToString:@"kMDQueryScopeNetwork"], "network scope value");
 	expect([NSMetadataQueryIndexedLocalComputerScope isEqualToString:@"kMDQueryScopeComputerIndexed"], "indexed local computer scope value");
@@ -172,6 +179,21 @@ static void testMetadataScopes(void)
 	expect([statuses count] == 3, "downloading status values are distinct");
 }
 
+static void testAEDescriptorTranslator(void)
+{
+	Class cls = NSClassFromString(@"NSAEDescriptorTranslator");
+	expect(cls != Nil, "NSAEDescriptorTranslator exists");
+	expect(class_getSuperclass(cls) == [NSObject class], "NSAEDescriptorTranslator superclass is NSObject");
+#ifdef __LP64__
+	expect(class_getInstanceSize(cls) == 24, "NSAEDescriptorTranslator instance size is 24");
+#endif
+	expect(class_copyProtocolList(cls, NULL) == NULL, "NSAEDescriptorTranslator has no protocols");
+	id a = [cls performSelector:NSSelectorFromString(@"sharedAEDescriptorTranslator")];
+	id b = [cls performSelector:NSSelectorFromString(@"sharedAEDescriptorTranslator")];
+	expect(a != nil && [a isMemberOfClass:cls], "sharedAEDescriptorTranslator returns an instance");
+	expect(a == b, "sharedAEDescriptorTranslator is a singleton");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -184,6 +206,7 @@ int main(void)
 		testAppleScript();
 		testScriptTaskStubs();
 		testMetadataScopes();
+		testAEDescriptorTranslator();
 	}
 	printf("%d failure(s)\n", failures);
 	return failures != 0;

@@ -13,7 +13,9 @@
 #import <Foundation/NSValue.h>
 #import <Foundation/NSString.h>
 #import <CoreFoundation/CFNumber.h>
+#import <objc/runtime.h>
 #import "NSObjectInternal.h"
+#import "NSNumberCompareInternal.h"
 
 struct __NSConstantIntegerNumberLayout {
     Class isa;
@@ -34,6 +36,121 @@ struct __NSConstantDoubleNumberLayout {
 #define INTEGER_LAYOUT(obj) ((struct __NSConstantIntegerNumberLayout *)(obj))
 #define FLOAT_LAYOUT(obj) ((struct __NSConstantFloatNumberLayout *)(obj))
 #define DOUBLE_LAYOUT(obj) ((struct __NSConstantDoubleNumberLayout *)(obj))
+
+static BOOL integerEncodingIsUnsigned(const char *encoding);
+
+__attribute__((visibility("default")))
+@interface NSConstantIntegerNumber : NSNumber
+@end
+__attribute__((visibility("default")))
+@interface NSConstantFloatNumber : NSNumber
+@end
+__attribute__((visibility("default")))
+@interface NSConstantDoubleNumber : NSNumber
+@end
+
+static inline NSNumValue nsconstIntegerValue(id obj)
+{
+    NSNumValue v;
+    const char *enc = INTEGER_LAYOUT(obj)->encoding;
+    long long raw = INTEGER_LAYOUT(obj)->value;
+    if (enc[0] == 'B')
+    {
+        v.kind = NSNumKindSigned;
+        v.val.s = raw != 0 ? 1 : 0;
+    }
+    else if (integerEncodingIsUnsigned(enc))
+    {
+        v.kind = NSNumKindUnsigned;
+        v.val.u = (unsigned long long)raw;
+    }
+    else
+    {
+        v.kind = NSNumKindSigned;
+        v.val.s = raw;
+    }
+    return v;
+}
+
+static inline NSNumValue nsconstFloatValue(id obj)
+{
+    NSNumValue v;
+    v.kind = NSNumKindDouble;
+    v.val.d = (double)FLOAT_LAYOUT(obj)->value;
+    return v;
+}
+
+static inline NSNumValue nsconstDoubleValue(id obj)
+{
+    NSNumValue v;
+    v.kind = NSNumKindDouble;
+    v.val.d = DOUBLE_LAYOUT(obj)->value;
+    return v;
+}
+
+static NSComparisonResult nsconstantCompare(NSNumber *selfObj, NSNumValue selfVal, NSNumber *other)
+{
+    if (other == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"cannot compare to nil"];
+    }
+    if (selfObj == other)
+    {
+        return NSOrderedSame;
+    }
+    if (other == (id)kCFBooleanTrue || other == (id)kCFBooleanFalse)
+    {
+        NSNumValue bv = { NSNumKindSigned, { .s = (other == (id)kCFBooleanTrue) ? 1 : 0 } };
+        return nsnumberCompareValues(selfVal, bv);
+    }
+
+    static Class sConstIntCls, sConstFltCls, sConstDblCls, sCFNumCls;
+    static __CFOnceToken sClsOnce;
+    CF_ONCE_BEGIN(sClsOnce)
+        sConstIntCls = [NSConstantIntegerNumber class];
+        sConstFltCls = [NSConstantFloatNumber class];
+        sConstDblCls = [NSConstantDoubleNumber class];
+        sCFNumCls = objc_getClass("__NSCFNumber");
+    CF_ONCE_END(sClsOnce);
+
+    Class otherCls = object_getClass(other);
+    if (otherCls == sConstIntCls)
+        return nsnumberCompareValues(selfVal, nsconstIntegerValue(other));
+    if (otherCls == sConstFltCls)
+        return nsnumberCompareValues(selfVal, nsconstFloatValue(other));
+    if (otherCls == sConstDblCls)
+        return nsnumberCompareValues(selfVal, nsconstDoubleValue(other));
+
+    if (otherCls == sCFNumCls)
+    {
+        CFNumberRef cfOther = (CFNumberRef)other;
+        if (_CFNumberGetType2(cfOther) == _kCFNumberSInt128Type)
+        {
+            _CFSInt128Struct v128 = {0, 0};
+            CFNumberGetValue(cfOther, (CFNumberType)_kCFNumberSInt128Type, &v128);
+            return nsnumberCompareWithSInt128(selfVal, v128);
+        }
+        if (CFNumberIsFloatType(cfOther))
+        {
+            double d = 0.0;
+            CFNumberGetValue(cfOther, kCFNumberDoubleType, &d);
+            NSNumValue ov = { NSNumKindDouble, { .d = d } };
+            return nsnumberCompareValues(selfVal, ov);
+        }
+        int64_t s = 0;
+        CFNumberGetValue(cfOther, kCFNumberSInt64Type, &s);
+        NSNumValue ov = { NSNumKindSigned, { .s = s } };
+        return nsnumberCompareValues(selfVal, ov);
+    }
+
+    if (CFGetTypeID((CFTypeRef)other) == CFBooleanGetTypeID())
+    {
+        NSNumValue bv = { NSNumKindSigned, { .s = CFBooleanGetValue((CFBooleanRef)other) ? 1 : 0 } };
+        return nsnumberCompareValues(selfVal, bv);
+    }
+
+    return [other _reverseCompare:selfObj];
+}
 
 // Accessors shared by all constant number classes; `VALUE` is the stored value.
 #define CONSTANT_NUMBER_ACCESSORS(VALUE) \
@@ -57,28 +174,15 @@ CONSTANT_NUMBER_COMMON_ACCESSORS(VALUE) \
 - (BOOL)boolValue { return (VALUE) != 0; } \
 - (id)copyWithZone:(NSZone *)zone { return self; } \
 - (CFTypeID)_cfTypeID { return CFNumberGetTypeID(); } \
-- (CFNumberType)_cfNumberType { return CFNumberGetType((CFNumberRef)[self _equivalentNumber]); } \
-- (Boolean)_getValue:(void *)value forType:(CFNumberType)type { return CFNumberGetValue((CFNumberRef)[self _equivalentNumber], type, value); } \
-- (NSUInteger)hash { return [[self _equivalentNumber] hash]; } \
 - (BOOL)isEqual:(id)other { return self == other || (other != nil && [other isNSNumber__] && [self compare:other] == NSOrderedSame); } \
 - (BOOL)isEqualToNumber:(NSNumber *)other { return self == other || (other != nil && [self compare:other] == NSOrderedSame); } \
-- (NSComparisonResult)compare:(NSNumber *)other \
+- (NSComparisonResult)_reverseCompare:(NSNumber *)other \
 { \
-    /* Compare CF numbers directly: handing `self` or another constant number to CFNumberCompare */ \
-    /* would dispatch back into these methods (compare:/_reverseCompare:) and recurse. */ \
-    if ([other respondsToSelector:@selector(_equivalentNumber)]) \
-        other = [(id)other _equivalentNumber]; \
-    return (NSComparisonResult)CFNumberCompare((CFNumberRef)[self _equivalentNumber], (CFNumberRef)other, NULL); \
+    return nsnumberInvertComparison([self compare:other]); \
 } \
-/* CFNumberCompare(a, b) calls [b _reverseCompare:a] when b is an Objective-C number; it expects compare(a, b). */ \
-- (NSComparisonResult)_reverseCompare:(NSNumber *)other { return (NSComparisonResult)-(NSInteger)[self compare:other]; } \
 - (NSString *)stringValue { return [[self _equivalentNumber] stringValue]; } \
 - (NSString *)description { return [[self _equivalentNumber] description]; } \
 - (NSString *)descriptionWithLocale:(id)locale { return [[self _equivalentNumber] descriptionWithLocale:locale]; }
-
-__attribute__((visibility("default")))
-@interface NSConstantIntegerNumber : NSNumber
-@end
 
 @implementation NSConstantIntegerNumber
 
@@ -113,6 +217,29 @@ static BOOL integerEncodingIsUnsigned(const char *encoding)
 {
     long long value = INTEGER_LAYOUT(self)->value;
     return integerEncodingIsUnsigned(INTEGER_LAYOUT(self)->encoding) ? (double)(unsigned long long)value : (double)value;
+}
+
+- (CFNumberType)_cfNumberType
+{
+    return INTEGER_LAYOUT(self)->encoding[0] == 'B' ? kCFNumberCharType : kCFNumberSInt64Type;
+}
+
+- (Boolean)_getValue:(void *)value forType:(CFNumberType)type
+{
+    return nsnumberWriteValueForType(nsconstIntegerValue(self), type, value);
+}
+
+- (NSUInteger)hash
+{
+    NSNumValue v = nsconstIntegerValue(self);
+    if (v.kind == NSNumKindUnsigned)
+        return nsnumberHashUnsigned(v.val.u);
+    return nsnumberHashSigned(v.val.s);
+}
+
+- (NSComparisonResult)compare:(NSNumber *)other
+{
+    return nsconstantCompare(self, nsconstIntegerValue(self), other);
 }
 
 - (const char *)objCType
@@ -159,15 +286,31 @@ static BOOL integerEncodingIsUnsigned(const char *encoding)
 
 @end
 
-__attribute__((visibility("default")))
-@interface NSConstantFloatNumber : NSNumber
-@end
-
 @implementation NSConstantFloatNumber
 
 SINGLETON_RR()
 
 CONSTANT_NUMBER_ACCESSORS(FLOAT_LAYOUT(self)->value)
+
+- (CFNumberType)_cfNumberType
+{
+    return kCFNumberFloat32Type;
+}
+
+- (Boolean)_getValue:(void *)value forType:(CFNumberType)type
+{
+    return nsnumberWriteValueForType(nsconstFloatValue(self), type, value);
+}
+
+- (NSUInteger)hash
+{
+    return (NSUInteger)_CFHashDouble((double)FLOAT_LAYOUT(self)->value);
+}
+
+- (NSComparisonResult)compare:(NSNumber *)other
+{
+    return nsconstantCompare(self, nsconstFloatValue(self), other);
+}
 
 - (const char *)objCType
 {
@@ -186,15 +329,31 @@ CONSTANT_NUMBER_ACCESSORS(FLOAT_LAYOUT(self)->value)
 
 @end
 
-__attribute__((visibility("default")))
-@interface NSConstantDoubleNumber : NSNumber
-@end
-
 @implementation NSConstantDoubleNumber
 
 SINGLETON_RR()
 
 CONSTANT_NUMBER_ACCESSORS(DOUBLE_LAYOUT(self)->value)
+
+- (CFNumberType)_cfNumberType
+{
+    return kCFNumberFloat64Type;
+}
+
+- (Boolean)_getValue:(void *)value forType:(CFNumberType)type
+{
+    return nsnumberWriteValueForType(nsconstDoubleValue(self), type, value);
+}
+
+- (NSUInteger)hash
+{
+    return (NSUInteger)_CFHashDouble(DOUBLE_LAYOUT(self)->value);
+}
+
+- (NSComparisonResult)compare:(NSNumber *)other
+{
+    return nsconstantCompare(self, nsconstDoubleValue(self), other);
+}
 
 - (const char *)objCType
 {

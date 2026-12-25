@@ -1251,17 +1251,28 @@ void _NSKVONotifyingEnableForInfoAndKey(NSKVONotifyingInfo *notifyingInfo, NSStr
 
                 // Ensuring that the setValue:forKey: for the notifying object point to the correct
                 // method implementation
-                NSKeyValueSetter *notifyingSetter = [NSObject _createValueSetterWithContainerClassID:notifyingInfo->_notifyingClass key:key];
-                [notifyingSetter setMethod:class_getInstanceMethod(notifyingInfo->_notifyingClass, selector)];
+                OSSpinLockLock(&NSKVOLock);
+                NSKeyValueSetter *notifyingSetter = _NSKeyValueSetterForClassAndKeyLocked(notifyingInfo->_notifyingClass, key);
+                if ([notifyingSetter isKindOfClass:[NSKeyValueMethodSetter class]])
+                {
+                    [(NSKeyValueMethodSetter *)notifyingSetter setMethod:class_getInstanceMethod(notifyingInfo->_notifyingClass, selector)];
+                }
+                OSSpinLockUnlock(&NSKVOLock);
 
             }
         }
     }
     else if ([setter isKindOfClass:[NSKeyValueIvarSetter class]])
     {
-        NSKeyValueSetter *notifyingSetter = [NSObject _createValueSetterWithContainerClassID:notifyingInfo->_notifyingClass key:key];
-        [(NSKeyValueIvarSetter *)notifyingSetter makeNSKVONotifying];
+        OSSpinLockLock(&NSKVOLock);
+        NSKeyValueSetter *notifyingSetter = _NSKeyValueSetterForClassAndKeyLocked(notifyingInfo->_notifyingClass, key);
+        if ([notifyingSetter isKindOfClass:[NSKeyValueIvarSetter class]])
+        {
+            [(NSKeyValueIvarSetter *)notifyingSetter makeNSKVONotifying];
+        }
+        OSSpinLockUnlock(&NSKVOLock);
     }
+    [setter release];
     // id ret = _NSKeyValueMutableArrayGetterForIsaAndKey(notifyingInfo->_originalClass, key);
     // the above is not required for NSOperation. I don't think. There are 2 further calls (and associated chunks of NSKVONotifyintSetMethodImplementation) for sets and ordered sets.
 #warning observation in an array may not work without the above.
@@ -1663,6 +1674,16 @@ static BOOL __NSKeyValueCheckObservationInfoForPendingNotification(NSObject *ori
     return result;                                                            // Also this is probably why observationInfo is opaque (other than because there's no user-useful methods on it besides -description).
 }
 
+// The release callback of the array can free the entry's observer or observable, whose -dealloc may run nested KVO on this
+// same array while CFArray is still mid-removal. Keep the entry alive across the removal and drop that reference after.
+static void _NSKVORemovePendingNotificationAtIndex(CFMutableArrayRef pendingNotifications, CFIndex index)
+{
+    NSKVOPendingNotificationInfo *pendingNotification = (NSKVOPendingNotificationInfo *)CFArrayGetValueAtIndex(pendingNotifications, index);
+    _NSKVOPendingNotificationRetain(NULL, pendingNotification);
+    CFArrayRemoveValueAtIndex(pendingNotifications, index);
+    _NSKVOPendingNotificationRelease(NULL, pendingNotification);
+}
+
 BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *key, NSKeyValueObservance **outObservance, NSKeyValueChangeDetails *outChangeDetails, NSKeyValueForwardingValues *outForwardingValues, id *outKeyOrKeys, NSKVOPopNotificationResult *result)
 {
     NSInteger cursor = result->pendingNotificationCount;
@@ -1672,16 +1693,25 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
     }
     else
     {
-        BOOL temp = result->relevantNotification->reserved;
-        CFArrayRemoveValueAtIndex(result->pendingNotifications, result->relevantNotificationIndex);
-        if (temp)
+        // A nested pop during the delivery can remove entries below this one, so the remembered index may be stale;
+        // find the entry again instead of trusting it. The entry is held (see below), so the pointer is still valid even
+        // if a nested pop already took it out of the array; then there is nothing to remove.
+        CFIndex count = CFArrayGetCount(result->pendingNotifications);
+        CFIndex foundIndex = CFArrayGetFirstIndexOfValue(result->pendingNotifications, CFRangeMake(0, count), result->relevantNotification);
+        if (foundIndex != kCFNotFound)
         {
-            #warning TODO: This return breaks having multiple observers of the same object & key. Work out what it's meant to do!
-            // AFAICT, _NSKeyValuePushPendingNotificationsPerThread is currently always setting reserved to YES.
-            // The second call to this function within the same _NSKeyValueDidChange call would always return NO.
-            // This seems broken as ultimately all NSKVOPendingNotificationInfo objects should get popped.
-            //return NO;
+            result->relevantNotificationIndex = foundIndex;
+            _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, foundIndex);
         }
+        else if (result->relevantNotificationIndex > count)
+        {
+            result->relevantNotificationIndex = count;
+        }
+        _NSKVOPendingNotificationRelease(NULL, result->relevantNotification);
+        #warning TODO: Returning NO here (when the removed entry was pushed with reserved set) breaks having multiple observers of the same object & key. Work out what it's meant to do!
+        // AFAICT, _NSKeyValuePushPendingNotificationsPerThread is currently always setting reserved to YES.
+        // The second call to this function within the same _NSKeyValueDidChange call would always return NO.
+        // This seems broken as ultimately all NSKVOPendingNotificationInfo objects should get popped.
         cursor = result->relevantNotificationIndex;
     }
     BOOL success = NO;
@@ -1705,7 +1735,8 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 *outChangeDetails = pendingNotification->changeDetails;
                 *outKeyOrKeys = key;
                 *outForwardingValues = pendingNotification->forwardingValues;
-                result->relevantNotification = pendingNotification; //this seems unlikely. 
+                // Held until the next call: a nested pop can remove and free the entry while its observer runs.
+                result->relevantNotification = _NSKVOPendingNotificationRetain(NULL, pendingNotification);
                 result->relevantNotificationIndex = cursor;
                 success = YES;
                 break;
@@ -1715,7 +1746,7 @@ BOOL _NSKeyValuePopPendingNotificationPerThread(NSObject *observable, NSString *
                 // Removing the entry releases the array's reference; when that is the last one the entry is freed, so
                 // read the count first.
                 BOOL freedByRemoval = pendingNotification->retainCount <= 1;
-                CFArrayRemoveValueAtIndex(result->pendingNotifications, cursor);
+                _NSKVORemovePendingNotificationAtIndex(result->pendingNotifications, cursor);
                 if (freedByRemoval)
                 {
                     continue;

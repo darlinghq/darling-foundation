@@ -90,12 +90,145 @@ Classes:
   SwiftBridge: Foundation.URL
 - Name: NSCharacterSet
   SwiftBridge: Foundation.CharacterSet
+  # The class properties under the names the documentation gives them (NSCharacterSet.whitespaces).
+  Properties:
+  - Name: controlCharacterSet
+    PropertyKind: Class
+    SwiftName: controlCharacters
+  - Name: whitespaceCharacterSet
+    PropertyKind: Class
+    SwiftName: whitespaces
+  - Name: whitespaceAndNewlineCharacterSet
+    PropertyKind: Class
+    SwiftName: whitespacesAndNewlines
+  - Name: decimalDigitCharacterSet
+    PropertyKind: Class
+    SwiftName: decimalDigits
+  - Name: letterCharacterSet
+    PropertyKind: Class
+    SwiftName: letters
+  - Name: lowercaseLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: lowercaseLetters
+  - Name: uppercaseLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: uppercaseLetters
+  - Name: nonBaseCharacterSet
+    PropertyKind: Class
+    SwiftName: nonBaseCharacters
+  - Name: alphanumericCharacterSet
+    PropertyKind: Class
+    SwiftName: alphanumerics
+  - Name: decomposableCharacterSet
+    PropertyKind: Class
+    SwiftName: decomposables
+  - Name: illegalCharacterSet
+    PropertyKind: Class
+    SwiftName: illegalCharacters
+  - Name: punctuationCharacterSet
+    PropertyKind: Class
+    SwiftName: punctuationCharacters
+  - Name: capitalizedLetterCharacterSet
+    PropertyKind: Class
+    SwiftName: capitalizedLetters
+  - Name: symbolCharacterSet
+    PropertyKind: Class
+    SwiftName: symbols
+  - Name: newlineCharacterSet
+    PropertyKind: Class
+    SwiftName: newlines
 # SwiftName renames an Objective-C class to the name Swift code written against a recent macOS SDK
 # spells it. The class is unchanged; only the Swift-facing name is added. Without these the Swift
 # spelling does not resolve at all, and the diagnostic ("cannot find type 'RunLoop' in scope")
 # points at the caller rather than at the missing rename.
 - Name: NSRunLoop
   SwiftName: RunLoop
+- Name: NSCachedURLResponse
+  SwiftName: CachedURLResponse
+- Name: NSDistributedNotificationCenter
+  SwiftName: DistributedNotificationCenter
+- Name: NSHTTPCookie
+  SwiftName: HTTPCookie
+- Name: NSHTTPCookieStorage
+  SwiftName: HTTPCookieStorage
+- Name: NSURLSessionConfiguration
+  SwiftName: URLSessionConfiguration
+- Name: NSURLSessionDownloadTask
+  SwiftName: URLSessionDownloadTask
+- Name: NSURLSessionTask
+  SwiftName: URLSessionTask
+- Name: NSURLSessionTaskMetrics
+  SwiftName: URLSessionTaskMetrics
+- Name: NSURLSessionTaskTransactionMetrics
+  SwiftName: URLSessionTaskTransactionMetrics
+- Name: NSURLSessionUploadTask
+  SwiftName: URLSessionUploadTask
+- Name: NSURLSessionWebSocketTask
+  SwiftName: URLSessionWebSocketTask
+- Name: NSMessagePort
+  SwiftName: MessagePort
+- Name: NSPort
+  SwiftName: Port
+- Name: NSPortMessage
+  SwiftName: PortMessage
+- Name: NSSocketPort
+  SwiftName: SocketPort
+- Name: NSTask
+  SwiftName: Process
+- Name: NSXMLDTD
+  SwiftName: XMLDTD
+- Name: NSXMLDTDNode
+  SwiftName: XMLDTDNode
+- Name: NSXMLDocument
+  SwiftName: XMLDocument
+- Name: NSXMLElement
+  SwiftName: XMLElement
+- Name: NSXMLNode
+  SwiftName: XMLNode
+- Name: NSXMLParser
+  SwiftName: XMLParser
+- Name: NSByteCountFormatter
+  SwiftName: ByteCountFormatter
+- Name: NSHost
+  SwiftName: Host
+- Name: NSInputStream
+  SwiftName: InputStream
+- Name: NSListFormatter
+  SwiftName: ListFormatter
+- Name: NSNetService
+  SwiftName: NetService
+- Name: NSNetServiceBrowser
+  SwiftName: NetServiceBrowser
+- Name: NSNotificationQueue
+  SwiftName: NotificationQueue
+- Name: NSOutputStream
+  SwiftName: OutputStream
+- Name: NSPersonNameComponentsFormatter
+  SwiftName: PersonNameComponentsFormatter
+- Name: NSPipe
+  SwiftName: Pipe
+- Name: NSRelativeDateTimeFormatter
+  SwiftName: RelativeDateTimeFormatter
+- Name: NSStream
+  SwiftName: Stream
+- Name: NSURLAuthenticationChallenge
+  SwiftName: URLAuthenticationChallenge
+- Name: NSURLCache
+  SwiftName: URLCache
+- Name: NSURLCredential
+  SwiftName: URLCredential
+- Name: NSURLCredentialStorage
+  SwiftName: URLCredentialStorage
+- Name: NSURLProtectionSpace
+  SwiftName: URLProtectionSpace
+- Name: NSURLProtocol
+  SwiftName: URLProtocol
+- Name: NSUndoManager
+  SwiftName: UndoManager
+- Name: NSValueTransformer
+  SwiftName: ValueTransformer
+- Name: NSDirectoryEnumerator
+  SwiftName: FileManager.DirectoryEnumerator
 - Name: NSBundle
   SwiftName: Bundle
 - Name: NSUserDefaults
@@ -269,12 +402,31 @@ Classes:
   - Selector: 'discreteProgressWithTotalUnitCount:'
     MethodKind: Class
     SwiftName: 'discreteProgress(totalUnitCount:)'
+# The importer renames this to forEvaluatedObject(); Apple's Swift keeps the full name.
+- Name: NSExpression
+  Methods:
+  - Selector: 'expressionForEvaluatedObject'
+    MethodKind: Class
+    SwiftName: 'expressionForEvaluatedObject()'
+- Name: NSCompoundPredicate
+  Methods:
+  - Selector: 'andPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(andPredicateWithSubpredicates:)'
+  - Selector: 'orPredicateWithSubpredicates:'
+    MethodKind: Class
+    SwiftName: 'init(orPredicateWithSubpredicates:)'
+  - Selector: 'notPredicateWithSubpredicate:'
+    MethodKind: Class
+    SwiftName: 'init(notPredicateWithSubpredicate:)'
 Typedefs:
 # Like the macOS SDK (NS_TYPED_EXTENSIBLE_ENUM): NSURLResourceKey imports as the struct URLResourceKey, which Swift
 # mangles as `So16NSURLResourceKeya`.
 - Name: NSURLResourceKey
   SwiftWrapper: struct
   SwiftName: URLResourceKey
+- Name: NSURLFileProtectionType
+  SwiftName: URLFileProtection
 - Name: NSURLFileResourceType
   SwiftWrapper: struct
   SwiftName: URLFileResourceType
@@ -335,6 +487,16 @@ Tags:
   SwiftName: DateIntervalFormatter.Style
 - Name: NSDateFormatterBehavior
   SwiftName: DateFormatter.Behavior
+- Name: NSComparisonPredicateOptions
+  SwiftName: NSComparisonPredicate.Options
+- Name: NSComparisonPredicateModifier
+  SwiftName: NSComparisonPredicate.Modifier
+- Name: NSPredicateOperatorType
+  SwiftName: NSComparisonPredicate.Operator
+- Name: NSCompoundPredicateType
+  SwiftName: NSCompoundPredicate.LogicalType
+- Name: NSExpressionType
+  SwiftName: NSExpression.ExpressionType
 Enumerators:
 # Nesting an enum does not re-derive its cases: the importer strips the common NSNumberFormatter
 # prefix but not the trailing Style, leaving .decimalStyle rather than macOS's .decimal.
@@ -419,6 +581,79 @@ Enumerators:
   SwiftName: default
 - Name: NSDateFormatterBehavior10_4
   SwiftName: behavior10_4
+# NSComparisonPredicate.Options/Modifier/Operator: the importer would keep the trailing PredicateOption, PredicateModifier and PredicateOperatorType.
+- Name: NSCaseInsensitivePredicateOption
+  SwiftName: caseInsensitive
+- Name: NSDiacriticInsensitivePredicateOption
+  SwiftName: diacriticInsensitive
+- Name: NSNormalizedPredicateOption
+  SwiftName: normalized
+- Name: NSDirectPredicateModifier
+  SwiftName: direct
+- Name: NSAllPredicateModifier
+  SwiftName: all
+- Name: NSAnyPredicateModifier
+  SwiftName: any
+- Name: NSLessThanPredicateOperatorType
+  SwiftName: lessThan
+- Name: NSLessThanOrEqualToPredicateOperatorType
+  SwiftName: lessThanOrEqualTo
+- Name: NSGreaterThanPredicateOperatorType
+  SwiftName: greaterThan
+- Name: NSGreaterThanOrEqualToPredicateOperatorType
+  SwiftName: greaterThanOrEqualTo
+- Name: NSEqualToPredicateOperatorType
+  SwiftName: equalTo
+- Name: NSNotEqualToPredicateOperatorType
+  SwiftName: notEqualTo
+- Name: NSMatchesPredicateOperatorType
+  SwiftName: matches
+- Name: NSLikePredicateOperatorType
+  SwiftName: like
+- Name: NSBeginsWithPredicateOperatorType
+  SwiftName: beginsWith
+- Name: NSEndsWithPredicateOperatorType
+  SwiftName: endsWith
+- Name: NSInPredicateOperatorType
+  SwiftName: in
+- Name: NSCustomSelectorPredicateOperatorType
+  SwiftName: customSelector
+- Name: NSContainsPredicateOperatorType
+  SwiftName: contains
+- Name: NSBetweenPredicateOperatorType
+  SwiftName: between
+# NSCompoundPredicate.LogicalType: the importer would keep the trailing PredicateType.
+- Name: NSNotPredicateType
+  SwiftName: not
+- Name: NSAndPredicateType
+  SwiftName: and
+- Name: NSOrPredicateType
+  SwiftName: or
+# NSExpression.ExpressionType: the importer would keep the trailing ExpressionType (.keyPathExpressionType).
+- Name: NSConstantValueExpressionType
+  SwiftName: constantValue
+- Name: NSEvaluatedObjectExpressionType
+  SwiftName: evaluatedObject
+- Name: NSVariableExpressionType
+  SwiftName: variable
+- Name: NSKeyPathExpressionType
+  SwiftName: keyPath
+- Name: NSFunctionExpressionType
+  SwiftName: function
+- Name: NSUnionSetExpressionType
+  SwiftName: unionSet
+- Name: NSIntersectSetExpressionType
+  SwiftName: intersectSet
+- Name: NSMinusSetExpressionType
+  SwiftName: minusSet
+- Name: NSSubqueryExpressionType
+  SwiftName: subquery
+- Name: NSAggregateExpressionType
+  SwiftName: aggregate
+- Name: NSBlockExpressionType
+  SwiftName: block
+- Name: NSConditionalExpressionType
+  SwiftName: conditional
 Globals:
 - Name: NSDefaultRunLoopMode
   SwiftName: RunLoop.Mode.default

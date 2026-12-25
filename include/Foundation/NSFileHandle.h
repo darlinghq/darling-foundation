@@ -44,12 +44,12 @@ FOUNDATION_EXPORT NSString * const NSFileHandleNotificationMonitorModes;
 + (id)fileHandleWithStandardOutput;
 + (id)fileHandleWithStandardError;
 + (id)fileHandleWithNullDevice;
-+ (id)fileHandleForReadingAtPath:(NSString *)path;
-+ (id)fileHandleForWritingAtPath:(NSString *)path;
-+ (id)fileHandleForUpdatingAtPath:(NSString *)path;
-+ (id)fileHandleForReadingFromURL:(NSURL *)url error:(NSError **)error;
-+ (id)fileHandleForWritingToURL:(NSURL *)url error:(NSError **)error;
-+ (id)fileHandleForUpdatingURL:(NSURL *)url error:(NSError **)error;
++ (nullable instancetype)fileHandleForReadingAtPath:(NSString *)path;
++ (nullable instancetype)fileHandleForWritingAtPath:(NSString *)path;
++ (nullable instancetype)fileHandleForUpdatingAtPath:(NSString *)path;
++ (nullable instancetype)fileHandleForReadingFromURL:(NSURL *)url error:(NSError **)error;
++ (nullable instancetype)fileHandleForWritingToURL:(NSURL *)url error:(NSError **)error;
++ (nullable instancetype)fileHandleForUpdatingURL:(NSURL *)url error:(NSError **)error;
 
 @end
 
@@ -83,9 +83,9 @@ FOUNDATION_EXPORT NSString * const NSFileHandleNotificationMonitorModes;
 
 @interface NSPipe : NSObject
 
-+ (id)pipe;
-- (id)init;
-- (NSFileHandle *)fileHandleForReading;
-- (NSFileHandle *)fileHandleForWriting;
++ (NSPipe * _Nonnull)pipe;
+- (instancetype _Nonnull)init;
+@property (readonly, retain) NSFileHandle * _Nonnull fileHandleForReading;
+@property (readonly, retain) NSFileHandle * _Nonnull fileHandleForWriting;
 
 @end

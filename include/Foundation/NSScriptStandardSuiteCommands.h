@@ -19,18 +19,66 @@
 
 #import <Foundation/NSScriptCommand.h>
 
+@class NSDictionary, NSScriptClassDescription;
+
+// The numbers follow the declaration in Apple's archived class reference.
+typedef NS_ENUM(NSUInteger, NSSaveOptions) {
+    NSSaveOptionsYes = 0,
+    NSSaveOptionsNo,
+    NSSaveOptionsAsk
+};
+
 @interface NSCreateCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptClassDescription *createClassDescription;
+@property (copy, readonly) NSDictionary *resolvedKeyDictionary;
 
 @end
 
 @interface NSCloneCommand : NSScriptCommand
 
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
 @end
 
 @interface NSDeleteCommand : NSScriptCommand
 
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
 @end
 
 @interface NSMoveCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
+@end
+
+@interface NSSetCommand : NSScriptCommand
+
+@property (retain, readonly) NSScriptObjectSpecifier *keySpecifier;
+
+@end
+
+@interface NSCountCommand : NSScriptCommand
+
+@end
+
+@interface NSExistsCommand : NSScriptCommand
+
+@end
+
+@interface NSGetCommand : NSScriptCommand
+
+@end
+
+@interface NSCloseCommand : NSScriptCommand
+
+@property (readonly) NSSaveOptions saveOptions;
+
+@end
+
+@interface NSQuitCommand : NSScriptCommand
+
+@property (readonly) NSSaveOptions saveOptions;
 
 @end

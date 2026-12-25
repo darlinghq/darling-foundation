@@ -1,0 +1,2 @@
+add_darling_executable(foundation_keypath_operand_type KeyPathOperandType.m)
+target_link_libraries(foundation_keypath_operand_type Foundation)

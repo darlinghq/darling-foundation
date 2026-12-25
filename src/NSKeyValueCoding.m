@@ -16,7 +16,7 @@
 #import <libkern/OSAtomic.h>
 #import <objc/runtime.h>
 
-static int32_t NSKVOLock;
+CF_PRIVATE int32_t NSKVOLock;
 
 NSString *const NSUnknownKeyException = @"NSUnknownKeyException";
 NSString *const NSUndefinedKeyException = @"NSUnknownKeyException";
@@ -38,6 +38,11 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (id)valueForKey:(id)key
 {
+    if ([key length] > 0 && [key characterAtIndex:0] == '@')
+    {
+        return [super valueForKey:[key substringFromIndex:1]];
+    }
+
     // A nil result leaves no entry and the result holds no duplicates, as documented.
     // GUESS: the members' order is kept and a duplicate collapses into its first occurrence; the documentation says neither.
     NSMutableOrderedSet *values = [NSMutableOrderedSet orderedSetWithCapacity:[self count]];
@@ -63,7 +68,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 {
     Class cls = object_getClass(self);
     OSSpinLockLock(&NSKVOLock);
-    NSKeyValueSetter *setter = [NSObject _createValueSetterWithContainerClassID:cls key:key];
+    NSKeyValueSetter *setter = _NSKeyValueSetterForClassAndKeyLocked(cls, key);
     OSSpinLockUnlock(&NSKVOLock);
     _NSSetUsingKeyValueSetter(self, setter, value);
 }
@@ -82,7 +87,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 {
     Class cls = object_getClass(self);
     OSSpinLockLock(&NSKVOLock);
-    NSKeyValueGetter *getter = [NSObject _createValueGetterWithContainerClassID:cls key:key];
+    NSKeyValueGetter *getter = _NSKeyValueGetterForClassAndKeyLocked(cls, key);
     OSSpinLockUnlock(&NSKVOLock);
     return _NSGetUsingKeyValueGetter(self, getter);
 }

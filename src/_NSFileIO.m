@@ -13,6 +13,7 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSMutableDictionary.h>
+#import <Foundation/NSPathUtilities.h>
 #import <fcntl.h>
 #import <errno.h>
 #import <stdlib.h>
@@ -22,6 +23,7 @@
 #import <sys/mman.h>
 #import <sys/stat.h>
 #import "NSErrorInternal.h"
+#import "NSObjectInternal.h"
 #import "_NSFileErrors.h"
 
 // The error of a failed read of path: an NSCocoaErrorDomain error with the path and the errno underneath, and no

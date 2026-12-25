@@ -23,7 +23,16 @@
 #endif
 #endif
 
+#import <Foundation/NSData.h>
+#import <objc/runtime.h>
+#include <darlingserver/launch-requirement.h>
+
+@interface NSObject (DarlingNSTaskLaunchRequirement)
+@property (readonly) NSData* darlingLaunchRequirementData;
+@end
+
 #include <spawn.h>
+extern int posix_spawnattr_setmacpolicyinfo_np(posix_spawnattr_t*, const char*, void*, size_t);
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -354,6 +363,7 @@ static int NSTaskStatusFromWaitStatus(int status)
 	if (self = [super init]) {
 		_pid = -1;
 		_code = -1;
+		_qos = NSQualityOfServiceDefault;
 		_launchInfo = [NSMutableDictionary new];
 		_waitingLoops = [NSMutableArray new];
 	}
@@ -431,8 +441,12 @@ static int NSTaskStatusFromWaitStatus(int status)
 		os_log_debug(nstask_get_log(), "going to wait for PID %d with runloop %@", _pid, (id)runloop);
 	}
 
-	// the waiter will stop us when ready
-	CFRunLoopRun();
+	// Other sources can stop the run loop while the child is still running.
+	// Check its state after each run, and bound the wait in case it exits
+	// just before we enter the run loop and the wakeup has already occurred.
+	while (self.isRunning) {
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+	}
 }
 
 static void waiterCallback(void* info) {
@@ -556,7 +570,11 @@ static void waiterCallback(void* info) {
 			size_t index = 1;
 			for (NSString* arg in args) {
 				// NOTE: this assumes that the string will live long enough for posix_spawn to see it.
-				cArgs[index++] = arg.fileSystemRepresentation;
+				// QUIRK: an empty string reaches the program as an empty argument, although the documented conversion,
+				// fileSystemRepresentation, raises for a string with no characters.
+				// Evidence: black-box observation through NSTask on macOS 10.14.4 (tier 2).
+				// Test: tests/nstask-empty-argument.m
+				cArgs[index++] = arg.length == 0 ? "" : arg.fileSystemRepresentation;
 			}
 			cArgs[index] = NULL;
 		} else {
@@ -651,7 +669,13 @@ static void waiterCallback(void* info) {
 		os_log_debug(nstask_get_log(), "going to spawn process %s", cArgs[0]);
 
 		// alright, it's finally time to start the process
-		int spawn_rc = posix_spawn(&_pid, cArgs[0], &actions, &attrs, cArgs, cEnv);
+		NSObject* requirement = objc_getAssociatedObject(self, sel_getName(sel_registerName("_darlingNSTaskLaunchRequirement")));
+		NSData* policy = requirement.darlingLaunchRequirementData;
+		int spawn_rc = policy ? posix_spawnattr_setmacpolicyinfo_np(&attrs, DSERVER_LAUNCH_REQUIREMENT_POLICY,
+			(void*)policy.bytes, policy.length) : 0;
+		if (spawn_rc == 0) {
+			spawn_rc = posix_spawn(&_pid, cArgs[0], &actions, &attrs, cArgs, cEnv);
+		}
 		spawned = (spawn_rc == 0);
 		savedErrno = spawned ? 0 : spawn_rc;
 

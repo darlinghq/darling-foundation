@@ -62,6 +62,8 @@ typedef NS_OPTIONS(NSUInteger, NSStringEnumerationOptions) {
     NSStringEnumerationByComposedCharacterSequences = 2,
     NSStringEnumerationByWords = 3,
     NSStringEnumerationBySentences = 4,
+    NSStringEnumerationByCaretPositions = 5,
+    NSStringEnumerationByDeletionClusters = 6,
     NSStringEnumerationReverse = 1UL << 8,
     NSStringEnumerationSubstringNotRequired = 1UL << 9,
     NSStringEnumerationLocalized = 1UL << 10
@@ -215,7 +217,7 @@ FOUNDATION_EXPORT NSString * const NSCharacterConversionException;
 
 @end
 
-typedef NSString *NSStringTransform;
+typedef NSString *NSStringTransform NS_EXTENSIBLE_STRING_ENUM NS_SWIFT_NAME(StringTransform);
 
 FOUNDATION_EXPORT NSStringTransform const NSStringTransformLatinToKatakana;
 FOUNDATION_EXPORT NSStringTransform const NSStringTransformLatinToHiragana;
@@ -235,7 +237,8 @@ FOUNDATION_EXPORT NSStringTransform const NSStringTransformStripCombiningMarks;
 FOUNDATION_EXPORT NSStringTransform const NSStringTransformStripDiacritics;
 
 @interface NSString (NSStringTransform)
-- (NSString *)stringByApplyingTransform:(NSStringTransform)transform reverse:(BOOL)reverse;
+- (NSString * _Nullable)stringByApplyingTransform:(NSStringTransform)transform reverse:(BOOL)reverse
+    NS_SWIFT_NAME(applyingTransform(_:reverse:));
 @end
 
 @interface NSMutableString (NSMutableStringTransform)

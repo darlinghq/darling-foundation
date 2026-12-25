@@ -50,17 +50,17 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
     }
 }
 
-+ (NSPredicate *)andPredicateWithSubpredicates:(NSArray *)subpredicates
++ (NSCompoundPredicate *)andPredicateWithSubpredicates:(NSArray *)subpredicates
 {
     return [[[self alloc] initWithType:NSAndPredicateType subpredicates:subpredicates] autorelease];
 }
 
-+ (NSPredicate *)orPredicateWithSubpredicates:(NSArray *)subpredicates
++ (NSCompoundPredicate *)orPredicateWithSubpredicates:(NSArray *)subpredicates
 {
     return [[[self alloc] initWithType:NSOrPredicateType subpredicates:subpredicates] autorelease];
 }
 
-+ (NSPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate
++ (NSCompoundPredicate *)notPredicateWithSubpredicate:(NSPredicate *)predicate
 {
     NSArray *subpredicates = [NSArray arrayWithObject:predicate];
     return [[[self alloc] initWithType:NSNotPredicateType subpredicates:subpredicates] autorelease];
@@ -257,7 +257,7 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
 
 - (NSUInteger)hash
 {
-    return [[self subpredicates] hash];
+    return [[self subpredicates] hash] ^ (NSUInteger)[self compoundPredicateType];
 }
 
 - (BOOL)isEqual:(id)other
@@ -270,7 +270,7 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
     {
         return NO;
     }
-    if ([self compoundPredicateType] != [self compoundPredicateType])
+    if ([self compoundPredicateType] != [other compoundPredicateType])
     {
         return NO;
     }

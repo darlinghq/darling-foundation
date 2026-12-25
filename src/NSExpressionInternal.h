@@ -7,8 +7,8 @@
 #define NSSymbolicExpressionType 11
 #define NSAnyKeyExpressionType 16
 #define NSVariableAssignmentExpressionType 16
-#define NSTernaryExpressionType 20
-#define NSSelfExpressionType 24
+#define NSTernaryExpressionType NSConditionalExpressionType
+#define NSSelfExpressionType NSEvaluatedObjectExpressionType
 
 #define NSSelfExpressionHash 8421
 
@@ -69,6 +69,8 @@ CF_PRIVATE
 
 @interface NSKeyPathExpression : NSFunctionExpression
 - (id)initWithKeyPath:(NSExpression *)keyPath;
+- (id)initWithOperand:(NSExpression *)operand andKeyPath:(NSExpression *)keyPath;
+- (NSExpression *)pathExpression;
 @end
 
 @interface NSKeyPathSpecifierExpression : NSExpression

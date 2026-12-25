@@ -8,6 +8,8 @@
 #import "NSBOMEncoding.h"
 
 #import <Foundation/NSString.h>
+#include <CoreFoundation/CFByteOrder.h>
+#include <string.h>
 
 struct BOMEncoding {
     uint32_t BOM;
@@ -50,15 +52,19 @@ static struct BOMEncoding BOMEncodings[] = {
 #warning TODO https://code.google.com/p/apportable/issues/detail?id=271
 };
 
-void _NSDetectEncodingFromBOM(uint32_t BOM, NSStringEncoding *encoding, NSUInteger *length)
+void _NSDetectEncodingFromBOM(const void *bytes, NSUInteger length, NSStringEncoding *encoding, NSUInteger *BOMLength)
 {
+    uint32_t BOM = 0;
+    memcpy(&BOM, bytes, MIN(length, sizeof(BOM)));
+    BOM = CFSwapInt32BigToHost(BOM);
+
     for (NSUInteger idx = 0; idx < sizeof(BOMEncodings)/sizeof(struct BOMEncoding); idx++)
     {
-        if ((BOM & BOMEncodings[idx].mask) == BOMEncodings[idx].BOM)
+        if (length >= BOMEncodings[idx].length && (BOM & BOMEncodings[idx].mask) == BOMEncodings[idx].BOM)
         {
-            if (length != NULL)
+            if (BOMLength != NULL)
             {
-                *length = BOMEncodings[idx].length;
+                *BOMLength = BOMEncodings[idx].length;
             }
             if (encoding != NULL)
             {

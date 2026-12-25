@@ -147,3 +147,18 @@ NSUInteger NSRealMemoryAvailable(void)
         return 0;
     }
 }
+
+// Private function that programs import by name. Observed on macOS 26.1 (black-box, called through dlsym): it takes no
+// arguments and returns the default malloc zone, the same pointer as NSDefaultMallocZone() and malloc_default_zone().
+// Test: tests/foundation-private-symbols.c
+NSZone *NSMallocZone(void)
+{
+    return NSDefaultMallocZone();
+}
+
+// Stub: private function that programs import by name. Its parameters are not established; it returns NULL.
+// Test: tests/foundation-private-symbols.c
+void *NSRequestConcreteImplementation(void)
+{
+    return NULL;
+}

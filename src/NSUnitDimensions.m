@@ -31,6 +31,7 @@
 #import <math.h>
 #import <objc/runtime.h>
 #import "NSUnitInternal.h"
+#include "darling-ustring.h"
 
 // A predefined unit is created once and shared.
 #define UNIT_WITH_CONVERTER(Class, name, symbol, converterExpression) \
@@ -60,7 +61,7 @@
 // Values: Standard gravity is 9.80665 m/s^2 exactly (CGPM, 1901).
 @implementation NSUnitAcceleration
 
-UNIT_LINEAR(NSUnitAcceleration, metersPerSecondSquared, @"m/s\u00b2", 1.0)
+UNIT_LINEAR(NSUnitAcceleration, metersPerSecondSquared, DARLING_USTR("m/s\u00b2"), 1.0)
 UNIT_LINEAR(NSUnitAcceleration, gravity, @"g", 9.80665)
 
 + (instancetype)baseUnit { return [NSUnitAcceleration metersPerSecondSquared]; }
@@ -72,13 +73,13 @@ UNIT_LINEAR(NSUnitAcceleration, gravity, @"g", 9.80665)
 // Values: A right angle is 100 gradians; a revolution is 360 degrees.
 @implementation NSUnitAngle
 
-UNIT_LINEAR(NSUnitAngle, degrees, @"\u00b0", 1.0)
+UNIT_LINEAR(NSUnitAngle, degrees, DARLING_USTR("\u00b0"), 1.0)
 // QUIRK: the arc minute and arc second symbols are the modifier letters prime U+02B9 and
 // double prime U+02BA, not ASCII quote characters. Not documented. Evidence: black-box
 // observation on macOS 26.7.3 (tier 2), MC26.15, probe vd-upstream/mac-probes/v409-nsunit.m.
 // Test: test_quirk_unit_symbols in tests/nsunit-nsmeasurement.m
-UNIT_LINEAR(NSUnitAngle, arcMinutes, @"\u02b9", 1.0 / 60.0)
-UNIT_LINEAR(NSUnitAngle, arcSeconds, @"\u02ba", 1.0 / 3600.0)
+UNIT_LINEAR(NSUnitAngle, arcMinutes, DARLING_USTR("\u02b9"), 1.0 / 60.0)
+UNIT_LINEAR(NSUnitAngle, arcSeconds, DARLING_USTR("\u02ba"), 1.0 / 3600.0)
 UNIT_LINEAR(NSUnitAngle, radians, @"rad", 180.0 / M_PI)
 UNIT_LINEAR(NSUnitAngle, gradians, @"grad", 0.9)
 UNIT_LINEAR(NSUnitAngle, revolutions, @"rev", 360.0)
@@ -94,17 +95,17 @@ UNIT_LINEAR(NSUnitAngle, revolutions, @"rev", 360.0)
 // hectare 10^4 m^2.
 @implementation NSUnitArea
 
-UNIT_LINEAR(NSUnitArea, squareMegameters, @"Mm\u00b2", 1.0e12)
-UNIT_LINEAR(NSUnitArea, squareKilometers, @"km\u00b2", 1.0e6)
-UNIT_LINEAR(NSUnitArea, squareMeters, @"m\u00b2", 1.0)
-UNIT_LINEAR(NSUnitArea, squareCentimeters, @"cm\u00b2", 1.0e-4)
-UNIT_LINEAR(NSUnitArea, squareMillimeters, @"mm\u00b2", 1.0e-6)
-UNIT_LINEAR(NSUnitArea, squareMicrometers, @"\u00b5m\u00b2", 1.0e-12)
-UNIT_LINEAR(NSUnitArea, squareNanometers, @"nm\u00b2", 1.0e-18)
-UNIT_LINEAR(NSUnitArea, squareInches, @"in\u00b2", 0.0254 * 0.0254)
-UNIT_LINEAR(NSUnitArea, squareFeet, @"ft\u00b2", 0.3048 * 0.3048)
-UNIT_LINEAR(NSUnitArea, squareYards, @"yd\u00b2", 0.9144 * 0.9144)
-UNIT_LINEAR(NSUnitArea, squareMiles, @"mi\u00b2", 1609.344 * 1609.344)
+UNIT_LINEAR(NSUnitArea, squareMegameters, DARLING_USTR("Mm\u00b2"), 1.0e12)
+UNIT_LINEAR(NSUnitArea, squareKilometers, DARLING_USTR("km\u00b2"), 1.0e6)
+UNIT_LINEAR(NSUnitArea, squareMeters, DARLING_USTR("m\u00b2"), 1.0)
+UNIT_LINEAR(NSUnitArea, squareCentimeters, DARLING_USTR("cm\u00b2"), 1.0e-4)
+UNIT_LINEAR(NSUnitArea, squareMillimeters, DARLING_USTR("mm\u00b2"), 1.0e-6)
+UNIT_LINEAR(NSUnitArea, squareMicrometers, DARLING_USTR("\u00b5m\u00b2"), 1.0e-12)
+UNIT_LINEAR(NSUnitArea, squareNanometers, DARLING_USTR("nm\u00b2"), 1.0e-18)
+UNIT_LINEAR(NSUnitArea, squareInches, DARLING_USTR("in\u00b2"), 0.0254 * 0.0254)
+UNIT_LINEAR(NSUnitArea, squareFeet, DARLING_USTR("ft\u00b2"), 0.3048 * 0.3048)
+UNIT_LINEAR(NSUnitArea, squareYards, DARLING_USTR("yd\u00b2"), 0.9144 * 0.9144)
+UNIT_LINEAR(NSUnitArea, squareMiles, DARLING_USTR("mi\u00b2"), 1609.344 * 1609.344)
 UNIT_LINEAR(NSUnitArea, acres, @"ac", 4046.8564224)
 UNIT_LINEAR(NSUnitArea, ares, @"a", 100.0)
 UNIT_LINEAR(NSUnitArea, hectares, @"ha", 10000.0)
@@ -149,7 +150,7 @@ UNIT_LINEAR(NSUnitDispersion, partsPerMillion, @"ppm", 1.0)
 
 UNIT_LINEAR(NSUnitDuration, picoseconds, @"ps", 1.0e-12)
 UNIT_LINEAR(NSUnitDuration, nanoseconds, @"ns", 1.0e-9)
-UNIT_LINEAR(NSUnitDuration, microseconds, @"\u00b5s", 1.0e-6)
+UNIT_LINEAR(NSUnitDuration, microseconds, DARLING_USTR("\u00b5s"), 1.0e-6)
 UNIT_LINEAR(NSUnitDuration, milliseconds, @"ms", 1.0e-3)
 UNIT_LINEAR(NSUnitDuration, seconds, @"s", 1.0)
 UNIT_LINEAR(NSUnitDuration, minutes, @"min", 60.0)
@@ -169,7 +170,7 @@ UNIT_LINEAR(NSUnitElectricCharge, megaampereHours, @"MAh", 3.6e9)
 UNIT_LINEAR(NSUnitElectricCharge, kiloampereHours, @"kAh", 3.6e6)
 UNIT_LINEAR(NSUnitElectricCharge, ampereHours, @"Ah", 3600.0)
 UNIT_LINEAR(NSUnitElectricCharge, milliampereHours, @"mAh", 3.6)
-UNIT_LINEAR(NSUnitElectricCharge, microampereHours, @"\u00b5Ah", 3.6e-3)
+UNIT_LINEAR(NSUnitElectricCharge, microampereHours, DARLING_USTR("\u00b5Ah"), 3.6e-3)
 
 + (instancetype)baseUnit { return [NSUnitElectricCharge coulombs]; }
 
@@ -183,7 +184,7 @@ UNIT_LINEAR(NSUnitElectricCurrent, megaamperes, @"MA", 1.0e6)
 UNIT_LINEAR(NSUnitElectricCurrent, kiloamperes, @"kA", 1.0e3)
 UNIT_LINEAR(NSUnitElectricCurrent, amperes, @"A", 1.0)
 UNIT_LINEAR(NSUnitElectricCurrent, milliamperes, @"mA", 1.0e-3)
-UNIT_LINEAR(NSUnitElectricCurrent, microamperes, @"\u00b5A", 1.0e-6)
+UNIT_LINEAR(NSUnitElectricCurrent, microamperes, DARLING_USTR("\u00b5A"), 1.0e-6)
 
 + (instancetype)baseUnit { return [NSUnitElectricCurrent amperes]; }
 
@@ -197,7 +198,7 @@ UNIT_LINEAR(NSUnitElectricPotentialDifference, megavolts, @"MV", 1.0e6)
 UNIT_LINEAR(NSUnitElectricPotentialDifference, kilovolts, @"kV", 1.0e3)
 UNIT_LINEAR(NSUnitElectricPotentialDifference, volts, @"V", 1.0)
 UNIT_LINEAR(NSUnitElectricPotentialDifference, millivolts, @"mV", 1.0e-3)
-UNIT_LINEAR(NSUnitElectricPotentialDifference, microvolts, @"\u00b5V", 1.0e-6)
+UNIT_LINEAR(NSUnitElectricPotentialDifference, microvolts, DARLING_USTR("\u00b5V"), 1.0e-6)
 
 + (instancetype)baseUnit { return [NSUnitElectricPotentialDifference volts]; }
 
@@ -210,11 +211,11 @@ UNIT_LINEAR(NSUnitElectricPotentialDifference, microvolts, @"\u00b5V", 1.0e-6)
 // QUIRK: the ohm sign is U+2126 (OHM SIGN), not the Greek capital omega U+03A9, in every
 // ohm unit. Not documented. Evidence as for the arc symbols (MC26.15).
 // Test: test_quirk_unit_symbols in tests/nsunit-nsmeasurement.m
-UNIT_LINEAR(NSUnitElectricResistance, megaohms, @"M\u2126", 1.0e6)
-UNIT_LINEAR(NSUnitElectricResistance, kiloohms, @"k\u2126", 1.0e3)
-UNIT_LINEAR(NSUnitElectricResistance, ohms, @"\u2126", 1.0)
-UNIT_LINEAR(NSUnitElectricResistance, milliohms, @"m\u2126", 1.0e-3)
-UNIT_LINEAR(NSUnitElectricResistance, microohms, @"\u00b5\u2126", 1.0e-6)
+UNIT_LINEAR(NSUnitElectricResistance, megaohms, DARLING_USTR("M\u2126"), 1.0e6)
+UNIT_LINEAR(NSUnitElectricResistance, kiloohms, DARLING_USTR("k\u2126"), 1.0e3)
+UNIT_LINEAR(NSUnitElectricResistance, ohms, DARLING_USTR("\u2126"), 1.0)
+UNIT_LINEAR(NSUnitElectricResistance, milliohms, DARLING_USTR("m\u2126"), 1.0e-3)
+UNIT_LINEAR(NSUnitElectricResistance, microohms, DARLING_USTR("\u00b5\u2126"), 1.0e-6)
 
 + (instancetype)baseUnit { return [NSUnitElectricResistance ohms]; }
 
@@ -246,7 +247,7 @@ UNIT_LINEAR(NSUnitFrequency, megahertz, @"MHz", 1.0e6)
 UNIT_LINEAR(NSUnitFrequency, kilohertz, @"kHz", 1.0e3)
 UNIT_LINEAR(NSUnitFrequency, hertz, @"Hz", 1.0)
 UNIT_LINEAR(NSUnitFrequency, millihertz, @"mHz", 1.0e-3)
-UNIT_LINEAR(NSUnitFrequency, microhertz, @"\u00b5Hz", 1.0e-6)
+UNIT_LINEAR(NSUnitFrequency, microhertz, DARLING_USTR("\u00b5Hz"), 1.0e-6)
 UNIT_LINEAR(NSUnitFrequency, nanohertz, @"nHz", 1.0e-9)
 UNIT_LINEAR(NSUnitFrequency, framesPerSecond, @"fps", 1.0)
 
@@ -343,7 +344,7 @@ UNIT_LINEAR(NSUnitLength, meters, @"m", 1.0)
 UNIT_LINEAR(NSUnitLength, decimeters, @"dm", 0.1)
 UNIT_LINEAR(NSUnitLength, centimeters, @"cm", 0.01)
 UNIT_LINEAR(NSUnitLength, millimeters, @"mm", 0.001)
-UNIT_LINEAR(NSUnitLength, micrometers, @"\u00b5m", 1.0e-6)
+UNIT_LINEAR(NSUnitLength, micrometers, DARLING_USTR("\u00b5m"), 1.0e-6)
 UNIT_LINEAR(NSUnitLength, nanometers, @"nm", 1.0e-9)
 UNIT_LINEAR(NSUnitLength, picometers, @"pm", 1.0e-12)
 UNIT_LINEAR(NSUnitLength, inches, @"in", 0.0254)
@@ -374,7 +375,7 @@ UNIT_LINEAR(NSUnitMass, grams, @"g", 1.0e-3)
 UNIT_LINEAR(NSUnitMass, decigrams, @"dg", 1.0e-4)
 UNIT_LINEAR(NSUnitMass, centigrams, @"cg", 1.0e-5)
 UNIT_LINEAR(NSUnitMass, milligrams, @"mg", 1.0e-6)
-UNIT_LINEAR(NSUnitMass, micrograms, @"\u00b5g", 1.0e-9)
+UNIT_LINEAR(NSUnitMass, micrograms, DARLING_USTR("\u00b5g"), 1.0e-9)
 UNIT_LINEAR(NSUnitMass, nanograms, @"ng", 1.0e-12)
 UNIT_LINEAR(NSUnitMass, picograms, @"pg", 1.0e-15)
 UNIT_LINEAR(NSUnitMass, ounces, @"oz", 0.45359237 / 16.0)
@@ -401,7 +402,7 @@ UNIT_LINEAR(NSUnitPower, megawatts, @"MW", 1.0e6)
 UNIT_LINEAR(NSUnitPower, kilowatts, @"kW", 1.0e3)
 UNIT_LINEAR(NSUnitPower, watts, @"W", 1.0)
 UNIT_LINEAR(NSUnitPower, milliwatts, @"mW", 1.0e-3)
-UNIT_LINEAR(NSUnitPower, microwatts, @"\u00b5W", 1.0e-6)
+UNIT_LINEAR(NSUnitPower, microwatts, DARLING_USTR("\u00b5W"), 1.0e-6)
 UNIT_LINEAR(NSUnitPower, nanowatts, @"nW", 1.0e-9)
 UNIT_LINEAR(NSUnitPower, picowatts, @"pW", 1.0e-12)
 UNIT_LINEAR(NSUnitPower, femtowatts, @"fW", 1.0e-15)
@@ -418,7 +419,7 @@ UNIT_LINEAR(NSUnitPower, horsepower, @"hp", 550.0 * 0.3048 * 0.45359237 * 9.8066
 // 9.80665 m/s^2.
 @implementation NSUnitPressure
 
-UNIT_LINEAR(NSUnitPressure, newtonsPerMetersSquared, @"N/m\u00b2", 1.0)
+UNIT_LINEAR(NSUnitPressure, newtonsPerMetersSquared, DARLING_USTR("N/m\u00b2"), 1.0)
 UNIT_LINEAR(NSUnitPressure, gigapascals, @"GPa", 1.0e9)
 UNIT_LINEAR(NSUnitPressure, megapascals, @"MPa", 1.0e6)
 UNIT_LINEAR(NSUnitPressure, kilopascals, @"kPa", 1.0e3)
@@ -453,8 +454,8 @@ UNIT_LINEAR(NSUnitSpeed, knots, @"kn", 1852.0 / 3600.0)
 @implementation NSUnitTemperature
 
 UNIT_LINEAR(NSUnitTemperature, kelvin, @"K", 1.0)
-UNIT_AFFINE(NSUnitTemperature, celsius, @"\u00b0C", 1.0, 273.15)
-UNIT_AFFINE(NSUnitTemperature, fahrenheit, @"\u00b0F", 5.0 / 9.0, 459.67 * 5.0 / 9.0)
+UNIT_AFFINE(NSUnitTemperature, celsius, DARLING_USTR("\u00b0C"), 1.0, 273.15)
+UNIT_AFFINE(NSUnitTemperature, fahrenheit, DARLING_USTR("\u00b0F"), 5.0 / 9.0, 459.67 * 5.0 / 9.0)
 
 + (instancetype)baseUnit { return [NSUnitTemperature kelvin]; }
 
@@ -475,21 +476,22 @@ UNIT_LINEAR(NSUnitVolume, liters, @"L", 1.0)
 UNIT_LINEAR(NSUnitVolume, deciliters, @"dL", 0.1)
 UNIT_LINEAR(NSUnitVolume, centiliters, @"cL", 0.01)
 UNIT_LINEAR(NSUnitVolume, milliliters, @"mL", 0.001)
-UNIT_LINEAR(NSUnitVolume, cubicKilometers, @"km\u00b3", 1.0e12)
-UNIT_LINEAR(NSUnitVolume, cubicMeters, @"m\u00b3", 1000.0)
-UNIT_LINEAR(NSUnitVolume, cubicDecimeters, @"dm\u00b3", 1.0)
-UNIT_LINEAR(NSUnitVolume, cubicCentimeters, @"cm\u00b3", 0.001)
-UNIT_LINEAR(NSUnitVolume, cubicMillimeters, @"mm\u00b3", 1.0e-6)
-UNIT_LINEAR(NSUnitVolume, cubicInches, @"in\u00b3", 1000.0 * 0.0254 * 0.0254 * 0.0254)
-UNIT_LINEAR(NSUnitVolume, cubicFeet, @"ft\u00b3", 1000.0 * 0.3048 * 0.3048 * 0.3048)
-UNIT_LINEAR(NSUnitVolume, cubicYards, @"yd\u00b3", 1000.0 * 0.9144 * 0.9144 * 0.9144)
-UNIT_LINEAR(NSUnitVolume, cubicMiles, @"mi\u00b3", 1000.0 * 1609.344 * 1609.344 * 1609.344)
+UNIT_LINEAR(NSUnitVolume, cubicKilometers, DARLING_USTR("km\u00b3"), 1.0e12)
+UNIT_LINEAR(NSUnitVolume, cubicMeters, DARLING_USTR("m\u00b3"), 1000.0)
+UNIT_LINEAR(NSUnitVolume, cubicDecimeters, DARLING_USTR("dm\u00b3"), 1.0)
+UNIT_LINEAR(NSUnitVolume, cubicCentimeters, DARLING_USTR("cm\u00b3"), 0.001)
+UNIT_LINEAR(NSUnitVolume, cubicMillimeters, DARLING_USTR("mm\u00b3"), 1.0e-6)
+UNIT_LINEAR(NSUnitVolume, cubicInches, DARLING_USTR("in\u00b3"), 1000.0 * 0.0254 * 0.0254 * 0.0254)
+UNIT_LINEAR(NSUnitVolume, cubicFeet, DARLING_USTR("ft\u00b3"), 1000.0 * 0.3048 * 0.3048 * 0.3048)
+UNIT_LINEAR(NSUnitVolume, cubicYards, DARLING_USTR("yd\u00b3"), 1000.0 * 0.9144 * 0.9144 * 0.9144)
+UNIT_LINEAR(NSUnitVolume, cubicMiles, DARLING_USTR("mi\u00b3"), 1000.0 * 1609.344 * 1609.344 * 1609.344)
 UNIT_LINEAR(NSUnitVolume, acreFeet, @"acre ft", 43560.0 * 1000.0 * 0.3048 * 0.3048 * 0.3048)
 UNIT_LINEAR(NSUnitVolume, bushels, @"bsh", 2150.42 * 1000.0 * 0.0254 * 0.0254 * 0.0254)
 UNIT_LINEAR(NSUnitVolume, teaspoons, @"tsp", 3.785411784 / 768.0)
 UNIT_LINEAR(NSUnitVolume, tablespoons, @"tbsp", 3.785411784 / 256.0)
 UNIT_LINEAR(NSUnitVolume, fluidOunces, @"fl oz", 3.785411784 / 128.0)
-UNIT_LINEAR(NSUnitVolume, cups, @"cup", 3.785411784 / 16.0)
+// the legal cup of 240 mL, as macOS has it (black-box observation)
+UNIT_LINEAR(NSUnitVolume, cups, @"cup", 0.24)
 UNIT_LINEAR(NSUnitVolume, pints, @"pt", 3.785411784 / 8.0)
 UNIT_LINEAR(NSUnitVolume, quarts, @"qt", 3.785411784 / 4.0)
 UNIT_LINEAR(NSUnitVolume, gallons, @"gal", 3.785411784)

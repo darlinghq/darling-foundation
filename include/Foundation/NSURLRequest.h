@@ -21,6 +21,13 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
     NSURLNetworkServiceTypeVoice      = 4
 };
 
+// Apple's NSURLRequestAttribution (macOS 12, iOS 15). It says whether the
+// request comes from the user or from an app; only Foundation stores it.
+typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
+    NSURLRequestAttributionDeveloper = 0,
+    NSURLRequestAttributionUser      = 1
+};
+
 @class NSURLRequestInternal;
 
 @interface NSURLRequest : NSObject <NSSecureCoding, NSCopying, NSMutableCopying>
@@ -40,6 +47,12 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 @property (readonly) BOOL allowsCellularAccess;
 @property (readonly) BOOL allowsExpensiveNetworkAccess;
 @property (readonly) BOOL allowsConstrainedNetworkAccess;
+// These three are only stored: Darling's loading does not act on them, so DNS
+// answers are not persisted, HTTP/3 is not attempted and cookies are not partitioned.
+@property (readonly) BOOL allowsPersistentDNS;
+@property (readonly) BOOL assumesHTTP3Capable;
+@property (readonly, copy) NSString *cookiePartitionIdentifier;
+@property (readonly) NSURLRequestAttribution attribution;
 
 @end
 
@@ -53,6 +66,10 @@ typedef NS_ENUM(NSUInteger, NSURLRequestNetworkServiceType) {
 @property BOOL allowsCellularAccess;
 @property BOOL allowsExpensiveNetworkAccess;
 @property BOOL allowsConstrainedNetworkAccess;
+@property BOOL allowsPersistentDNS;
+@property BOOL assumesHTTP3Capable;
+@property (copy) NSString *cookiePartitionIdentifier;
+@property NSURLRequestAttribution attribution;
 
 @end
 

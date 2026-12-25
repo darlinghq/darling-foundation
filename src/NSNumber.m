@@ -10,6 +10,51 @@
 #import "NSValueInternal.h"
 #import "NSCoderInternal.h"
 #import "ForFoundationOnly.h"
+#import "NSNumberCompareInternal.h"
+
+static NSNumValue nsnumberExtractObjCValue(NSNumber *num)
+{
+    NSNumValue v;
+    if (num == (id)kCFBooleanTrue || num == (id)kCFBooleanFalse ||
+        CFGetTypeID((CFTypeRef)num) == CFBooleanGetTypeID())
+    {
+        v.kind = NSNumKindSigned;
+        v.val.s = CFBooleanGetValue((CFBooleanRef)num) ? 1 : 0;
+        return v;
+    }
+    const char *t = [num objCType];
+    if (!t)
+    {
+        v.kind = NSNumKindSigned;
+        v.val.s = 0;
+        return v;
+    }
+    switch (t[0])
+    {
+        case _C_FLT:
+        case _C_DBL:
+            v.kind = NSNumKindDouble;
+            v.val.d = [num doubleValue];
+            break;
+        case _C_UCHR:
+        case _C_USHT:
+        case _C_UINT:
+        case _C_ULNG:
+        case _C_ULNG_LNG:
+            v.kind = NSNumKindUnsigned;
+            v.val.u = [num unsignedLongLongValue];
+            break;
+        case _C_BOOL:
+            v.kind = NSNumKindSigned;
+            v.val.s = [num boolValue] ? 1 : 0;
+            break;
+        default:
+            v.kind = NSNumKindSigned;
+            v.val.s = [num longLongValue];
+            break;
+    }
+    return v;
+}
 
 static NSString *NS_number = @"NS.number";
 static NSString *NS_boolval = @"NS.boolval";
@@ -320,67 +365,24 @@ static inline id newDecodedNumber(NSCoder *coder)
     if (other == nil)
     {
         [NSException raise:NSInvalidArgumentException format:@"cannot compare to nil"];
-        return NSOrderedSame;
     }
-    
     if (self == other)
     {
         return NSOrderedSame;
     }
-    
-    const char *type = [self objCType];
-    const char *otherType = [other objCType];
-    if (*type == _C_DBL || *type == _C_FLT)
+    static Class sCFNumCls;
+    static __CFOnceToken sCFNumOnce;
+    CF_ONCE_BEGIN(sCFNumOnce)
+        sCFNumCls = objc_getClass("__NSCFNumber");
+    CF_ONCE_END(sCFNumOnce);
+    if (object_getClass(other) == sCFNumCls &&
+        _CFNumberGetType2((CFNumberRef)other) == _kCFNumberSInt128Type)
     {
-        double value1 = [self doubleValue];
-        double value2 = [other doubleValue];
-        if (value1 < value2)
-        {
-            return NSOrderedAscending;
-        }
-        else if (value1 > value2)
-        {
-            return NSOrderedDescending;
-        }
-        else
-        {
-            return NSOrderedSame;
-        }
+        _CFSInt128Struct v128 = {0, 0};
+        CFNumberGetValue((CFNumberRef)other, (CFNumberType)_kCFNumberSInt128Type, &v128);
+        return nsnumberCompareWithSInt128(nsnumberExtractObjCValue(self), v128);
     }
-    else if (*type == _C_ULNG_LNG && *type == *otherType)
-    {
-        unsigned long long value1 = [self unsignedLongLongValue];
-        unsigned long long value2 = [other unsignedLongLongValue];
-        if (value1 < value2)
-        {
-            return NSOrderedAscending;
-        }
-        else if (value1 > value2)
-        {
-            return NSOrderedDescending;
-        }
-        else
-        {
-            return NSOrderedSame;
-        }
-    }
-    else
-    {
-        long long value1 = [self longLongValue];
-        long long value2 = [other longLongValue];
-        if (value1 < value2)
-        {
-            return NSOrderedAscending;
-        }
-        else if (value1 > value2)
-        {
-            return NSOrderedDescending;
-        }
-        else
-        {
-            return NSOrderedSame;
-        }
-    }
+    return nsnumberCompareValues(nsnumberExtractObjCValue(self), nsnumberExtractObjCValue(other));
 }
 
 - (BOOL)isEqualToNumber:(NSNumber *)number
@@ -389,7 +391,10 @@ static inline id newDecodedNumber(NSCoder *coder)
     {
         return YES;
     }
-    
+    if (number == nil)
+    {
+        return NO;
+    }
     return [self compare:number] == NSOrderedSame;
 }
 
@@ -580,33 +585,12 @@ static inline id newDecodedNumber(NSCoder *coder)
 
 - (NSUInteger)hash
 {
-    const char *type = [self objCType];
-    switch (type[0])
-    {
-        case _C_BOOL:
-        case _C_CHR:
-        case _C_UCHR:
-        case _C_SHT:
-        case _C_USHT:
-        case _C_INT:
-        case _C_LNG:
-        {
-            long longValue = [self longValue];
-            return _CFHashInt(longValue);
-        }
-
-        case _C_UINT:
-        case _C_ULNG:
-        case _C_LNG_LNG:
-        case _C_ULNG_LNG:
-        case _C_FLT:
-        case _C_DBL:
-        default:
-        {
-            double doubleValue = [self doubleValue];
-            return _CFHashDouble(doubleValue);
-        }
-    }
+    NSNumValue v = nsnumberExtractObjCValue(self);
+    if (v.kind == NSNumKindDouble)
+        return (NSUInteger)_CFHashDouble(v.val.d);
+    if (v.kind == NSNumKindUnsigned)
+        return nsnumberHashUnsigned(v.val.u);
+    return nsnumberHashSigned(v.val.s);
 }
 
 - (BOOL)isEqual:(id)other
@@ -624,16 +608,6 @@ static inline id newDecodedNumber(NSCoder *coder)
     return [self isEqualToNumber:other];
 }
 
-- (BOOL)isEqualToNumber:(id)other
-{
-    if (other == self)
-    {
-        return YES;
-    }
-    
-    return [self compare:other] == NSOrderedSame;
-}
-
 - (BOOL)isNSNumber__
 {
     return YES;
@@ -641,51 +615,23 @@ static inline id newDecodedNumber(NSCoder *coder)
 
 - (NSComparisonResult)_reverseCompare:(id)other
 {
-    CFComparisonResult result = CFNumberCompare((CFNumberRef)self, (CFNumberRef)other, NULL);
-    switch (result) {
-        case kCFCompareLessThan:
-            return NSOrderedDescending;
-        case kCFCompareGreaterThan:
-            return NSOrderedAscending;
-        case kCFCompareEqualTo:
-            return NSOrderedSame;
+    if (other == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"cannot compare to nil"];
     }
-    return NSOrderedSame;
+    return nsnumberInvertComparison([self compare:other]);
 }
 
 - (Boolean)_getValue:(void *)value forType:(CFNumberType)type
 {
-    switch(type)
-    {
-        case kCFNumberSInt8Type: *(int8_t *)value = [self charValue]; return YES;
-        case kCFNumberSInt16Type: *(int16_t *)value = [self shortValue]; return YES;
-        case kCFNumberSInt32Type: *(int32_t *)value = [self intValue]; return YES;
-        case kCFNumberSInt64Type: *(int64_t *)value = [self longLongValue]; return YES;
-        case kCFNumberFloat32Type: *(float *)value = [self floatValue]; return YES;
-        case kCFNumberFloat64Type: *(double *)value = [self doubleValue]; return YES;
-        case kCFNumberCharType: *(unsigned char *)value = [self unsignedCharValue]; return YES;
-        case kCFNumberShortType: *(unsigned short *)value = [self unsignedShortValue]; return YES;
-        case kCFNumberIntType: *(unsigned int *)value = [self unsignedIntValue]; return YES;
-        case kCFNumberLongType : *(unsigned long *)value = [self unsignedLongValue]; return YES;
-        case kCFNumberLongLongType : *(unsigned long long *)value = [self unsignedLongLongValue]; return YES;
-        case kCFNumberFloatType : *(float *)value = [self floatValue]; return YES;
-        case kCFNumberDoubleType : *(double *)value = [self doubleValue]; return YES;
-        case kCFNumberCFIndexType : *(CFIndex *)value = [self integerValue]; return YES;
-        case kCFNumberNSIntegerType: *(NSInteger *)value = [self integerValue]; return YES;
-#ifdef __LP64__
-        case kCFNumberCGFloatType  : *(double *)value = [self doubleValue]; return YES;
-#else
-        case kCFNumberCGFloatType  : *(float *)value = [self floatValue]; return YES;
-#endif
-    }
-    DEBUG_BREAK(); // Should never get here
-    return NO;
+    return nsnumberWriteValueForType(nsnumberExtractObjCValue(self), type, value);
 }
 
 - (CFNumberType)_cfNumberType
 {
     // For NSNumber subclasses
     const char *type = [self objCType];
+    if (!type) return 0;
     switch (type[0])
     {
         case _C_CHR      : return kCFNumberCharType;
@@ -702,7 +648,6 @@ static inline id newDecodedNumber(NSCoder *coder)
         case _C_DBL      : return kCFNumberDoubleType;
         case _C_BOOL     : return kCFNumberCharType;
     }
-    DEBUG_BREAK(); // Should never get here
     return 0;
 }
 

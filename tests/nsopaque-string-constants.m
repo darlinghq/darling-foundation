@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation
 /*
  Copyright (C) 2026 Darling Team
 
@@ -5,7 +6,7 @@
 */
 // The string constants that programs compiled for macOS bind and read (Foundation: src/NSOpaqueStringConstants.m and, for NSMetadataItemContentTypeKey, src/NSMetadata.m;
 // the ones macOS exports from CoreFoundation: darling-corefoundation): each name is found in the process by its exported
-// symbol, the symbol comes from the image that macOS 26.7.3 exports it from, and it holds an NSString with the value
+// symbol, the symbol comes from the image that macOS 26.7.3 (26.1 for the last group) exports it from, and it holds an NSString with the value
 // observed there (read through dlsym on that system; for most of them the value is the name itself). A program that read a
 // missing one faulted on the address the loader keeps for a missing export.
 #import <Foundation/Foundation.h>
@@ -75,6 +76,34 @@ static const struct constant constants[] = {
     { "_NSProgressRemoteLocalizedDescriptionKey", "_NSProgressRemoteLocalizedDescriptionKey", "Foundation" },
     { "_NSXPCConnectionInvocationReplyToSelectorKey", "_NSXPCConnectionInvocationReplyToSelectorKey", "Foundation" },
     { "_NSXPCConnectionInvocationReplyUserInfoKey", "_NSXPCConnectionInvocationReplyUserInfoKey", "Foundation" },
+    // observed on macOS 26.1
+    { "NSFileExtendedAttributes", "NSFileExtendedAttributes", "Foundation" },
+    { "NSFileProtectionCompleteUntilUserAuthentication", "NSFileProtectionCompleteUntilUserAuthentication", "Foundation" },
+    { "NSFileProtectionWriteOnly", "NSFileProtectionWriteOnly", "Foundation" },
+    { "NSItemProviderOptionsDispatchModeAsynchronous", "NSItemProviderOptionsDispatchModeAsynchronous", "Foundation" },
+    { "NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope", "NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope", "Foundation" },
+    { "NSMetadataQueryExternalDocumentsScope", "NSMetadataQueryExternalDocumentsScope", "Foundation" },
+    { "NSMetadataUbiquitousSharedItemPermissionsReadOnly", "NSMetadataUbiquitousSharedItemPermissionsReadOnly", "Foundation" },
+    { "NSMetadataUbiquitousSharedItemPermissionsReadWrite", "NSMetadataUbiquitousSharedItemPermissionsReadWrite", "Foundation" },
+    { "NSMetadataUbiquitousSharedItemRoleOwner", "NSMetadataUbiquitousSharedItemRoleOwner", "Foundation" },
+    { "NSMetadataUbiquitousSharedItemRoleParticipant", "NSMetadataUbiquitousSharedItemRoleParticipant", "Foundation" },
+    { "NSProgressFileOperationKindArchiving", "NSProgressFileOperationKindArchiving", "Foundation" },
+    { "NSProgressFileOperationKindDuplicating", "NSProgressFileOperationKindDuplicating", "Foundation" },
+    { "NSProgressFileOperationKindUnarchiving", "NSProgressFileOperationKindUnarchiving", "Foundation" },
+    { "NSProgressFileOperationKindUploading", "NSProgressFileOperationKindUploading", "Foundation" },
+    { "NSUserActivityContentUserActionPlay", "NSUserActivityContentUserActionPlay", "Foundation" },
+    { "NSExtensionAdditionalServiceName", "apple-extension-service", "Foundation" },
+    { "NSExtensionContainingAppName", "NSExtensionContainingApp", "Foundation" },
+    { "NSExtensionIdentifierName", "NSExtensionIdentifier", "Foundation" },
+    { "NSMetadataQueryPerAppExternalDocumentsScope", "NSMetadataQueryExternalDocumentsScope", "Foundation" },
+    { "NSProgressFileOperationKindAirDropping", "NSProgressFileOperationKindReceiving", "Foundation" },
+    { "NSTypeIdentifierAddressText", "com.apple.structured-text.address", "Foundation" },
+    { "NSTypeIdentifierDateText", "com.apple.structured-text.date", "Foundation" },
+    { "NSTypeIdentifierPhoneNumberText", "com.apple.structured-text.telephone-number", "Foundation" },
+    { "NSTypeIdentifierTransitInformationText", "com.apple.structured-text.transit-information", "Foundation" },
+    { "_NSPersonNameComponentPhoneticFamilyNameKeyPath", "phoneticRepresentation.familyName", "Foundation" },
+    { "_NSPersonNameComponentPhoneticGivenNameKeyPath", "phoneticRepresentation.givenName", "Foundation" },
+    { "_NSPersonNameComponentPhoneticMiddleNameKeyPath", "phoneticRepresentation.middleName", "Foundation" },
 };
 
 int main(void)
