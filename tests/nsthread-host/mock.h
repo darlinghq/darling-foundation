@@ -25,6 +25,7 @@ typedef const void *CFAllocatorRef;
 typedef const struct __CFString *CFStringRef;
 typedef const struct __CFNumber *CFNumberRef;
 typedef struct __CFRunLoop *CFRunLoopRef;
+typedef long CFIndex;
 typedef struct __CFRunLoopSource *CFRunLoopSourceRef;
 typedef struct {
     long version;
@@ -153,6 +154,7 @@ static void mock_msgSend(id self, SEL sel, id arg);
 - (id)initWithObjects:(const id *)objs count:(NSUInteger)cnt;
 - (NSUInteger)count;
 - (id)objectAtIndex:(NSUInteger)idx;
+- (id)lastObject;
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id *)buf count:(NSUInteger)len;
 - (id)copyWithZone:(NSZone *)zone;
 @end

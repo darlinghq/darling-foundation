@@ -158,6 +158,7 @@ static NSUInteger fnv1a(const char *s) {
 - (void)dealloc { for (NSUInteger i = 0; i < _count; i++) [_items[i] release]; free(_items); [super dealloc]; }
 - (NSUInteger)count { return _count; }
 - (id)objectAtIndex:(NSUInteger)idx { if (idx >= _count) mock_die("NSArray OOB"); return _items[idx]; }
+- (id)lastObject { return _count ? _items[_count - 1] : nil; }
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id *)buf count:(NSUInteger)len {
     (void)state; (void)buf; (void)len; return 0;
 }
