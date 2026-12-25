@@ -261,6 +261,7 @@ set(foundation_sources
 	src/NSXPCSerializationObjC.m
 
 	src/NSZone.m
+	src/NSSecurityScopedURLWrapper.m
 
 	src/NSConcreteHashTable.m
 	src/NSConcreteMapTable.m
