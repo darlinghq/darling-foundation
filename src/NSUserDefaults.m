@@ -235,6 +235,30 @@ static void initQueues() {
     return [self _volatileObjectForKey:key inDomain:NSRegistrationDomain];
 }
 
+// Precedence confirmed by guest probe 04g ud-probe-apple: NSArgumentDomain -> CFPreferencesCopyAppValue -> NSRegistrationDomain.
+- (id)objectForKey:(NSString *)key inDomain:(NSString *)domainName
+{
+    if (domainName == nil || [domainName length] == 0)
+    {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"*** -[NSUserDefaults objectForKey:inDomain:]: domain name cannot be nil or empty"];
+    }
+
+    if (key == nil)
+        return nil;
+
+    id value = [self _volatileObjectForKey:key inDomain:NSArgumentDomain];
+    if (value != nil)
+        return value;
+
+    // CFPreferencesCopyAppValue locks __CFApplicationPreferencesLock in steady state and returns +1.
+    CFPropertyListRef cfVal = CFPreferencesCopyAppValue((CFStringRef)key, (CFStringRef)domainName);
+    if (cfVal != NULL)
+        return [(id)cfVal autorelease];
+
+    return [self _volatileObjectForKey:key inDomain:NSRegistrationDomain];
+}
+
 #if __BLOCKS__
 - (void)setObject:(id)value forKey:(NSString *)key
 {
