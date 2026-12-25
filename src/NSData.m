@@ -1529,9 +1529,13 @@ static inline size_t _nsdataBase64EncodeChunk(size_t naccum, const uint8_t *accu
 @end
 
 
+// The longest data: half the address space. A 32-bit process could be handed more than that, but macOS
+// 10.14 i386 refuses 2 GB: initializers return nil and growing raises NSMallocException.
+#define NSDATA_MAX_LENGTH ((NSUInteger)-1 / 2)
+
 static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required)
 {
-    const NSUInteger maxCap = NSUIntegerMax / 2;
+    const NSUInteger maxCap = NSDATA_MAX_LENGTH;
     if (required > maxCap)
     {
         return required;
@@ -1582,6 +1586,11 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
     self = [super init];
     if (self)
     {
+        if (capacity > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
         _capacity = capacity;
         _length = 0;
@@ -1601,6 +1610,11 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
     self = [super init];
     if (self)
     {
+        if (length > NSDATA_MAX_LENGTH)
+        {
+            [self release];
+            return nil;
+        }
         _hasVM = NO;
         _capacity = length;
         _length = length;
@@ -1728,6 +1742,12 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
         [NSException raise:NSRangeException format:@"Extending length of data %p by %lu overflows", self, (unsigned long)length];
         return;
     }
+    if (newLength > NSDATA_MAX_LENGTH)
+    {
+        [NSException raise:NSMallocException format:@"Cannot append bytes: length exceeds limit"];
+        return;
+    }
+
     BOOL aliased = (_bytes != NULL && buffer != NULL &&
                     (uintptr_t)buffer >= (uintptr_t)_bytes &&
                     (uintptr_t)buffer < (uintptr_t)_bytes + _capacity);
@@ -1773,6 +1793,12 @@ static NSUInteger _nsdataNextCapacity(NSUInteger currentCap, NSUInteger required
     {
         return;
     }
+    if (length > NSDATA_MAX_LENGTH)
+    {
+        [NSException raise:NSMallocException format:@"Cannot set length: length exceeds limit"];
+        return;
+    }
+
     if (_capacity < length)
     {
         NSUInteger newCap = _nsdataNextCapacity(_capacity, length);
@@ -1887,8 +1913,7 @@ static void NSPurgeableDataStorageDiscard(NSPurgeableDataStorage *storage, NSUIn
     self = [super init];
     if (self)
     {
-        // rounding up to whole pages must not wrap around
-        if (capacity > NSUIntegerMax - PAGE_SIZE)
+        if (capacity > NSDATA_MAX_LENGTH)
         {
             [self release];
             return nil;
@@ -2027,7 +2052,7 @@ static inline BOOL NSPurgeableDataCheckAccessCount(NSPurgeableData *d)
     {
         return;
     }
-    if (length > NSUIntegerMax - PAGE_SIZE)
+    if (length > NSDATA_MAX_LENGTH)
     {
         [NSException raise:NSMallocException format:@"absurd length: %llu", (unsigned long long)length];
         return;
