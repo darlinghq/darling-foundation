@@ -9,6 +9,9 @@
 extern NSString * const NSUnknownKeyException;
 
 CF_PRIVATE
+extern int32_t NSKVOLock;
+
+CF_PRIVATE
 extern CFMutableSetRef NSKVOSetters;
 
 CF_PRIVATE
@@ -75,6 +78,10 @@ const void *NSKVOSetterRetain(CFAllocatorRef allocator, const void *value);
 void NSKVOSetterRelease(CFAllocatorRef allocator, const void *value);
 Boolean NSKVOSetterEqual(const void *value1, const void *value2);
 CFHashCode NSKVOSetterHash(const void *value);
+CF_PRIVATE
+NSKeyValueGetter *_NSKeyValueGetterForClassAndKeyLocked(Class cls, NSString *key);
+CF_PRIVATE
+NSKeyValueSetter *_NSKeyValueSetterForClassAndKeyLocked(Class cls, NSString *key);
 void _NSSetUsingKeyValueSetter(id obj, NSKeyValueSetter *setter, id value);
 id _NSGetUsingKeyValueGetter(id obj, NSKeyValueGetter *getter);
 id __NSMinOrMaxForKeyPath(id keyPath, NSComparisonResult order, NSEnumerator *enumerator);
