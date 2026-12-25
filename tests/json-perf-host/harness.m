@@ -61,7 +61,7 @@ static void test_reader_bugs_and_leaks(void) {
     check(arr != nil && [(NSArray *)arr count] == 2, "UTF-8 BOM parsed intact");
     [arr release];
 
-    /* Invalid JSON: U+0130 in \u escape (truncated to '0' by char bug), non-string key, trailing comma, invalid \u */
+    /* Invalid JSON: U+0130 in \u escape (truncated to '0' by char bug), non-string key, two trailing commas, invalid \u */
     uint8_t u0130[] = { '"', '\\', 'u', 0xC4, 0xB0, '0', '0', '0', '"' };
     err = nil;
     id badU = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:u0130 length:sizeof(u0130)]
@@ -73,8 +73,13 @@ static void test_reader_bugs_and_leaks(void) {
     check(badKey == nil && err != nil, "parseDictionary rejects non-string key");
 
     err = nil;
-    id badArr = [NSJSONSerialization JSONObjectWithData:utf8_data("[1,]") options:0 error:&err];
-    check(badArr == nil && err != nil, "parseArray rejects trailing comma");
+    id comma = [NSJSONSerialization JSONObjectWithData:utf8_data("[{\"a\":1,},]") options:0 error:&err];
+    check([(NSArray *)comma count] == 1 && err == nil, "one trailing comma is accepted, as on macOS");
+    [comma release];
+
+    err = nil;
+    id badArr = [NSJSONSerialization JSONObjectWithData:utf8_data("[1,,]") options:0 error:&err];
+    check(badArr == nil && err != nil, "parseArray rejects two trailing commas");
 
     /* Surrogate pair escape right at stack capacity boundary (30 chars + pair) */
     id sp = [NSJSONSerialization JSONObjectWithData:utf8_data("\"012345678901234567890123456789\\uD83D\\uDE00\"")
