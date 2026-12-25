@@ -23,6 +23,22 @@ NSString *NSStringFromBOOL(BOOL value)
     return value ? @"YES" : @"NO";
 }
 
+// On macOS 26.1 "YES", "Yes", "yes", "y", "1", "2", "-1" and nil give YES; "NO", "no", "n", "0", "", "TRUE", "true",
+// "FALSE", "ON", "off", "abc", " YES" and "YES " give NO.
+// GUESS: other spellings of y and yes, and any other string counting as its integer value.
+BOOL NSBOOLFromString(NSString *string)
+{
+    if (string == nil)
+    {
+        return YES;
+    }
+    if ([string caseInsensitiveCompare:@"y"] == NSOrderedSame || [string caseInsensitiveCompare:@"yes"] == NSOrderedSame)
+    {
+        return YES;
+    }
+    return [string intValue] != 0;
+}
+
 NSString *NSStringFromSelector(SEL aSelector)
 {
     if (aSelector == NULL)
