@@ -119,11 +119,11 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 }
 
 @property (class, readonly, retain) NSFileManager * _Nonnull defaultManager;
-@property (copy, readonly) NSURL *homeDirectoryForCurrentUser;
+@property (copy, readonly) NSURL * _Nonnull homeDirectoryForCurrentUser;
 - (NSURL *)homeDirectoryForUser:(NSString *)userName;
 - (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectoryAtURL:(NSURL *)directoryURL toItemAtURL:(NSURL *)otherURL error:(NSError **)error;
 - (BOOL)getRelationship:(NSURLRelationship *)outRelationship ofDirectory:(NSSearchPathDirectory)directory inDomain:(NSSearchPathDomainMask)domainMask toItemAtURL:(NSURL *)url error:(NSError **)error;
-@property (readonly) NSURL *temporaryDirectory;
+@property (readonly, copy) NSURL * _Nonnull temporaryDirectory;
 - (NSArray *)mountedVolumeURLsIncludingResourceValuesForKeys:(NSArray *)propertyKeys options:(NSVolumeEnumerationOptions)options;
 - (NSArray *)contentsOfDirectoryAtURL:(NSURL *)url includingPropertiesForKeys:(NSArray *)keys options:(NSDirectoryEnumerationOptions)mask error:(NSError **)error;
 - (NSArray<NSURL *> *)URLsForDirectory:(NSSearchPathDirectory)directory inDomains:(NSSearchPathDomainMask)domainMask;
