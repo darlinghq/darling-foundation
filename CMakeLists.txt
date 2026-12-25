@@ -238,6 +238,7 @@ set(foundation_sources
 	src/NSURLHandle.m
 	src/NSStreamConstants.m
 	src/NSURL.m
+	src/NSURLFileTypeMappings.m
 	src/NSUUID.m
 	src/NSValue.m
 	src/NSValueTransformer.m
