@@ -356,6 +356,8 @@ add_separated_framework(Foundation
 		# Foundation re-exports the Auto Layout classes of CoreAutoLayout (reexport_*.exp); CoreAutoLayout links
 		# the finished Foundation upward, so Foundation links its first pass
 		CoreAutoLayout_firstpass
+		# the attribute constants of NSMetadata are Metadata's, which Foundation re-exports (reexport_metadata.exp)
+		Metadata
 		xml2
 		compression
 	LINK_FLAGS " -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/external/corefoundation/CoreFoundation \
@@ -419,6 +421,11 @@ set_property(
 		-Wl,-alias,.objc_class_name_NSConstantString,__NSConstantStringClassReference"
 )
 # A change to the list relinks Foundation.
+set_property(
+	TARGET Foundation_i386 APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp"
+)
+set_property(TARGET Foundation_i386 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp)
 set_property(TARGET Foundation_i386 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_coreautolayout_i386.exp)
 endif (TARGET_i386)
 if (TARGET_x86_64)
@@ -427,6 +434,11 @@ set_property(
 	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_x86_64.exp"
 )
 # A change to the list relinks Foundation.
+set_property(
+	TARGET Foundation_x86_64 APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp"
+)
+set_property(TARGET Foundation_x86_64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp)
 set_property(TARGET Foundation_x86_64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_x86_64.exp)
 endif (TARGET_x86_64)
 if (TARGET_ARM64)
@@ -435,6 +447,11 @@ set_property(
 	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp"
 )
 # A change to the list relinks Foundation.
+set_property(
+	TARGET Foundation_arm64 APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp"
+)
+set_property(TARGET Foundation_arm64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_metadata.exp)
 set_property(TARGET Foundation_arm64 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp)
 endif (TARGET_ARM64)
 
