@@ -6,11 +6,15 @@
  *
  * Apple documents operatingSystemVersionString as human readable and "not appropriate for parsing", so it is the
  * full description, and operatingSystemVersion must come from the numeric ProductVersion, also when a subclass
- * overrides the description. tests/processinfo-version-host.sh extracts both methods at build time. */
+ * overrides the description. operatingSystemVersion must get the dictionary, which is read from the disk, only once,
+ * but again after a failure. tests/processinfo-version-host.sh extracts both methods at build time. */
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 typedef long NSInteger;
 typedef unsigned long NSUInteger;
@@ -107,7 +111,7 @@ __attribute__((objc_root_class))
 }
 @end
 
-static int liveDictionaries;
+static int liveDictionaries, copiedDictionaries;
 @interface NSDictionary : NSObject {
 @public
     NSString *_keys[4];
@@ -134,6 +138,8 @@ static const char *fullVersionString = "Version 26.0.1 (Build Darling)";
 // What CoreFoundation's _CFCopySystemVersionDictionary() returns: a new (+1) dictionary per call.
 static void *_CFCopySystemVersionDictionary(void)
 {
+    copiedDictionaries++;
+    if (productVersion == NULL) return NULL; // the file cannot be read
     NSDictionary *d = [NSDictionary alloc];
     const char *pairs[][2] = {
         { "ProductBuildVersion", "Darling" },
@@ -178,8 +184,27 @@ static void checkVersion(NSProcessInfo *info, NSInteger major, NSInteger minor, 
        v.patchVersion, major, minor, patch);
 }
 
+// The version is kept for the life of a process, so each version is checked in its own one.
+static void checkInNewProcess(const char *product, NSInteger major, NSInteger minor, NSInteger patch)
+{
+    int status = -1;
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        productVersion = product;
+        checkVersion([[NSProcessInfo alloc] init], major, minor, patch, product);
+        fflush(stdout);
+        _exit(fails != 0);
+    }
+    waitpid(child, &status, 0);
+    CK(WIFEXITED(status) && WEXITSTATUS(status) == 0, "ProductVersion %s, see above", product);
+}
+
 int main(void)
 {
+    checkInNewProcess("15.7", 15, 7, 0);
+    checkInNewProcess("27", 27, 0, 0);
+
     NSProcessInfo *info = [[NSProcessInfo alloc] init];
 
     NSString *description = [info operatingSystemVersionString];
@@ -187,12 +212,16 @@ int main(void)
        "operatingSystemVersionString is the full version description \"%s\" (got \"%s\")", fullVersionString,
        description ? [description UTF8String] : "(nil)");
 
-    checkVersion(info, 26, 0, 1, "ProductVersion 26.0.1");
-    checkVersion([[LocalizedProcessInfo alloc] init], 26, 0, 1, "subclass with a localized description");
+    const char *readable = productVersion;
+    productVersion = NULL;
+    checkVersion(info, 0, 0, 0, "unreadable file");
+    productVersion = readable;
 
-    productVersion = "15.7";
-    fullVersionString = "Version 15.7 (Build Darling)";
-    checkVersion(info, 15, 7, 0, "ProductVersion 15.7");
+    copiedDictionaries = 0;
+    checkVersion(info, 26, 0, 1, "ProductVersion 26.0.1");
+    checkVersion(info, 26, 0, 1, "second call");
+    checkVersion([[LocalizedProcessInfo alloc] init], 26, 0, 1, "subclass with a localized description");
+    CK(copiedDictionaries == 1, "three calls get the dictionary once (%d times)", copiedDictionaries);
 
     CK(liveDictionaries == 0, "every system version dictionary is released (%d left)", liveDictionaries);
 
