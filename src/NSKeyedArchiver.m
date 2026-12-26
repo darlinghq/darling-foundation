@@ -77,6 +77,8 @@ static void setOrRemoveClassName(NSMutableDictionary *map, NSString *codedName, 
 }
 
 @implementation NSKeyedArchiver
+// Declared in the header; the accessors are the methods of this class.
+@dynamic delegate, outputFormat;
 
 static NSString *escapeKey(NSString *key)
 {

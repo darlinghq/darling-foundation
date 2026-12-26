@@ -15,7 +15,7 @@
 - (NSIndexPath *)indexPathByAddingIndex:(NSUInteger)index;
 - (NSIndexPath *)indexPathByRemovingLastIndex;
 - (NSUInteger)indexAtPosition:(NSUInteger)position;
-- (NSUInteger)length;
+@property (readonly) NSUInteger length;
 - (void)getIndexes:(NSUInteger *)indexes;
 - (NSComparisonResult)compare:(NSIndexPath *)otherObject;
 

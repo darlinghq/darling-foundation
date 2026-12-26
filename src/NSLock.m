@@ -141,6 +141,8 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 }
 
 @implementation NSLock
+// Declared in the header; the accessors are the methods of this class.
+@dynamic name;
 
 - (id)init
 {
@@ -469,6 +471,8 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 @end
 
 @implementation NSRecursiveLock
+// Declared in the header; the accessors are the methods of this class.
+@dynamic name;
 
 - (id)init
 {
@@ -605,6 +609,8 @@ static inline void waitCheck(id lock, SEL cmd, pthread_t thread)
 @end
 
 @implementation NSCondition
+// Declared in the header; the accessors are the methods of this class.
+@dynamic name;
 
 - (id)init
 {

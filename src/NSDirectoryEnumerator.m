@@ -15,6 +15,8 @@
 #include <limits.h>
 
 @implementation NSDirectoryEnumerator
+// Declared in the header; the accessors are the methods of this class.
+@dynamic fileAttributes, directoryAttributes, level;
 
 - (NSDictionary *)fileAttributes
 {

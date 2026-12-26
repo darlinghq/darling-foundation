@@ -16,6 +16,8 @@
 #import <string.h>
 
 @implementation NSIndexPath
+// Declared in the header; the accessors are the methods of this class.
+@dynamic length;
 
 static inline Class _nsIndexPathClass(void)
 {

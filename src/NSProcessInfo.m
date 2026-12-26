@@ -54,6 +54,8 @@ static pthread_mutex_t _processNameLock = PTHREAD_MUTEX_INITIALIZER;
  */
 
 @implementation NSProcessInfo
+// Declared in the header; the accessors are the methods of this class.
+@dynamic arguments, hostName, processIdentifier, globallyUniqueString, operatingSystemVersionString, processorCount, activeProcessorCount, physicalMemory, systemUptime, operatingSystemVersion;
 
 + (NSProcessInfo *)processInfo
 {

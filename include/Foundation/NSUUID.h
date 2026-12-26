@@ -15,7 +15,7 @@
 - (FOUNDATION_INSTANCETYPE)initWithUUIDString:(NSString *)string;
 - (FOUNDATION_INSTANCETYPE)initWithUUIDBytes:(const uuid_t)bytes;
 - (void)getUUIDBytes:(uuid_t)uuid;
-- (NSString *)UUIDString;
+@property (readonly, copy) NSString *UUIDString;
 
 @end
 

@@ -744,6 +744,8 @@ static NSString const *NSOperationQueueKey = @"NSOperationQueue";
 static char NSOperationNameKey;
 
 @implementation NSOperation
+// Declared in the header; the accessors are the methods of this class.
+@dynamic cancelled, executing, finished, concurrent, dependencies, queuePriority, threadPriority;
 
 @synthesize _internal=_internal;
 

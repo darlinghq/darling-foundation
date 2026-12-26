@@ -117,6 +117,8 @@ static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
 }
 
 @implementation NSFileManager
+// Declared in the header; the accessors are the methods of this class.
+@dynamic currentDirectoryPath, ubiquityIdentityToken;
 
 static void initializeDirectories(NSMutableSet *paths, NSSearchPathDirectory directory)
 {

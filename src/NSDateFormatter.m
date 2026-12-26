@@ -39,6 +39,8 @@ static UDisplayContext displayContextForFormattingContext(NSFormattingContext co
 }
 
 @implementation NSDateFormatter
+// Declared in the header; the accessors are the methods of this class.
+@dynamic eraSymbols, monthSymbols, shortMonthSymbols, weekdaySymbols, shortWeekdaySymbols, AMSymbol, PMSymbol, longEraSymbols, veryShortMonthSymbols, standaloneMonthSymbols, shortStandaloneMonthSymbols, veryShortStandaloneMonthSymbols, veryShortWeekdaySymbols, standaloneWeekdaySymbols, shortStandaloneWeekdaySymbols, veryShortStandaloneWeekdaySymbols, quarterSymbols, shortQuarterSymbols, standaloneQuarterSymbols, shortStandaloneQuarterSymbols;
 
 + (NSString *)localizedStringFromDate:(NSDate *)date dateStyle:(NSDateFormatterStyle)dateStyle timeStyle:(NSDateFormatterStyle)timeStyle
 {

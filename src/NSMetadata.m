@@ -61,6 +61,8 @@ NSString * const NSMetadataQueryIndexedNetworkScope = @"kMDQueryScopeNetworkInde
 #endif
 
 @implementation NSMetadataQuery
+// Declared in the header; the accessors are the methods of this class.
+@dynamic delegate, predicate, sortDescriptors, valueListAttributes, groupingAttributes, notificationBatchingInterval, searchScopes, started, gathering, stopped, resultCount, results, valueLists, groupedResults;
 
 - (id)init
 {

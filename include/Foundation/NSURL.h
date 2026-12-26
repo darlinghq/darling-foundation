@@ -220,29 +220,29 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 - (instancetype)initAbsoluteURLWithDataRepresentation:(NSData *)data relativeToURL:(NSURL *)baseURL;
 @property (readonly, copy) NSData *dataRepresentation;
 @property (nullable, readonly, copy) NSString *absoluteString;
-- (NSString *)relativeString;
-- (NSURL *)baseURL;
-- (NSURL *)absoluteURL;
-- (NSString *)scheme;
-- (NSString *)resourceSpecifier;
-- (NSString *)host;
-- (NSNumber *)port;
-- (NSString *)user;
-- (NSString *)password;
-- (NSString *)path;
-- (NSString *)fragment;
-- (NSString *)parameterString;
-- (NSString *)query;
-- (NSString *)relativePath;
+@property (readonly, copy) NSString *relativeString;
+@property (readonly, copy) NSURL *baseURL;
+@property (readonly, copy) NSURL *absoluteURL;
+@property (readonly, copy) NSString *scheme;
+@property (readonly, copy) NSString *resourceSpecifier;
+@property (readonly, copy) NSString *host;
+@property (readonly, copy) NSNumber *port;
+@property (readonly, copy) NSString *user;
+@property (readonly, copy) NSString *password;
+@property (readonly, copy) NSString *path;
+@property (readonly, copy) NSString *fragment;
+@property (readonly, copy) NSString *parameterString;
+@property (readonly, copy) NSString *query;
+@property (readonly, copy) NSString *relativePath;
 - (BOOL)getFileSystemRepresentation:(char *)buffer maxLength:(NSUInteger)maxBufferLength;
 - (const char *)fileSystemRepresentation NS_RETURNS_INNER_POINTER;
 @property (readonly, getter=isFileURL) BOOL fileURL;
 @property (readonly) BOOL hasDirectoryPath;
-- (NSURL *)standardizedURL;
+@property (readonly, copy) NSURL *standardizedURL;
 - (BOOL)checkResourceIsReachableAndReturnError:(NSError **)error;
 - (BOOL)isFileReferenceURL;
 - (NSURL *)fileReferenceURL;
-- (NSURL *)filePathURL;
+@property (readonly, copy) NSURL *filePathURL;
 - (BOOL)getResourceValue:(out id *)value forKey:(NSString *)key error:(out NSError **)error;
 - (NSDictionary *)resourceValuesForKeys:(NSArray *)keys error:(NSError **)error;
 - (BOOL)setResourceValue:(id)value forKey:(NSString *)key error:(NSError **)error;
@@ -263,7 +263,7 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 @interface NSString (NSURLUtilities)
 
 - (NSString *)stringByAddingPercentEncodingWithAllowedCharacters:(NSCharacterSet *)allowedCharacters;
-- (NSString *)stringByRemovingPercentEncoding;
+@property (readonly, copy) NSString *stringByRemovingPercentEncoding;
 - (NSString *)stringByAddingPercentEscapesUsingEncoding:(NSStringEncoding)enc;
 - (NSString *)stringByReplacingPercentEscapesUsingEncoding:(NSStringEncoding)enc;
 
@@ -272,16 +272,16 @@ typedef NSUInteger NSURLBookmarkFileCreationOptions;
 @interface NSURL (NSURLPathUtilities)
 
 + (NSURL *)fileURLWithPathComponents:(NSArray *)components;
-- (NSArray *)pathComponents;
-- (NSString *)lastPathComponent;
-- (NSString *)pathExtension;
+@property (readonly, copy) NSArray *pathComponents;
+@property (readonly, copy) NSString *lastPathComponent;
+@property (readonly, copy) NSString *pathExtension;
 - (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent;
 - (NSURL *)URLByAppendingPathComponent:(NSString *)pathComponent isDirectory:(BOOL)isDirectory;
-- (NSURL *)URLByDeletingLastPathComponent;
+@property (readonly, copy) NSURL *URLByDeletingLastPathComponent;
 - (NSURL *)URLByAppendingPathExtension:(NSString *)pathExtension;
-- (NSURL *)URLByDeletingPathExtension;
-- (NSURL *)URLByStandardizingPath;
-- (NSURL *)URLByResolvingSymlinksInPath;
+@property (readonly, copy) NSURL *URLByDeletingPathExtension;
+@property (readonly, copy) NSURL *URLByStandardizingPath;
+@property (readonly, copy) NSURL *URLByResolvingSymlinksInPath;
 
 @end
 
