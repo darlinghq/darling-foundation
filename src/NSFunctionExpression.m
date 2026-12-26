@@ -381,7 +381,11 @@ static NSString *operandFormat(NSExpression *operand)
     NSArray *args = [self arguments];
     SEL cmd = [self selector];
     NSUInteger count = [args count];
-    NSExpression *target = [[self operand] expressionValueWithObject:object context:context];
+    id target = [[self operand] expressionValueWithObject:object context:context];
+    if (target == nil)
+    {
+        return nil;
+    }
 
     id *argValues = malloc(sizeof(id) * count);
     if (argValues == NULL)
