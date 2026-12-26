@@ -1317,6 +1317,12 @@ SINGLETON_RR()
     return rv ?: self;
 }
 
+- (NSString *)_stringByResolvingSymlinksInPathUsingCache:(BOOL)shouldCache
+{
+    (void)shouldCache;
+    return [self stringByResolvingSymlinksInPath];
+}
+
 - (NSString *)stringByAppendingString:(NSString *)str
 {
     NSUInteger len1 = [self length];
