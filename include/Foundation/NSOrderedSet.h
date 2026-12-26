@@ -31,7 +31,7 @@
 - (instancetype)initWithSet:(NSSet *)set;
 - (instancetype)initWithSet:(NSSet *)set copyItems:(BOOL)flag;
 
-- (NSUInteger)count;
+@property (readonly) NSUInteger count;
 - (id)objectAtIndex:(NSUInteger)idx;
 - (NSUInteger)indexOfObject:(id)object;
 - (void)getObjects:(id __unsafe_unretained [])objects range:(NSRange)range;

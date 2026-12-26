@@ -83,6 +83,8 @@ static NSDecimalNumber *decimalNumberWithResult(id<NSDecimalNumberBehaviors> beh
 }
 
 @implementation NSDecimalNumber
+// Declared in the header; the accessors are the methods of this class.
+@dynamic doubleValue;
 
 + (BOOL)supportsSecureCoding
 {

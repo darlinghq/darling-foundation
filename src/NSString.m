@@ -234,6 +234,8 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
 }
 
 @implementation NSString
+// Declared in the header; the accessors are the methods of this class.
+@dynamic length;
 
 + (id)allocWithZone:(NSZone *)zone
 {

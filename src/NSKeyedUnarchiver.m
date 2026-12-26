@@ -125,6 +125,8 @@ typedef struct offsetDataStruct {
 } offsetDataStruct;
 
 @implementation NSKeyedUnarchiver
+// Declared in the header; the accessors are the methods of this class.
+@dynamic delegate;
 
 static NSString *unescapeKey(NSString *key)
 {

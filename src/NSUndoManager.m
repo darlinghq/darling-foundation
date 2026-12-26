@@ -66,6 +66,8 @@ extern BOOL _NSUndoGroupIsDiscardable(id group) __attribute__((visibility("hidde
 extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visibility("hidden")));
 
 @implementation NSUndoManager
+// Declared in the header; the accessors are the methods of this class.
+@dynamic runLoopModes, levelsOfUndo, groupsByEvent, undoRegistrationEnabled, groupingLevel, canUndo, undoing, canRedo, redoing, undoActionName, undoMenuItemTitle, redoActionName, redoMenuItemTitle;
 
 - (void) _registerPerform {
     if (!NS_EXTRA(NSUndoManager, self)->_performRegistered) {
@@ -127,8 +129,9 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) setRunLoopModes: (NSArray *) modes {
+    NSArray *copy = [modes copy];
     [NS_EXTRA(NSUndoManager, self)->_modes release];
-    NS_EXTRA(NSUndoManager, self)->_modes = [modes retain];
+    NS_EXTRA(NSUndoManager, self)->_modes = copy;
     [self _unregisterPerform];
     if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
         [self _registerPerform];

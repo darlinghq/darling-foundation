@@ -39,11 +39,11 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 + (id)requestWithURL:(NSURL *)URL cachePolicy:(NSURLRequestCachePolicy)cachePolicy timeoutInterval:(NSTimeInterval)timeoutInterval;
 - (id)initWithURL:(NSURL *)URL;
 - (id)initWithURL:(NSURL *)URL cachePolicy:(NSURLRequestCachePolicy)cachePolicy timeoutInterval:(NSTimeInterval)timeoutInterval;
-- (NSURL *)URL;
-- (NSURLRequestCachePolicy)cachePolicy;
-- (NSTimeInterval)timeoutInterval;
-- (NSURL *)mainDocumentURL;
-- (NSURLRequestNetworkServiceType)networkServiceType;
+@property (readonly, copy) NSURL *URL;
+@property (readonly) NSURLRequestCachePolicy cachePolicy;
+@property (readonly) NSTimeInterval timeoutInterval;
+@property (readonly, copy) NSURL *mainDocumentURL;
+@property (readonly) NSURLRequestNetworkServiceType networkServiceType;
 @property (readonly) BOOL allowsCellularAccess;
 @property (readonly) BOOL allowsExpensiveNetworkAccess;
 @property (readonly) BOOL allowsConstrainedNetworkAccess;
@@ -58,11 +58,11 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 
 @interface NSMutableURLRequest : NSURLRequest
 
-- (void)setURL:(NSURL *)URL;
-- (void)setCachePolicy:(NSURLRequestCachePolicy)policy;
-- (void)setTimeoutInterval:(NSTimeInterval)seconds;
-- (void)setMainDocumentURL:(NSURL *)URL;
-- (void)setNetworkServiceType:(NSURLRequestNetworkServiceType)networkServiceType;
+@property (copy) NSURL *URL;
+@property NSURLRequestCachePolicy cachePolicy;
+@property NSTimeInterval timeoutInterval;
+@property (copy) NSURL *mainDocumentURL;
+@property NSURLRequestNetworkServiceType networkServiceType;
 @property BOOL allowsCellularAccess;
 @property BOOL allowsExpensiveNetworkAccess;
 @property BOOL allowsConstrainedNetworkAccess;
@@ -75,25 +75,25 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 
 @interface NSURLRequest (NSHTTPURLRequest)
 
-- (NSString *)HTTPMethod;
-- (NSDictionary *)allHTTPHeaderFields;
+@property (readonly, copy) NSString *HTTPMethod;
+@property (readonly, copy) NSDictionary *allHTTPHeaderFields;
 - (NSString *)valueForHTTPHeaderField:(NSString *)field;
-- (NSData *)HTTPBody;
-- (NSInputStream *)HTTPBodyStream;
-- (BOOL)HTTPShouldHandleCookies;
-- (BOOL)HTTPShouldUsePipelining;
+@property (readonly, copy) NSData *HTTPBody;
+@property (readonly, retain) NSInputStream *HTTPBodyStream;
+@property (readonly) BOOL HTTPShouldHandleCookies;
+@property (readonly) BOOL HTTPShouldUsePipelining;
 
 @end
 
 @interface NSMutableURLRequest (NSMutableHTTPURLRequest)
 
-- (void)setHTTPMethod:(NSString *)method;
-- (void)setAllHTTPHeaderFields:(NSDictionary *)headerFields;
+@property (copy) NSString *HTTPMethod;
+@property (copy) NSDictionary *allHTTPHeaderFields;
 - (void)setValue:(NSString *)value forHTTPHeaderField:(NSString *)field;
 - (void)addValue:(NSString *)value forHTTPHeaderField:(NSString *)field;
-- (void)setHTTPBody:(NSData *)data;
-- (void)setHTTPBodyStream:(NSInputStream *)inputStream;
-- (void)setHTTPShouldHandleCookies:(BOOL)should;
-- (void)setHTTPShouldUsePipelining:(BOOL)shouldUsePipelining;
+@property (copy) NSData *HTTPBody;
+@property (retain) NSInputStream *HTTPBodyStream;
+@property BOOL HTTPShouldHandleCookies;
+@property BOOL HTTPShouldUsePipelining;
 
 @end

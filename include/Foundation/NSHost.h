@@ -91,29 +91,29 @@ extern "C" {
  * If the receiver is the currentHost, returns the default name of the
  * computer, otherwise returns nil.
  */
-- (NSString*) localizedName;
+@property (readonly, copy) NSString*localizedName;
 
 /**
  * Return host name.  Chosen arbitrarily if a host has more than one.
  */
-- (NSString*) name;
+@property (readonly, copy) NSString*name;
 
 /**
  * Return all known names for host.
  */
-- (NSArray*) names;
+@property (readonly, copy) NSArray*names;
 
 /**
  * Return host address in "dotted decimal" notation, e.g. "192.42.172.1".
  * Chosen arbitrarily if a host has more than one.
  */
-- (NSString*) address;
+@property (readonly, copy) NSString*address;
 
 /**
  * Return all known addresses for host in "dotted decimal" notation,
  * e.g. "192.42.172.1".
  */
-- (NSArray*) addresses;
+@property (readonly, copy) NSArray*addresses;
 
 @end
 

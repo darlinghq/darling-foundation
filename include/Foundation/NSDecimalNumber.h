@@ -62,7 +62,7 @@ FOUNDATION_EXPORT NSString * const NSDecimalNumberDivideByZeroException;
 - (NSDecimalNumber *)decimalNumberByRoundingAccordingToBehavior:(id <NSDecimalNumberBehaviors>)behavior;
 - (NSComparisonResult)compare:(NSNumber *)decimalNumber;
 - (const char *)objCType NS_RETURNS_INNER_POINTER;
-- (double)doubleValue;
+@property (readonly) double doubleValue;
 
 @end
 

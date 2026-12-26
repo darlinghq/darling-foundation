@@ -120,6 +120,8 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 @end
 
 @implementation NSBundle
+// Declared in the header; the accessors are the methods of this class.
+@dynamic loaded, resourceURL, executableURL, privateFrameworksURL, sharedFrameworksURL, sharedSupportURL, builtInPlugInsURL, appStoreReceiptURL, resourcePath, executablePath, privateFrameworksPath, sharedFrameworksPath, sharedSupportPath, builtInPlugInsPath, principalClass, localizations, developmentLocalization, executableArchitectures;
 
 + (void)initialize
 {

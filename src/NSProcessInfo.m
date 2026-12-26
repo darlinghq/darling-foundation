@@ -54,6 +54,8 @@ static pthread_mutex_t _processNameLock = PTHREAD_MUTEX_INITIALIZER;
  */
 
 @implementation NSProcessInfo
+// Declared in the header; the accessors are the methods of this class.
+@dynamic arguments, hostName, processIdentifier, globallyUniqueString, operatingSystemVersionString, processorCount, activeProcessorCount, physicalMemory, systemUptime, operatingSystemVersion;
 
 + (NSProcessInfo *)processInfo
 {
@@ -380,25 +382,34 @@ SINGLETON_RR()
 
 - (NSOperatingSystemVersion)operatingSystemVersion
 {
-	NSOperatingSystemVersion version = { 0, 0, 0 };
+	// Like sysctl kern.osproductversion, the first version found stays for the life of the process.
+	// _CFCopySystemVersionDictionary() reads SystemVersion.plist again for each call.
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static NSOperatingSystemVersion known = { 0, 0, 0 };
 
-	NSDictionary* dict = (NSDictionary*) _CFCopySystemVersionDictionary();
-	NSArray* arr = [[dict objectForKey: @"ProductVersion"] componentsSeparatedByString:@"."];
-	[dict release];
-
-	if ([arr count] >= 1)
+	pthread_mutex_lock(&lock);
+	if (known.majorVersion == 0)
 	{
-		version.majorVersion = [[arr objectAtIndex: 0] integerValue];
-		if ([arr count] >= 2)
-		{
-			version.minorVersion = [[arr objectAtIndex: 1] integerValue];
+		NSDictionary* dict = (NSDictionary*) _CFCopySystemVersionDictionary();
+		NSArray* arr = [[dict objectForKey: @"ProductVersion"] componentsSeparatedByString:@"."];
+		[dict release];
 
-			if ([arr count] >= 3)
+		if ([arr count] >= 1)
+		{
+			known.majorVersion = [[arr objectAtIndex: 0] integerValue];
+			if ([arr count] >= 2)
 			{
-				version.patchVersion = [[arr objectAtIndex: 2] integerValue];
+				known.minorVersion = [[arr objectAtIndex: 1] integerValue];
+
+				if ([arr count] >= 3)
+				{
+					known.patchVersion = [[arr objectAtIndex: 2] integerValue];
+				}
 			}
 		}
 	}
+	NSOperatingSystemVersion version = known;
+	pthread_mutex_unlock(&lock);
 
 	return version;
 }

@@ -17,8 +17,8 @@ FOUNDATION_EXPORT NSNotificationName const NSSystemTimeZoneDidChangeNotification
 
 @interface NSTimeZone : NSObject <NSCopying, NSSecureCoding>
 
-- (NSString *)name;
-- (NSData *)data;
+@property (readonly, copy) NSString *name;
+@property (readonly, copy) NSData *data;
 - (NSInteger)secondsFromGMTForDate:(NSDate *)aDate;
 - (NSString *)abbreviationForDate:(NSDate *)aDate;
 - (BOOL)isDaylightSavingTimeForDate:(NSDate *)aDate;

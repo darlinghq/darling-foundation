@@ -7,9 +7,9 @@ typedef NSString *NSNotificationName NS_EXTENSIBLE_STRING_ENUM;
 
 @interface NSNotification : NSObject <NSCopying, NSCoding>
 
-- (NSNotificationName _Nonnull)name;
-- (id _Nullable)object;
-- (NSDictionary * _Nullable)userInfo;
+@property (readonly, copy) NSNotificationName _Nonnull name;
+@property (readonly, retain) id _Nullable object;
+@property (readonly, copy) NSDictionary * _Nullable userInfo;
 
 @end
 

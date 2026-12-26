@@ -78,7 +78,7 @@ FOUNDATION_EXPORT NSString * const NSCharacterConversionException;
 
 @interface NSString : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 
-- (NSUInteger)length;
+@property (readonly) NSUInteger length;
 
 - (unichar)characterAtIndex:(NSUInteger)index;
 
@@ -178,8 +178,8 @@ FOUNDATION_EXPORT NSString * const NSCharacterConversionException;
 - (void)enumerateLinesUsingBlock:(void (^)(NSString *line, BOOL *stop))block;
 #endif /* __BLOCKS__ */
 #endif
-- (NSString *)description;
-- (NSUInteger)hash;
+@property (readonly, copy) NSString *description;
+@property (readonly) NSUInteger hash;
 - (NSStringEncoding)fastestEncoding;
 - (NSStringEncoding)smallestEncoding;
 - (NSData *)dataUsingEncoding:(NSStringEncoding)encoding allowLossyConversion:(BOOL)lossy;
