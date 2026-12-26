@@ -79,6 +79,8 @@ enum {
 
     NS_EXTRA(NSXMLParser, self)->_state = STATE_content;
     NS_EXTRA(NSXMLParser, self)->_elementNameStack = [[NSMutableArray alloc] init];
+    NS_EXTRA(NSXMLParser, self)->_declarationNames = [[NSMutableArray alloc] init];
+    NS_EXTRA(NSXMLParser, self)->_namespaceStack = [[NSMutableArray alloc] init];
 
     return self;
 }
@@ -100,6 +102,8 @@ enum {
     [NS_EXTRA(NSXMLParser, self)->_data release];
     [NS_EXTRA(NSXMLParser, self)->_entityRefContents release];
     [NS_EXTRA(NSXMLParser, self)->_elementNameStack release];
+    [NS_EXTRA(NSXMLParser, self)->_declarationNames release];
+    [NS_EXTRA(NSXMLParser, self)->_namespaceStack release];
     [NS_EXTRA(NSXMLParser, self)->_currentAttributes release];
     NS_EXTRA_FREE(NSXMLParser, self);
     [super dealloc];
@@ -183,18 +187,63 @@ enum {
     [NS_EXTRA(NSXMLParser, self)->_elementNameStack addObject: sTag];
 }
 
+// The URI the prefix ("" for the default namespace) stands for in the open elements; "" if none declares it
+- (NSString *) namespaceURIForPrefix: (NSString *) prefix {
+    for (NSArray *declarations in [NS_EXTRA(NSXMLParser, self)->_namespaceStack reverseObjectEnumerator]) {
+        for (NSArray *declaration in declarations) {
+            if ([[declaration objectAtIndex: 0] isEqualToString: prefix])
+                return [declaration objectAtIndex: 1];
+        }
+    }
+    return [prefix isEqualToString: @"xml"] ? @"http://www.w3.org/XML/1998/namespace" : @"";
+}
+
+// The name the delegate is given for the element, and with namespaces processed also its URI and qualified name
+- (NSString *) reportedName: (NSString *) name namespaceURI: (NSString **) uri qualifiedName: (NSString **) qualified {
+    *uri = nil;
+    *qualified = nil;
+    if (!NS_EXTRA(NSXMLParser, self)->_shouldProcessNamespaces)
+        return name;
+
+    NSRange colon = [name rangeOfString: @":"];
+    NSString *prefix = colon.location == NSNotFound ? @"" : [name substringToIndex: colon.location];
+    *uri = [self namespaceURIForPrefix: prefix];
+    *qualified = name;
+    return colon.location == NSNotFound ? name : [name substringFromIndex: NSMaxRange(colon)];
+}
+
 - (void) didStartElement {
     if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return;
     NSString *elementName = [NS_EXTRA(NSXMLParser, self)->_elementNameStack lastObject];
 
+    NSMutableArray *declarations = [NSMutableArray array];
+    for (NSString *name in NS_EXTRA(NSXMLParser, self)->_declarationNames) {
+        NSString *prefix = [name length] > 6 ? [name substringFromIndex: 6] : @"";
+        [declarations addObject: [NSArray arrayWithObjects: prefix,
+                                  [NS_EXTRA(NSXMLParser, self)->_currentAttributes objectForKey: name], nil]];
+    }
+    [NS_EXTRA(NSXMLParser, self)->_namespaceStack addObject: declarations];
+    // With namespaces processed, the declarations are not among the attributes
+    if (NS_EXTRA(NSXMLParser, self)->_shouldProcessNamespaces)
+        [NS_EXTRA(NSXMLParser, self)->_currentAttributes removeObjectsForKeys: NS_EXTRA(NSXMLParser, self)->_declarationNames];
+    [NS_EXTRA(NSXMLParser, self)->_declarationNames removeAllObjects];
+
+    if (NS_EXTRA(NSXMLParser, self)->_shouldReportNamespacePrefixes &&
+        [_delegate respondsToSelector: @selector(parser:didStartMappingPrefix:toURI:)]) {
+        for (NSArray *declaration in declarations)
+            [_delegate parser: self didStartMappingPrefix: [declaration objectAtIndex: 0] toURI: [declaration objectAtIndex: 1]];
+    }
+
+    NSString *uri, *qualified;
+    NSString *reported = [self reportedName: elementName namespaceURI: &uri qualifiedName: &qualified];
     if ([_delegate respondsToSelector: @selector
                    (parser:
                            didStartElement:namespaceURI:qualifiedName:attributes
                                           :)])
         [_delegate parser: self
-                didStartElement: elementName
-                   namespaceURI: nil
-                  qualifiedName: nil
+                didStartElement: reported
+                   namespaceURI: uri
+                  qualifiedName: qualified
                      attributes: NS_EXTRA(NSXMLParser, self)->_currentAttributes];
 
     [NS_EXTRA(NSXMLParser, self)->_currentAttributes release];
@@ -204,11 +253,19 @@ enum {
 - (void) didEndElement {
     if (NS_EXTRA(NSXMLParser, self)->_parserError != nil) return;
     NSString *elementName = [NS_EXTRA(NSXMLParser, self)->_elementNameStack lastObject];
+    NSString *uri, *qualified;
+    NSString *reported = [self reportedName: elementName namespaceURI: &uri qualifiedName: &qualified];
     if ([_delegate respondsToSelector:@selector(parser:didEndElement:namespaceURI:qualifiedName:)])
         [_delegate parser: self
-            didEndElement: elementName
-             namespaceURI: nil
-            qualifiedName: nil];
+            didEndElement: reported
+             namespaceURI: uri
+            qualifiedName: qualified];
+    if (NS_EXTRA(NSXMLParser, self)->_shouldReportNamespacePrefixes &&
+        [_delegate respondsToSelector: @selector(parser:didEndMappingPrefix:)]) {
+        for (NSArray *declaration in [NS_EXTRA(NSXMLParser, self)->_namespaceStack lastObject])
+            [_delegate parser: self didEndMappingPrefix: [declaration objectAtIndex: 0]];
+    }
+    [NS_EXTRA(NSXMLParser, self)->_namespaceStack removeLastObject];
     [NS_EXTRA(NSXMLParser, self)->_elementNameStack removeLastObject];
 }
 
@@ -229,6 +286,9 @@ enum {
         NS_EXTRA(NSXMLParser, self)->_currentAttributes = [[NSMutableDictionary alloc] init];
 
     [NS_EXTRA(NSXMLParser, self)->_currentAttributes setObject: value forKey: NS_EXTRA(NSXMLParser, self)->_currentAttributeName];
+    if ([NS_EXTRA(NSXMLParser, self)->_currentAttributeName isEqualToString: @"xmlns"] ||
+        [NS_EXTRA(NSXMLParser, self)->_currentAttributeName hasPrefix: @"xmlns:"])
+        [NS_EXTRA(NSXMLParser, self)->_declarationNames addObject: NS_EXTRA(NSXMLParser, self)->_currentAttributeName];
 
     [NS_EXTRA(NSXMLParser, self)->_currentAttributeName release];
     NS_EXTRA(NSXMLParser, self)->_currentAttributeName = nil;
