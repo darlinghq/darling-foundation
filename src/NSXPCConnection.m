@@ -1297,8 +1297,9 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
     objc_setAssociatedObject(self, peerBplistVersionKey, [NSNumber numberWithUnsignedChar: version], OBJC_ASSOCIATION_RETAIN);
 }
 
-// GUESS: weak delegate storage, mirroring NSXPCListener (probe MA01 pending). Kept in an associated object, like
-// the peer bplist version, so the public header's ivar layout does not change.
+// The delegate is not retained, as on macOS, where the getter still returns the old pointer once the object is gone
+// (observed on 26.7.3). Here it is weak, so it reads as nil instead. Kept in an associated object, like the peer
+// bplist version, so the public header's ivar layout does not change.
 - (id)delegate
 {
     return [(_NSXPCConnectionWeakDelegate *)objc_getAssociatedObject(self, delegateKey) object];
