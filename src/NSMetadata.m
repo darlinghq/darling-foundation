@@ -31,7 +31,6 @@ NSString * const NSMetadataQueryUbiquitousDataScope = @"NSMetadataQueryUbiquitou
 NSString * const NSMetadataItemFSNameKey = @"kMDItemFSName";
 NSString * const NSMetadataItemDisplayNameKey = @"kMDItemDisplayName";
 NSString * const NSMetadataItemURLKey = @"kMDItemURL";
-NSString * const NSMetadataItemContentTypeKey = @"kMDItemContentType";
 NSString * const NSMetadataItemPathKey = @"kMDItemPath";
 NSString * const NSMetadataItemFSSizeKey = @"kMDItemFSSize";
 NSString * const NSMetadataItemFSCreationDateKey = @"kMDItemFSCreationDate";
@@ -53,8 +52,13 @@ NSString * const NSMetadataQueryLocalComputerScope = @"kMDQueryScopeComputer";
 NSString * const NSMetadataQueryUserHomeScope = @"kMDQueryScopeHome";
 /* String values as observed on macOS 27 (the constants are opaque to callers). */
 NSString * const NSMetadataQueryNetworkScope = @"kMDQueryScopeNetwork";
+
+#ifdef __ppc__
+// the other architectures re-export these from the Metadata framework (reexport_metadata.exp)
+NSString * const NSMetadataItemContentTypeKey = @"kMDItemContentType";
 NSString * const NSMetadataQueryIndexedLocalComputerScope = @"kMDQueryScopeComputerIndexed";
 NSString * const NSMetadataQueryIndexedNetworkScope = @"kMDQueryScopeNetworkIndexed";
+#endif
 
 @implementation NSMetadataQuery
 
