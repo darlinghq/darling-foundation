@@ -40,7 +40,7 @@ typedef NS_OPTIONS(NSUInteger, NSFileWrapperWritingOptions) {
 - (NSString *)addFileWrapper:(NSFileWrapper *)child;
 - (NSString *)addRegularFileWithContents:(NSData *)data preferredFilename:(NSString *)fileName;
 - (void)removeFileWrapper:(NSFileWrapper *)child;
-@property (nullable, readonly, copy) NSDictionary<NSString *, NSFileWrapper *> *fileWrappers;
+@property (nullable, readonly, copy) NSDictionary *fileWrappers;
 - (NSString *)keyForFileWrapper:(NSFileWrapper *)child NS_SWIFT_NAME(keyForChildFileWrapper(_:));
 @property (nullable, readonly, copy) NSData *regularFileContents;
 @property (nullable, readonly, copy) NSURL *symbolicLinkDestinationURL;
