@@ -325,6 +325,8 @@ Classes:
   - Selector: "URLsForDirectory:inDomains:"
     MethodKind: Instance
     SwiftName: "urls(for:in:)"
+- Name: NSFileWrapper
+  SwiftName: FileWrapper
 - Name: NSProcessInfo
   SwiftName: ProcessInfo
 - Name: NSTimer
@@ -512,6 +514,10 @@ Tags:
   SwiftName: PropertyListSerialization.PropertyListFormat
 - Name: NSPropertyListMutabilityOptions
   SwiftName: PropertyListSerialization.MutabilityOptions
+- Name: NSFileWrapperReadingOptions
+  SwiftName: FileWrapper.ReadingOptions
+- Name: NSFileWrapperWritingOptions
+  SwiftName: FileWrapper.WritingOptions
 - Name: NSDateFormatterStyle
   SwiftName: DateFormatter.Style
 - Name: NSDateIntervalFormatterStyle
