@@ -74,7 +74,7 @@ int main(void)
 		[listener resume];
 		NSXPCConnection *connection = connect(listener.endpoint);
 
-		const int warmup = 500, count = 5000;
+		const int warmup = 500, count = 40000;
 		BOOL ok = messages(connection, listener, warmup);
 		size_t before = inUse();
 		ok = ok && messages(connection, listener, count);
