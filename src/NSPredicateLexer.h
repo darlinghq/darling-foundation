@@ -37,8 +37,8 @@
 
 #define FLEX_SCANNER
 #define YY_FLEX_MAJOR_VERSION 2
-#define YY_FLEX_MINOR_VERSION 7
-#define YY_FLEX_SUBMINOR_VERSION 9
+#define YY_FLEX_MINOR_VERSION 6
+#define YY_FLEX_SUBMINOR_VERSION 10
 #if YY_FLEX_SUBMINOR_VERSION > 0
 #define FLEX_BETA
 #endif
@@ -229,16 +229,6 @@
 #define yyset_column predicate_set_column
 #endif
 
-        #ifndef YY_TYPEDEF_YY_SCANNER_T
-        
-#ifdef yyguts_t
-#define predicate_guts_t_ALREADY_DEFINED
-#else
-#define yyguts_t predicate_guts_t
-#endif
-
-        #endif
-    
 #ifdef yywrap
 #define predicate_wrap_ALREADY_DEFINED
 #else
@@ -279,15 +269,30 @@
 
 /* begin standard C headers. */
 
-/* The scanner calls fileno(), which a strict ISO C mode does not declare.
- * Declare it here, and leave the feature test macros alone: defining them
- * before the program's own includes would hide declarations the program
- * uses, such as those in the system's networking headers.
+/* Feature test macros. Flex uses functions that require a minimum set of
+ * macros defined. As defining some macros may hide function declarations that
+ * user code might use, be conservative and respect user's definitions as much
+ * as possible. In glibc, feature test macros may not be all set up until one
+ * of the libc header (that includes <features.h>) is included. This creates
+ * a circular dependency when we check the macros. <assert.h> is the safest
+ * header we can include and does not declare too many functions we don't need.
  */
-#if defined(__STRICT_ANSI__) && !(defined(_POSIX_C_SOURCE) || \
-    defined(_XOPEN_SOURCE) || defined(_POSIX_SOURCE))
-# include <stdio.h>
+#if !defined(__GNU_LIBRARY__) && defined(__STDC__)
+#include <assert.h>
+#endif
+#if !(defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE) || \
+    defined(_POSIX_SOURCE))
+# define _POSIX_C_SOURCE 1 /* Required for fileno() */
+# define _POSIX_SOURCE 1
+# if defined(__STRICT_ANSI__)
+/* In a strict ISO C mode the headers have already been set up without
+ * POSIX, so the definitions above come too late to make <stdio.h>
+ * declare fileno().  Declare it here instead of changing what the user's
+ * code can see.
+ */
+#  include <stdio.h>
 extern int fileno(FILE *);
+# endif
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -388,28 +393,13 @@ typedef void* yyscan_t;
 #define yytext yyg->yytext_r
 #define yylineno (YY_CURRENT_BUFFER_LVALUE->yy_bs_lineno)
 #define yycolumn (YY_CURRENT_BUFFER_LVALUE->yy_bs_column)
-#define yyflexdebug yyg->yy_flex_debug_r
+#define yyflexdebug yyg->yyflexdebug_r
 /* Legacy interface */
 #define yy_flex_debug yyflexdebug
 
-/* A C scanner compiled as C++ must not define the same struct tag as a
- * C++ scanner in the same program, so it gets its own. Compiled as C,
- * it keeps the tag that programs which declare YY_BUFFER_STATE
- * themselves already use.
- */
-#ifndef YY_C_BUFFER_STATE_TAG
-#ifdef __cplusplus
-#define YY_C_BUFFER_STATE_TAG yy_c_buffer_state
-#else
-#define YY_C_BUFFER_STATE_TAG yy_buffer_state
-#endif
-#endif
-
 #ifndef YY_TYPEDEF_YYBUFFER
 #define YY_TYPEDEF_YYBUFFER
-
-typedef struct YY_C_BUFFER_STATE_TAG *yybuffer;
-
+typedef struct yy_buffer_state *yybuffer;
 #endif
 
 /* Legacy interface. A program that declares YY_BUFFER_STATE itself
@@ -418,9 +408,7 @@ typedef struct YY_C_BUFFER_STATE_TAG *yybuffer;
  */
 #ifndef YY_TYPEDEF_YY_BUFFER_STATE
 #define YY_TYPEDEF_YY_BUFFER_STATE
-
-typedef struct YY_C_BUFFER_STATE_TAG *YY_BUFFER_STATE;
-
+typedef struct yy_buffer_state *YY_BUFFER_STATE;
 #endif
 
 #ifndef YY_TYPEDEF_YY_SIZE_T
@@ -428,10 +416,9 @@ typedef struct YY_C_BUFFER_STATE_TAG *YY_BUFFER_STATE;
 typedef size_t yy_size_t;
 #endif
 
-#ifndef YY_STRUCT_YY_C_BUFFER_STATE
-#define YY_STRUCT_YY_C_BUFFER_STATE
-struct YY_C_BUFFER_STATE_TAG
-
+#ifndef YY_STRUCT_YY_BUFFER_STATE
+#define YY_STRUCT_YY_BUFFER_STATE
+struct yy_buffer_state
 	{
 
 	FILE *yy_input_file;
@@ -467,11 +454,6 @@ struct YY_C_BUFFER_STATE_TAG
 	 * not.
 	 */
 	int yy_at_bol;
-
-	/* The value of yy_at_bol when the current match began, so that
-	 * yyless(0) can give the text back and restore it.
-	 */
-	int yy_at_bol_before_match;
 
 	int yy_bs_lineno; /**< The line count. */
 	int yy_bs_column; /**< The column count. */
@@ -513,31 +495,6 @@ void yyfree ( void * , yyscan_t yyscanner );
  */
 
 #define yytext_ptr yytext_r
-
-/* These come before the user's first section, as in flex 2.6.4, so that a
- * program can use them there. */
-/*
- * Amount of stuff to slurp up with each read.
- * We assume the stdio library has already
- * chosen a fit size foe whatever platform
- * we're running on.  Some freestanding environments
- * have no BUFSIZ, so fall back to a fixed size there.
- */
-#ifndef YY_READ_BUF_SIZE
-#ifdef BUFSIZ
-#define YY_READ_BUF_SIZE BUFSIZ
-#else
-#define YY_READ_BUF_SIZE 8192
-#endif
-#endif
-
-/* Size of default input buffer. We want to be able to fit two
- * OS-level reads, but efficiency gains as the buffer size
- * increases fall off after that
- */
-#ifndef YY_BUF_SIZE
-#define YY_BUF_SIZE	(2 * YY_READ_BUF_SIZE)
-#endif
 
 #ifdef YY_HEADER_EXPORT_START_CONDITIONS
 #define INITIAL 0
@@ -626,6 +583,29 @@ static int yy_flex_strlen ( const char * , yyscan_t yyscanner);
 
 #endif
 
+/*
+ * Amount of stuff to slurp up with each read.
+ * We assume the stdio library has already
+ * chosen a fit size foe whatever platform
+ * we're running on.  Some freestanding environments
+ * have no BUFSIZ, so fall back to a fixed size there.
+ */
+#ifndef YY_READ_BUF_SIZE
+#ifdef BUFSIZ
+#define YY_READ_BUF_SIZE BUFSIZ
+#else
+#define YY_READ_BUF_SIZE 8192
+#endif
+#endif
+
+/* Size of default input buffer. We want to be able to fit two
+ * OS-level reads, but efficiency gains as the buffer size
+ * increases fall off after that
+ */
+#ifndef YY_BUF_SIZE
+#define YY_BUF_SIZE	(2 * YY_READ_BUF_SIZE)
+#endif
+
 /* Number of entries by which start-condition stack grows. */
 #ifndef YY_START_STACK_INCR
 #define YY_START_STACK_INCR 25
@@ -649,7 +629,7 @@ extern int yylex \
 
 #undef YY_NEW_FILE
 #undef YY_FLUSH_BUFFER
-#undef yy_set_bol
+#undef yysetbol
 #undef yy_new_buffer
 #undef yy_set_interactive
 #undef YY_DO_BEFORE_ACTION
@@ -752,9 +732,6 @@ extern int yylex \
 #ifndef predicate_set_column_ALREADY_DEFINED
 #undef yyset_column
 #endif
-#ifndef predicate_guts_t_ALREADY_DEFINED
-#undef yyguts_t
-#endif
 #ifndef predicate_wrap_ALREADY_DEFINED
 #undef yywrap
 #endif
@@ -809,7 +786,7 @@ extern int yylex \
 #undef predicate_IN_HEADER
 #endif /* predicate_HEADER_H */
 
-#line 153 "NSPredicateLexer.lm"
+#line 154 "NSPredicateLexer.lm"
 
 
-#line 816 "NSPredicateLexer.h"
+#line 793 "NSPredicateLexer.h"
