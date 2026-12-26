@@ -310,6 +310,40 @@ static void testNumberWithDouble(void)
     }
 }
 
+static void expectScan(NSString *input, NSString *expected, int exponent, NSString *what)
+{
+    NSDecimal value = decimalString(input);
+    expectString(value, expected, what);
+    expect(value._exponent == exponent, [NSString stringWithFormat:@"%@: exponent %d, expected %d", what, (int)value._exponent, exponent]);
+}
+
+static NSString *repeated(NSString *digit, NSUInteger count)
+{
+    return [@"" stringByPaddingToLength:count withString:digit startingAtIndex:0];
+}
+
+// Observed with -[NSScanner scanDecimal:] on macOS 10.14.4 and 26.7.3: digits are
+// kept while the 128-bit mantissa holds them, later ones are cut off without rounding.
+static void testScanManyDigits(void)
+{
+    NSString *ones39 = repeated(@"1", 39);
+    expectScan(repeated(@"1", 38), repeated(@"1", 38), 0, @"38 ones");
+    expectScan(ones39, ones39, 0, @"39 ones");
+    expectScan(repeated(@"1", 40), [ones39 stringByAppendingString:@"0"], 1, @"40 ones");
+    expectScan(repeated(@"9", 39), [repeated(@"9", 38) stringByAppendingString:@"0"], 1, @"39 nines");
+    expectScan([@"00000" stringByAppendingString:ones39], ones39, 0, @"leading zeros");
+    expectScan([ones39 stringByAppendingString:@"000"], [ones39 stringByAppendingString:@"000"], 3, @"trailing zeros");
+    expectScan(@"340282366920938463463374607431768211455", @"340282366920938463463374607431768211455", 0, @"2^128-1");
+    expectScan(@"340282366920938463463374607431768211456", @"340282366920938463463374607431768211450", 1, @"2^128");
+    expectScan(@"3402823669209384634633746074317682114559", @"3402823669209384634633746074317682114550", 1, @"no rounding up");
+    expectScan(@"340282366920938463463374607431768211455.9", @"340282366920938463463374607431768211455", 0, @"fraction of a full mantissa");
+    expectScan(@"34028236692093846346337460743176821145.59", @"34028236692093846346337460743176821145.5", -1, @"cut off fraction digit");
+    expectScan(@"340282366920938463463374607431768211456e-3", @"340282366920938463463374607431768211.45", -2, @"exponent after a cut off digit");
+    expectScan([@"0.000" stringByAppendingString:ones39], [@"0.000" stringByAppendingString:ones39], -42, @"small fraction");
+    expectScan(@"1.5000000000000000000000000000000000000000000", @"1.5", -1, @"trailing fraction zeros");
+    expectScan(@"12000", @"12000", 3, @"compact integer");
+}
+
 int main(void)
 {
     @autoreleasepool
@@ -322,6 +356,7 @@ int main(void)
         testRound();
         testNormalizeCompactAndString();
         testNumberWithDouble();
+        testScanManyDigits();
         if (failures != 0)
         {
             NSLog(@"FAIL: %d NSDecimal checks failed", failures);
