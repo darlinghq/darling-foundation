@@ -29,6 +29,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 BOOL NSZombieEnabled = NO;
 BOOL NSDebugEnabled = NO;
+// allocation events are not recorded; programs may set or read the switch
+BOOL NSKeepAllocationStatistics = NO;
 BOOL NSCooperativeThreadsEnabled = NO;
 
 #ifndef DARLING
