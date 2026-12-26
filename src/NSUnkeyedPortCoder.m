@@ -22,6 +22,7 @@
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSConnection.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSDistantObject.h>
 #import <CoreFoundation/NSObjCRuntimeInternal.h>
 #import <CoreFoundation/NSInvocationInternal.h>
@@ -152,28 +153,88 @@ static char readByte(NSUnkeyedPortCoder *self) {
     return buffer;
 }
 
+#ifndef NSUNKEYED_PORT_CODER_BIG_ENDIAN
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#define NSUNKEYED_PORT_CODER_BIG_ENDIAN 1
+#else
+#define NSUNKEYED_PORT_CODER_BIG_ENDIAN 0
+#endif
+#endif
+
+#define NSUNKEYED_MAX_SCALAR_SIZE 16
+_Static_assert(sizeof(short) == 2, "short must be 2 bytes");
+
 static void encodeInteger(NSUnkeyedPortCoder *self, const void *data, unsigned char size) {
-    // TODO: Support big endian.
-    // Trim trailing zeroes (or 0xff-s).
+    if (size == 0 || size > NSUNKEYED_MAX_SCALAR_SIZE) {
+        [NSException raise: NSInvalidArgumentException format: @"NSUnkeyedPortCoder: invalid integer size %u", (unsigned) size];
+    }
+#if NSUNKEYED_PORT_CODER_BIG_ENDIAN
+    const unsigned char *src = (const unsigned char *) data;
+    unsigned char buf[NSUNKEYED_MAX_SCALAR_SIZE];
+    for (unsigned char i = 0; i < size; i++) {
+        buf[i] = src[size - 1 - i];
+    }
+    const signed char *sdata = (const signed char *) buf;
+#else
     const signed char *sdata = (const signed char *) data;
+#endif
+    // Trim trailing zeroes (or 0xff-s) in little-endian wire order.
     BOOL isNegative = sdata[size - 1] < 0;
     signed char emptyByte = isNegative ? -1 : 0;
     unsigned char minSize = isNegative ? 1 : 0;
     while (size > minSize && sdata[size - 1] == emptyByte) {
         size--;
     }
-    signed char size2 = isNegative ? -size : size;
+    signed char size2 = isNegative ? -(signed char) size : (signed char) size;
     appendBytes(self, &size2, 1);
-    appendBytes(self, data, size);
+    appendBytes(self, sdata, size);
 }
 
 static void decodeInteger(NSUnkeyedPortCoder *self, void *data, unsigned char size) {
+    if (size == 0 || size > NSUNKEYED_MAX_SCALAR_SIZE) {
+        [NSException raise: NSInvalidArgumentException format: @"NSUnkeyedPortCoder: invalid integer size %u", (unsigned) size];
+    }
     signed char firstByte = readByte(self);
     BOOL isNegative = firstByte < 0;
     signed char emptyByte = isNegative ? -1 : 0;
-    unsigned char decodedSize = isNegative ? -firstByte : firstByte;
+    unsigned char decodedSize = (unsigned char) (isNegative ? -(int) firstByte : (int) firstByte);
+    if (decodedSize > size) {
+        [NSException raise: NSInvalidArgumentException format: @"NSUnkeyedPortCoder: decoded integer size %u exceeds %u", (unsigned) decodedSize, (unsigned) size];
+    }
+#if NSUNKEYED_PORT_CODER_BIG_ENDIAN
+    unsigned char buf[NSUNKEYED_MAX_SCALAR_SIZE];
+    unsigned char *dst = (unsigned char *) data;
+    readBytes(self, buf, decodedSize);
+    memset(buf + decodedSize, emptyByte, size - decodedSize);
+    for (unsigned char i = 0; i < size; i++) {
+        dst[i] = buf[size - 1 - i];
+    }
+#else
     readBytes(self, data, decodedSize);
-    memset(data + decodedSize, emptyByte, size - decodedSize);
+    memset((unsigned char *) data + decodedSize, emptyByte, size - decodedSize);
+#endif
+}
+
+static void encodeShort(NSUnkeyedPortCoder *self, const void *data) {
+#if NSUNKEYED_PORT_CODER_BIG_ENDIAN
+    const unsigned char *src = (const unsigned char *) data;
+    unsigned char buf[2] = { src[1], src[0] };
+    appendBytes(self, buf, sizeof(buf));
+#else
+    appendBytes(self, data, sizeof(short));
+#endif
+}
+
+static void decodeShort(NSUnkeyedPortCoder *self, void *data) {
+#if NSUNKEYED_PORT_CODER_BIG_ENDIAN
+    unsigned char buf[2];
+    unsigned char *dst = (unsigned char *) data;
+    readBytes(self, buf, sizeof(buf));
+    dst[0] = buf[1];
+    dst[1] = buf[0];
+#else
+    readBytes(self, data, sizeof(short));
+#endif
 }
 
 static void encodeString(NSUnkeyedPortCoder *self, const char *str) {
@@ -250,7 +311,7 @@ static Class decodeClass(NSUnkeyedPortCoder *self) {
         break;
     case _C_SHT:
     case _C_USHT:
-        appendBytes(self, addr, sizeof(short));
+        encodeShort(self, addr);
         break;
 
     case _C_BOOL:
@@ -365,7 +426,7 @@ static Class decodeClass(NSUnkeyedPortCoder *self) {
         break;
     case _C_SHT:
     case _C_USHT:
-        readBytes(self, addr, sizeof(short));
+        decodeShort(self, addr);
         break;
 
     case _C_BOOL:

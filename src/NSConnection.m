@@ -534,9 +534,12 @@ static NSData *keyedMagic;
     [pool release];
 
     [self encodeReleasedProxies: coder];
-    [self _sendUsingCoder: coder];
-    [coder invalidate];
-    [coder release];
+    @try {
+        [self _sendUsingCoder: coder];
+    } @finally {
+        [coder invalidate];
+        [coder release];
+    }
 }
 
 - (void) handleRequest: (NSConcretePortCoder *) coder
@@ -1024,11 +1027,15 @@ static NSData *keyedMagic;
     }
 
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: _requestTimeout];
-    [_sendPort sendBeforeDate: deadline
-                        msgid: 0
-                   components: components
-                         from: _recvPort
-                     reserved: reserved];
+    BOOL sent = [_sendPort sendBeforeDate: deadline
+                                    msgid: 0
+                               components: components
+                                     from: _recvPort
+                                 reserved: reserved];
+    if (!sent) {
+        [NSException raise: NSPortTimeoutException
+                    format: @"timed out sending message"];
+    }
 }
 
 - (id) newConversation {
