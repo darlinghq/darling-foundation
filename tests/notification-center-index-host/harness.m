@@ -98,7 +98,7 @@ int main(void)
     multi->hits = 0; [nc postNotificationName:@"N1" object:srcB]; [nc postNotificationName:@"N3" object:srcB];
     check("removeObserver name:nil object: removes all for obj", multi->hits == 0);
     [nc removeObserver:multi name:@"N2" object:nil];
-    multi->hits = 0; [nc postNotificationName:@"N2" object:nil];
+    multi->hits = 0; [nc postNotificationName:@"N2" object:srcA];
     check("removeObserver name: object:nil removes name", multi->hits == 0);
     [nc addObserver:multi selector:@selector(onNote:) name:@"N4" object:srcA];
     [nc addObserver:multi selector:@selector(onNote:) name:nil object:nil];
