@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <string.h>
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
 #import <Foundation/NSLocale.h>
@@ -596,6 +597,26 @@ static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger l
 
 @end
 
+// Appends a decimal digit to a 128-bit mantissa of little-endian 16-bit words.
+// Leaves the mantissa unchanged and returns NO if the result does not fit.
+static BOOL _appendDecimalDigit(unsigned short mantissa[NSDecimalMaxSize], unsigned int digit)
+{
+    unsigned short result[NSDecimalMaxSize];
+    unsigned int carry = digit;
+    for (int i = 0; i < NSDecimalMaxSize; i++)
+    {
+        unsigned int word = (unsigned int)mantissa[i] * 10 + carry;
+        result[i] = word & 0xffff;
+        carry = word >> 16;
+    }
+    if (carry != 0)
+    {
+        return NO;
+    }
+    memcpy(mantissa, result, sizeof(result));
+    return YES;
+}
+
 @implementation NSScanner (NSDecimalNumberScanning)
 
 - (BOOL)scanDecimal:(NSDecimal *)dcm
@@ -645,12 +666,12 @@ static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger l
         offset++;
     }
 
-    NSUInteger numStart = offset;
     BOOL sawDecimal = NO;
-    BOOL valueIsNonZero = NO;
     long long exponent = 0;
-    NSUInteger valueDigitsScanned = 0;
-    NSUInteger totalDigitsScanned = 0;
+    // Digits are kept for as long as the mantissa holds them: up to 38 always, a
+    // 39th if the value is below 2^128. Later ones are cut off, not rounded.
+    unsigned short mantissa[NSDecimalMaxSize] = {0};
+    BOOL mantissaFull = NO;
 
     while (_cursorPeek(&c, offset, &ch))
     {
@@ -661,7 +682,6 @@ static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger l
                 break;
             }
             sawDecimal = YES;
-            totalDigitsScanned++;
             offset++;
             continue;
         }
@@ -719,25 +739,26 @@ static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger l
             break;
         }
 
+        offset++;
         if (exponent <= MIN_EXPONENT)
         {
-            totalDigitsScanned++;
-            offset++;
             continue;
         }
 
         sawValue = YES;
-        valueDigitsScanned++;
-        totalDigitsScanned++;
-        if (ch != '0')
+        if (!mantissaFull && !_appendDecimalDigit(mantissa, ch - '0'))
         {
-            valueIsNonZero = YES;
+            mantissaFull = YES;
         }
-        if (sawDecimal)
+        // A cut off integer digit still counts as a power of ten.
+        if (mantissaFull && !sawDecimal)
+        {
+            exponent++;
+        }
+        else if (!mantissaFull && sawDecimal)
         {
             exponent--;
         }
-        offset++;
     }
 
     if (sawValue)
@@ -745,64 +766,30 @@ static inline NSUInteger _skipLeading(NSScanner *self, NSString *s, NSUInteger l
         [self setScanLocation:scanLocation + offset];
         if (dcm)
         {
-            const NSUInteger MAX_SIG_DIGITS = 38;
-            NSDecimal tempDcm = {0};
-            *dcm = tempDcm;
-            if (valueIsNonZero)
+            NSDecimal result = {0};
+            unsigned int length = NSDecimalMaxSize;
+            while (length > 0 && mantissa[length - 1] == 0)
             {
-                NSUInteger secondValueDigitsScanned = 0;
-                NSUInteger sigDigitsTaken = 0;
-                NSUInteger sigDigitsLimit = 0;
-                BOOL foundFirstNonZero = NO;
-                tempDcm._length = 1;
-
-                for (NSUInteger i = 0; i < totalDigitsScanned && secondValueDigitsScanned < valueDigitsScanned; i++)
-                {
-                    unichar cDigit = 0;
-                    if (!_cursorPeek(&c, numStart + i, &cDigit) || cDigit == sepChar)
-                    {
-                        continue;
-                    }
-                    if (!foundFirstNonZero)
-                    {
-                        if (cDigit == '0')
-                        {
-                            secondValueDigitsScanned++;
-                            continue;
-                        }
-                        foundFirstNonZero = YES;
-                        NSUInteger remaining = valueDigitsScanned - secondValueDigitsScanned;
-                        sigDigitsLimit = remaining < MAX_SIG_DIGITS ? remaining : MAX_SIG_DIGITS;
-                        exponent += (long long)(remaining - sigDigitsLimit);
-                    }
-                    if (sigDigitsTaken >= sigDigitsLimit)
-                    {
-                        break;
-                    }
-
-                    tempDcm._mantissa[0] = (unsigned short)(cDigit - '0');
-                    tempDcm._exponent = (int)(sigDigitsLimit - (sigDigitsTaken + 1));
-                    sigDigitsTaken++;
-                    secondValueDigitsScanned++;
-
-                    if (tempDcm._mantissa[0])
-                    {
-                        NSDecimalAdd(dcm, dcm, &tempDcm, NSRoundPlain);
-                    }
-                }
-                long long tmpExponent = (long long)dcm->_exponent + exponent;
-                // Clamp instead of producing NaN: existing NIBs store 1.79769e+308 for +inf.
-                if (tmpExponent < MIN_EXPONENT)
-                {
-                    tmpExponent = MIN_EXPONENT;
-                }
-                if (tmpExponent > MAX_EXPONENT)
-                {
-                    tmpExponent = MAX_EXPONENT;
-                }
-                dcm->_exponent = (int)tmpExponent;
-                dcm->_isNegative = isNegative;
+                length--;
             }
+            if (length > 0)
+            {
+                // Clamp instead of producing NaN: existing NIBs store 1.79769e+308 for +inf.
+                if (exponent < MIN_EXPONENT)
+                {
+                    exponent = MIN_EXPONENT;
+                }
+                if (exponent > MAX_EXPONENT)
+                {
+                    exponent = MAX_EXPONENT;
+                }
+                result._length = length;
+                result._exponent = (int)exponent;
+                result._isNegative = isNegative;
+                memcpy(result._mantissa, mantissa, sizeof(mantissa));
+                NSDecimalCompact(&result);
+            }
+            *dcm = result;
         }
     }
 
