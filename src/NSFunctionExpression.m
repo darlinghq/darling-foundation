@@ -225,11 +225,7 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
 
 - (NSString *)binaryOperatorForSelector
 {
-    if (_selector == @selector(onesComplement:))
-    {
-        return @"~";
-    }
-    else if (_selector == @selector(rightshift:by:))
+    if (_selector == @selector(rightshift:by:))
     {
         return @">>";
     }
@@ -249,13 +245,9 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
     {
         return @"&";
     }
-    else if (_selector == @selector(abs:))
-    {
-        return @"|";
-    }
     else if (_selector == @selector(raise:toPower:))
     {
-        return @"e";
+        return @"**";
     }
     else if (_selector == @selector(divide:by:))
     {
@@ -291,55 +283,35 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
     [super allowEvaluation];
 }
 
+// The format of an operand, in parentheses if it is itself written with an operator between its operands.
+static NSString *operandFormat(NSExpression *operand)
+{
+    return [NSString stringWithFormat:[operand _shouldUseParensWithDescription] ? @"(%@)" : @"%@", operand];
+}
+
+// Observed on macOS 26.7.3 (public API). Test: tests/function-expression-format.m
 - (NSString *)predicateFormat
 {
+    NSArray *arguments = [self arguments];
     NSString *binop = [self binaryOperatorForSelector];
     if (binop != nil)
     {
-        NSExpression *left = [[self arguments] objectAtIndex:0];
-        NSString *leftOpenParen = @"";
-        NSString *leftCloseParen = @"";
-        if ([left _shouldUseParensWithDescription])
+        NSExpression *right = [arguments objectAtIndex:1];
+        NSString *left = operandFormat([arguments objectAtIndex:0]);
+        if ([binop isEqualToString:@"["])
         {
-            leftOpenParen = @"(";
-            leftCloseParen = @")";
+            return [NSString stringWithFormat:@"%@[%@]", left, right];
         }
-
-        NSExpression *right = [[self arguments] objectAtIndex:0];
-        NSString *rightOpenParen = @"";
-        NSString *rightCloseParen = @"";
-        if ([right _shouldUseParensWithDescription])
-        {
-            rightOpenParen = @"(";
-            rightCloseParen = @")";
-        }
-
-        unichar firstChar = [binop characterAtIndex:0];
-        if (firstChar == '[')
-        {
-            return [NSString stringWithFormat:@"%@%@%@[%@]", leftOpenParen, left, leftCloseParen, right];
-        }
-
-        if (firstChar == 'e')
-        {
-            binop = @"**";
-        }
-        return [NSString stringWithFormat:@"%@%@%@ %@ %@%@%@", leftOpenParen, left, leftCloseParen, binop, rightOpenParen, right, rightCloseParen];
+        return [NSString stringWithFormat:@"%@ %@ %@", left, binop, operandFormat(right)];
     }
 
     SEL selector = [self selector];
 
     if (selector == @selector(onesComplement:))
     {
-        NSExpression *expression = [[self arguments] objectAtIndex:0];
-        NSString *openParen = @"";
-        NSString *closeParen = @"";
-        if ([expression _shouldUseParensWithDescription])
-        {
-            openParen = @"(";
-            closeParen = @")";
-        }
-        return [NSString stringWithFormat:@"%@~%@%@", openParen, expression, closeParen];
+        // macOS puts the operator inside the parentheses, too.
+        NSExpression *operand = [arguments objectAtIndex:0];
+        return [NSString stringWithFormat:[operand _shouldUseParensWithDescription] ? @"(~%@)" : @"~%@", operand];
     }
 
     NSString *selectorName = NSStringFromSelector(selector);
@@ -353,7 +325,6 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
     }
 
     NSExpression *operand = [self operand];
-    NSArray *arguments = [self arguments];
 
     do {
         if (operand == nil)
@@ -386,7 +357,7 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
         {
             [desc appendString:@", "];
         }
-        [desc appendString:[exp predicateFormat]];
+        [desc appendString:[exp description]];
         comma = YES;
     }
     [desc appendString:@")"];
@@ -396,15 +367,7 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
 - (BOOL)_shouldUseParensWithDescription
 {
     NSString *op = [self binaryOperatorForSelector];
-    if (op == nil)
-    {
-        return NO;
-    }
-    if ([op isEqualToString:@"["])
-    {
-        return YES;
-    }
-    return NO;
+    return op != nil && ![op isEqualToString:@"["];
 }
 
 - (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context
