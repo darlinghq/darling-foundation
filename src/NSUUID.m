@@ -70,6 +70,8 @@ static inline CFUUIDRef _nsuuidCreateCFUUID(const uint8_t b[16])
 }
 
 @implementation NSUUID
+// Declared in the header; the accessors are the methods of this class.
+@dynamic UUIDString;
 
 + (id)allocWithZone:(NSZone *)zone
 {

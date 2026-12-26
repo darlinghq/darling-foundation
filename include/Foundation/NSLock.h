@@ -23,8 +23,7 @@
 
 - (BOOL)tryLock;
 - (BOOL)lockBeforeDate:(NSDate *)limit;
-- (void)setName:(NSString *)n;
-- (NSString *)name;
+@property (copy) NSString *name;
 
 @end
 
@@ -67,8 +66,7 @@
 
 - (BOOL)tryLock;
 - (BOOL)lockBeforeDate:(NSDate *)limit;
-- (void)setName:(NSString *)n;
-- (NSString *)name;
+@property (copy) NSString *name;
 
 @end
 
@@ -89,7 +87,6 @@
 - (BOOL)waitUntilDate:(NSDate *)limit;
 - (void)signal;
 - (void)broadcast;
-- (void)setName:(NSString *)n;
-- (NSString *)name;
+@property (copy) NSString *name;
 
 @end

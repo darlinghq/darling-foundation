@@ -353,6 +353,8 @@ static id			null = nil;
 @end
 
 @implementation NSHost
+// Declared in the header; the accessors are the methods of this class.
+@dynamic localizedName, name, names, address, addresses;
 
 /*
  *	Max hostname length in line with RFC  1123

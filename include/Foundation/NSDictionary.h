@@ -5,7 +5,7 @@
 
 @interface NSDictionary<__covariant KeyType, __covariant ObjectType> : NSObject <NSCopying, NSMutableCopying, NSSecureCoding, NSFastEnumeration>
 
-- (NSUInteger)count;
+@property (readonly) NSUInteger count;
 - (ObjectType)objectForKey:(KeyType)aKey;
 - (NSEnumerator<KeyType> *)keyEnumerator;
 
@@ -17,7 +17,7 @@
 - (NSArray<KeyType> *)allKeysForObject:(ObjectType)anObject;
 
 - (NSArray<ObjectType> *)allValues;
-- (NSString *)description;
+@property (readonly, copy) NSString *description;
 - (NSString *)descriptionInStringsFileFormat;
 - (NSString *)descriptionWithLocale:(id)locale;
 - (NSString *)descriptionWithLocale:(id)locale indent:(NSUInteger)level;

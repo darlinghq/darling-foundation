@@ -140,6 +140,8 @@ static NSIndexSet *emptyIndexSetSingleton(void)
 }
 
 @implementation NSIndexSet
+// Declared in the header; the accessors are the methods of this class.
+@dynamic count, firstIndex, lastIndex;
 
 static NSIndexSetCache *NSIndexSetGetCache(NSIndexSet *self)
 {

@@ -16,6 +16,8 @@
 #import <libkern/OSAtomic.h>
 
 @implementation NSNotification
+// Declared in the header; the accessors are the methods of this class.
+@dynamic name, object, userInfo;
 
 static NSString * const NSNameKey = @"NS.name";
 static NSString * const NSObjectKey = @"NS.object";

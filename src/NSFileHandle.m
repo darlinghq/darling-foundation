@@ -240,6 +240,8 @@ static NSError *_NSErrorWithFilePath(int code, id path)
 }
 
 @implementation NSFileHandle
+// Declared in the header; the accessors are the methods of this class.
+@dynamic availableData, offsetInFile;
 
 + (id)fileHandleWithStandardInput
 {

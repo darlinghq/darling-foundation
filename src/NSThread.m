@@ -102,6 +102,8 @@ CF_PRIVATE
 @end
 
 @implementation NSThread
+// Declared in the header; the accessors are the methods of this class.
+@dynamic threadPriority, name, stackSize, executing, finished, cancelled;
 
 // The value is stored and reported but not yet applied to scheduling.
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSThread, qualityOfService, _qualityOfService, NSQualityOfService, qualityOfService, setQualityOfService:)
