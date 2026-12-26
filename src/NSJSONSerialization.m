@@ -874,6 +874,10 @@ static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadi
     {
         return NO;
     }
+    if ([obj isNSNumber__] && !isfinite([obj doubleValue]))
+    {
+        return NO;
+    }
     if ([obj isNSString__] || [obj isNSNumber__] || obj == [NSNull null])
     {
         return depth != 1 || frags;

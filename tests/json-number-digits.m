@@ -1,8 +1,9 @@
 // NSJSONSerialization writes a floating-point number with the 17 digits it takes to read the same number again, as
-// measured on macOS 26.7.3. The test also passes on macOS.
+// measured on macOS 26.7.3, and refuses NaN and infinity. The test also passes on macOS.
 // Build: clang json-number-digits.m -framework Foundation
 #import <Foundation/Foundation.h>
 #include <float.h>
+#include <math.h>
 #include <stdio.h>
 
 int main(void) {
@@ -28,6 +29,19 @@ int main(void) {
             NSString *found = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
             if (![found isEqual:[NSString stringWithFormat:@"[%@]", text]]) {
                 printf("FAIL %s is %s\n", [text UTF8String], [found UTF8String]);
+                failures++;
+            }
+        }
+        // JSON has no text for these
+        for (NSNumber *number in @[ @(NAN), @(-INFINITY), [NSNumber numberWithFloat:INFINITY], [NSDecimalNumber notANumber] ]) {
+            NSString *raised = nil;
+            @try {
+                [NSJSONSerialization dataWithJSONObject:@{@"a" : @[ number ]} options:0 error:NULL];
+            } @catch (NSException *exception) {
+                raised = [exception name];
+            }
+            if ([NSJSONSerialization isValidJSONObject:@[ number ]] || ![raised isEqual:NSInvalidArgumentException]) {
+                printf("FAIL %s is written, exception %s\n", [[number description] UTF8String], [raised UTF8String]);
                 failures++;
             }
         }
