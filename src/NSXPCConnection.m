@@ -241,6 +241,8 @@ os_log_t nsxpc_get_log(void) {
         dispatch_retain(queue);
         if (_xpcConnection != NULL)
             xpc_connection_set_target_queue(_xpcConnection, queue);
+        else
+            [_transport setTargetQueue: queue];
         old = _queue;
         _queue = queue;
     }
@@ -254,53 +256,61 @@ os_log_t nsxpc_get_log(void) {
         [NSException raise: NSInvalidArgumentException format: @"Unable to connect to %@", _serviceName];
     }
     xpc_connection_set_event_handler(_xpcConnection, ^(xpc_object_t message) {
-        xpc_type_t type = xpc_get_type(message);
-
-        os_log_debug(nsxpc_get_log(), "Received message from peer: %@", message);
-
-        if (type == XPC_TYPE_DICTIONARY) {
-            NSXPCConnectionMessageOptions flags = xpc_dictionary_get_uint64(message, "f");
-
-            if (!(flags & NSXPCConnectionMessageOptionsNoninvocation)) {
-                // "not non-invocation" means it's an invocation, so handle it
-                [self _decodeAndInvokeMessageWithEvent: message flags: flags];
-            } else if (flags & NSXPCConnectionMessageOptionsDesistProxy) {
-                dispatch_queue_t userQueue = [self _copyQueue];
-                [self receivedReleaseForProxyNumber: xpc_dictionary_get_uint64(message,"proxynum") userQueue: userQueue];
-                dispatch_release(userQueue);
-            } else if (flags & NSXPCConnectionMessageOptionsProgressMessage) {
-                [self _decodeProgressMessageWithData: message flags: flags];
-            } else {
-                os_log_fault(nsxpc_get_log(), "Unexpected message flags (%#lx) received on XPC connection", (long)flags);
-                // this is weird, but we're not supposed to invalidate the connection for it
-            }
-        } else if (type == XPC_TYPE_ERROR) {
-            if (message == XPC_ERROR_CONNECTION_INTERRUPTED) {
-                os_log_debug(nsxpc_get_log(), "Connection %@ was interrupted", self);
-
-                ++_generationCount;
-
-                if (self.interruptionHandler) {
-                    self.interruptionHandler();
-                }
-            } else if (message == XPC_ERROR_CONNECTION_INVALID) {
-                os_log_debug(nsxpc_get_log(), "Connection %@ was invalidated", self);
-
-                [self invalidate];
-                if (self.invalidationHandler) {
-                    self.invalidationHandler();
-                }
-
-                self.interruptionHandler = nil;
-                self.invalidationHandler = nil;
-                self.exportedObject = nil;
-            }
-        } else {
-            // something's up; ditch the connection
-            os_log_fault(nsxpc_get_log(), "Unexpected message type received on XPC connection");
-            [self invalidate];
-        }
+        [self _handleEvent: message reply: NULL];
     });
+}
+
+- (void)_handleEvent: (xpc_object_t)message reply: (xpc_object_t)reply
+{
+    xpc_type_t type = xpc_get_type(message);
+
+    os_log_debug(nsxpc_get_log(), "Received message from peer: %@", message);
+
+    if (type == XPC_TYPE_DICTIONARY) {
+        NSXPCConnectionMessageOptions flags = xpc_dictionary_get_uint64(message, "f");
+
+        if (!(flags & NSXPCConnectionMessageOptionsNoninvocation)) {
+            // "not non-invocation" means it's an invocation, so handle it
+            [self _decodeAndInvokeMessageWithEvent: message reply: reply flags: flags];
+        } else if (flags & NSXPCConnectionMessageOptionsDesistProxy) {
+            dispatch_queue_t userQueue = [self _copyQueue];
+            [self receivedReleaseForProxyNumber: xpc_dictionary_get_uint64(message,"proxynum") userQueue: userQueue];
+            dispatch_release(userQueue);
+        } else if (flags & NSXPCConnectionMessageOptionsProgressMessage) {
+            [self _decodeProgressMessageWithData: message flags: flags];
+        } else {
+            os_log_fault(nsxpc_get_log(), "Unexpected message flags (%#lx) received on XPC connection", (long)flags);
+            // this is weird, but we're not supposed to invalidate the connection for it
+        }
+    } else if (type == XPC_TYPE_ERROR) {
+        if (message == XPC_ERROR_CONNECTION_INTERRUPTED) {
+            os_log_debug(nsxpc_get_log(), "Connection %@ was interrupted", self);
+
+            ++_generationCount;
+
+            if (self.interruptionHandler) {
+                self.interruptionHandler();
+            }
+        } else if (message == XPC_ERROR_CONNECTION_INVALID) {
+            os_log_debug(nsxpc_get_log(), "Connection %@ was invalidated", self);
+
+            // a transport that says it's invalid isn't cancelled
+            if (_xpcConnection != NULL) {
+                [self invalidate];
+            }
+            if (self.invalidationHandler) {
+                self.invalidationHandler();
+            }
+
+            self.interruptionHandler = nil;
+            self.invalidationHandler = nil;
+            self.exportedObject = nil;
+        }
+    } else {
+        // something's up; ditch the connection
+        os_log_fault(nsxpc_get_log(), "Unexpected message type received on XPC connection");
+        [self invalidate];
+    }
 }
 
 - (instancetype)_initWithPeerConnection: (xpc_connection_t)connection name: (NSString*)serviceName options: (NSUInteger)options
@@ -356,6 +366,25 @@ os_log_t nsxpc_get_log(void) {
     return self;
 }
 
+// Behaviour from black-box observation on macOS 26.7.3 with a transport that logs every call. A connection made this way
+// has no xpc connection, also when the transport is nil: everything it does goes to the transport.
+// Test: tests/nsxpc-custom-transport.m
+- (instancetype)_initWithCustomTransport: (id<_NSXPCTransport>)transport
+{
+    if (self = [self init]) {
+        [self _createQueueForService: @"anonymous"];
+        _transport = [transport retain];
+        [_transport setTargetQueue: _queue];
+        [_transport setErrorHandler: ^(xpc_object_t error) {
+            [self _handleEvent: error reply: NULL];
+        }];
+        [_transport setMessageHandler: ^(xpc_object_t message, xpc_object_t reply) {
+            [self _handleEvent: message reply: reply];
+        }];
+    }
+    return self;
+}
+
 // QUIRK (name evidence from two sources, return type and ownership inferred): -_xpcConnection is not in any public or
 // open-source declaration. Evidence: (1) the run-time exception "unrecognized selector sent to instance" for
 // -[NSXPCConnection _xpcConnection], raised under an application whose source-control XPC client calls it from its
@@ -367,26 +396,28 @@ os_log_t nsxpc_get_log(void) {
 // Test: tests/nsxpc-xpc-connection-accessor.m
 - (xpc_connection_t)_xpcConnection
 {
+    if (_xpcConnection == NULL)
+        [NSException raise: NSInvalidArgumentException format: @"*** -[NSXPCConnection _xpcConnection]: Custom transports do not support this method."];
     return _xpcConnection;
 }
 
 - (pid_t) processIdentifier {
-    return xpc_connection_get_pid(_xpcConnection);
+    return _xpcConnection != NULL ? xpc_connection_get_pid(_xpcConnection) : _transport.processIdentifier;
 }
 
 - (uid_t)effectiveUserIdentifier
 {
-    return xpc_connection_get_euid(_xpcConnection);
+    return _xpcConnection != NULL ? xpc_connection_get_euid(_xpcConnection) : _transport.effectiveUserIdentifier;
 }
 
 - (gid_t)effectiveGroupIdentifier
 {
-    return xpc_connection_get_egid(_xpcConnection);
+    return _xpcConnection != NULL ? xpc_connection_get_egid(_xpcConnection) : _transport.effectiveGroupIdentifier;
 }
 
 - (au_asid_t)auditSessionIdentifier
 {
-    return xpc_connection_get_asid(_xpcConnection);
+    return _xpcConnection != NULL ? xpc_connection_get_asid(_xpcConnection) : _transport.auditSessionIdentifier;
 }
 
 - (id) exportedObject {
@@ -423,23 +454,40 @@ os_log_t nsxpc_get_log(void) {
 
 - (void)invalidate
 {
-    xpc_connection_cancel(_xpcConnection);
+    if (_xpcConnection != NULL)
+        xpc_connection_cancel(_xpcConnection);
+    else
+        [_transport cancel];
 }
 
 - (void) resume {
-    xpc_connection_resume(_xpcConnection);
+    if (_xpcConnection != NULL)
+        xpc_connection_resume(_xpcConnection);
+    else
+        [_transport resume];
 }
 
 - (void)suspend
 {
-    xpc_connection_suspend(_xpcConnection);
+    if (_xpcConnection != NULL)
+        xpc_connection_suspend(_xpcConnection);
+    else
+        [_transport suspend];
+}
+
+- (void)_sendMessage: (xpc_object_t)message
+{
+    if (_xpcConnection != NULL)
+        xpc_connection_send_message(_xpcConnection, message);
+    else
+        [_transport sendMessage: message];
 }
 
 - (void)_sendProgressMessage: (xpc_object_t)message forSequence: (NSUInteger)sequence
 {
     xpc_dictionary_set_uint64(message, "f", NSXPCConnectionMessageOptionsRequired | NSXPCConnectionMessageOptionsNoninvocation | NSXPCConnectionMessageOptionsProgressMessage);
     xpc_dictionary_set_uint64(message, "sequence", sequence);
-    xpc_connection_send_message(_xpcConnection, message);
+    [self _sendMessage: message];
 }
 
 - (void)_cancelProgress: (NSUInteger)sequence
@@ -449,7 +497,7 @@ os_log_t nsxpc_get_log(void) {
     xpc_dictionary_set_uint64(message, "f", NSXPCConnectionMessageOptionsRequired | NSXPCConnectionMessageOptionsNoninvocation | NSXPCConnectionMessageOptionsProgressMessage | NSXPCConnectionMessageOptionsCancelProgress);
     xpc_dictionary_set_uint64(message, "sequence", sequence);
 
-    xpc_connection_send_message(_xpcConnection, message);
+    [self _sendMessage: message];
     xpc_release(message);
 }
 
@@ -460,7 +508,7 @@ os_log_t nsxpc_get_log(void) {
     xpc_dictionary_set_uint64(message, "f", NSXPCConnectionMessageOptionsRequired | NSXPCConnectionMessageOptionsNoninvocation | NSXPCConnectionMessageOptionsProgressMessage | NSXPCConnectionMessageOptionsPauseProgress);
     xpc_dictionary_set_uint64(message, "sequence", sequence);
 
-    xpc_connection_send_message(_xpcConnection, message);
+    [self _sendMessage: message];
     xpc_release(message);
 }
 
@@ -471,7 +519,7 @@ os_log_t nsxpc_get_log(void) {
     xpc_dictionary_set_uint64(message, "f", NSXPCConnectionMessageOptionsRequired | NSXPCConnectionMessageOptionsNoninvocation | NSXPCConnectionMessageOptionsProgressMessage | NSXPCConnectionMessageOptionsResumeProgress);
     xpc_dictionary_set_uint64(message, "sequence", sequence);
 
-    xpc_connection_send_message(_xpcConnection, message);
+    [self _sendMessage: message];
     xpc_release(message);
 }
 
@@ -493,7 +541,10 @@ os_log_t nsxpc_get_log(void) {
     os_log_debug(nsxpc_get_log(), "sending desist for proxy #%lu", (long unsigned)proxy._proxyNumber);
 
     // TODO: send a notification instead of a message
-    xpc_connection_send_message(_xpcConnection, message);
+    if (_xpcConnection != NULL)
+        xpc_connection_send_message(_xpcConnection, message);
+    else
+        [_transport sendNotification: message];
     xpc_release(message);
 }
 
@@ -902,18 +953,22 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_REPLY_BLOCK__(NSInvocation* invo
         };
 
         if (proxy._sync) {
-            xpc_object_t reply = __NSXPCCONNECTION_IS_WAITING_FOR_A_SYNCHRONOUS_REPLY__(_xpcConnection, request);
+            xpc_object_t reply = _xpcConnection != NULL ? __NSXPCCONNECTION_IS_WAITING_FOR_A_SYNCHRONOUS_REPLY__(_xpcConnection, request)
+                                                        : [[_transport sendMessageWithReplySync: request] retain];
             replyHandler(reply);
             xpc_release(reply);
         } else {
             dispatch_queue_t replyQueue = [self _copyQueue];
-            xpc_connection_send_message_with_reply(_xpcConnection, request, replyQueue, replyHandler);
+            if (_xpcConnection != NULL)
+                xpc_connection_send_message_with_reply(_xpcConnection, request, replyQueue, replyHandler);
+            else
+                [_transport sendMessageWithReply: request onQueue: replyQueue replyHandler: replyHandler];
             dispatch_release(replyQueue);
         }
     } else {
         xpc_dictionary_set_uint64(request, "f", options);
         // TODO: no-importance sending
-        xpc_connection_send_message(_xpcConnection, request);
+        [self _sendMessage: request];
     }
 
     [replyInfo release];
@@ -963,7 +1018,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
     return xpc_dictionary_create_reply(original);
 };
 
-- (void)_decodeAndInvokeMessageWithEvent: (xpc_object_t)event flags: (NSXPCConnectionMessageOptions)flags
+- (void)_decodeAndInvokeMessageWithEvent: (xpc_object_t)event reply: (xpc_object_t)givenReply flags: (NSXPCConnectionMessageOptions)flags
 {
     NSUInteger proxyNumber = xpc_dictionary_get_uint64(event, "proxynum");
     id exportedObject = [self _exportedObjectForProxyNumber: proxyNumber];
@@ -1058,7 +1113,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                             return;
                         }
 
-                        reply = __NSXPCCONNECTION_IS_CREATING_REPLY__(event);
+                        reply = givenReply != NULL ? givenReply : __NSXPCCONNECTION_IS_CREATING_REPLY__(event);
 
                         os_log_debug(nsxpc_get_log(), "creating forwarding block with signature %@", localBlockSignature._typeString);
 
@@ -1108,7 +1163,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
                                     [encoder release];
                                 NS_AUTORELEASEPOOL_END
 
-                                xpc_connection_send_message(_xpcConnection, reply);
+                                [self _sendMessage: reply];
                             }];
                         }) autorelease];
 
@@ -1169,7 +1224,10 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
     }
 
     if (!invocation) {
-        [self invalidate];
+        // a transport isn't cancelled for this
+        if (_xpcConnection != NULL) {
+            [self invalidate];
+        }
         if (replyInfo.errorBlock) {
             NSError* err = [NSError errorWithDomain: NSCocoaErrorDomain code: NSXPCConnectionReplyInvalid userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The reply could not be decoded" } forKeys:(id[]){ (__bridge NSString*)kCFErrorDescriptionKey } count:1]];
             __NSXPCCONNECTION_IS_CALLING_OUT_TO_ERROR_BLOCK__(replyInfo.errorBlock, err);
@@ -1268,6 +1326,7 @@ static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original)
         xpc_release(_xpcConnection);
         _xpcConnection = NULL;
     }
+    [_transport release];
     if (_queue != NULL) {
         dispatch_release(_queue);
         _queue = NULL;
@@ -1306,8 +1365,11 @@ static const void *peerBplistVersionKey = &peerBplistVersionKey;
 }
 
 - (audit_token_t) auditToken {
-    audit_token_t token;
-    xpc_connection_get_audit_token(_xpcConnection, &token);
+    audit_token_t token = {0};
+    if (_xpcConnection != NULL)
+        xpc_connection_get_audit_token(_xpcConnection, &token);
+    else if (_transport != nil)
+        token = _transport.auditToken;
 
     return token;
 }
