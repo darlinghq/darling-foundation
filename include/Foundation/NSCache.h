@@ -33,7 +33,7 @@ typedef struct __CFDictionary* CFMutableDictionaryRef;
 }
 
 @property (copy) NSString *name;
-@property id <NSCacheDelegate> delegate;
+@property (assign, assign) id <NSCacheDelegate> delegate;
 - (id)objectForKey:(id)key;
 - (void)setObject:(id)obj forKey:(id)key;
 - (void)setObject:(id)obj forKey:(id)key cost:(NSUInteger)cost;

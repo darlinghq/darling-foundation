@@ -200,7 +200,7 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUpdateRemovedItemsKey;
 @interface NSMetadataQuery : NSObject
 
 - (id)init;
-@property id <NSMetadataQueryDelegate> delegate;
+@property (assign, assign) id <NSMetadataQueryDelegate> delegate;
 @property (copy) NSPredicate *predicate;
 @property (copy) NSArray *sortDescriptors;
 @property (copy) NSArray *valueListAttributes;

@@ -55,7 +55,7 @@ typedef NS_OPTIONS(NSUInteger, NSStreamEvent) {
 
 - (void)open;
 - (void)close;
-@property id <NSStreamDelegate> delegate;
+@property (assign, assign) id <NSStreamDelegate> delegate;
 - (id)propertyForKey:(NSString *)key;
 - (BOOL)setProperty:(id)property forKey:(NSString *)key;
 - (void)scheduleInRunLoop:(NSRunLoop *)aRunLoop forMode:(NSString *)mode;
