@@ -465,7 +465,8 @@ static void handle_xpc_notification(xpc_object_t message) {
 		block(errorPointer);
 		FCDebug(@"user block complete");
 		if (errorPointer) {
-			[errorPointer release];
+			// the block may have handed it to our caller
+			[errorPointer autorelease];
 		} else {
 			completeBlock();
 
@@ -773,16 +774,18 @@ xpc_connection_send_message(daemonConnection, message);
 	NSUInteger totalCount = [readingURLs count] + [writingURLs count];
 	__block _Atomic NSUInteger finishedCount = 0;
 	__block _Atomic BOOL errored = NO;
+	__block NSError* firstError = nil;
 	dispatch_semaphore_t waiter = dispatch_semaphore_create(0);
 
 	void (^intentComplete)(NSError*) = [[^(NSError* error) {
 		if (error != nil) {
-			if (!errored) {
-				errored = YES;
-				for (NSFileAccessCancellationToken* cancellationToken in cancellationTokens) {
-					[self submitCancellationWithToken: cancellationToken];
+			if (!atomic_exchange(&errored, YES)) {
+				firstError = [error retain];
+				@synchronized(cancellationTokens) {
+					for (NSFileAccessCancellationToken* cancellationToken in cancellationTokens) {
+						[self submitCancellationWithToken: cancellationToken];
+					}
 				}
-				*outError = error;
 			}
 		}
 
@@ -799,22 +802,26 @@ xpc_connection_send_message(daemonConnection, message);
 
 	for (NSURL* url in readingURLs) {
 		NSFileAccessIntent* intent = [NSFileAccessIntent readingIntentWithURL: url options: readingOptions];
-		[cancellationTokens addObject: [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete]];
-		if (errored) {
-			break;
+		NSFileAccessCancellationToken* cancellationToken = [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete];
+		@synchronized(cancellationTokens) {
+			[cancellationTokens addObject: cancellationToken];
 		}
 	}
 	for (NSURL* url in writingURLs) {
 		NSFileAccessIntent* intent = [NSFileAccessIntent writingIntentWithURL: url options: writingOptions];
-		[cancellationTokens addObject: [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete]];
-		if (errored) {
-			break;
+		NSFileAccessCancellationToken* cancellationToken = [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete];
+		@synchronized(cancellationTokens) {
+			[cancellationTokens addObject: cancellationToken];
 		}
 	}
 
 	dispatch_semaphore_wait(waiter, DISPATCH_TIME_FOREVER);
 	dispatch_release(waiter);
 	[operationQueue release];
+	[firstError autorelease];
+	if (outError != NULL && firstError != nil) {
+		*outError = firstError;
+	}
 }
 #endif /* __BLOCKS__ */
 
