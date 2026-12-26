@@ -142,7 +142,8 @@ SIZE               { return SIZE; }
 '                        { yylval->stringLiteral = [NSMutableString string]; BEGIN(SINGLE_STRING); };
 \"                       { yylval->stringLiteral = [NSMutableString string]; BEGIN(DOUBLE_STRING); };
 
-.                        { _parsePredicateError("unexpected character"); }
+.                        |
+<ESCAPED_IDENT>(.|\n)     { _parsePredicateError("unexpected character"); }
 
 <SINGLE_STRING>'         |
 <DOUBLE_STRING>\"        { yylval->string = yylval->stringLiteral; BEGIN(INITIAL); return STRING; }

@@ -2,6 +2,7 @@
     #import <Foundation/NSPredicate.h>
     #import <Foundation/NSCompoundPredicate.h>
     #import <Foundation/NSComparisonPredicate.h>
+    #import <Foundation/NSDate.h>
     #import <Foundation/NSExpression.h>
     #import <Foundation/NSNull.h>
     #import "NSPredicateInternal.h"
