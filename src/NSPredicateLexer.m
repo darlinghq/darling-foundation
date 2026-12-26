@@ -33,8 +33,8 @@
 
 #define FLEX_SCANNER
 #define YY_FLEX_MAJOR_VERSION 2
-#define YY_FLEX_MINOR_VERSION 7
-#define YY_FLEX_SUBMINOR_VERSION 9
+#define YY_FLEX_MINOR_VERSION 6
+#define YY_FLEX_SUBMINOR_VERSION 10
 #if YY_FLEX_SUBMINOR_VERSION > 0
 #define FLEX_BETA
 #endif
@@ -225,16 +225,6 @@
 #define yyset_column predicate_set_column
 #endif
 
-        #ifndef YY_TYPEDEF_YY_SCANNER_T
-        
-#ifdef yyguts_t
-#define predicate_guts_t_ALREADY_DEFINED
-#else
-#define yyguts_t predicate_guts_t
-#endif
-
-        #endif
-    
 #ifdef yywrap
 #define predicate_wrap_ALREADY_DEFINED
 #else
@@ -275,15 +265,30 @@
 
 /* begin standard C headers. */
 
-/* The scanner calls fileno(), which a strict ISO C mode does not declare.
- * Declare it here, and leave the feature test macros alone: defining them
- * before the program's own includes would hide declarations the program
- * uses, such as those in the system's networking headers.
+/* Feature test macros. Flex uses functions that require a minimum set of
+ * macros defined. As defining some macros may hide function declarations that
+ * user code might use, be conservative and respect user's definitions as much
+ * as possible. In glibc, feature test macros may not be all set up until one
+ * of the libc header (that includes <features.h>) is included. This creates
+ * a circular dependency when we check the macros. <assert.h> is the safest
+ * header we can include and does not declare too many functions we don't need.
  */
-#if defined(__STRICT_ANSI__) && !(defined(_POSIX_C_SOURCE) || \
-    defined(_XOPEN_SOURCE) || defined(_POSIX_SOURCE))
-# include <stdio.h>
+#if !defined(__GNU_LIBRARY__) && defined(__STDC__)
+#include <assert.h>
+#endif
+#if !(defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE) || \
+    defined(_POSIX_SOURCE))
+# define _POSIX_C_SOURCE 1 /* Required for fileno() */
+# define _POSIX_SOURCE 1
+# if defined(__STRICT_ANSI__)
+/* In a strict ISO C mode the headers have already been set up without
+ * POSIX, so the definitions above come too late to make <stdio.h>
+ * declare fileno().  Declare it here instead of changing what the user's
+ * code can see.
+ */
+#  include <stdio.h>
 extern int fileno(FILE *);
+# endif
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -392,7 +397,7 @@ typedef void* yyscan_t;
 #define yytext yyg->yytext_r
 #define yylineno (YY_CURRENT_BUFFER_LVALUE->yy_bs_lineno)
 #define yycolumn (YY_CURRENT_BUFFER_LVALUE->yy_bs_column)
-#define yyflexdebug yyg->yy_flex_debug_r
+#define yyflexdebug yyg->yyflexdebug_r
 /* Legacy interface */
 #define yy_flex_debug yyflexdebug
 
@@ -400,11 +405,15 @@ typedef void* yyscan_t;
  * but we do it the disgusting crufty way forced on us by the ()-less
  * definition of BEGIN.
  */
+#define yybegin(s) yyg->yy_start = 1 + 2 * (s)
+/* Legacy interface */
 #define BEGIN yyg->yy_start = 1 + 2 *
 /* Translate the current start state into a value that can be later handed
  * to BEGIN to return to the state.  The YYSTATE alias is for lex
  * compatibility.
  */
+#define yystart() ((yyg->yy_start - 1) / 2)
+/* Legacy interfaces */
 #define YY_START ((yyg->yy_start - 1) / 2)
 #define YYSTATE YY_START
 /* Action number for EOF rule of a given start state. */
@@ -419,24 +428,9 @@ typedef void* yyscan_t;
 #define YY_STATE_BUF_EXTRA_SPACE 3
 #define YY_STATE_BUF_SIZE   (YY_BUF_SIZE + YY_STATE_BUF_EXTRA_SPACE)
 
-/* A C scanner compiled as C++ must not define the same struct tag as a
- * C++ scanner in the same program, so it gets its own. Compiled as C,
- * it keeps the tag that programs which declare YY_BUFFER_STATE
- * themselves already use.
- */
-#ifndef YY_C_BUFFER_STATE_TAG
-#ifdef __cplusplus
-#define YY_C_BUFFER_STATE_TAG yy_c_buffer_state
-#else
-#define YY_C_BUFFER_STATE_TAG yy_buffer_state
-#endif
-#endif
-
 #ifndef YY_TYPEDEF_YYBUFFER
 #define YY_TYPEDEF_YYBUFFER
-
-typedef struct YY_C_BUFFER_STATE_TAG *yybuffer;
-
+typedef struct yy_buffer_state *yybuffer;
 #endif
 
 /* Legacy interface. A program that declares YY_BUFFER_STATE itself
@@ -445,9 +439,7 @@ typedef struct YY_C_BUFFER_STATE_TAG *yybuffer;
  */
 #ifndef YY_TYPEDEF_YY_BUFFER_STATE
 #define YY_TYPEDEF_YY_BUFFER_STATE
-
-typedef struct YY_C_BUFFER_STATE_TAG *YY_BUFFER_STATE;
-
+typedef struct yy_buffer_state *YY_BUFFER_STATE;
 #endif
 
 #ifndef YY_TYPEDEF_YY_SIZE_T
@@ -469,24 +461,19 @@ typedef size_t yy_size_t;
 		/* Undo effects of setting up yytext. */ \
         int yyless_macro_arg = (n); \
         YY_LESS_LINENO(yyless_macro_arg);\
-		*yyg->yy_hold_ptr = yyg->yy_hold_char; \
+		*yy_cp = yyg->yy_hold_char; \
 		YY_RESTORE_YY_MORE_OFFSET \
-		/* input() can move or reallocate the buffer, so yy_bp may be stale. */ \
-		yy_bp = yyg->yytext_ptr + YY_MORE_ADJ; \
 		yyg->yy_c_buf_p = yy_cp = yy_bp + yyless_macro_arg - YY_MORE_ADJ; \
 		YY_DO_BEFORE_ACTION; /* set up yytext again */ \
-		YY_CURRENT_BUFFER_LVALUE->yy_at_bol = ( yyleng > 0 ) ? \
-			(yytext[yyleng - 1] == '\n') : \
-			YY_CURRENT_BUFFER_LVALUE->yy_at_bol_before_match; \
 		} \
 	while ( 0 )
-/* Push a character back onto the input. In an action, flex also reads yyunput(c) as this. */
-#define unput(c) yyunput( c, yyg->yytext_ptr , yyscanner )
+#define yyunput(c) yyunput_r( c, yyg->yytext_ptr , yyscanner )
+/* Legacy interface */
+#define unput(c) yyunput_r( c, yyg->yytext_ptr , yyscanner )
 
-#ifndef YY_STRUCT_YY_C_BUFFER_STATE
-#define YY_STRUCT_YY_C_BUFFER_STATE
-struct YY_C_BUFFER_STATE_TAG
-
+#ifndef YY_STRUCT_YY_BUFFER_STATE
+#define YY_STRUCT_YY_BUFFER_STATE
+struct yy_buffer_state
 	{
 
 	FILE *yy_input_file;
@@ -522,11 +509,6 @@ struct YY_C_BUFFER_STATE_TAG
 	 * not.
 	 */
 	int yy_at_bol;
-
-	/* The value of yy_at_bol when the current match began, so that
-	 * yyless(0) can give the text back and restore it.
-	 */
-	int yy_at_bol_before_match;
 
 	int yy_bs_lineno; /**< The line count. */
 	int yy_bs_column; /**< The column count. */
@@ -602,6 +584,17 @@ void yyfree ( void * , yyscan_t yyscanner );
 	} \
 	YY_CURRENT_BUFFER_LVALUE->yy_is_interactive = is_interactive; \
 }
+#define yysetbol(at_bol) \
+	{ \
+	if ( yy_current_buffer() == NULL ) { \
+		yyensure_buffer_stack (yyscanner);	\
+		YY_CURRENT_BUFFER_LVALUE =    \
+            yy_create_buffer( yyin, YY_BUF_SIZE , yyscanner); \
+	} \
+	YY_CURRENT_BUFFER_LVALUE->yy_at_bol = at_bol; \
+}
+#define yyatbol() (YY_CURRENT_BUFFER_LVALUE->yy_at_bol)
+/* Legacy interface */
 #define YY_AT_BOL() (YY_CURRENT_BUFFER_LVALUE->yy_at_bol)
 #define yy_set_bol(at_bol) \
 	{ \
@@ -629,31 +622,6 @@ typedef int yy_state_type;
 
 #define yytext_ptr yytext_r
 
-/* These come before the user's first section, as in flex 2.6.4, so that a
- * program can use them there. */
-/*
- * Amount of stuff to slurp up with each read.
- * We assume the stdio library has already
- * chosen a fit size foe whatever platform
- * we're running on.  Some freestanding environments
- * have no BUFSIZ, so fall back to a fixed size there.
- */
-#ifndef YY_READ_BUF_SIZE
-#ifdef BUFSIZ
-#define YY_READ_BUF_SIZE BUFSIZ
-#else
-#define YY_READ_BUF_SIZE 8192
-#endif
-#endif
-
-/* Size of default input buffer. We want to be able to fit two
- * OS-level reads, but efficiency gains as the buffer size
- * increases fall off after that
- */
-#ifndef YY_BUF_SIZE
-#define YY_BUF_SIZE	(2 * YY_READ_BUF_SIZE)
-#endif
-
 /* %% [1.5] DFA */
 /* START of m4 controls */
 /* M4_MODE_NO_NULTRANS */
@@ -675,12 +643,6 @@ static yy_state_type yy_try_NUL_trans ( yy_state_type current_state  , yyscan_t 
 static int yy_get_next_buffer ( yyscan_t yyscanner );
 static void yynoreturn yypanic ( const char* msg , yyscan_t yyscanner );
 
-/* The name flex 2.6.4 gave yypanic(), which programs call themselves,
- * even in their own first section, so it is defined before that. */
-#ifndef yy_fatal_error
-#define yy_fatal_error yypanic
-#endif
-
 struct yy_trans_info
 	{
 	/* We require that yy_verify and yy_nxt must be of the same size int. */
@@ -700,13 +662,11 @@ struct yy_trans_info
  */
 #define YY_DO_BEFORE_ACTION \
 	do { \
-	 \
 	yyg->yytext_ptr = yy_bp; \
 	 \
 	yyleng = (int) (yy_cp - yy_bp); \
 	 \
 	yyg->yy_hold_char = *yy_cp; \
-	yyg->yy_hold_ptr = yy_cp; \
 	*yy_cp = '\0'; \
  \
 	yyg->yy_c_buf_p = yy_cp; \
@@ -1017,6 +977,7 @@ static const flex_int16_t yy_chk[719] = { 0,
 /* The intent behind this definition is that it'll catch
  * any uses of yyreject() which flex missed.
  */
+#define yyreject() reject_used_but_not_detected
 #define REJECT reject_used_but_not_detected
 
 #define yymore() yymore_used_but_not_detected
@@ -1045,9 +1006,9 @@ static const flex_int16_t yy_chk[719] = { 0,
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wunreachable-code"
     #pragma clang diagnostic ignored "-Wunused-function"
-#line 1049 "NSPredicateLexer.m"
+#line 1010 "NSPredicateLexer.m"
 
-#line 1051 "NSPredicateLexer.m"
+#line 1012 "NSPredicateLexer.m"
 
 #define INITIAL 0
 #define SINGLE_STRING 1
@@ -1079,7 +1040,6 @@ struct yyguts_t {
 	size_t yy_buffer_stack_max; /**< capacity of stack. */
 	yybuffer * yy_buffer_stack; /**< Stack as an array. */
 	char yy_hold_char;
-	char *yy_hold_ptr;
 	int yy_n_chars;
 	int yyleng_r;
 	char *yy_c_buf_p;
@@ -1093,7 +1053,7 @@ struct yyguts_t {
 	char* yy_last_accepting_cpos;
 
 	int yylineno_r;
-	int yy_flex_debug_r;
+	int yyflexdebug_r;
 
 	char *yytext_r;
 	int yy_more_flag;
@@ -1172,7 +1132,7 @@ extern int yywrap ( yyscan_t yyscanner );
 
 #ifndef YY_NO_YYUNPUT
     
-    static void yyunput ( int c, char *buf_ptr  , yyscan_t yyscanner);
+    static void yyunput_r ( int c, char *buf_ptr  , yyscan_t yyscanner);
     
 #endif
 
@@ -1186,28 +1146,53 @@ static int yy_flex_strlen ( const char * , yyscan_t yyscanner);
 
 #ifndef YY_NO_YYINPUT
 
-/* As in flex 2.6.4, a C compiler sees this function as input() and a C++
- * compiler sees it as yyinput(). Programs declare yyinput themselves, so
- * the name is not defined for C. flex reads yyinput() in a rule's action
- * as YY_CALL_INPUT(), which names whichever one exists. */
-#ifdef __cplusplus
 static int yyinput ( yyscan_t yyscanner );
-#define YY_CALL_INPUT yyinput
-#else
-static int input ( yyscan_t yyscanner );
-#define YY_CALL_INPUT input
+#ifndef __cplusplus
+#define input yyinput
 #endif
 
+#endif
+
+/*
+ * Amount of stuff to slurp up with each read.
+ * We assume the stdio library has already
+ * chosen a fit size foe whatever platform
+ * we're running on.  Some freestanding environments
+ * have no BUFSIZ, so fall back to a fixed size there.
+ */
+#ifndef YY_READ_BUF_SIZE
+#ifdef BUFSIZ
+#define YY_READ_BUF_SIZE BUFSIZ
+#else
+#define YY_READ_BUF_SIZE 8192
+#endif
+#endif
+
+/* Size of default input buffer. We want to be able to fit two
+ * OS-level reads, but efficiency gains as the buffer size
+ * increases fall off after that
+ */
+#ifndef YY_BUF_SIZE
+#define YY_BUF_SIZE	(2 * YY_READ_BUF_SIZE)
 #endif
 
 /* Copy whatever the last rule matched to the standard output. */
-#ifndef ECHO
+#ifndef yyecho
+#ifdef ECHO
+/* Legacy interface: a user-defined ECHO replaces the default action. */
+#define yyecho() ECHO
+#else
 
 /* This used to be an fputs(), but since the string might contain NUL's,
  * we now use fwrite().
  */
-#define ECHO do { if (fwrite( yytext, (size_t) yyleng, 1, yyout )) {} } while (0)
+#define yyecho() do { if (fwrite( yytext, (size_t) yyleng, 1, yyout )) {} } while (0)
 
+#endif
+#endif
+/* Legacy interface */
+#ifndef ECHO
+#define ECHO yyecho()
 #endif
 
 #ifndef YY_EXIT_FAILURE
@@ -1308,12 +1293,6 @@ extern int yylex \
 #define YY_USER_ACTION
 #endif
 
-/* Code executed at the end of each rule. A program can define it, as with
- * flex 2.6.4. The post-action option replaces it. */
-#ifndef YY_BREAK
-#define YY_BREAK /*LINTED*/break;
-#endif
-
 #define YY_RULE_SETUP \
 		YY_USER_ACTION
 
@@ -1362,15 +1341,14 @@ YY_DECL {
 #line 35 "NSPredicateLexer.lm"
 
 
-#line 1366 "NSPredicateLexer.m"
+#line 1345 "NSPredicateLexer.m"
 
 		while ( /*CONSTCOND*/1 ) {		/* loops until end-of-file is reached */
 
-			/* Support of yytext. The character was taken from the end
-			 * of the last token, which is behind yy_c_buf_p when
-			 * yyinput() has read characters since. */
-			*yyg->yy_hold_ptr = yyg->yy_hold_char;
 			yy_cp = yyg->yy_c_buf_p;
+
+			/* Support of yytext. */
+			*yy_cp = yyg->yy_hold_char;
 
 			/* yy_bp points to the position in yy_ch_buf of the start of
 			 * the current run.
@@ -1459,391 +1437,346 @@ YY_RULE_SETUP
 
 #line 37 "NSPredicateLexer.lm"
 { return LPAREN; }
-#line 1463 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 2:
 YY_RULE_SETUP
 
 #line 38 "NSPredicateLexer.lm"
 { return RPAREN; }
-#line 1470 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 3:
 YY_RULE_SETUP
 
 #line 39 "NSPredicateLexer.lm"
 { return LSQUARE; }
-#line 1477 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 4:
 YY_RULE_SETUP
 
 #line 40 "NSPredicateLexer.lm"
 { return RSQUARE; }
-#line 1484 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 5:
 YY_RULE_SETUP
 
 #line 41 "NSPredicateLexer.lm"
 { return LCURLY; }
-#line 1491 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 6:
 YY_RULE_SETUP
 
 #line 42 "NSPredicateLexer.lm"
 { return RCURLY; }
-#line 1498 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 7:
 YY_RULE_SETUP
 
 #line 44 "NSPredicateLexer.lm"
 { return COMMA; }
-#line 1505 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 8:
 YY_RULE_SETUP
 
 #line 45 "NSPredicateLexer.lm"
 { return DOLLAR; }
-#line 1512 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 9:
 YY_RULE_SETUP
 
 #line 46 "NSPredicateLexer.lm"
 { return PERCENT; }
-#line 1519 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 10:
 YY_RULE_SETUP
 
 #line 47 "NSPredicateLexer.lm"
 { return PERIOD; }
-#line 1526 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 11:
 YY_RULE_SETUP
 
 #line 49 "NSPredicateLexer.lm"
 { return TRUE_PREDICATE; }
-#line 1533 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 12:
 YY_RULE_SETUP
 
 #line 50 "NSPredicateLexer.lm"
 { return FALSE_PREDICATE; }
-#line 1540 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 13:
+#line 53 "NSPredicateLexer.lm"
 	case 14:
 YY_RULE_SETUP
 
 #line 53 "NSPredicateLexer.lm"
 { return AND; }
-#line 1548 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 15:
+#line 55 "NSPredicateLexer.lm"
 	case 16:
 YY_RULE_SETUP
 
 #line 55 "NSPredicateLexer.lm"
 { return OR; }
-#line 1556 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 17:
+#line 57 "NSPredicateLexer.lm"
 	case 18:
 YY_RULE_SETUP
 
 #line 57 "NSPredicateLexer.lm"
 { return NOT; }
-#line 1564 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 19:
+#line 60 "NSPredicateLexer.lm"
 	case 20:
 YY_RULE_SETUP
 
 #line 60 "NSPredicateLexer.lm"
 { return EQUAL; }
-#line 1572 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 21:
+#line 62 "NSPredicateLexer.lm"
 	case 22:
 YY_RULE_SETUP
 
 #line 62 "NSPredicateLexer.lm"
 { return NOT_EQUAL; }
-#line 1580 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 23:
 YY_RULE_SETUP
 
 #line 63 "NSPredicateLexer.lm"
 { return LESS_THAN; }
-#line 1587 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 24:
 YY_RULE_SETUP
 
 #line 64 "NSPredicateLexer.lm"
 { return GREATER_THAN; }
-#line 1594 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 25:
+#line 66 "NSPredicateLexer.lm"
 	case 26:
 YY_RULE_SETUP
 
 #line 66 "NSPredicateLexer.lm"
 { return LESS_THAN_OR_EQUAL; }
-#line 1602 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 27:
+#line 68 "NSPredicateLexer.lm"
 	case 28:
 YY_RULE_SETUP
 
 #line 68 "NSPredicateLexer.lm"
 { return GREATER_THAN_OR_EQUAL; }
-#line 1610 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 29:
 YY_RULE_SETUP
 
 #line 70 "NSPredicateLexer.lm"
 { return BETWEEN; }
-#line 1617 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 30:
 YY_RULE_SETUP
 
 #line 72 "NSPredicateLexer.lm"
 { return CONTAINS; }
-#line 1624 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 31:
 YY_RULE_SETUP
 
 #line 73 "NSPredicateLexer.lm"
 { return IN; }
-#line 1631 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 32:
 YY_RULE_SETUP
 
 #line 75 "NSPredicateLexer.lm"
 { return BEGINS_WITH; }
-#line 1638 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 33:
 YY_RULE_SETUP
 
 #line 76 "NSPredicateLexer.lm"
 { return ENDS_WITH; }
-#line 1645 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 34:
 YY_RULE_SETUP
 
 #line 77 "NSPredicateLexer.lm"
 { return LIKE; }
-#line 1652 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 35:
 YY_RULE_SETUP
 
 #line 78 "NSPredicateLexer.lm"
 { return MATCHES; }
-#line 1659 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 36:
 YY_RULE_SETUP
 
 #line 80 "NSPredicateLexer.lm"
 { return ANY; }
-#line 1666 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 37:
 YY_RULE_SETUP
 
 #line 81 "NSPredicateLexer.lm"
 { return ALL; }
-#line 1673 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 38:
 YY_RULE_SETUP
 
 #line 82 "NSPredicateLexer.lm"
 { return NONE; }
-#line 1680 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 39:
 YY_RULE_SETUP
 
 #line 83 "NSPredicateLexer.lm"
 { return SOME; }
-#line 1687 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 40:
+#line 86 "NSPredicateLexer.lm"
 	case 41:
 YY_RULE_SETUP
 
 #line 86 "NSPredicateLexer.lm"
 { return NULL_TOK; }
-#line 1695 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 42:
+#line 88 "NSPredicateLexer.lm"
 	case 43:
 YY_RULE_SETUP
 
 #line 88 "NSPredicateLexer.lm"
 { return TRUE_TOK; }
-#line 1703 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 44:
+#line 90 "NSPredicateLexer.lm"
 	case 45:
 YY_RULE_SETUP
 
 #line 90 "NSPredicateLexer.lm"
 { return FALSE_TOK; }
-#line 1711 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 46:
 YY_RULE_SETUP
 
 #line 91 "NSPredicateLexer.lm"
 { return SELF; }
-#line 1718 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 47:
 YY_RULE_SETUP
 
 #line 92 "NSPredicateLexer.lm"
 { return SUBQUERY; }
-#line 1725 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 48:
 YY_RULE_SETUP
 
 #line 94 "NSPredicateLexer.lm"
 { return FIRST; }
-#line 1732 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 49:
 YY_RULE_SETUP
 
 #line 95 "NSPredicateLexer.lm"
 { return LAST; }
-#line 1739 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 50:
 YY_RULE_SETUP
 
 #line 96 "NSPredicateLexer.lm"
 { return SIZE; }
-#line 1746 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 51:
 YY_RULE_SETUP
 
 #line 98 "NSPredicateLexer.lm"
 { return ASSIGN; }
-#line 1753 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 52:
 YY_RULE_SETUP
 
 #line 100 "NSPredicateLexer.lm"
 { return PLUS; }
-#line 1760 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 53:
 YY_RULE_SETUP
 
 #line 101 "NSPredicateLexer.lm"
 { return MINUS; }
-#line 1767 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 54:
 YY_RULE_SETUP
 
 #line 102 "NSPredicateLexer.lm"
 { return TIMES; }
-#line 1774 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 55:
 YY_RULE_SETUP
 
 #line 103 "NSPredicateLexer.lm"
 { return DIVIDE; }
-#line 1781 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 56:
 YY_RULE_SETUP
 
 #line 104 "NSPredicateLexer.lm"
 { return POWER; }
-#line 1788 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 57:
 YY_RULE_SETUP
 
 #line 105 "NSPredicateLexer.lm"
 { return BITAND; }
-#line 1795 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 58:
 YY_RULE_SETUP
 
 #line 106 "NSPredicateLexer.lm"
 { return BITOR; }
-#line 1802 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 59:
 YY_RULE_SETUP
 
 #line 107 "NSPredicateLexer.lm"
 { return BITXOR; }
-#line 1809 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 60:
 YY_RULE_SETUP
 
 #line 109 "NSPredicateLexer.lm"
 { yylval->string = @"@"; return AT; }
-#line 1816 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 61:
 YY_RULE_SETUP
 
 #line 111 "NSPredicateLexer.lm"
 { unsigned int n; sscanf(yytext, "%d", &n); yylval->number = [NSNumber numberWithUnsignedInt:n]; return NUMBER; }
-#line 1823 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 62:
 YY_RULE_SETUP
 
 #line 112 "NSPredicateLexer.lm"
 { unsigned int n; sscanf(yytext, "%x", &n); yylval->number = [NSNumber numberWithUnsignedInt:n]; return NUMBER; }
-#line 1830 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 63:
 YY_RULE_SETUP
 
 #line 113 "NSPredicateLexer.lm"
 { double n; sscanf(yytext, "%lf", &n); yylval->number = [NSNumber numberWithDouble:n]; return NUMBER; }
-#line 1837 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 64:
 YY_RULE_SETUP
 
 #line 115 "NSPredicateLexer.lm"
 { BEGIN(ESCAPED_IDENT); }
-#line 1844 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 
-#line 1847 "NSPredicateLexer.m"
 	case 65:
 /* rule 65 can match eol */
 *yy_cp = yyg->yy_hold_char; /* undo effects of setting up yytext */
@@ -1854,157 +1787,138 @@ YY_RULE_SETUP
 
 #line 118 "NSPredicateLexer.lm"
 { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return CUSTOM_SELECTOR; }
-#line 1858 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 66:
 YY_RULE_SETUP
 
 #line 119 "NSPredicateLexer.lm"
 { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return IDENTIFIER; }
-#line 1865 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 
-#line 1868 "NSPredicateLexer.m"
 	case 67:
 /* rule 67 can match eol */
 YY_RULE_SETUP
 
 #line 122 "NSPredicateLexer.lm"
 { }
-#line 1875 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 68:
 YY_RULE_SETUP
 
 #line 124 "NSPredicateLexer.lm"
 { yylval->stringLiteral = [NSMutableString string]; BEGIN(SINGLE_STRING); };
-#line 1882 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 69:
 YY_RULE_SETUP
 
 #line 125 "NSPredicateLexer.lm"
 { yylval->stringLiteral = [NSMutableString string]; BEGIN(DOUBLE_STRING); };
-#line 1889 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 70:
+#line 128 "NSPredicateLexer.lm"
 	case 71:
 YY_RULE_SETUP
 
 #line 128 "NSPredicateLexer.lm"
 { yylval->string = yylval->stringLiteral; BEGIN(INITIAL); return STRING; }
-#line 1897 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 72:
 YY_RULE_SETUP
 
 #line 130 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\""]; }
-#line 1904 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 73:
 YY_RULE_SETUP
 
 #line 131 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"'"]; }
-#line 1911 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 
-#line 1914 "NSPredicateLexer.m"
 	case YY_STATE_EOF(SINGLE_STRING):
 	case YY_STATE_EOF(DOUBLE_STRING):
 #line 134 "NSPredicateLexer.lm"
 { _parsePredicateError("unterminated string literal"); }
-#line 1919 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 74:
 YY_RULE_SETUP
 
 #line 136 "NSPredicateLexer.lm"
 { int c; sscanf(yytext + 1, "%o", &c); [yylval->stringLiteral appendFormat:@"%c", c]; }
-#line 1926 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 75:
+#line 138 "NSPredicateLexer.lm"
 	case 76:
 YY_RULE_SETUP
 
 #line 138 "NSPredicateLexer.lm"
 { int c; sscanf(yytext + 2, "%x", &c); [yylval->stringLiteral appendFormat:@"%C", (unichar)c]; }
-#line 1934 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 77:
 YY_RULE_SETUP
 
 #line 140 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\a"]; }
-#line 1941 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 78:
 YY_RULE_SETUP
 
 #line 141 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\b"]; }
-#line 1948 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 79:
 YY_RULE_SETUP
 
 #line 142 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\f"]; }
-#line 1955 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 80:
 YY_RULE_SETUP
 
 #line 143 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\n"]; }
-#line 1962 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 81:
 YY_RULE_SETUP
 
 #line 144 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\r"]; }
-#line 1969 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 82:
 YY_RULE_SETUP
 
 #line 145 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\t"]; }
-#line 1976 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 83:
 YY_RULE_SETUP
 
 #line 146 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"\v"]; }
-#line 1983 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 84:
 YY_RULE_SETUP
 
 #line 148 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendFormat:@"%c", yytext[1]]; }
-#line 1990 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 	case 85:
 /* rule 85 can match eol */
 YY_RULE_SETUP
 
 #line 150 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendFormat:@"%s", yytext]; }
-#line 1998 "NSPredicateLexer.m"
-	YY_BREAK
+	/*LINTED*/break;
 
-#line 2001 "NSPredicateLexer.m"
 	case 86:
 /* rule 86 can match eol */
 YY_RULE_SETUP
 
-ECHO;
-	YY_BREAK
-#line 2008 "NSPredicateLexer.m"
+#line 153 "NSPredicateLexer.lm"
+yyecho();
+	/*LINTED*/break;
+#line 1921 "NSPredicateLexer.m"
+#line 1922 "NSPredicateLexer.m"
 	case YY_STATE_EOF(INITIAL):
 
 	;
@@ -2110,7 +2024,7 @@ ECHO;
 							 */
 							yyg->yy_c_buf_p = yyg->yytext_ptr + YY_MORE_ADJ;
 
-							yy_act = YY_STATE_EOF(YY_START);
+							yy_act = YY_STATE_EOF(yystart());
 							goto do_action;
 						} else {
 							if ( ! yyg->yy_did_buffer_switch_on_eof ) {
@@ -2397,7 +2311,7 @@ yy_is_jam = (yy_current_state == YY_JAMSTATE);
 }
 
 #ifndef YY_NO_YYUNPUT
-static void yyunput (int c, char * yy_bp , yyscan_t yyscanner)
+static void yyunput_r (int c, char * yy_bp , yyscan_t yyscanner)
 
 {
 	char *yy_cp;
@@ -2406,7 +2320,7 @@ static void yyunput (int c, char * yy_bp , yyscan_t yyscanner)
 	yy_cp = yyg->yy_c_buf_p;
 
 	/* undo effects of setting up yytext */
-	*yyg->yy_hold_ptr = yyg->yy_hold_char;
+	*yy_cp = yyg->yy_hold_char;
 
 	if ( yy_cp < YY_CURRENT_BUFFER_LVALUE->yy_ch_buf + 2 ) {
 		/* need to shift things up to make room */
@@ -2434,30 +2348,19 @@ static void yyunput (int c, char * yy_bp , yyscan_t yyscanner)
 
 	yyg->yytext_ptr = yy_bp;
 	yyg->yy_hold_char = *yy_cp;
-	yyg->yy_hold_ptr = yy_cp;
 	yyg->yy_c_buf_p = yy_cp;
 }
 
 #endif	/* ifndef YY_NO_YYINPUT */
 
 #ifndef YY_NO_YYINPUT
-#ifdef __cplusplus
 int yyinput (yyscan_t yyscanner)
-#else
-int input (yyscan_t yyscanner)
-#endif
 
 {
 	int c;
-	int hold_offset;
 	struct yyguts_t * yyg = (struct yyguts_t*)yyscanner;
 
-	/* Put back the character under the end of yytext, so that every
-	 * character of the input is in place while we read. It is replaced
-	 * by the NUL again before we return: yytext ends where the token
-	 * ends, and no character after it is ever changed. */
-	hold_offset = (int) (yyg->yy_hold_ptr - yyg->yytext_ptr);
-	*yyg->yy_hold_ptr = yyg->yy_hold_char;
+	*yyg->yy_c_buf_p = yyg->yy_hold_char;
 
 	if ( *yyg->yy_c_buf_p == YY_END_OF_BUFFER_CHAR ) {
 		/* yy_c_buf_p now points to the character we want to return.
@@ -2509,19 +2412,10 @@ int input (yyscan_t yyscanner)
 				if ( ! yyg->yy_did_buffer_switch_on_eof ) {
 					YY_NEW_FILE;
 				}
-				return YY_CALL_INPUT(yyscanner);
+				return yyinput(yyscanner);
 
 			case EOB_ACT_CONTINUE_SCAN:
 				yyg->yy_c_buf_p = yyg->yytext_ptr + offset;
-				/* unput() can leave the end of yytext in front of
-				 * yytext_ptr, which the refill did not keep, and
-				 * yytext then ends at its start. If yytext ended at
-				 * the old end of the buffer, new input is there now. */
-				if ( hold_offset < 0 ) {
-					hold_offset = 0;
-				}
-				yyg->yy_hold_ptr = yyg->yytext_ptr + hold_offset;
-				yyg->yy_hold_char = *yyg->yy_hold_ptr;
 				break;
 			default:
 				YY_FATAL_ERROR("unexpected return value from yy_get_next_buffer()");
@@ -2530,8 +2424,8 @@ int input (yyscan_t yyscanner)
 	}
 
 	c = *(unsigned char *) yyg->yy_c_buf_p;	/* cast for 8-bit char's */
-	++yyg->yy_c_buf_p;
-	*yyg->yy_hold_ptr = '\0';	/* preserve yytext */
+	*yyg->yy_c_buf_p = '\0';	/* preserve yytext */
+	yyg->yy_hold_char = *++yyg->yy_c_buf_p;
 
 	return c;
 }
@@ -2587,7 +2481,7 @@ void yy_switch_to_buffer  (yybuffer  new_buffer , yyscan_t yyscanner)
 	}
 	if ( yy_current_buffer() ) {
 		/* Flush out information for old buffer. */
-		*yyg->yy_hold_ptr = yyg->yy_hold_char;
+		*yyg->yy_c_buf_p = yyg->yy_hold_char;
 		YY_CURRENT_BUFFER_LVALUE->yy_buf_pos = yyg->yy_c_buf_p;
 		YY_CURRENT_BUFFER_LVALUE->yy_n_chars = yyg->yy_n_chars;
 	}
@@ -2613,7 +2507,6 @@ static void yy_load_buffer_state  (yyscan_t yyscanner)
 	yyin = YY_CURRENT_BUFFER_LVALUE->yy_input_file;
 
 	yyg->yy_hold_char = *yyg->yy_c_buf_p;
-	yyg->yy_hold_ptr = yyg->yy_c_buf_p;
 
 }
 
@@ -2629,7 +2522,7 @@ yybuffer yy_create_buffer  (FILE * file, int  size , yyscan_t yyscanner)
 {
 	yybuffer b;
 
-	b = (yybuffer) yyalloc( sizeof( *b ) , yyscanner );
+	b = (yybuffer) yyalloc( sizeof( struct yy_buffer_state ) , yyscanner );
 	if (  b == NULL ) {
 		YY_FATAL_ERROR( "out of dynamic memory in yy_create_buffer()" );
 	}
@@ -2740,7 +2633,6 @@ void yy_flush_buffer (yybuffer  b , yyscan_t yyscanner)
 	b->yy_buf_pos = &b->yy_ch_buf[0];
 
 	b->yy_at_bol = 1;
-	b->yy_at_bol_before_match = 1;
 	b->yy_buffer_status = YY_BUFFER_NEW;
 
 	if ( b == yy_current_buffer() ) {
@@ -2768,7 +2660,7 @@ void yypush_buffer_state (yybuffer new_buffer , yyscan_t yyscanner)
 	/* This block is copied from yy_switch_to_buffer. */
 	if ( yy_current_buffer() != NULL ) {
 		/* Flush out information for old buffer. */
-		*yyg->yy_hold_ptr = yyg->yy_hold_char;
+		*yyg->yy_c_buf_p = yyg->yy_hold_char;
 		YY_CURRENT_BUFFER_LVALUE->yy_buf_pos = yyg->yy_c_buf_p;
 		YY_CURRENT_BUFFER_LVALUE->yy_n_chars = yyg->yy_n_chars;
 	}
@@ -2824,14 +2716,14 @@ static void yyensure_buffer_stack (yyscan_t yyscanner)
 		 * immediate realloc on the next call.
 		 */
 		num_to_alloc = 1; /* After all that talk, this was set to 1 anyways... */
-		yyg->yy_buffer_stack = (yybuffer *) yyalloc
-								(num_to_alloc * sizeof(yybuffer)
+		yyg->yy_buffer_stack = (struct yy_buffer_state**)yyalloc
+								(num_to_alloc * sizeof(struct yy_buffer_state*)
 								, yyscanner);
 		if ( yyg->yy_buffer_stack == NULL ) {
 			YY_FATAL_ERROR( "out of dynamic memory in yyensure_buffer_stack()" );
 		}
 
-		memset(yyg->yy_buffer_stack, 0, num_to_alloc * sizeof(yybuffer));
+		memset(yyg->yy_buffer_stack, 0, num_to_alloc * sizeof(struct yy_buffer_state*));
 
 		yyg->yy_buffer_stack_max = num_to_alloc;
 		yyg->yy_buffer_stack_top = 0;
@@ -2843,15 +2735,15 @@ static void yyensure_buffer_stack (yyscan_t yyscanner)
 		yy_size_t grow_size = 8 /* arbitrary grow size */;
 
 		num_to_alloc = yyg->yy_buffer_stack_max + grow_size;
-		yyg->yy_buffer_stack = (yybuffer *) yyrealloc
+		yyg->yy_buffer_stack = (struct yy_buffer_state**)yyrealloc
 								(yyg->yy_buffer_stack,
-								num_to_alloc * sizeof(yybuffer)
+								num_to_alloc * sizeof(struct yy_buffer_state*)
 								, yyscanner);
 		if (yyg->yy_buffer_stack == NULL) {
 			YY_FATAL_ERROR( "out of dynamic memory in yyensure_buffer_stack()" );
 		}
 		/* zero only the new slots.*/
-		memset(yyg->yy_buffer_stack + yyg->yy_buffer_stack_max, 0, grow_size * sizeof(yybuffer));
+		memset(yyg->yy_buffer_stack + yyg->yy_buffer_stack_max, 0, grow_size * sizeof(struct yy_buffer_state*));
 		yyg->yy_buffer_stack_max = num_to_alloc;
 	}
 }
@@ -2872,7 +2764,7 @@ yybuffer yy_scan_buffer  (char * base, yy_size_t  size , yyscan_t yyscanner)
 		/* They forgot to leave room for the EOB's. */
 		return NULL;
 	}
-	b = (yybuffer) yyalloc( sizeof( *b ) , yyscanner );
+	b = (yybuffer) yyalloc( sizeof( struct yy_buffer_state ) , yyscanner );
 	if ( b == NULL ) {
 		YY_FATAL_ERROR( "out of dynamic memory in yy_scan_buffer()" );
 	}
@@ -2883,7 +2775,6 @@ yybuffer yy_scan_buffer  (char * base, yy_size_t  size , yyscan_t yyscanner)
 	b->yy_n_chars = b->yy_buf_size;
 	b->yy_is_interactive = 0;
 	b->yy_at_bol = 1;
-	b->yy_at_bol_before_match = 1;
 	b->yy_fill_buffer = 0;
 	b->yy_buffer_status = YY_BUFFER_NEW;
 
@@ -2958,16 +2849,12 @@ yybuffer yy_scan_bytes  (const char * yybytes, int  _yybytes_len , yyscan_t yysc
 		int yyless_macro_arg = (n); \
 		YY_LESS_LINENO(yyless_macro_arg);\
  \
-			*yyg->yy_hold_ptr = yyg->yy_hold_char; \
+			yytext[yyleng] = yyg->yy_hold_char; \
 			yyg->yy_c_buf_p = yytext + yyless_macro_arg; \
  \
 			yyg->yy_hold_char = *yyg->yy_c_buf_p; \
-			yyg->yy_hold_ptr = yyg->yy_c_buf_p; \
 			*yyg->yy_c_buf_p = '\0'; \
 			yyleng = yyless_macro_arg; \
-			YY_CURRENT_BUFFER_LVALUE->yy_at_bol = ( yyleng > 0 ) ? \
-				(yytext[yyleng - 1] == '\n') : \
-				YY_CURRENT_BUFFER_LVALUE->yy_at_bol_before_match; \
 	} while ( 0 )
 
 /* Accessor  methods (get/set functions) to struct members. */
