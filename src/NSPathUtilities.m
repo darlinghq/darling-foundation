@@ -473,12 +473,7 @@ static const NSUInteger kPathUtilStackChars = 256;
 
 - (id)stringByExpandingTildeInPath
 {
-    NSUInteger length = [self length];
-    NSUInteger capacity = MAX([self length], BUG_COMPLIANT_PATH_MAX);
-    unichar *buffer = alloca(capacity * sizeof(unichar));
-    [self getCharacters:buffer range:NSMakeRange(0, length)];
-    length = _NSExpandTildeInPath(buffer, length);
-    return (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+    return _NSExpandTildeInPath(self);
 }
 
 - (NSString *)_stringByStandardizingPathUsingCache:(BOOL)useCache
