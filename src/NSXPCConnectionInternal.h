@@ -188,9 +188,46 @@ CF_PRIVATE
 
 @end
 
+/**
+ * What a connection from `-_initWithCustomTransport:` uses in place of an XPC connection. The method types are those of the protocol of
+ * the same name on macOS 26.7.3.
+ *
+ * The message handler takes a message and an empty reply, which the connection fills in and passes to `sendMessage:` if the message
+ * expects one. The error handler takes `XPC_ERROR_CONNECTION_INTERRUPTED` or `XPC_ERROR_CONNECTION_INVALID`.
+ */
+@protocol _NSXPCTransport <NSObject>
+
+@property(readonly) pid_t processIdentifier;
+@property(readonly) uid_t effectiveUserIdentifier;
+@property(readonly) gid_t effectiveGroupIdentifier;
+@property(readonly) au_asid_t auditSessionIdentifier;
+@property(readonly) audit_token_t auditToken;
+
+- (void)setTargetQueue: (dispatch_queue_t)queue;
+- (void)setErrorHandler: (void (^)(xpc_object_t error))handler;
+- (void)setMessageHandler: (void (^)(xpc_object_t message, xpc_object_t reply))handler;
+
+- (void)activate;
+- (void)resume;
+- (void)suspend;
+- (void)cancel;
+
+- (void)sendMessage: (xpc_object_t)message;
+- (void)sendNotification: (xpc_object_t)message;
+- (void)sendMessageWithReply: (xpc_object_t)message onQueue: (dispatch_queue_t)queue replyHandler: (void (^)(xpc_object_t reply))handler;
+- (xpc_object_t)sendMessageWithReplySync: (xpc_object_t)message;
+- (void)sendBarrierBlock: (void (^)(void))block;
+
+@end
+
 @interface NSXPCConnection (Internal)
 
 @property(readonly) NSUInteger _generationCount;
+
+/**
+ * The XPC connection. Raises for a connection with a custom transport, which has none.
+ */
+- (xpc_connection_t)_xpcConnection;
 
 /**
  * Initializes the connection with the given XPC connection, service name, and options.
@@ -226,8 +263,9 @@ CF_PRIVATE
 
 /**
  * Decodes the given XPC message into an invocation and invokes it with the connection's primary exported object (i.e. the one with proxy number 1) as its target.
+ * `reply` is where the answer goes; if it's `NULL`, a reply to the message is created.
  */
-- (void)_decodeAndInvokeMessageWithEvent: (xpc_object_t)event flags: (NSXPCConnectionMessageOptions)flags;
+- (void)_decodeAndInvokeMessageWithEvent: (xpc_object_t)event reply: (xpc_object_t)reply flags: (NSXPCConnectionMessageOptions)flags;
 
 /**
  * Informs the XPC runtime that the connection has started processing an incoming message.

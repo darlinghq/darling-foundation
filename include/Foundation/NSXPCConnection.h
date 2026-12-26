@@ -34,6 +34,7 @@
 #import <Foundation/NSXPCInterface.h>
 
 @class NSXPCListenerEndpoint, NSXPCListener;
+@protocol _NSXPCTransport;
 @class _NSXPCConnectionExportInfo, _NSXPCDistantObject, _NSXPCConnectionExpectedReplies, _NSXPCConnectionImportInfo;
 
 typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
@@ -65,6 +66,7 @@ typedef NS_OPTIONS(NSUInteger, NSXPCConnectionOptions) {
     _NSXPCConnectionExpectedReplies* _expectedReplies;
     NSUInteger _nextExportNumber;
     NSUInteger _generationCount;
+    id<_NSXPCTransport> _transport;
 }
 
 @property(readonly) pid_t processIdentifier;

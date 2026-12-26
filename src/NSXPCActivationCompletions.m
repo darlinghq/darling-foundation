@@ -25,6 +25,7 @@
 #import <Foundation/NSXPCConnection.h>
 #include <objc/runtime.h>
 #include <errno.h>
+#import "NSXPCConnectionInternal.h"
 
 extern void xpc_connection_send_barrier(xpc_connection_t connection, dispatch_block_t barrier);
 
@@ -51,7 +52,10 @@ static void raiseUnlessRequirement(NSString *requirement)
 // suspend->activate->resume both work.
 - (void)activate
 {
-    xpc_connection_activate(_xpcConnection);
+    if (_xpcConnection != NULL)
+        xpc_connection_activate(_xpcConnection);
+    else
+        [_transport activate];
 }
 
 // Documented: the block runs once the messages sent before the call have been sent. QUIRK: that is what
@@ -63,7 +67,10 @@ static void raiseUnlessRequirement(NSString *requirement)
 {
     if (!block)
         return;
-    xpc_connection_send_barrier(_xpcConnection, block);
+    if (_xpcConnection != NULL)
+        xpc_connection_send_barrier(_xpcConnection, block);
+    else
+        [_transport sendBarrierBlock: block];
 }
 #endif /* __BLOCKS__ */
 
@@ -93,7 +100,8 @@ static void raiseUnlessRequirement(NSString *requirement)
 - (void)setCodeSigningRequirement:(NSString *)requirement
 {
     raiseUnlessRequirement(requirement);
-    xpc_connection_set_peer_code_signing_requirement(_xpcConnection, requirement.UTF8String);
+    // raises for a custom transport, which can't enforce it (macOS crashes)
+    xpc_connection_set_peer_code_signing_requirement([self _xpcConnection], requirement.UTF8String);
 }
 
 @end
