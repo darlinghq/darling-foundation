@@ -220,23 +220,24 @@ enum yysymbol_kind_t
   YYSYMBOL_STRING = 54,                    /* STRING  */
   YYSYMBOL_IDENTIFIER = 55,                /* IDENTIFIER  */
   YYSYMBOL_CUSTOM_SELECTOR = 56,           /* CUSTOM_SELECTOR  */
-  YYSYMBOL_YYACCEPT = 57,                  /* $accept  */
-  YYSYMBOL_Start = 58,                     /* Start  */
-  YYSYMBOL_Predicate = 59,                 /* Predicate  */
-  YYSYMBOL_CompoundPredicate = 60,         /* CompoundPredicate  */
-  YYSYMBOL_ComparisonPredicate = 61,       /* ComparisonPredicate  */
-  YYSYMBOL_UnqualifiedComparisonPredicate = 62, /* UnqualifiedComparisonPredicate  */
-  YYSYMBOL_Operator = 63,                  /* Operator  */
-  YYSYMBOL_OperatorWithOptions = 64,       /* OperatorWithOptions  */
-  YYSYMBOL_OperatorType = 65,              /* OperatorType  */
-  YYSYMBOL_Expression = 66,                /* Expression  */
-  YYSYMBOL_BinaryExpression = 67,          /* BinaryExpression  */
-  YYSYMBOL_Index = 68,                     /* Index  */
-  YYSYMBOL_KeypathExpression = 69,         /* KeypathExpression  */
-  YYSYMBOL_ValueExpression = 70,           /* ValueExpression  */
-  YYSYMBOL_ExpressionList = 71,            /* ExpressionList  */
-  YYSYMBOL_Format = 72,                    /* Format  */
-  YYSYMBOL_Variable = 73                   /* Variable  */
+  YYSYMBOL_NEGATION = 57,                  /* NEGATION  */
+  YYSYMBOL_YYACCEPT = 58,                  /* $accept  */
+  YYSYMBOL_Start = 59,                     /* Start  */
+  YYSYMBOL_Predicate = 60,                 /* Predicate  */
+  YYSYMBOL_CompoundPredicate = 61,         /* CompoundPredicate  */
+  YYSYMBOL_ComparisonPredicate = 62,       /* ComparisonPredicate  */
+  YYSYMBOL_UnqualifiedComparisonPredicate = 63, /* UnqualifiedComparisonPredicate  */
+  YYSYMBOL_Operator = 64,                  /* Operator  */
+  YYSYMBOL_OperatorWithOptions = 65,       /* OperatorWithOptions  */
+  YYSYMBOL_OperatorType = 66,              /* OperatorType  */
+  YYSYMBOL_Expression = 67,                /* Expression  */
+  YYSYMBOL_BinaryExpression = 68,          /* BinaryExpression  */
+  YYSYMBOL_Index = 69,                     /* Index  */
+  YYSYMBOL_KeypathExpression = 70,         /* KeypathExpression  */
+  YYSYMBOL_ValueExpression = 71,           /* ValueExpression  */
+  YYSYMBOL_ExpressionList = 72,            /* ExpressionList  */
+  YYSYMBOL_Format = 73,                    /* Format  */
+  YYSYMBOL_Variable = 74                   /* Variable  */
 };
 typedef enum yysymbol_kind_t yysymbol_kind_t;
 
@@ -564,10 +565,10 @@ union yyalloc
 /* YYFINAL -- State number of the termination state.  */
 #define YYFINAL  51
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   315
+#define YYLAST   294
 
 /* YYNTOKENS -- Number of terminals.  */
-#define YYNTOKENS  57
+#define YYNTOKENS  58
 /* YYNNTS -- Number of nonterminals.  */
 #define YYNNTS  17
 /* YYNRULES -- Number of rules.  */
@@ -576,7 +577,7 @@ union yyalloc
 #define YYNSTATES  119
 
 /* YYMAXUTOK -- Last valid token kind.  */
-#define YYMAXUTOK   311
+#define YYMAXUTOK   312
 
 
 /* YYTRANSLATE(TOKEN-NUM) -- Symbol number corresponding to TOKEN-NUM
@@ -621,7 +622,7 @@ static const yytype_int8 yytranslate[] =
       25,    26,    27,    28,    29,    30,    31,    32,    33,    34,
       35,    36,    37,    38,    39,    40,    41,    42,    43,    44,
       45,    46,    47,    48,    49,    50,    51,    52,    53,    54,
-      55,    56
+      55,    56,    57
 };
 
 #if YYDEBUG
@@ -660,8 +661,8 @@ static const char *const yytname[] =
   "ENDS_WITH", "LIKE", "MATCHES", "ANY", "ALL", "NONE", "SOME",
   "TRUE_PREDICATE", "FALSE_PREDICATE", "NULL_TOK", "TRUE_TOK", "FALSE_TOK",
   "SELF", "SUBQUERY", "FIRST", "LAST", "SIZE", "AT", "NUMBER", "STRING",
-  "IDENTIFIER", "CUSTOM_SELECTOR", "$accept", "Start", "Predicate",
-  "CompoundPredicate", "ComparisonPredicate",
+  "IDENTIFIER", "CUSTOM_SELECTOR", "NEGATION", "$accept", "Start",
+  "Predicate", "CompoundPredicate", "ComparisonPredicate",
   "UnqualifiedComparisonPredicate", "Operator", "OperatorWithOptions",
   "OperatorType", "Expression", "BinaryExpression", "Index",
   "KeypathExpression", "ValueExpression", "ExpressionList", "Format",
@@ -689,18 +690,18 @@ yysymbol_name (yysymbol_kind_t yysymbol)
    STATE-NUM.  */
 static const yytype_int16 yypact[] =
 {
-      58,    58,   116,    58,   174,   -54,    27,   174,   174,   174,
+      58,    58,   116,    58,   174,   -54,    40,   174,   174,   174,
      174,   -55,   -55,   -55,   -55,   -55,   -55,    13,   -52,   -55,
-     -55,    14,    29,    69,   -55,   -55,   -55,   223,   -55,   -55,
-     -55,     4,    61,     1,   174,   -55,    23,    12,   -55,    92,
+     -55,    14,    29,    64,   -55,   -55,   -55,   223,   -55,   -55,
+     -55,     4,    61,     1,   174,   -55,    23,    12,   -55,   -55,
      -55,   -55,   -55,   -55,   -55,   -55,   -55,   -55,   174,   -55,
      162,   -55,    58,    58,   104,   -55,   -55,   -55,   -55,   -55,
      -55,   174,   174,   174,   174,   174,   174,   174,   174,   174,
      -55,   -55,   -55,   -55,   -55,   -55,   -55,   -55,   174,   -55,
       43,   174,   -55,   -55,   246,   -55,   174,   266,   -55,     0,
-      38,   -55,   -55,   -55,   -55,    23,    48,   276,   283,   289,
-     106,    92,    92,    32,    32,   -55,    23,     7,   -55,    23,
-      31,   -55,   -55,    56,    52,   -55,    58,    74,   -55
+     -55,    39,   -55,   -55,   -55,    23,    48,   -55,   118,   118,
+     118,   169,   169,   111,   111,    75,    23,     3,    23,    23,
+      31,   -55,   -55,    54,    36,   -55,    58,    74,   -55
 };
 
 /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -723,10 +724,10 @@ static const yytype_int8 yydefact[] =
 };
 
 /* YYPGOTO[NTERM-NUM].  */
-static const yytype_int8 yypgoto[] =
+static const yytype_int16 yypgoto[] =
 {
-     -55,   -55,    -1,   -55,   -55,    85,   -55,   -55,   -55,     5,
-     -55,   -55,   -55,   -55,    64,   -55,    -2
+     -55,   -55,    -1,   -55,   -55,   165,   -55,   -55,   -55,     5,
+     -55,   -55,   -55,   -55,    34,   -55,   -25
 };
 
 /* YYDEFGOTO[NTERM-NUM].  */
@@ -746,21 +747,21 @@ static const yytype_int8 yytable[] =
       62,    63,    64,    65,    66,    67,    68,    69,    86,    51,
       54,    81,    70,    71,    72,    73,    74,    75,    76,    84,
       86,    61,    62,    63,    64,    65,    66,    67,    68,    69,
-     107,    90,    91,    87,    53,    36,   112,    77,    69,    95,
-       5,     1,   113,     2,   115,    82,    97,    98,    99,   100,
-     101,   102,   103,   104,   105,     3,    52,    53,   118,    41,
-     116,     4,    42,   106,    52,    53,   108,     5,     6,    52,
-      53,   109,    44,    45,    46,    47,     7,     8,     9,    10,
-      11,    12,    13,    14,    15,    16,    17,    34,   114,     2,
-      18,    19,    20,    21,    89,   117,    67,    68,    69,    34,
-       0,     2,    35,     0,     0,     0,     0,     4,    65,    66,
-      67,    68,    69,     5,     6,     0,     0,     0,     0,     4,
-       0,     0,     0,     0,     0,     5,     6,     0,    13,    14,
+     107,    90,    91,    87,    52,    36,   112,    77,   113,    95,
+       5,     1,   115,     2,   116,    82,    97,    98,    99,   100,
+     101,   102,   103,   104,   105,     3,    52,    53,   118,    52,
+      53,     4,    54,   106,    89,   114,   108,     5,     6,    52,
+      53,   109,    41,    61,     0,    42,     7,     8,     9,    10,
+      11,    12,    13,    14,    15,    16,    17,    34,     0,     2,
+      18,    19,    20,    21,     0,   117,     0,     0,    54,    34,
+       0,     2,    35,     0,     0,    54,     0,     4,     0,    61,
+       0,     0,     0,     5,     6,     0,    61,    69,     0,     4,
+      65,    66,    67,    68,    69,     5,     6,     0,    13,    14,
       15,    16,    17,    92,    93,    94,    18,    19,    20,    21,
       13,    14,    15,    16,    17,    34,    88,     2,    18,    19,
-      20,    21,     0,     0,     0,     0,     0,    34,     0,     2,
-       0,     0,     0,     0,     0,     4,     0,     0,     0,     0,
-       0,     5,     6,     0,     0,     0,     0,     4,     0,     0,
+      20,    21,    44,    45,    46,    47,    54,    34,     0,     2,
+       0,     0,     0,     0,     0,     4,     0,    61,     0,     0,
+       0,     5,     6,    67,    68,    69,     0,     4,     0,     0,
        0,     0,     0,     5,     6,     0,    13,    14,    15,    16,
       17,     0,     0,     0,    18,    19,    20,    21,    13,    14,
       15,    16,    17,     0,     0,     0,    18,    19,    20,    21,
@@ -770,9 +771,7 @@ static const yytype_int8 yytable[] =
       76,     0,     0,     0,    61,    62,    63,    64,    65,    66,
       67,    68,    69,    54,     0,     0,     0,     0,     0,    77,
        0,     0,     0,     0,    61,    62,    63,    64,    65,    66,
-      67,    68,    69,     0,   110,    62,    63,    64,    65,    66,
-      67,    68,    69,    63,    64,    65,    66,    67,    68,    69,
-      64,    65,    66,    67,    68,    69
+      67,    68,    69,     0,   110
 };
 
 static const yytype_int8 yycheck[] =
@@ -782,21 +781,21 @@ static const yytype_int8 yycheck[] =
       19,    20,    21,    22,    23,    24,    25,    26,    28,     0,
        7,    27,    31,    32,    33,    34,    35,    36,    37,    34,
       28,    18,    19,    20,    21,    22,    23,    24,    25,    26,
-       7,    52,    53,    48,    16,    50,     8,    56,    26,    54,
-      29,     3,    55,     5,     8,     4,    61,    62,    63,    64,
-      65,    66,    67,    68,    69,    17,    15,    16,     4,    52,
-      28,    23,    55,    78,    15,    16,    81,    29,    30,    15,
-      16,    86,     7,     8,     9,    10,    38,    39,    40,    41,
-      42,    43,    44,    45,    46,    47,    48,     3,   110,     5,
-      52,    53,    54,    55,    50,   116,    24,    25,    26,     3,
-      -1,     5,     6,    -1,    -1,    -1,    -1,    23,    22,    23,
-      24,    25,    26,    29,    30,    -1,    -1,    -1,    -1,    23,
-      -1,    -1,    -1,    -1,    -1,    29,    30,    -1,    44,    45,
+       7,    52,    53,    48,    15,    50,     8,    56,    55,    54,
+      29,     3,     8,     5,    28,     4,    61,    62,    63,    64,
+      65,    66,    67,    68,    69,    17,    15,    16,     4,    15,
+      16,    23,     7,    78,    50,   110,    81,    29,    30,    15,
+      16,    86,    52,    18,    -1,    55,    38,    39,    40,    41,
+      42,    43,    44,    45,    46,    47,    48,     3,    -1,     5,
+      52,    53,    54,    55,    -1,   116,    -1,    -1,     7,     3,
+      -1,     5,     6,    -1,    -1,     7,    -1,    23,    -1,    18,
+      -1,    -1,    -1,    29,    30,    -1,    18,    26,    -1,    23,
+      22,    23,    24,    25,    26,    29,    30,    -1,    44,    45,
       46,    47,    48,    49,    50,    51,    52,    53,    54,    55,
       44,    45,    46,    47,    48,     3,     4,     5,    52,    53,
-      54,    55,    -1,    -1,    -1,    -1,    -1,     3,    -1,     5,
-      -1,    -1,    -1,    -1,    -1,    23,    -1,    -1,    -1,    -1,
-      -1,    29,    30,    -1,    -1,    -1,    -1,    23,    -1,    -1,
+      54,    55,     7,     8,     9,    10,     7,     3,    -1,     5,
+      -1,    -1,    -1,    -1,    -1,    23,    -1,    18,    -1,    -1,
+      -1,    29,    30,    24,    25,    26,    -1,    23,    -1,    -1,
       -1,    -1,    -1,    29,    30,    -1,    44,    45,    46,    47,
       48,    -1,    -1,    -1,    52,    53,    54,    55,    44,    45,
       46,    47,    48,    -1,    -1,    -1,    52,    53,    54,    55,
@@ -806,9 +805,7 @@ static const yytype_int8 yycheck[] =
       37,    -1,    -1,    -1,    18,    19,    20,    21,    22,    23,
       24,    25,    26,     7,    -1,    -1,    -1,    -1,    -1,    56,
       -1,    -1,    -1,    -1,    18,    19,    20,    21,    22,    23,
-      24,    25,    26,    -1,    28,    19,    20,    21,    22,    23,
-      24,    25,    26,    20,    21,    22,    23,    24,    25,    26,
-      21,    22,    23,    24,    25,    26
+      24,    25,    26,    -1,    28
 };
 
 /* YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
@@ -817,29 +814,29 @@ static const yytype_int8 yystos[] =
 {
        0,     3,     5,    17,    23,    29,    30,    38,    39,    40,
       41,    42,    43,    44,    45,    46,    47,    48,    52,    53,
-      54,    55,    58,    59,    60,    61,    62,    66,    67,    69,
-      70,    73,    59,    66,     3,     6,    66,    71,    59,    66,
-      55,    52,    55,    72,    62,    62,    62,    62,     3,    55,
+      54,    55,    59,    60,    61,    62,    63,    67,    68,    70,
+      71,    74,    60,    67,     3,     6,    67,    72,    60,    67,
+      55,    52,    55,    73,    63,    63,    63,    63,     3,    55,
        3,     0,    15,    16,     7,     9,    10,    11,    12,    13,
       14,    18,    19,    20,    21,    22,    23,    24,    25,    26,
-      31,    32,    33,    34,    35,    36,    37,    56,    63,    64,
-      65,    27,     4,     4,    66,     6,    28,    66,     4,    71,
-      59,    59,    49,    50,    51,    66,    68,    66,    66,    66,
-      66,    66,    66,    66,    66,    66,    66,     7,    66,    66,
-      28,     4,     8,    55,    73,     8,    28,    59,     4
+      31,    32,    33,    34,    35,    36,    37,    56,    64,    65,
+      66,    27,     4,     4,    67,     6,    28,    67,     4,    72,
+      60,    60,    49,    50,    51,    67,    69,    67,    67,    67,
+      67,    67,    67,    67,    67,    67,    67,     7,    67,    67,
+      28,     4,     8,    55,    74,     8,    28,    60,     4
 };
 
 /* YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.  */
 static const yytype_int8 yyr1[] =
 {
-       0,    57,    58,    59,    59,    59,    59,    59,    60,    60,
-      60,    61,    61,    61,    61,    61,    62,    63,    63,    63,
-      64,    64,    65,    65,    65,    65,    65,    65,    65,    65,
-      65,    65,    65,    65,    66,    66,    66,    66,    66,    66,
-      66,    66,    67,    67,    67,    67,    67,    67,    67,    67,
-      67,    67,    68,    68,    68,    68,    69,    69,    69,    70,
-      70,    70,    70,    70,    70,    70,    70,    70,    70,    71,
-      71,    72,    72,    73
+       0,    58,    59,    60,    60,    60,    60,    60,    61,    61,
+      61,    62,    62,    62,    62,    62,    63,    64,    64,    64,
+      65,    65,    66,    66,    66,    66,    66,    66,    66,    66,
+      66,    66,    66,    66,    67,    67,    67,    67,    67,    67,
+      67,    67,    68,    68,    68,    68,    68,    68,    68,    68,
+      68,    68,    69,    69,    69,    69,    70,    70,    70,    71,
+      71,    71,    71,    71,    71,    71,    71,    71,    71,    72,
+      72,    73,    73,    74
 };
 
 /* YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.  */
@@ -1330,437 +1327,437 @@ yyreduce:
   case 2: /* Start: Predicate  */
 #line 215 "NSPredicateParser.ym"
             { *predicate = (yyvsp[0].predicate); }
-#line 1334 "NSPredicateParser.tab.c"
+#line 1331 "NSPredicateParser.tab.c"
     break;
 
   case 3: /* Predicate: ComparisonPredicate  */
 #line 218 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[0].predicate); }
-#line 1340 "NSPredicateParser.tab.c"
+#line 1337 "NSPredicateParser.tab.c"
     break;
 
   case 4: /* Predicate: CompoundPredicate  */
 #line 219 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[0].predicate); }
-#line 1346 "NSPredicateParser.tab.c"
+#line 1343 "NSPredicateParser.tab.c"
     break;
 
   case 5: /* Predicate: TRUE_PREDICATE  */
 #line 220 "NSPredicateParser.ym"
                           { (yyval.predicate) = truePredicate; }
-#line 1352 "NSPredicateParser.tab.c"
+#line 1349 "NSPredicateParser.tab.c"
     break;
 
   case 6: /* Predicate: FALSE_PREDICATE  */
 #line 221 "NSPredicateParser.ym"
                           { (yyval.predicate) = falsePredicate; }
-#line 1358 "NSPredicateParser.tab.c"
+#line 1355 "NSPredicateParser.tab.c"
     break;
 
   case 7: /* Predicate: LPAREN Predicate RPAREN  */
 #line 222 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[-1].predicate); }
-#line 1364 "NSPredicateParser.tab.c"
+#line 1361 "NSPredicateParser.tab.c"
     break;
 
   case 8: /* CompoundPredicate: Predicate AND Predicate  */
 #line 225 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate andPredicateWithSubpredicates:[NSArray arrayWithObjects:(yyvsp[-2].predicate), (yyvsp[0].predicate), nil]]; }
-#line 1370 "NSPredicateParser.tab.c"
+#line 1367 "NSPredicateParser.tab.c"
     break;
 
   case 9: /* CompoundPredicate: Predicate OR Predicate  */
 #line 226 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate orPredicateWithSubpredicates:[NSArray arrayWithObjects:(yyvsp[-2].predicate), (yyvsp[0].predicate), nil]]; }
-#line 1376 "NSPredicateParser.tab.c"
+#line 1373 "NSPredicateParser.tab.c"
     break;
 
   case 10: /* CompoundPredicate: NOT Predicate  */
 #line 227 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate notPredicateWithSubpredicate:(yyvsp[0].predicate)]; }
-#line 1382 "NSPredicateParser.tab.c"
+#line 1379 "NSPredicateParser.tab.c"
     break;
 
   case 11: /* ComparisonPredicate: UnqualifiedComparisonPredicate  */
 #line 230 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSDirectPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1388 "NSPredicateParser.tab.c"
+#line 1385 "NSPredicateParser.tab.c"
     break;
 
   case 12: /* ComparisonPredicate: ANY UnqualifiedComparisonPredicate  */
 #line 231 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1394 "NSPredicateParser.tab.c"
+#line 1391 "NSPredicateParser.tab.c"
     break;
 
   case 13: /* ComparisonPredicate: SOME UnqualifiedComparisonPredicate  */
 #line 232 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1400 "NSPredicateParser.tab.c"
+#line 1397 "NSPredicateParser.tab.c"
     break;
 
   case 14: /* ComparisonPredicate: ALL UnqualifiedComparisonPredicate  */
 #line 233 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAllPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1406 "NSPredicateParser.tab.c"
+#line 1403 "NSPredicateParser.tab.c"
     break;
 
   case 15: /* ComparisonPredicate: NONE UnqualifiedComparisonPredicate  */
 #line 234 "NSPredicateParser.ym"
                                       { (yyval.predicate) = [NSCompoundPredicate notPredicateWithSubpredicate:comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector)]; }
-#line 1412 "NSPredicateParser.tab.c"
+#line 1409 "NSPredicateParser.tab.c"
     break;
 
   case 16: /* UnqualifiedComparisonPredicate: Expression Operator Expression  */
 #line 237 "NSPredicateParser.ym"
                                  { (yyval.comparison).lhs = (yyvsp[-2].expression); (yyval.comparison).rhs = (yyvsp[0].expression); (yyval.comparison).type = (yyvsp[-1].operator).type; (yyval.comparison).options = (yyvsp[-1].operator).options; (yyval.comparison).customSelector = (yyvsp[-1].operator).customSelector; }
-#line 1418 "NSPredicateParser.tab.c"
+#line 1415 "NSPredicateParser.tab.c"
     break;
 
   case 17: /* Operator: BETWEEN  */
 #line 240 "NSPredicateParser.ym"
                       { (yyval.operator).type = NSBetweenPredicateOperatorType; (yyval.operator).options = 0; (yyval.operator).customSelector = NULL; }
-#line 1424 "NSPredicateParser.tab.c"
+#line 1421 "NSPredicateParser.tab.c"
     break;
 
   case 18: /* Operator: OperatorWithOptions  */
 #line 241 "NSPredicateParser.ym"
                       { (yyval.operator) = (yyvsp[0].operator); (yyval.operator).customSelector = NULL; }
-#line 1430 "NSPredicateParser.tab.c"
+#line 1427 "NSPredicateParser.tab.c"
     break;
 
   case 19: /* Operator: CUSTOM_SELECTOR  */
 #line 242 "NSPredicateParser.ym"
                       { (yyval.operator).type = NSCustomSelectorPredicateOperatorType; (yyval.operator).options = 0; (yyval.operator).customSelector = NSSelectorFromString((yyvsp[0].string)); }
-#line 1436 "NSPredicateParser.tab.c"
+#line 1433 "NSPredicateParser.tab.c"
     break;
 
   case 20: /* OperatorWithOptions: OperatorType  */
 #line 245 "NSPredicateParser.ym"
                                           { (yyval.operator).type = (yyvsp[0].operatorType); (yyval.operator).options = 0; (yyval.operator).customSelector = NULL; }
-#line 1442 "NSPredicateParser.tab.c"
+#line 1439 "NSPredicateParser.tab.c"
     break;
 
   case 21: /* OperatorWithOptions: OperatorType LSQUARE IDENTIFIER RSQUARE  */
 #line 246 "NSPredicateParser.ym"
                                           { (yyval.operator).type = (yyvsp[-3].operatorType); (yyval.operator).options = parseComparisonOptions((yyvsp[-1].string)); (yyval.operator).customSelector = NULL; }
-#line 1448 "NSPredicateParser.tab.c"
+#line 1445 "NSPredicateParser.tab.c"
     break;
 
   case 22: /* OperatorType: EQUAL  */
 #line 249 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSEqualToPredicateOperatorType; }
-#line 1454 "NSPredicateParser.tab.c"
+#line 1451 "NSPredicateParser.tab.c"
     break;
 
   case 23: /* OperatorType: NOT_EQUAL  */
 #line 250 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSNotEqualToPredicateOperatorType; }
-#line 1460 "NSPredicateParser.tab.c"
+#line 1457 "NSPredicateParser.tab.c"
     break;
 
   case 24: /* OperatorType: LESS_THAN  */
 #line 251 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLessThanPredicateOperatorType; }
-#line 1466 "NSPredicateParser.tab.c"
+#line 1463 "NSPredicateParser.tab.c"
     break;
 
   case 25: /* OperatorType: GREATER_THAN  */
 #line 252 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSGreaterThanPredicateOperatorType; }
-#line 1472 "NSPredicateParser.tab.c"
+#line 1469 "NSPredicateParser.tab.c"
     break;
 
   case 26: /* OperatorType: LESS_THAN_OR_EQUAL  */
 #line 253 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLessThanOrEqualToPredicateOperatorType; }
-#line 1478 "NSPredicateParser.tab.c"
+#line 1475 "NSPredicateParser.tab.c"
     break;
 
   case 27: /* OperatorType: GREATER_THAN_OR_EQUAL  */
 #line 254 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSGreaterThanOrEqualToPredicateOperatorType; }
-#line 1484 "NSPredicateParser.tab.c"
+#line 1481 "NSPredicateParser.tab.c"
     break;
 
   case 28: /* OperatorType: CONTAINS  */
 #line 255 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSContainsPredicateOperatorType; }
-#line 1490 "NSPredicateParser.tab.c"
+#line 1487 "NSPredicateParser.tab.c"
     break;
 
   case 29: /* OperatorType: IN  */
 #line 256 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSInPredicateOperatorType; }
-#line 1496 "NSPredicateParser.tab.c"
+#line 1493 "NSPredicateParser.tab.c"
     break;
 
   case 30: /* OperatorType: BEGINS_WITH  */
 #line 257 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSBeginsWithPredicateOperatorType; }
-#line 1502 "NSPredicateParser.tab.c"
+#line 1499 "NSPredicateParser.tab.c"
     break;
 
   case 31: /* OperatorType: ENDS_WITH  */
 #line 258 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSEndsWithPredicateOperatorType; }
-#line 1508 "NSPredicateParser.tab.c"
+#line 1505 "NSPredicateParser.tab.c"
     break;
 
   case 32: /* OperatorType: LIKE  */
 #line 259 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLikePredicateOperatorType; }
-#line 1514 "NSPredicateParser.tab.c"
+#line 1511 "NSPredicateParser.tab.c"
     break;
 
   case 33: /* OperatorType: MATCHES  */
 #line 260 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSMatchesPredicateOperatorType; }
-#line 1520 "NSPredicateParser.tab.c"
+#line 1517 "NSPredicateParser.tab.c"
     break;
 
   case 34: /* Expression: BinaryExpression  */
 #line 263 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1526 "NSPredicateParser.tab.c"
+#line 1523 "NSPredicateParser.tab.c"
     break;
 
   case 35: /* Expression: IDENTIFIER LPAREN RPAREN  */
 #line 264 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-2].string), 0) argumentArray:[NSArray array]] autorelease]; }
-#line 1532 "NSPredicateParser.tab.c"
+#line 1529 "NSPredicateParser.tab.c"
     break;
 
   case 36: /* Expression: IDENTIFIER LPAREN ExpressionList RPAREN  */
 #line 265 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-3].string), [(yyvsp[-1].mutableArray) count]) argumentArray:(yyvsp[-1].mutableArray)] autorelease]; }
-#line 1538 "NSPredicateParser.tab.c"
+#line 1535 "NSPredicateParser.tab.c"
     break;
 
   case 37: /* Expression: SUBQUERY LPAREN Expression COMMA Variable COMMA Predicate RPAREN  */
 #line 266 "NSPredicateParser.ym"
                                                                    { (yyval.expression) = [NSExpression expressionForSubquery:(yyvsp[-5].expression) usingIteratorVariable:(yyvsp[-3].string) predicate:(yyvsp[-1].predicate)]; }
-#line 1544 "NSPredicateParser.tab.c"
+#line 1541 "NSPredicateParser.tab.c"
     break;
 
   case 38: /* Expression: Variable ASSIGN Expression  */
 #line 267 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:(yyvsp[-2].string) expression:(yyvsp[0].expression)] autorelease]; }
-#line 1550 "NSPredicateParser.tab.c"
+#line 1547 "NSPredicateParser.tab.c"
     break;
 
   case 39: /* Expression: KeypathExpression  */
 #line 268 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1556 "NSPredicateParser.tab.c"
+#line 1553 "NSPredicateParser.tab.c"
     break;
 
   case 40: /* Expression: ValueExpression  */
 #line 269 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1562 "NSPredicateParser.tab.c"
+#line 1559 "NSPredicateParser.tab.c"
     break;
 
   case 41: /* Expression: LPAREN Expression RPAREN  */
 #line 270 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[-1].expression); }
-#line 1568 "NSPredicateParser.tab.c"
+#line 1565 "NSPredicateParser.tab.c"
     break;
 
   case 42: /* BinaryExpression: Expression POWER Expression  */
 #line 273 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(raise_toPower_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1574 "NSPredicateParser.tab.c"
+#line 1571 "NSPredicateParser.tab.c"
     break;
 
   case 43: /* BinaryExpression: Expression TIMES Expression  */
 #line 274 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(multiply_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1580 "NSPredicateParser.tab.c"
+#line 1577 "NSPredicateParser.tab.c"
     break;
 
   case 44: /* BinaryExpression: Expression DIVIDE Expression  */
 #line 275 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(divide_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1586 "NSPredicateParser.tab.c"
+#line 1583 "NSPredicateParser.tab.c"
     break;
 
   case 45: /* BinaryExpression: Expression PLUS Expression  */
 #line 276 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(add_to_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1592 "NSPredicateParser.tab.c"
+#line 1589 "NSPredicateParser.tab.c"
     break;
 
   case 46: /* BinaryExpression: Expression BITAND Expression  */
 #line 277 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseAnd_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1598 "NSPredicateParser.tab.c"
+#line 1595 "NSPredicateParser.tab.c"
     break;
 
   case 47: /* BinaryExpression: Expression BITOR Expression  */
 #line 278 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseOr_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1604 "NSPredicateParser.tab.c"
+#line 1601 "NSPredicateParser.tab.c"
     break;
 
   case 48: /* BinaryExpression: Expression BITXOR Expression  */
 #line 279 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseXor_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1610 "NSPredicateParser.tab.c"
+#line 1607 "NSPredicateParser.tab.c"
     break;
 
   case 49: /* BinaryExpression: Expression MINUS Expression  */
 #line 280 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(from_subtract_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1616 "NSPredicateParser.tab.c"
+#line 1613 "NSPredicateParser.tab.c"
     break;
 
   case 50: /* BinaryExpression: MINUS Expression  */
 #line 281 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(from_subtract_, zeroExpression, (yyvsp[0].expression)); }
-#line 1622 "NSPredicateParser.tab.c"
+#line 1619 "NSPredicateParser.tab.c"
     break;
 
   case 51: /* BinaryExpression: Expression LSQUARE Index RSQUARE  */
 #line 282 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(objectFrom_withIndex_, (yyvsp[-3].expression), (yyvsp[-1].expression)); }
-#line 1628 "NSPredicateParser.tab.c"
+#line 1625 "NSPredicateParser.tab.c"
     break;
 
   case 52: /* Index: Expression  */
 #line 285 "NSPredicateParser.ym"
              { (yyval.expression) = (yyvsp[0].expression); }
-#line 1634 "NSPredicateParser.tab.c"
+#line 1631 "NSPredicateParser.tab.c"
     break;
 
   case 53: /* Index: FIRST  */
 #line 286 "NSPredicateParser.ym"
              { (yyval.expression) = firstExpression; }
-#line 1640 "NSPredicateParser.tab.c"
+#line 1637 "NSPredicateParser.tab.c"
     break;
 
   case 54: /* Index: LAST  */
 #line 287 "NSPredicateParser.ym"
              { (yyval.expression) = lastExpression; }
-#line 1646 "NSPredicateParser.tab.c"
+#line 1643 "NSPredicateParser.tab.c"
     break;
 
   case 55: /* Index: SIZE  */
 #line 288 "NSPredicateParser.ym"
              { (yyval.expression) = sizeExpression; }
-#line 1652 "NSPredicateParser.tab.c"
+#line 1649 "NSPredicateParser.tab.c"
     break;
 
   case 56: /* KeypathExpression: IDENTIFIER  */
 #line 291 "NSPredicateParser.ym"
                                { (yyval.expression) = [NSExpression expressionForKeyPath:(yyvsp[0].string)]; }
-#line 1658 "NSPredicateParser.tab.c"
+#line 1655 "NSPredicateParser.tab.c"
     break;
 
   case 57: /* KeypathExpression: AT IDENTIFIER  */
 #line 292 "NSPredicateParser.ym"
                                { (yyval.expression) = [NSExpression expressionForKeyPath:[(yyvsp[-1].string) stringByAppendingString:(yyvsp[0].string)]]; }
-#line 1664 "NSPredicateParser.tab.c"
+#line 1661 "NSPredicateParser.tab.c"
     break;
 
   case 58: /* KeypathExpression: Expression PERIOD Expression  */
 #line 293 "NSPredicateParser.ym"
                                { (yyval.expression) = concatKeypathExpressions((yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1670 "NSPredicateParser.tab.c"
+#line 1667 "NSPredicateParser.tab.c"
     break;
 
   case 59: /* ValueExpression: STRING  */
 #line 296 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSConstantValueExpression alloc] initWithObject:(yyvsp[0].string)] autorelease]; }
-#line 1676 "NSPredicateParser.tab.c"
+#line 1673 "NSPredicateParser.tab.c"
     break;
 
   case 60: /* ValueExpression: NUMBER  */
 #line 297 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSConstantValueExpression alloc] initWithObject:(yyvsp[0].number)] autorelease]; }
-#line 1682 "NSPredicateParser.tab.c"
+#line 1679 "NSPredicateParser.tab.c"
     break;
 
   case 61: /* ValueExpression: PERCENT Format  */
 #line 298 "NSPredicateParser.ym"
                                { (yyval.expression) = (yyvsp[0].expression); }
-#line 1688 "NSPredicateParser.tab.c"
+#line 1685 "NSPredicateParser.tab.c"
     break;
 
   case 62: /* ValueExpression: Variable  */
 #line 299 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSVariableExpression alloc] initWithObject:(yyvsp[0].string)] autorelease]; }
-#line 1694 "NSPredicateParser.tab.c"
+#line 1691 "NSPredicateParser.tab.c"
     break;
 
   case 63: /* ValueExpression: NULL_TOK  */
 #line 300 "NSPredicateParser.ym"
                                { (yyval.expression) = nullExpression; }
-#line 1700 "NSPredicateParser.tab.c"
+#line 1697 "NSPredicateParser.tab.c"
     break;
 
   case 64: /* ValueExpression: TRUE_TOK  */
 #line 301 "NSPredicateParser.ym"
                                { (yyval.expression) = yesExpression; }
-#line 1706 "NSPredicateParser.tab.c"
+#line 1703 "NSPredicateParser.tab.c"
     break;
 
   case 65: /* ValueExpression: FALSE_TOK  */
 #line 302 "NSPredicateParser.ym"
                                { (yyval.expression) = noExpression; }
-#line 1712 "NSPredicateParser.tab.c"
+#line 1709 "NSPredicateParser.tab.c"
     break;
 
   case 66: /* ValueExpression: SELF  */
 #line 303 "NSPredicateParser.ym"
                                { (yyval.expression) = selfExpression; }
-#line 1718 "NSPredicateParser.tab.c"
+#line 1715 "NSPredicateParser.tab.c"
     break;
 
   case 67: /* ValueExpression: LCURLY RCURLY  */
 #line 304 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSAggregateExpression alloc] initWithCollection:[NSArray array]] autorelease]; }
-#line 1724 "NSPredicateParser.tab.c"
+#line 1721 "NSPredicateParser.tab.c"
     break;
 
   case 68: /* ValueExpression: LCURLY ExpressionList RCURLY  */
 #line 305 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSAggregateExpression alloc] initWithCollection:(yyvsp[-1].mutableArray)] autorelease]; }
-#line 1730 "NSPredicateParser.tab.c"
+#line 1727 "NSPredicateParser.tab.c"
     break;
 
   case 69: /* ExpressionList: Expression  */
 #line 308 "NSPredicateParser.ym"
                                   { (yyval.mutableArray) = [NSMutableArray arrayWithObject:(yyvsp[0].expression)]; }
-#line 1736 "NSPredicateParser.tab.c"
+#line 1733 "NSPredicateParser.tab.c"
     break;
 
   case 70: /* ExpressionList: ExpressionList COMMA Expression  */
 #line 309 "NSPredicateParser.ym"
                                   { [(yyvsp[-2].mutableArray) addObject:(yyvsp[0].expression)]; (yyval.mutableArray) = (yyvsp[-2].mutableArray); }
-#line 1742 "NSPredicateParser.tab.c"
+#line 1739 "NSPredicateParser.tab.c"
     break;
 
   case 71: /* Format: AT  */
 #line 312 "NSPredicateParser.ym"
              { (yyval.expression) = coerceObjectToExpression(args, (yyvsp[0].string)); }
-#line 1748 "NSPredicateParser.tab.c"
+#line 1745 "NSPredicateParser.tab.c"
     break;
 
   case 72: /* Format: IDENTIFIER  */
 #line 313 "NSPredicateParser.ym"
              { (yyval.expression) = coerceObjectToExpression(args, (yyvsp[0].string)); }
-#line 1754 "NSPredicateParser.tab.c"
+#line 1751 "NSPredicateParser.tab.c"
     break;
 
   case 73: /* Variable: DOLLAR IDENTIFIER  */
 #line 316 "NSPredicateParser.ym"
                     { (yyval.string) = (yyvsp[0].string); }
-#line 1760 "NSPredicateParser.tab.c"
+#line 1757 "NSPredicateParser.tab.c"
     break;
 
 
-#line 1764 "NSPredicateParser.tab.c"
+#line 1761 "NSPredicateParser.tab.c"
 
       default: break;
     }

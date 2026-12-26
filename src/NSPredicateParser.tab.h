@@ -129,7 +129,8 @@ extern int predicate_debug;
     NUMBER = 308,                  /* NUMBER  */
     STRING = 309,                  /* STRING  */
     IDENTIFIER = 310,              /* IDENTIFIER  */
-    CUSTOM_SELECTOR = 311          /* CUSTOM_SELECTOR  */
+    CUSTOM_SELECTOR = 311,         /* CUSTOM_SELECTOR  */
+    NEGATION = 312                 /* NEGATION  */
   };
   typedef enum yytokentype yytoken_kind_t;
 #endif
@@ -160,7 +161,7 @@ union YYSTYPE
     NSMutableString *stringLiteral;
     NSPredicateOperatorType operatorType;
 
-#line 164 "NSPredicateParser.tab.h"
+#line 165 "NSPredicateParser.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;
