@@ -79,7 +79,7 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 @property (readonly, copy) NSDictionary *allHTTPHeaderFields;
 - (NSString *)valueForHTTPHeaderField:(NSString *)field;
 @property (readonly, copy) NSData *HTTPBody;
-@property (readonly) NSInputStream *HTTPBodyStream;
+@property (readonly, retain) NSInputStream *HTTPBodyStream;
 @property (readonly) BOOL HTTPShouldHandleCookies;
 @property (readonly) BOOL HTTPShouldUsePipelining;
 
