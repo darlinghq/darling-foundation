@@ -630,8 +630,8 @@ typedef int yy_state_type;
 /* END of m4 controls */
 
 /* START of Flex-generated definitions */
-#define YY_NUM_RULES 96
-#define YY_END_OF_BUFFER 97
+#define YY_NUM_RULES 97
+#define YY_END_OF_BUFFER 98
 #define YY_JAMBASE 737
 #define YY_JAMSTATE 235
 #define YY_NUL_EC 1
@@ -677,7 +677,7 @@ struct yy_trans_info
 /* footprint: 38423 bytes */
 /* tblend: 823 */
 /* numecs: 86 */
-/* num_rules: 96 */
+/* num_rules: 97 */
 /* lastdfa: 234 */
 
 /* m4 controls begin */
@@ -686,29 +686,29 @@ struct yy_trans_info
 /* m4 controls end */
 
 static const flex_int16_t yy_accept[236] = { 0,
-        0,    0,    0,    0,    0,    0,    0,    0,   97,   79,
+        0,    0,    0,    0,    0,    0,    0,    0,   98,   79,
        76,   76,   18,   78,   73,    8,    9,   60,   77,    1,
         2,   57,   55,    7,   56,   10,   58,   67,   67,   79,
        23,   19,   24,   66,   75,   75,   75,   75,   75,   75,
        75,   75,   75,   75,   75,   75,   75,   75,    3,    4,
-       62,    5,   61,    6,   65,   95,   82,   80,   96,   81,
-       83,   96,   75,   76,   21,   14,   59,   72,    0,   67,
+       62,    5,   61,    6,   65,   96,   83,   81,   97,   82,
+       84,   80,   75,   76,   21,   14,   59,   72,    0,   67,
         0,    0,    0,    0,   54,   63,   26,   22,   25,   20,
        27,   28,   64,   75,    0,   75,   75,   75,   75,   75,
        75,   75,   75,   75,   31,   75,   75,   75,   75,   45,
 
        75,   15,   75,   75,   75,   75,   75,   75,   75,   16,
-       95,   94,   84,   87,   88,   89,   90,   91,   92,   94,
-       93,   94,    0,   69,    0,   71,   70,   68,   74,   37,
+       96,   95,   85,   88,   89,   90,   91,   92,   93,   95,
+       94,   95,    0,   69,    0,   71,   70,   68,   74,   37,
        13,   36,   75,   75,   75,   75,   75,   75,   75,   75,
        75,   75,   75,   41,   75,   17,   75,   75,   75,   75,
-       75,   75,   75,   43,   84,    0,    0,    0,   72,   75,
+       75,   75,   75,   43,   85,    0,    0,    0,   72,   75,
        75,   50,   75,   75,   75,   75,   75,   52,   34,   75,
-       38,   40,   46,   53,   39,   75,   75,   42,   84,    0,
-       85,   75,   75,   75,   75,   44,   51,   75,   75,   75,
+       38,   40,   46,   53,   39,   75,   75,   42,   85,    0,
+       86,   75,   75,   75,   75,   44,   51,   75,   75,   75,
        75,   75,    0,   75,   75,   75,   75,   75,   75,   75,
 
-       75,   75,   75,   86,   75,   29,   75,   75,   75,   75,
+       75,   75,   75,   87,   75,   29,   75,   75,   75,   75,
        35,   75,   49,   75,   75,   30,   33,   75,   48,   47,
        75,   75,   75,   75,   32,   75,   75,   75,   75,   75,
        75,   75,   11,   12,    0
@@ -1891,116 +1891,119 @@ YY_RULE_SETUP
 { yylval->stringLiteral = [NSMutableString string]; BEGIN(DOUBLE_STRING); };
 	/*LINTED*/break;
 	case 79:
+#line 146 "NSPredicateLexer.lm"
+	case 80:
+/* rule 80 can match eol */
 YY_RULE_SETUP
 
-#line 145 "NSPredicateLexer.lm"
+#line 146 "NSPredicateLexer.lm"
 { _parsePredicateError("unexpected character"); }
 	/*LINTED*/break;
-	case 80:
-#line 148 "NSPredicateLexer.lm"
 	case 81:
-YY_RULE_SETUP
-
-#line 148 "NSPredicateLexer.lm"
-{ yylval->string = yylval->stringLiteral; BEGIN(INITIAL); return STRING; }
-	/*LINTED*/break;
+#line 149 "NSPredicateLexer.lm"
 	case 82:
 YY_RULE_SETUP
 
-#line 150 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\""]; }
+#line 149 "NSPredicateLexer.lm"
+{ yylval->string = yylval->stringLiteral; BEGIN(INITIAL); return STRING; }
 	/*LINTED*/break;
 	case 83:
 YY_RULE_SETUP
 
 #line 151 "NSPredicateLexer.lm"
+{ [yylval->stringLiteral appendString:@"\""]; }
+	/*LINTED*/break;
+	case 84:
+YY_RULE_SETUP
+
+#line 152 "NSPredicateLexer.lm"
 { [yylval->stringLiteral appendString:@"'"]; }
 	/*LINTED*/break;
 
 	case YY_STATE_EOF(SINGLE_STRING):
 	case YY_STATE_EOF(DOUBLE_STRING):
-#line 154 "NSPredicateLexer.lm"
+#line 155 "NSPredicateLexer.lm"
 { _parsePredicateError("unterminated string literal"); }
 	/*LINTED*/break;
-	case 84:
+	case 85:
 YY_RULE_SETUP
 
-#line 156 "NSPredicateLexer.lm"
+#line 157 "NSPredicateLexer.lm"
 { int c; sscanf(yytext + 1, "%o", &c); [yylval->stringLiteral appendFormat:@"%c", c]; }
 	/*LINTED*/break;
-	case 85:
-#line 158 "NSPredicateLexer.lm"
 	case 86:
-YY_RULE_SETUP
-
-#line 158 "NSPredicateLexer.lm"
-{ int c; sscanf(yytext + 2, "%x", &c); [yylval->stringLiteral appendFormat:@"%C", (unichar)c]; }
-	/*LINTED*/break;
+#line 159 "NSPredicateLexer.lm"
 	case 87:
 YY_RULE_SETUP
 
-#line 160 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\a"]; }
+#line 159 "NSPredicateLexer.lm"
+{ int c; sscanf(yytext + 2, "%x", &c); [yylval->stringLiteral appendFormat:@"%C", (unichar)c]; }
 	/*LINTED*/break;
 	case 88:
 YY_RULE_SETUP
 
 #line 161 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\b"]; }
+{ [yylval->stringLiteral appendString:@"\a"]; }
 	/*LINTED*/break;
 	case 89:
 YY_RULE_SETUP
 
 #line 162 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\f"]; }
+{ [yylval->stringLiteral appendString:@"\b"]; }
 	/*LINTED*/break;
 	case 90:
 YY_RULE_SETUP
 
 #line 163 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\n"]; }
+{ [yylval->stringLiteral appendString:@"\f"]; }
 	/*LINTED*/break;
 	case 91:
 YY_RULE_SETUP
 
 #line 164 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\r"]; }
+{ [yylval->stringLiteral appendString:@"\n"]; }
 	/*LINTED*/break;
 	case 92:
 YY_RULE_SETUP
 
 #line 165 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\t"]; }
+{ [yylval->stringLiteral appendString:@"\r"]; }
 	/*LINTED*/break;
 	case 93:
 YY_RULE_SETUP
 
 #line 166 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendString:@"\v"]; }
+{ [yylval->stringLiteral appendString:@"\t"]; }
 	/*LINTED*/break;
 	case 94:
 YY_RULE_SETUP
 
-#line 168 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendFormat:@"%c", yytext[1]]; }
+#line 167 "NSPredicateLexer.lm"
+{ [yylval->stringLiteral appendString:@"\v"]; }
 	/*LINTED*/break;
 	case 95:
-/* rule 95 can match eol */
 YY_RULE_SETUP
 
-#line 170 "NSPredicateLexer.lm"
-{ [yylval->stringLiteral appendFormat:@"%s", yytext]; }
+#line 169 "NSPredicateLexer.lm"
+{ [yylval->stringLiteral appendFormat:@"%c", yytext[1]]; }
 	/*LINTED*/break;
-
 	case 96:
 /* rule 96 can match eol */
 YY_RULE_SETUP
 
-#line 173 "NSPredicateLexer.lm"
+#line 171 "NSPredicateLexer.lm"
+{ [yylval->stringLiteral appendFormat:@"%s", yytext]; }
+	/*LINTED*/break;
+
+	case 97:
+/* rule 97 can match eol */
+YY_RULE_SETUP
+
+#line 174 "NSPredicateLexer.lm"
 yyecho();
 	/*LINTED*/break;
-#line 2003 "NSPredicateLexer.m"
-#line 2004 "NSPredicateLexer.m"
+#line 2006 "NSPredicateLexer.m"
+#line 2007 "NSPredicateLexer.m"
 	case YY_STATE_EOF(INITIAL):
 
 	;
@@ -3256,7 +3259,7 @@ void yyfree (void * ptr , yyscan_t yyscanner) {
 	free( (char *) ptr );	/* see yyrealloc() for (char *) cast */
 }
 
-#line 173 "NSPredicateLexer.lm"
+#line 174 "NSPredicateLexer.lm"
 
 
 #pragma clang diagnostic pop

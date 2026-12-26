@@ -45,7 +45,7 @@
 extern int predicate_debug;
 #endif
 /* "%code requires" blocks.  */
-#line 83 "NSPredicateParser.ym"
+#line 84 "NSPredicateParser.ym"
 
     #import <Foundation/NSPredicate.h>
     #import <Foundation/NSComparisonPredicate.h>
@@ -145,7 +145,7 @@ extern int predicate_debug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 103 "NSPredicateParser.ym"
+#line 104 "NSPredicateParser.ym"
 
     NSPredicate *predicate;
     NSExpression *expression;

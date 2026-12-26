@@ -77,6 +77,7 @@
     #import <Foundation/NSPredicate.h>
     #import <Foundation/NSCompoundPredicate.h>
     #import <Foundation/NSComparisonPredicate.h>
+    #import <Foundation/NSDate.h>
     #import <Foundation/NSExpression.h>
     #import <Foundation/NSNull.h>
     #import "NSPredicateInternal.h"
@@ -141,7 +142,7 @@
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wunreachable-code"
 
-#line 145 "NSPredicateParser.tab.c"
+#line 146 "NSPredicateParser.tab.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -641,15 +642,15 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   225,   225,   228,   229,   230,   231,   232,   235,   236,
-     237,   240,   241,   242,   243,   244,   247,   250,   251,   252,
-     255,   256,   259,   260,   261,   262,   263,   264,   265,   266,
-     267,   268,   269,   270,   273,   274,   275,   276,   277,   278,
-     279,   280,   281,   282,   283,   284,   287,   288,   289,   290,
-     291,   292,   293,   294,   295,   296,   297,   298,   299,   302,
-     305,   306,   307,   310,   311,   312,   313,   314,   315,   316,
-     317,   318,   319,   320,   321,   322,   325,   326,   329,   330,
-     333
+       0,   226,   226,   229,   230,   231,   232,   233,   236,   237,
+     238,   241,   242,   243,   244,   245,   248,   251,   252,   253,
+     256,   257,   260,   261,   262,   263,   264,   265,   266,   267,
+     268,   269,   270,   271,   274,   275,   276,   277,   278,   279,
+     280,   281,   282,   283,   284,   285,   288,   289,   290,   291,
+     292,   293,   294,   295,   296,   297,   298,   299,   300,   303,
+     306,   307,   308,   311,   312,   313,   314,   315,   316,   317,
+     318,   319,   320,   321,   322,   323,   326,   327,   330,   331,
+     334
 };
 #endif
 
@@ -1384,481 +1385,481 @@ yyreduce:
   switch (yyn)
     {
   case 2: /* Start: Predicate  */
-#line 225 "NSPredicateParser.ym"
+#line 226 "NSPredicateParser.ym"
             { *predicate = (yyvsp[0].predicate); }
-#line 1390 "NSPredicateParser.tab.c"
+#line 1391 "NSPredicateParser.tab.c"
     break;
 
   case 3: /* Predicate: ComparisonPredicate  */
-#line 228 "NSPredicateParser.ym"
+#line 229 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[0].predicate); }
-#line 1396 "NSPredicateParser.tab.c"
+#line 1397 "NSPredicateParser.tab.c"
     break;
 
   case 4: /* Predicate: CompoundPredicate  */
-#line 229 "NSPredicateParser.ym"
+#line 230 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[0].predicate); }
-#line 1402 "NSPredicateParser.tab.c"
+#line 1403 "NSPredicateParser.tab.c"
     break;
 
   case 5: /* Predicate: TRUE_PREDICATE  */
-#line 230 "NSPredicateParser.ym"
+#line 231 "NSPredicateParser.ym"
                           { (yyval.predicate) = truePredicate; }
-#line 1408 "NSPredicateParser.tab.c"
+#line 1409 "NSPredicateParser.tab.c"
     break;
 
   case 6: /* Predicate: FALSE_PREDICATE  */
-#line 231 "NSPredicateParser.ym"
+#line 232 "NSPredicateParser.ym"
                           { (yyval.predicate) = falsePredicate; }
-#line 1414 "NSPredicateParser.tab.c"
+#line 1415 "NSPredicateParser.tab.c"
     break;
 
   case 7: /* Predicate: LPAREN Predicate RPAREN  */
-#line 232 "NSPredicateParser.ym"
+#line 233 "NSPredicateParser.ym"
                           { (yyval.predicate) = (yyvsp[-1].predicate); }
-#line 1420 "NSPredicateParser.tab.c"
+#line 1421 "NSPredicateParser.tab.c"
     break;
 
   case 8: /* CompoundPredicate: Predicate AND Predicate  */
-#line 235 "NSPredicateParser.ym"
+#line 236 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate andPredicateWithSubpredicates:[NSArray arrayWithObjects:(yyvsp[-2].predicate), (yyvsp[0].predicate), nil]]; }
-#line 1426 "NSPredicateParser.tab.c"
+#line 1427 "NSPredicateParser.tab.c"
     break;
 
   case 9: /* CompoundPredicate: Predicate OR Predicate  */
-#line 236 "NSPredicateParser.ym"
+#line 237 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate orPredicateWithSubpredicates:[NSArray arrayWithObjects:(yyvsp[-2].predicate), (yyvsp[0].predicate), nil]]; }
-#line 1432 "NSPredicateParser.tab.c"
+#line 1433 "NSPredicateParser.tab.c"
     break;
 
   case 10: /* CompoundPredicate: NOT Predicate  */
-#line 237 "NSPredicateParser.ym"
+#line 238 "NSPredicateParser.ym"
                           { (yyval.predicate) = [NSCompoundPredicate notPredicateWithSubpredicate:(yyvsp[0].predicate)]; }
-#line 1438 "NSPredicateParser.tab.c"
+#line 1439 "NSPredicateParser.tab.c"
     break;
 
   case 11: /* ComparisonPredicate: UnqualifiedComparisonPredicate  */
-#line 240 "NSPredicateParser.ym"
+#line 241 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSDirectPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1444 "NSPredicateParser.tab.c"
+#line 1445 "NSPredicateParser.tab.c"
     break;
 
   case 12: /* ComparisonPredicate: ANY UnqualifiedComparisonPredicate  */
-#line 241 "NSPredicateParser.ym"
+#line 242 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1450 "NSPredicateParser.tab.c"
+#line 1451 "NSPredicateParser.tab.c"
     break;
 
   case 13: /* ComparisonPredicate: SOME UnqualifiedComparisonPredicate  */
-#line 242 "NSPredicateParser.ym"
+#line 243 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1456 "NSPredicateParser.tab.c"
+#line 1457 "NSPredicateParser.tab.c"
     break;
 
   case 14: /* ComparisonPredicate: ALL UnqualifiedComparisonPredicate  */
-#line 243 "NSPredicateParser.ym"
+#line 244 "NSPredicateParser.ym"
                                       { (yyval.predicate) = comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAllPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector); }
-#line 1462 "NSPredicateParser.tab.c"
+#line 1463 "NSPredicateParser.tab.c"
     break;
 
   case 15: /* ComparisonPredicate: NONE UnqualifiedComparisonPredicate  */
-#line 244 "NSPredicateParser.ym"
+#line 245 "NSPredicateParser.ym"
                                       { (yyval.predicate) = [NSCompoundPredicate notPredicateWithSubpredicate:comparisonPredicate((yyvsp[0].comparison).lhs, (yyvsp[0].comparison).rhs, NSAnyPredicateModifier, (yyvsp[0].comparison).type, (yyvsp[0].comparison).options, (yyvsp[0].comparison).customSelector)]; }
-#line 1468 "NSPredicateParser.tab.c"
+#line 1469 "NSPredicateParser.tab.c"
     break;
 
   case 16: /* UnqualifiedComparisonPredicate: Expression Operator Expression  */
-#line 247 "NSPredicateParser.ym"
+#line 248 "NSPredicateParser.ym"
                                  { (yyval.comparison).lhs = (yyvsp[-2].expression); (yyval.comparison).rhs = (yyvsp[0].expression); (yyval.comparison).type = (yyvsp[-1].operator).type; (yyval.comparison).options = (yyvsp[-1].operator).options; (yyval.comparison).customSelector = (yyvsp[-1].operator).customSelector; }
-#line 1474 "NSPredicateParser.tab.c"
+#line 1475 "NSPredicateParser.tab.c"
     break;
 
   case 17: /* Operator: BETWEEN  */
-#line 250 "NSPredicateParser.ym"
+#line 251 "NSPredicateParser.ym"
                       { (yyval.operator).type = NSBetweenPredicateOperatorType; (yyval.operator).options = 0; (yyval.operator).customSelector = NULL; }
-#line 1480 "NSPredicateParser.tab.c"
+#line 1481 "NSPredicateParser.tab.c"
     break;
 
   case 18: /* Operator: OperatorWithOptions  */
-#line 251 "NSPredicateParser.ym"
+#line 252 "NSPredicateParser.ym"
                       { (yyval.operator) = (yyvsp[0].operator); (yyval.operator).customSelector = NULL; }
-#line 1486 "NSPredicateParser.tab.c"
+#line 1487 "NSPredicateParser.tab.c"
     break;
 
   case 19: /* Operator: CUSTOM_SELECTOR  */
-#line 252 "NSPredicateParser.ym"
+#line 253 "NSPredicateParser.ym"
                       { (yyval.operator).type = NSCustomSelectorPredicateOperatorType; (yyval.operator).options = 0; (yyval.operator).customSelector = NSSelectorFromString((yyvsp[0].string)); }
-#line 1492 "NSPredicateParser.tab.c"
+#line 1493 "NSPredicateParser.tab.c"
     break;
 
   case 20: /* OperatorWithOptions: OperatorType  */
-#line 255 "NSPredicateParser.ym"
+#line 256 "NSPredicateParser.ym"
                                           { (yyval.operator).type = (yyvsp[0].operatorType); (yyval.operator).options = 0; (yyval.operator).customSelector = NULL; }
-#line 1498 "NSPredicateParser.tab.c"
+#line 1499 "NSPredicateParser.tab.c"
     break;
 
   case 21: /* OperatorWithOptions: OperatorType LSQUARE IDENTIFIER RSQUARE  */
-#line 256 "NSPredicateParser.ym"
+#line 257 "NSPredicateParser.ym"
                                           { (yyval.operator).type = (yyvsp[-3].operatorType); (yyval.operator).options = parseComparisonOptions((yyvsp[-1].string)); (yyval.operator).customSelector = NULL; }
-#line 1504 "NSPredicateParser.tab.c"
+#line 1505 "NSPredicateParser.tab.c"
     break;
 
   case 22: /* OperatorType: EQUAL  */
-#line 259 "NSPredicateParser.ym"
+#line 260 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSEqualToPredicateOperatorType; }
-#line 1510 "NSPredicateParser.tab.c"
+#line 1511 "NSPredicateParser.tab.c"
     break;
 
   case 23: /* OperatorType: NOT_EQUAL  */
-#line 260 "NSPredicateParser.ym"
+#line 261 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSNotEqualToPredicateOperatorType; }
-#line 1516 "NSPredicateParser.tab.c"
+#line 1517 "NSPredicateParser.tab.c"
     break;
 
   case 24: /* OperatorType: LESS_THAN  */
-#line 261 "NSPredicateParser.ym"
+#line 262 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLessThanPredicateOperatorType; }
-#line 1522 "NSPredicateParser.tab.c"
+#line 1523 "NSPredicateParser.tab.c"
     break;
 
   case 25: /* OperatorType: GREATER_THAN  */
-#line 262 "NSPredicateParser.ym"
+#line 263 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSGreaterThanPredicateOperatorType; }
-#line 1528 "NSPredicateParser.tab.c"
+#line 1529 "NSPredicateParser.tab.c"
     break;
 
   case 26: /* OperatorType: LESS_THAN_OR_EQUAL  */
-#line 263 "NSPredicateParser.ym"
+#line 264 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLessThanOrEqualToPredicateOperatorType; }
-#line 1534 "NSPredicateParser.tab.c"
+#line 1535 "NSPredicateParser.tab.c"
     break;
 
   case 27: /* OperatorType: GREATER_THAN_OR_EQUAL  */
-#line 264 "NSPredicateParser.ym"
+#line 265 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSGreaterThanOrEqualToPredicateOperatorType; }
-#line 1540 "NSPredicateParser.tab.c"
+#line 1541 "NSPredicateParser.tab.c"
     break;
 
   case 28: /* OperatorType: CONTAINS  */
-#line 265 "NSPredicateParser.ym"
+#line 266 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSContainsPredicateOperatorType; }
-#line 1546 "NSPredicateParser.tab.c"
+#line 1547 "NSPredicateParser.tab.c"
     break;
 
   case 29: /* OperatorType: IN  */
-#line 266 "NSPredicateParser.ym"
+#line 267 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSInPredicateOperatorType; }
-#line 1552 "NSPredicateParser.tab.c"
+#line 1553 "NSPredicateParser.tab.c"
     break;
 
   case 30: /* OperatorType: BEGINS_WITH  */
-#line 267 "NSPredicateParser.ym"
+#line 268 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSBeginsWithPredicateOperatorType; }
-#line 1558 "NSPredicateParser.tab.c"
+#line 1559 "NSPredicateParser.tab.c"
     break;
 
   case 31: /* OperatorType: ENDS_WITH  */
-#line 268 "NSPredicateParser.ym"
+#line 269 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSEndsWithPredicateOperatorType; }
-#line 1564 "NSPredicateParser.tab.c"
+#line 1565 "NSPredicateParser.tab.c"
     break;
 
   case 32: /* OperatorType: LIKE  */
-#line 269 "NSPredicateParser.ym"
+#line 270 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSLikePredicateOperatorType; }
-#line 1570 "NSPredicateParser.tab.c"
+#line 1571 "NSPredicateParser.tab.c"
     break;
 
   case 33: /* OperatorType: MATCHES  */
-#line 270 "NSPredicateParser.ym"
+#line 271 "NSPredicateParser.ym"
                         { (yyval.operatorType) = NSMatchesPredicateOperatorType; }
-#line 1576 "NSPredicateParser.tab.c"
+#line 1577 "NSPredicateParser.tab.c"
     break;
 
   case 34: /* Expression: BinaryExpression  */
-#line 273 "NSPredicateParser.ym"
+#line 274 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1582 "NSPredicateParser.tab.c"
+#line 1583 "NSPredicateParser.tab.c"
     break;
 
   case 35: /* Expression: IDENTIFIER LPAREN RPAREN  */
-#line 274 "NSPredicateParser.ym"
+#line 275 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-2].string), 0) argumentArray:[NSArray array]] autorelease]; }
-#line 1588 "NSPredicateParser.tab.c"
+#line 1589 "NSPredicateParser.tab.c"
     break;
 
   case 36: /* Expression: IDENTIFIER LPAREN ExpressionList RPAREN  */
-#line 275 "NSPredicateParser.ym"
+#line 276 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier((yyvsp[-3].string), [(yyvsp[-1].mutableArray) count]) argumentArray:(yyvsp[-1].mutableArray)] autorelease]; }
-#line 1594 "NSPredicateParser.tab.c"
+#line 1595 "NSPredicateParser.tab.c"
     break;
 
   case 37: /* Expression: SUBQUERY LPAREN Expression COMMA Variable COMMA Predicate RPAREN  */
-#line 276 "NSPredicateParser.ym"
+#line 277 "NSPredicateParser.ym"
                                                                    { (yyval.expression) = [NSExpression expressionForSubquery:(yyvsp[-5].expression) usingIteratorVariable:(yyvsp[-3].string) predicate:(yyvsp[-1].predicate)]; }
-#line 1600 "NSPredicateParser.tab.c"
+#line 1601 "NSPredicateParser.tab.c"
     break;
 
   case 38: /* Expression: FUNCTION LPAREN RPAREN  */
-#line 277 "NSPredicateParser.ym"
+#line 278 "NSPredicateParser.ym"
                                           { (yyval.expression) = targetFunction([NSArray array]); }
-#line 1606 "NSPredicateParser.tab.c"
+#line 1607 "NSPredicateParser.tab.c"
     break;
 
   case 39: /* Expression: FUNCTION LPAREN ExpressionList RPAREN  */
-#line 278 "NSPredicateParser.ym"
+#line 279 "NSPredicateParser.ym"
                                           { (yyval.expression) = targetFunction((yyvsp[-1].mutableArray)); }
-#line 1612 "NSPredicateParser.tab.c"
+#line 1613 "NSPredicateParser.tab.c"
     break;
 
   case 40: /* Expression: TERNARY LPAREN Predicate COMMA Expression COMMA Expression RPAREN  */
-#line 279 "NSPredicateParser.ym"
+#line 280 "NSPredicateParser.ym"
                                                                     { (yyval.expression) = [[[NSTernaryExpression alloc] initWithPredicate:(yyvsp[-5].predicate) trueExpression:(yyvsp[-3].expression) falseExpression:(yyvsp[-1].expression)] autorelease]; }
-#line 1618 "NSPredicateParser.tab.c"
+#line 1619 "NSPredicateParser.tab.c"
     break;
 
   case 41: /* Expression: CAST LPAREN ExpressionList RPAREN  */
-#line 280 "NSPredicateParser.ym"
+#line 281 "NSPredicateParser.ym"
                                           { (yyval.expression) = castFunction((yyvsp[-1].mutableArray)); }
-#line 1624 "NSPredicateParser.tab.c"
+#line 1625 "NSPredicateParser.tab.c"
     break;
 
   case 42: /* Expression: Variable ASSIGN Expression  */
-#line 281 "NSPredicateParser.ym"
+#line 282 "NSPredicateParser.ym"
                                           { (yyval.expression) = [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:(yyvsp[-2].string) expression:(yyvsp[0].expression)] autorelease]; }
-#line 1630 "NSPredicateParser.tab.c"
+#line 1631 "NSPredicateParser.tab.c"
     break;
 
   case 43: /* Expression: KeypathExpression  */
-#line 282 "NSPredicateParser.ym"
+#line 283 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1636 "NSPredicateParser.tab.c"
+#line 1637 "NSPredicateParser.tab.c"
     break;
 
   case 44: /* Expression: ValueExpression  */
-#line 283 "NSPredicateParser.ym"
+#line 284 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[0].expression); }
-#line 1642 "NSPredicateParser.tab.c"
+#line 1643 "NSPredicateParser.tab.c"
     break;
 
   case 45: /* Expression: LPAREN Expression RPAREN  */
-#line 284 "NSPredicateParser.ym"
+#line 285 "NSPredicateParser.ym"
                                           { (yyval.expression) = (yyvsp[-1].expression); }
-#line 1648 "NSPredicateParser.tab.c"
+#line 1649 "NSPredicateParser.tab.c"
     break;
 
   case 46: /* BinaryExpression: Expression POWER Expression  */
-#line 287 "NSPredicateParser.ym"
+#line 288 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(raise_toPower_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1654 "NSPredicateParser.tab.c"
+#line 1655 "NSPredicateParser.tab.c"
     break;
 
   case 47: /* BinaryExpression: Expression TIMES Expression  */
-#line 288 "NSPredicateParser.ym"
+#line 289 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(multiply_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1660 "NSPredicateParser.tab.c"
+#line 1661 "NSPredicateParser.tab.c"
     break;
 
   case 48: /* BinaryExpression: Expression DIVIDE Expression  */
-#line 289 "NSPredicateParser.ym"
+#line 290 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(divide_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1666 "NSPredicateParser.tab.c"
+#line 1667 "NSPredicateParser.tab.c"
     break;
 
   case 49: /* BinaryExpression: Expression PLUS Expression  */
-#line 290 "NSPredicateParser.ym"
+#line 291 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(add_to_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1672 "NSPredicateParser.tab.c"
+#line 1673 "NSPredicateParser.tab.c"
     break;
 
   case 50: /* BinaryExpression: Expression BITAND Expression  */
-#line 291 "NSPredicateParser.ym"
+#line 292 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseAnd_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1678 "NSPredicateParser.tab.c"
+#line 1679 "NSPredicateParser.tab.c"
     break;
 
   case 51: /* BinaryExpression: Expression BITOR Expression  */
-#line 292 "NSPredicateParser.ym"
+#line 293 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseOr_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1684 "NSPredicateParser.tab.c"
+#line 1685 "NSPredicateParser.tab.c"
     break;
 
   case 52: /* BinaryExpression: Expression BITXOR Expression  */
-#line 293 "NSPredicateParser.ym"
+#line 294 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(bitwiseXor_with_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1690 "NSPredicateParser.tab.c"
+#line 1691 "NSPredicateParser.tab.c"
     break;
 
   case 53: /* BinaryExpression: Expression LSHIFT Expression  */
-#line 294 "NSPredicateParser.ym"
+#line 295 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(leftshift_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1696 "NSPredicateParser.tab.c"
+#line 1697 "NSPredicateParser.tab.c"
     break;
 
   case 54: /* BinaryExpression: Expression RSHIFT Expression  */
-#line 295 "NSPredicateParser.ym"
+#line 296 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(rightshift_by_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1702 "NSPredicateParser.tab.c"
+#line 1703 "NSPredicateParser.tab.c"
     break;
 
   case 55: /* BinaryExpression: Expression MINUS Expression  */
-#line 296 "NSPredicateParser.ym"
+#line 297 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(from_subtract_, (yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1708 "NSPredicateParser.tab.c"
+#line 1709 "NSPredicateParser.tab.c"
     break;
 
   case 56: /* BinaryExpression: MINUS Expression  */
-#line 297 "NSPredicateParser.ym"
+#line 298 "NSPredicateParser.ym"
                                    { (yyval.expression) = negatedExpression((yyvsp[0].expression)); }
-#line 1714 "NSPredicateParser.tab.c"
+#line 1715 "NSPredicateParser.tab.c"
     break;
 
   case 57: /* BinaryExpression: TILDE Expression  */
-#line 298 "NSPredicateParser.ym"
+#line 299 "NSPredicateParser.ym"
                                    { (yyval.expression) = [[[NSFunctionExpression alloc] initWithSelector:onesComplement_ argumentArray:[NSArray arrayWithObject:(yyvsp[0].expression)]] autorelease]; }
-#line 1720 "NSPredicateParser.tab.c"
+#line 1721 "NSPredicateParser.tab.c"
     break;
 
   case 58: /* BinaryExpression: Expression LSQUARE Index RSQUARE  */
-#line 299 "NSPredicateParser.ym"
+#line 300 "NSPredicateParser.ym"
                                    { (yyval.expression) = binaryFunc(objectFrom_withIndex_, (yyvsp[-3].expression), (yyvsp[-1].expression)); }
-#line 1726 "NSPredicateParser.tab.c"
+#line 1727 "NSPredicateParser.tab.c"
     break;
 
   case 59: /* Index: Expression  */
-#line 302 "NSPredicateParser.ym"
+#line 303 "NSPredicateParser.ym"
              { (yyval.expression) = (yyvsp[0].expression); }
-#line 1732 "NSPredicateParser.tab.c"
+#line 1733 "NSPredicateParser.tab.c"
     break;
 
   case 60: /* KeypathExpression: IDENTIFIER  */
-#line 305 "NSPredicateParser.ym"
+#line 306 "NSPredicateParser.ym"
                                { (yyval.expression) = [NSExpression expressionForKeyPath:(yyvsp[0].string)]; }
-#line 1738 "NSPredicateParser.tab.c"
+#line 1739 "NSPredicateParser.tab.c"
     break;
 
   case 61: /* KeypathExpression: AT IDENTIFIER  */
-#line 306 "NSPredicateParser.ym"
+#line 307 "NSPredicateParser.ym"
                                { (yyval.expression) = [NSExpression expressionForKeyPath:[(yyvsp[-1].string) stringByAppendingString:(yyvsp[0].string)]]; }
-#line 1744 "NSPredicateParser.tab.c"
+#line 1745 "NSPredicateParser.tab.c"
     break;
 
   case 62: /* KeypathExpression: Expression PERIOD Expression  */
-#line 307 "NSPredicateParser.ym"
+#line 308 "NSPredicateParser.ym"
                                { (yyval.expression) = concatKeypathExpressions((yyvsp[-2].expression), (yyvsp[0].expression)); }
-#line 1750 "NSPredicateParser.tab.c"
+#line 1751 "NSPredicateParser.tab.c"
     break;
 
   case 63: /* ValueExpression: STRING  */
-#line 310 "NSPredicateParser.ym"
+#line 311 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSConstantValueExpression alloc] initWithObject:(yyvsp[0].string)] autorelease]; }
-#line 1756 "NSPredicateParser.tab.c"
+#line 1757 "NSPredicateParser.tab.c"
     break;
 
   case 64: /* ValueExpression: NUMBER  */
-#line 311 "NSPredicateParser.ym"
+#line 312 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSConstantValueExpression alloc] initWithObject:(yyvsp[0].number)] autorelease]; }
-#line 1762 "NSPredicateParser.tab.c"
+#line 1763 "NSPredicateParser.tab.c"
     break;
 
   case 65: /* ValueExpression: PERCENT Format  */
-#line 312 "NSPredicateParser.ym"
+#line 313 "NSPredicateParser.ym"
                                { (yyval.expression) = (yyvsp[0].expression); }
-#line 1768 "NSPredicateParser.tab.c"
+#line 1769 "NSPredicateParser.tab.c"
     break;
 
   case 66: /* ValueExpression: Variable  */
-#line 313 "NSPredicateParser.ym"
+#line 314 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSVariableExpression alloc] initWithObject:(yyvsp[0].string)] autorelease]; }
-#line 1774 "NSPredicateParser.tab.c"
+#line 1775 "NSPredicateParser.tab.c"
     break;
 
   case 67: /* ValueExpression: NULL_TOK  */
-#line 314 "NSPredicateParser.ym"
+#line 315 "NSPredicateParser.ym"
                                { (yyval.expression) = nullExpression; }
-#line 1780 "NSPredicateParser.tab.c"
+#line 1781 "NSPredicateParser.tab.c"
     break;
 
   case 68: /* ValueExpression: TRUE_TOK  */
-#line 315 "NSPredicateParser.ym"
+#line 316 "NSPredicateParser.ym"
                                { (yyval.expression) = yesExpression; }
-#line 1786 "NSPredicateParser.tab.c"
+#line 1787 "NSPredicateParser.tab.c"
     break;
 
   case 69: /* ValueExpression: FALSE_TOK  */
-#line 316 "NSPredicateParser.ym"
+#line 317 "NSPredicateParser.ym"
                                { (yyval.expression) = noExpression; }
-#line 1792 "NSPredicateParser.tab.c"
+#line 1793 "NSPredicateParser.tab.c"
     break;
 
   case 70: /* ValueExpression: SELF  */
-#line 317 "NSPredicateParser.ym"
+#line 318 "NSPredicateParser.ym"
                                { (yyval.expression) = selfExpression; }
-#line 1798 "NSPredicateParser.tab.c"
+#line 1799 "NSPredicateParser.tab.c"
     break;
 
   case 71: /* ValueExpression: FIRST  */
-#line 318 "NSPredicateParser.ym"
+#line 319 "NSPredicateParser.ym"
                                { (yyval.expression) = firstExpression; }
-#line 1804 "NSPredicateParser.tab.c"
+#line 1805 "NSPredicateParser.tab.c"
     break;
 
   case 72: /* ValueExpression: LAST  */
-#line 319 "NSPredicateParser.ym"
+#line 320 "NSPredicateParser.ym"
                                { (yyval.expression) = lastExpression; }
-#line 1810 "NSPredicateParser.tab.c"
+#line 1811 "NSPredicateParser.tab.c"
     break;
 
   case 73: /* ValueExpression: SIZE  */
-#line 320 "NSPredicateParser.ym"
+#line 321 "NSPredicateParser.ym"
                                { (yyval.expression) = sizeExpression; }
-#line 1816 "NSPredicateParser.tab.c"
+#line 1817 "NSPredicateParser.tab.c"
     break;
 
   case 74: /* ValueExpression: LCURLY RCURLY  */
-#line 321 "NSPredicateParser.ym"
+#line 322 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSAggregateExpression alloc] initWithCollection:[NSArray array]] autorelease]; }
-#line 1822 "NSPredicateParser.tab.c"
+#line 1823 "NSPredicateParser.tab.c"
     break;
 
   case 75: /* ValueExpression: LCURLY ExpressionList RCURLY  */
-#line 322 "NSPredicateParser.ym"
+#line 323 "NSPredicateParser.ym"
                                { (yyval.expression) = [[[NSAggregateExpression alloc] initWithCollection:(yyvsp[-1].mutableArray)] autorelease]; }
-#line 1828 "NSPredicateParser.tab.c"
+#line 1829 "NSPredicateParser.tab.c"
     break;
 
   case 76: /* ExpressionList: Expression  */
-#line 325 "NSPredicateParser.ym"
+#line 326 "NSPredicateParser.ym"
                                   { (yyval.mutableArray) = [NSMutableArray arrayWithObject:(yyvsp[0].expression)]; }
-#line 1834 "NSPredicateParser.tab.c"
+#line 1835 "NSPredicateParser.tab.c"
     break;
 
   case 77: /* ExpressionList: ExpressionList COMMA Expression  */
-#line 326 "NSPredicateParser.ym"
+#line 327 "NSPredicateParser.ym"
                                   { [(yyvsp[-2].mutableArray) addObject:(yyvsp[0].expression)]; (yyval.mutableArray) = (yyvsp[-2].mutableArray); }
-#line 1840 "NSPredicateParser.tab.c"
+#line 1841 "NSPredicateParser.tab.c"
     break;
 
   case 78: /* Format: AT  */
-#line 329 "NSPredicateParser.ym"
+#line 330 "NSPredicateParser.ym"
              { (yyval.expression) = coerceObjectToExpression(args, (yyvsp[0].string)); }
-#line 1846 "NSPredicateParser.tab.c"
+#line 1847 "NSPredicateParser.tab.c"
     break;
 
   case 79: /* Format: IDENTIFIER  */
-#line 330 "NSPredicateParser.ym"
+#line 331 "NSPredicateParser.ym"
              { (yyval.expression) = coerceObjectToExpression(args, (yyvsp[0].string)); }
-#line 1852 "NSPredicateParser.tab.c"
+#line 1853 "NSPredicateParser.tab.c"
     break;
 
   case 80: /* Variable: DOLLAR IDENTIFIER  */
-#line 333 "NSPredicateParser.ym"
+#line 334 "NSPredicateParser.ym"
                     { (yyval.string) = (yyvsp[0].string); }
-#line 1858 "NSPredicateParser.tab.c"
+#line 1859 "NSPredicateParser.tab.c"
     break;
 
 
-#line 1862 "NSPredicateParser.tab.c"
+#line 1863 "NSPredicateParser.tab.c"
 
       default: break;
     }
@@ -2051,7 +2052,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 335 "NSPredicateParser.ym"
+#line 336 "NSPredicateParser.ym"
 
 
 #pragma clang diagnostic pop
