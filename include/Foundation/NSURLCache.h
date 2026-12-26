@@ -59,12 +59,10 @@ typedef struct _CFURLCache* CFURLCacheRef;
 - (void)storeCachedResponse:(NSCachedURLResponse *)cachedResponse forRequest:(NSURLRequest *)request;
 - (void)removeCachedResponseForRequest:(NSURLRequest *)request;
 - (void)removeAllCachedResponses;
-- (NSUInteger)memoryCapacity;
-- (NSUInteger)diskCapacity;
-- (void)setMemoryCapacity:(NSUInteger)memoryCapacity;
-- (void)setDiskCapacity:(NSUInteger)diskCapacity;
-- (NSUInteger)currentMemoryUsage;
-- (NSUInteger)currentDiskUsage;
+@property NSUInteger memoryCapacity;
+@property NSUInteger diskCapacity;
+@property (readonly) NSUInteger currentMemoryUsage;
+@property (readonly) NSUInteger currentDiskUsage;
 - (void)removeCachedResponsesSinceDate:(NSDate *)date;
 
 @end
