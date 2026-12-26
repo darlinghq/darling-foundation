@@ -145,9 +145,10 @@ SIZE               { return SIZE; }
     \\t                  { [yylval->stringLiteral appendString:@"\t"]; }
     \\v                  { [yylval->stringLiteral appendString:@"\v"]; }
 
+    \\[\xc2-\xf4][\x80-\xbf]+ { [yylval->stringLiteral appendString:[NSString stringWithUTF8String:yytext + 1]]; }
     \\.                  { [yylval->stringLiteral appendFormat:@"%c", yytext[1]]; }
 
-    [^\\\"']+            { [yylval->stringLiteral appendFormat:@"%s", yytext]; }
+    [^\\\"']+            { [yylval->stringLiteral appendString:[NSString stringWithUTF8String:yytext]]; }
 }
 
 %%
