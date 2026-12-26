@@ -1015,7 +1015,7 @@ static void __NSXPCCONNECTION_IS_CALLING_OUT_TO_EXPORTED_OBJECT__(NSInvocation* 
 };
 
 static xpc_object_t __NSXPCCONNECTION_IS_CREATING_REPLY__(xpc_object_t original) {
-    return xpc_dictionary_create_reply(original);
+    return [xpc_dictionary_create_reply(original) autorelease];
 };
 
 - (void)_decodeAndInvokeMessageWithEvent: (xpc_object_t)event reply: (xpc_object_t)givenReply flags: (NSXPCConnectionMessageOptions)flags
