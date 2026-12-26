@@ -31,12 +31,15 @@ static void _NSToDoAtProcessStart() {
     class_setSuperclass(objc_getClass("__NSCFAttributedString"), objc_getClass("NSMutableAttributedString"));
     class_setSuperclass(objc_getClass("__NSCFBoolean"), objc_getClass("NSNumber"));
     class_setSuperclass(objc_getClass("__NSCFNumber"), objc_getClass("NSNumber"));
-    // A dispatch_data_t object is an NSData on macOS (it can be copied, compared and sliced like one);
-    // libdispatch roots its class at NSObject, as NSData is not loaded yet, so the link is made here. (A process
-    // without libdispatch, as on ppc, has no such class.)
+#if __OBJC2__
+    // A dispatch_data_t object is an NSData on 64-bit macOS (it can be copied, compared and sliced like one);
+    // libdispatch roots its class at NSObject, as NSData is not loaded yet, so the link is made here. 32-bit x86 has
+    // no such bridge: macOS 10.14.4 keeps the class a dispatch object there, and libdispatch relies on that to
+    // destroy it.
     Class dispatchData = objc_getClass("OS_dispatch_data");
     if (dispatchData != Nil)
         class_setSuperclass(dispatchData, objc_getClass("NSData"));
+#endif
 };
 
 static void NSPlatformInitialize() __attribute__((constructor));
