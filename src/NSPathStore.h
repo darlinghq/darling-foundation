@@ -114,6 +114,7 @@ static inline NSUInteger _NSExpandTildeInPath(unichar *buffer, NSUInteger length
 static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)
 {
     static NSCache *standardizedPathCache = nil;
+    useCache = useCache && ![self hasPrefix:NSPathHome]; // the home directory can change
     NSUInteger length = [self length];
     NSString *result = nil;
     if (useCache)

@@ -14,6 +14,7 @@
 #endif
 #import <dirent.h>
 #import <errno.h>
+#include <pwd.h>
 #import <math.h>
 #import <unistd.h>
 #import <stdio.h>
@@ -796,13 +797,21 @@ static int _NSFileRelationship(const char *directory, const char *item, NSURLRel
     return [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
 }
 
+// The home directory in the user database. The Trash and the group containers stay there on macOS when
+// CFFIXED_USER_HOME is set.
+static NSString *_NSAccountHomeDirectory(void)
+{
+    struct passwd *account = getpwuid(getuid());
+    return account != NULL && account->pw_dir != NULL ? [NSString stringWithUTF8String:account->pw_dir] : NSHomeDirectory();
+}
+
 // The trash of the volume an item is on, with a POSIX error number when it can't be had: ~/.Trash on the home volume
 // (and for no item), <mount point>/.Trashes/<uid> on any other. With `create`, missing directories are made: ~/.Trash
 // and the uid directory with mode 0700, .Trashes with 01333 (anyone may add their own directory, nobody may list
 // others').
 static NSString *_NSTrashPathForItem(NSString *item, BOOL create, int *outErrno)
 {
-    NSString *home = NSHomeDirectory();
+    NSString *home = _NSAccountHomeDirectory();
     struct statfs itemVolume, homeVolume;
     struct stat st;
 
@@ -878,7 +887,7 @@ static NSError *_NSTrashUnavailableError(int err, NSURL *item)
         {
             return [NSArray array];
         }
-        return [NSArray arrayWithObjects:(id[]){ [NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@".Trash"] isDirectory:YES] } count:1];
+        return [NSArray arrayWithObjects:(id[]){ [NSURL fileURLWithPath:[_NSAccountHomeDirectory() stringByAppendingPathComponent:@".Trash"] isDirectory:YES] } count:1];
     }
     NSArray *pathsForDirectory = NSSearchPathForDirectoriesInDomains(directory, domainMask, YES);
     NSMutableArray *urls = [NSMutableArray arrayWithCapacity:[pathsForDirectory count]];
@@ -1046,7 +1055,7 @@ static NSURL *_NSItemReplacementDirectoryForItem(NSURL *item, NSError **error)
     {
         return nil;
     }
-    NSString *path = [[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Group Containers"] stringByAppendingPathComponent:groupIdentifier];
+    NSString *path = [[_NSAccountHomeDirectory() stringByAppendingPathComponent:@"Library/Group Containers"] stringByAppendingPathComponent:groupIdentifier];
     return [NSURL fileURLWithPath:path isDirectory:YES];
 }
 

@@ -1,11 +1,9 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// NSSearchPathForDirectoriesInDomains is called from many threads at once. The function keeps its results in a
-// cache, so concurrent calls with new keys race on the cache unless it is locked. Sixteen threads each ask for
+// NSSearchPathForDirectoriesInDomains is called from many threads at once. Sixteen threads each ask for
 // every directory kind in every combination of domains and tilde expansion, starting together and in a
-// different order, and every answer has to be the same array that one thread gets (a cache that races hands
-// out an array that was freed, loses an entry or crashes in the dictionary). Run it several times in a row:
-// a race does not show on every run.
+// different order, and every answer has to be a complete array. (The function once kept its results in a cache
+// without a lock.) Run it several times in a row: a race does not show on every run.
 // Build: clang -framework Foundation nspathutilities-searchpaths-threads.m (no ARC)
 #import <Foundation/Foundation.h>
 #include <pthread.h>
@@ -48,7 +46,7 @@ static void *worker(void *arg) {
 int main(void) {
     int total = 0;
     @autoreleasepool {
-        // The answers one thread gets, before the threads start (the cache is cold for the rest of the keys).
+        // The answers one thread gets, before the threads start.
         NSArray *expected = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
         pthread_t threads[kThreads];
         for (int t = 0; t < kThreads; t++)
@@ -60,7 +58,7 @@ int main(void) {
             total += failures[t];
         NSArray *again = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
         if (![again isEqualToArray: expected]) {
-            fprintf(stderr, "FAIL the cached answer changed\n");
+            fprintf(stderr, "FAIL the answer changed\n");
             total++;
         }
     }
