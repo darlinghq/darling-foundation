@@ -70,7 +70,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) NSExpression *rightExpression;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
-- (id (^)(id _Nullable, NSArray *, NSMutableDictionary * _Nullable))expressionBlock;
+@property (readonly, copy) id (^expressionBlock)(id _Nullable, NSArray *, NSMutableDictionary * _Nullable);
 #endif /* __BLOCKS__ */
 #endif
 - (nullable id)expressionValueWithObject:(nullable id)object context:(nullable NSMutableDictionary *)context;
