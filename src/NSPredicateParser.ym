@@ -144,7 +144,7 @@
 %token LCURLY
 %token RCURLY
 
-%left LSQUARE
+%token LSQUARE
 %token RSQUARE
 
 %nonassoc EQUAL
@@ -154,19 +154,18 @@
 %nonassoc LESS_THAN_OR_EQUAL
 %nonassoc GREATER_THAN_OR_EQUAL
 
-%left AND
+%token AND OR NOT PERIOD
+%token BITOR BITXOR BITAND PLUS MINUS TIMES DIVIDE POWER ASSIGN
+
 %left OR
+%left AND
 %left NOT
-
-%left PERIOD
-
-%left BITOR
-%left BITXOR
-%left BITAND
+%right ASSIGN
+%left BITOR BITXOR BITAND
 %left PLUS MINUS
 %left TIMES DIVIDE
 %left POWER
-%right ASSIGN
+%left PERIOD LSQUARE
 
 %token COMMA
 %token DOLLAR
@@ -208,6 +207,7 @@
 
 %token <string> IDENTIFIER
 %token <string> CUSTOM_SELECTOR
+%precedence NEGATION
 
 %%
 
@@ -278,7 +278,7 @@ BinaryExpression:
 | Expression BITOR Expression      { $$ = binaryFunc(bitwiseOr_with_, $1, $3); }
 | Expression BITXOR Expression     { $$ = binaryFunc(bitwiseXor_with_, $1, $3); }
 | Expression MINUS Expression      { $$ = binaryFunc(from_subtract_, $1, $3); }
-| MINUS Expression                 { $$ = binaryFunc(from_subtract_, zeroExpression, $2); }
+| MINUS Expression %prec NEGATION  { $$ = binaryFunc(from_subtract_, zeroExpression, $2); }
 | Expression LSQUARE Index RSQUARE { $$ = binaryFunc(objectFrom_withIndex_, $1, $3); }
 
 Index:
