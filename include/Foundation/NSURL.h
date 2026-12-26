@@ -43,7 +43,7 @@ FOUNDATION_EXPORT NSURLResourceKey const NSURLFileSecurityKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLIsExcludedFromBackupKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLPathKey;
 FOUNDATION_EXPORT NSURLResourceKey const NSURLIsMountTriggerKey;
-typedef NSString * NSURLFileResourceType;
+typedef NSString * NSURLFileResourceType NS_TYPED_ENUM;
 
 FOUNDATION_EXPORT NSURLResourceKey const NSURLFileResourceTypeKey;
 FOUNDATION_EXPORT NSURLFileResourceType const NSURLFileResourceTypeNamedPipe;
