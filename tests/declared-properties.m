@@ -145,7 +145,7 @@ static const struct {
     {"NSMetadataQuery", "valueLists", "RC", ""},
     {"NSMetadataQuery", "groupedResults", "RC", ""},
     {"NSNotification", "name", "RC", ""},
-    {"NSNotification", "object", "R", ""},
+    {"NSNotification", "object", "R&", ""},
     {"NSNotification", "userInfo", "RC", ""},
     {"NSOperation", "cancelled", "R", "isCancelled"},
     {"NSOperation", "executing", "R", "isExecuting"},
@@ -236,7 +236,7 @@ int main(void)
             continue;
         }
 
-        const char *flags = "RC&";
+        const char *flags = "RC&N";
         for (const char *flag = flags; *flag; flag++) {
             char name[2] = {*flag, 0};
             char *value = property_copyAttributeValue(property, name);
@@ -254,6 +254,13 @@ int main(void)
             failures++;
         }
         free(getter);
+
+        char *setter = property_copyAttributeValue(property, "S");
+        if (setter) {
+            printf("FAIL -[%s %s]: setter %s\n", properties[i].className, properties[i].name, setter);
+            failures++;
+        }
+        free(setter);
     }
 
     printf("%zu properties, %d failures\n", sizeof(properties) / sizeof(properties[0]), failures);
