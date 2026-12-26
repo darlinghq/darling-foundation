@@ -369,8 +369,21 @@ static void handle_xpc_notification(xpc_object_t message) {
 #if __BLOCKS__
 - (NSFileAccessCancellationToken*)submitIntent: (NSFileAccessIntent*)intent onQueue: (NSOperationQueue*)queue withBlock: (NSFileAccessIntentBlock)block
 {
-	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
 	NSFileAccessCancellationToken* cancellationToken = [[NSUUID UUID] UUIDString];
+
+	// macOS coordinates files only: with a web or mail URL, or none, the accessor just runs, without an error.
+	if (![intent.URL isFileURL]) {
+		if (queue == nil) {
+			block(nil);
+		} else {
+			[queue addOperationWithBlock: ^{
+				block(nil);
+			}];
+		}
+		return cancellationToken;
+	}
+
+	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
 	dispatch_semaphore_t waiter = NULL;
 	BOOL blocking = queue == nil;
 	__block NSError* errorPointer = nil;
