@@ -163,7 +163,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (BOOL)copyPath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
 - (BOOL)movePath:(NSString *)src toPath:(NSString *)dest handler:(id)handler;
 - (BOOL)removeFileAtPath:(NSString *)path handler:(id)handler;
-@property (readonly, copy) NSString *currentDirectoryPath;
+- (NSString *)currentDirectoryPath;
 - (BOOL)changeCurrentDirectoryPath:(NSString *)path;
 - (BOOL)fileExistsAtPath:(NSString *)path;
 - (BOOL)fileExistsAtPath:(NSString *)path isDirectory:(BOOL *)isDirectory;
@@ -192,7 +192,7 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 - (BOOL)evictUbiquitousItemAtURL:(NSURL *)url error:(NSError **)error;
 - (NSURL *)URLForUbiquityContainerIdentifier:(NSString *)containerIdentifier;
 - (NSURL *)URLForPublishingUbiquitousItemAtURL:(NSURL *)url expirationDate:(NSDate **)outDate error:(NSError **)error;
-@property (readonly, copy) id <NSObject, NSCopying, NSCoding> ubiquityIdentityToken;
+- (id <NSObject, NSCopying, NSCoding>)ubiquityIdentityToken;
 
 @end
 
@@ -203,10 +203,10 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
 
 @interface NSDirectoryEnumerator : NSEnumerator
 
-@property (readonly, copy) NSDictionary *fileAttributes;
-@property (readonly, copy) NSDictionary *directoryAttributes;
+- (NSDictionary *)fileAttributes;
+- (NSDictionary *)directoryAttributes;
 - (void)skipDescendents;
-@property (readonly) NSUInteger level;
+- (NSUInteger)level;
 - (void)skipDescendants;
 
 @end

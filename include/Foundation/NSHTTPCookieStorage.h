@@ -23,12 +23,13 @@ FOUNDATION_EXPORT NSString * const NSHTTPCookieManagerCookiesChangedNotification
 
 + (NSHTTPCookieStorage *)sharedHTTPCookieStorage;
 
-@property (readonly, copy) NSArray *cookies;
+- (NSArray *)cookies;
 - (void)setCookie:(NSHTTPCookie *)cookie;
 - (void)deleteCookie:(NSHTTPCookie *)cookie;
 - (NSArray *)cookiesForURL:(NSURL *)URL;
 - (void)setCookies:(NSArray *)cookies forURL:(NSURL *)URL mainDocumentURL:(NSURL *)mainDocumentURL;
-@property NSHTTPCookieAcceptPolicy cookieAcceptPolicy;
+- (NSHTTPCookieAcceptPolicy)cookieAcceptPolicy;
+- (void)setCookieAcceptPolicy:(NSHTTPCookieAcceptPolicy)cookieAcceptPolicy;
 - (void)removeCookiesSinceDate:(NSDate *)date;
 - (NSArray*)sortedCookiesUsingDescriptors:(NSArray*) sortOrder;
 

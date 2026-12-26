@@ -55,13 +55,14 @@ typedef NS_OPTIONS(NSUInteger, NSStreamEvent) {
 
 - (void)open;
 - (void)close;
-@property id <NSStreamDelegate> delegate;
+- (id <NSStreamDelegate>)delegate;
+- (void)setDelegate:(id <NSStreamDelegate>)delegate;
 - (id)propertyForKey:(NSString *)key;
 - (BOOL)setProperty:(id)property forKey:(NSString *)key;
 - (void)scheduleInRunLoop:(NSRunLoop *)aRunLoop forMode:(NSString *)mode;
 - (void)removeFromRunLoop:(NSRunLoop *)aRunLoop forMode:(NSString *)mode;
-@property (readonly) NSStreamStatus streamStatus;
-@property (readonly, copy) NSError *streamError;
+- (NSStreamStatus)streamStatus;
+- (NSError *)streamError;
 
 @end
 
@@ -69,14 +70,14 @@ typedef NS_OPTIONS(NSUInteger, NSStreamEvent) {
 
 - (NSInteger)read:(uint8_t *)buffer maxLength:(NSUInteger)len;
 - (BOOL)getBuffer:(uint8_t **)buffer length:(NSUInteger *)len;
-@property (readonly) BOOL hasBytesAvailable;
+- (BOOL)hasBytesAvailable;
 
 @end
 
 @interface NSOutputStream : NSStream
 
 - (NSInteger)write:(const uint8_t *)buffer maxLength:(NSUInteger)len;
-@property (readonly) BOOL hasSpaceAvailable;
+- (BOOL)hasSpaceAvailable;
 
 @end
 

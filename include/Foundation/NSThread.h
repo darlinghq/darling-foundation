@@ -71,13 +71,16 @@ typedef enum {
 - (instancetype)initWithBlock:(void (^)(void))block API_AVAILABLE(macos(10.12), ios(10.0));
 #endif /* __BLOCKS__ */
 @property (readonly, retain) NSMutableDictionary *threadDictionary;
-@property double threadPriority;
-@property (copy) NSString *name;
-@property NSUInteger stackSize;
+- (double)threadPriority;
+- (void)setThreadPriority:(double)p;
+- (void)setName:(NSString *)n;
+- (NSString *)name;
+- (NSUInteger)stackSize;
+- (void)setStackSize:(NSUInteger)s;
 @property (readonly) BOOL isMainThread;
-@property (readonly, getter=isExecuting) BOOL executing;
-@property (readonly, getter=isFinished) BOOL finished;
-@property (readonly, getter=isCancelled) BOOL cancelled;
+- (BOOL)isExecuting;
+- (BOOL)isFinished;
+- (BOOL)isCancelled;
 - (void)cancel;
 - (void)start;
 - (void)main;

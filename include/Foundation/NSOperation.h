@@ -35,17 +35,18 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 - (id)init;
 - (void)start;
 - (void)main;
-@property (readonly, getter=isCancelled) BOOL cancelled;
+- (BOOL)isCancelled;
 - (void)cancel;
-@property (readonly, getter=isExecuting) BOOL executing;
-@property (readonly, getter=isFinished) BOOL finished;
-@property (readonly, getter=isConcurrent) BOOL concurrent;
+- (BOOL)isExecuting;
+- (BOOL)isFinished;
+- (BOOL)isConcurrent;
 @property (readonly, getter=isAsynchronous) BOOL asynchronous;
 @property (readonly, getter=isReady) BOOL ready;
 - (void)addDependency:(NSOperation *)op;
 - (void)removeDependency:(NSOperation *)op;
-@property (readonly, copy) NSArray *dependencies;
-@property NSOperationQueuePriority queuePriority;
+- (NSArray *)dependencies;
+- (NSOperationQueuePriority)queuePriority;
+- (void)setQueuePriority:(NSOperationQueuePriority)p;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
 - (void (^)(void))completionBlock;
@@ -55,7 +56,8 @@ FOUNDATION_EXPORT NSString * const NSInvocationOperationCancelledException;
 #endif /* __BLOCKS__ */
 #endif
 - (void)waitUntilFinished;
-@property double threadPriority;
+- (double)threadPriority;
+- (void)setThreadPriority:(double)p;
 
 @end
 

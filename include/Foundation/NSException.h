@@ -244,11 +244,11 @@ __attribute__((__objc_exception__))
                        reason: (NSString *) reason
                      userInfo: (NSDictionary *) userInfo;
 
-@property (readonly, copy) NSExceptionName name;
-@property (readonly, copy) NSString *reason;
-@property (readonly, copy) NSDictionary *userInfo;
-@property (readonly, copy) NSArray *callStackReturnAddresses;
-@property (readonly, copy) NSArray *callStackSymbols;
+- (NSExceptionName) name;
+- (NSString *) reason;
+- (NSDictionary *) userInfo;
+- (NSArray *) callStackReturnAddresses;
+- (NSArray *) callStackSymbols;
 - (void) raise;
 
 @end

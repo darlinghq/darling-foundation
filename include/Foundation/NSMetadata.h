@@ -200,26 +200,33 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUpdateRemovedItemsKey;
 @interface NSMetadataQuery : NSObject
 
 - (id)init;
-@property id <NSMetadataQueryDelegate> delegate;
-@property (copy) NSPredicate *predicate;
-@property (copy) NSArray *sortDescriptors;
-@property (copy) NSArray *valueListAttributes;
-@property (copy) NSArray *groupingAttributes;
-@property NSTimeInterval notificationBatchingInterval;
-@property (copy) NSArray *searchScopes;
+- (id <NSMetadataQueryDelegate>)delegate;
+- (void)setDelegate:(id <NSMetadataQueryDelegate>)delegate;
+- (NSPredicate *)predicate;
+- (void)setPredicate:(NSPredicate *)predicate;
+- (NSArray *)sortDescriptors;
+- (void)setSortDescriptors:(NSArray *)descriptors;
+- (NSArray *)valueListAttributes;
+- (void)setValueListAttributes:(NSArray *)attrs;
+- (NSArray *)groupingAttributes;
+- (void)setGroupingAttributes:(NSArray *)attrs;
+- (NSTimeInterval)notificationBatchingInterval;
+- (void)setNotificationBatchingInterval:(NSTimeInterval)ti;
+- (NSArray *)searchScopes;
+- (void)setSearchScopes:(NSArray *)scopes;
 - (BOOL)startQuery;
 - (void)stopQuery;
-@property (readonly, getter=isStarted) BOOL started;
-@property (readonly, getter=isGathering) BOOL gathering;
-@property (readonly, getter=isStopped) BOOL stopped;
+- (BOOL)isStarted;
+- (BOOL)isGathering;
+- (BOOL)isStopped;
 - (void)disableUpdates;
 - (void)enableUpdates;
-@property (readonly) NSUInteger resultCount;
+- (NSUInteger)resultCount;
 - (id)resultAtIndex:(NSUInteger)idx;
-@property (readonly, copy) NSArray *results;
+- (NSArray *)results;
 - (NSUInteger)indexOfResult:(id)result;
-@property (readonly, copy) NSDictionary *valueLists;
-@property (readonly, copy) NSArray *groupedResults;
+- (NSDictionary *)valueLists;
+- (NSArray *)groupedResults;
 - (id)valueOfAttribute:(NSString *)attrName forResultAtIndex:(NSUInteger)idx;
 
 @end

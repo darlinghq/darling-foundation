@@ -43,19 +43,19 @@ typedef NS_ENUM(NSInteger, NSProcessInfoThermalState) {
 @property (class, readonly, retain) NSProcessInfo *processInfo;
 
 @property (readonly, copy) NSDictionary<NSString *, NSString *> *environment;
-@property (readonly, copy) NSArray *arguments;
-@property (readonly, copy) NSString *hostName;
+- (NSArray *)arguments;
+- (NSString *)hostName;
 @property (copy) NSString *processName;
-@property (readonly) int processIdentifier;
-@property (readonly, copy) NSString *globallyUniqueString;
+- (int)processIdentifier;
+- (NSString *)globallyUniqueString;
 - (NSUInteger)operatingSystem;
 - (NSString *)operatingSystemName;
-@property (readonly, copy) NSString *operatingSystemVersionString;
-@property (readonly) NSUInteger processorCount;
-@property (readonly) NSUInteger activeProcessorCount;
-@property (readonly) unsigned long long physicalMemory;
-@property (readonly) NSTimeInterval systemUptime;
-@property (readonly) NSOperatingSystemVersion operatingSystemVersion;
+- (NSString *)operatingSystemVersionString;
+- (NSUInteger)processorCount;
+- (NSUInteger)activeProcessorCount;
+- (unsigned long long)physicalMemory;
+- (NSTimeInterval)systemUptime;
+- (NSOperatingSystemVersion)operatingSystemVersion;
 - (BOOL)isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion)version;
 @property (readonly) NSProcessInfoThermalState thermalState;
 @property (readonly, getter=isLowPowerModeEnabled) BOOL lowPowerModeEnabled;
@@ -111,7 +111,7 @@ FOUNDATION_EXPORT NSNotificationName const NSProcessInfoThermalStateDidChangeNot
 FOUNDATION_EXPORT NSString *const NSProcessInfoPowerStateDidChangeNotification;
 
 @interface NSProcessInfo (NSProcessInfoUserInformation)
-@property (readonly, copy) NSString *userName;
-@property (readonly, copy) NSString *fullUserName;
+- (NSString *)userName;
+- (NSString *)fullUserName;
 - (BOOL)isiOSAppOnVision;
 @end

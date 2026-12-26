@@ -36,12 +36,12 @@ FOUNDATION_EXPORT const NSNotificationName NSPortDidBecomeInvalidNotification;
 
 + (NSPort *) port;
 - (void) invalidate;
-@property (readonly, getter=isValid) BOOL valid;
+- (BOOL) isValid;
 
 - (void) scheduleInRunLoop: (NSRunLoop *) runLoop forMode: (NSRunLoopMode) mode;
 - (void) removeFromRunLoop: (NSRunLoop *) runLoop forMode: (NSRunLoopMode) mode;
 
-@property (readonly) NSUInteger reservedSpaceLength;
+- (NSUInteger) reservedSpaceLength;
 
 - (BOOL) sendBeforeDate: (NSDate *) limitDate
              components: (NSMutableArray *) components

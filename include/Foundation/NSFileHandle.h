@@ -15,11 +15,11 @@ FOUNDATION_EXPORT NSString * const NSFileHandleNotificationMonitorModes;
 
 @interface NSFileHandle : NSObject <NSSecureCoding>
 
-@property (readonly, copy) NSData *availableData;
+- (NSData *)availableData;
 - (NSData *)readDataToEndOfFile;
 - (NSData *)readDataOfLength:(NSUInteger)length;
 - (void)writeData:(NSData *)data;
-@property (readonly) unsigned long long offsetInFile;
+- (unsigned long long)offsetInFile;
 - (unsigned long long)seekToEndOfFile;
 - (void)seekToFileOffset:(unsigned long long)offset;
 - (void)truncateFileAtOffset:(unsigned long long)offset;

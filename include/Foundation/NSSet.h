@@ -5,7 +5,7 @@
 
 @interface NSSet<__covariant ObjectType> : NSObject <NSCopying, NSMutableCopying, NSSecureCoding, NSFastEnumeration>
 
-@property (readonly) NSUInteger count;
+- (NSUInteger)count;
 - (ObjectType)member:(ObjectType)object;
 - (NSEnumerator<ObjectType> *)objectEnumerator;
 

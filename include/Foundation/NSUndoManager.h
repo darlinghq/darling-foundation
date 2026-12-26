@@ -56,28 +56,31 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
     NS_EXTRA_IVARS_END_IN_SUPER(NSUndoManager)
 }
 
-@property (copy) NSArray *runLoopModes;
-@property NSUInteger levelsOfUndo;
-@property BOOL groupsByEvent;
+- (NSArray *) runLoopModes;
+- (NSUInteger) levelsOfUndo;
+- (BOOL) groupsByEvent;
 
+- (void) setRunLoopModes: (NSArray *) modes;
+- (void) setLevelsOfUndo: (NSUInteger) levels;
+- (void) setGroupsByEvent: (BOOL) flag;
 
-@property (readonly, getter=isUndoRegistrationEnabled) BOOL undoRegistrationEnabled;
+- (BOOL) isUndoRegistrationEnabled;
 - (void) disableUndoRegistration;
 - (void) enableUndoRegistration;
 
 - (void) beginUndoGrouping;
 - (void) endUndoGrouping;
 
-@property (readonly) NSInteger groupingLevel;
+- (NSInteger) groupingLevel;
 
-@property (readonly) BOOL canUndo;
+- (BOOL) canUndo;
 - (void) undo;
 - (void) undoNestedGroup;
-@property (readonly, getter=isUndoing) BOOL undoing;
+- (BOOL) isUndoing;
 
-@property (readonly) BOOL canRedo;
+- (BOOL) canRedo;
 - (void) redo;
-@property (readonly, getter=isRedoing) BOOL redoing;
+- (BOOL) isRedoing;
 
 - (void) registerUndoWithTarget: (id) target
                        selector: (SEL) selector
@@ -94,13 +97,13 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
 - (id) prepareWithInvocationTarget: (id) target;
 - (void) forwardInvocation: (NSInvocation *) invocation;
 
-@property (readonly, copy) NSString *undoActionName;
-@property (readonly, copy) NSString *undoMenuItemTitle;
+- (NSString *) undoActionName;
+- (NSString *) undoMenuItemTitle;
 - (NSString *) undoMenuTitleForUndoActionName: (NSString *) name;
 - (void) setActionName: (NSString *) name;
 
-@property (readonly, copy) NSString *redoActionName;
-@property (readonly, copy) NSString *redoMenuItemTitle;
+- (NSString *) redoActionName;
+- (NSString *) redoMenuItemTitle;
 - (NSString *) redoMenuTitleForUndoActionName: (NSString *) name;
 
 - (void) clearRedoStackIfStateIsNormal;

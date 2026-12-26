@@ -32,15 +32,20 @@ typedef struct __CFDictionary* CFMutableDictionaryRef;
     NS_EXTRA_IVARS_END_IN_SUPER(NSCache)
 }
 
-@property (copy) NSString *name;
-@property id <NSCacheDelegate> delegate;
+- (void)setName:(NSString *)n;
+- (NSString *)name;
+- (void)setDelegate:(id <NSCacheDelegate>)delegate;
+- (id <NSCacheDelegate>)delegate;
 - (id)objectForKey:(id)key;
 - (void)setObject:(id)obj forKey:(id)key;
 - (void)setObject:(id)obj forKey:(id)key cost:(NSUInteger)cost;
 - (void)removeObjectForKey:(id)key;
 - (void)removeAllObjects;
-@property NSUInteger totalCostLimit;
-@property NSUInteger countLimit;
-@property BOOL evictsObjectsWithDiscardedContent;
+- (void)setTotalCostLimit:(NSUInteger)limit;
+- (NSUInteger)totalCostLimit;
+- (void)setCountLimit:(NSUInteger)limit;
+- (NSUInteger)countLimit;
+- (BOOL)evictsObjectsWithDiscardedContent;
+- (void)setEvictsObjectsWithDiscardedContent:(BOOL)evicts;
 
 @end

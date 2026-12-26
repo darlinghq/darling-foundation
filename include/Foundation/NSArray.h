@@ -14,7 +14,7 @@ typedef NS_OPTIONS(NSUInteger, NSBinarySearchingOptions) {
 
 @interface NSArray<__covariant ObjectType> : NSObject <NSCopying, NSMutableCopying, NSSecureCoding, NSFastEnumeration>
 
-@property (readonly) NSUInteger count;
+- (NSUInteger)count;
 - (id)objectAtIndex:(NSUInteger)idx;
 
 @end

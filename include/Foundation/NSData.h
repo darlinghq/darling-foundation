@@ -47,7 +47,7 @@ typedef NS_OPTIONS(NSUInteger, NSDataBase64DecodingOptions) {
 
 @interface NSData : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>
 
-@property (readonly) NSUInteger length;
+- (NSUInteger)length;
 
 @end
 
