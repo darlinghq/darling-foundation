@@ -92,6 +92,13 @@ static Class _XPCObjectClass = nil;
     return self;
 }
 
+- (void) dealloc {
+    if (_oolObjects != NULL) {
+        xpc_release(_oolObjects);
+    }
+    [super dealloc];
+}
+
 - (void) _setBplistVersion: (unsigned char) version {
     _NSXPCSerializationSetWriteVersion(&_serializer, version);
 }
