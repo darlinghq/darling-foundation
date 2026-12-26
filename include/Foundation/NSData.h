@@ -136,7 +136,7 @@ typedef NS_ENUM(NSInteger, NSDataCompressionAlgorithm) {
 @interface NSMutableData : NSData
 
 - (void *)mutableBytes NS_RETURNS_INNER_POINTER;
-- (void)setLength:(NSUInteger)length;
+@property NSUInteger length;
 
 @end
 
