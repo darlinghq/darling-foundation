@@ -29,6 +29,7 @@ NSString * const NSExtensionItemsAndErrorsKey = @"NSExtensionItemsAndErrorsKey";
 
 /* Undocumented */
 NSString * const NSExtensionPointName = @"NSExtensionPointName";
+NSString * const NSExtensionPointUIServices = @"com.apple.ui-services"; // measured on macOS 26.7.3
 /* End undocumented */
 
 @implementation NSExtensionContext
