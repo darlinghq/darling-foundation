@@ -1,0 +1,2 @@
+add_darling_executable(foundation_nserror_properties NSErrorProperties.m)
+target_link_libraries(foundation_nserror_properties Foundation)

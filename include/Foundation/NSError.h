@@ -35,15 +35,17 @@ typedef NSString *NSErrorUserInfoKey;
 
 + (instancetype)errorWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
 - (instancetype)initWithDomain:(NSString *)domain code:(NSInteger)code userInfo:(NSDictionary *)dict;
-@property (readonly, copy) NSErrorDomain domain;
+// Attributes as documented (https://developer.apple.com/documentation/foundation/nserror);
+// domain, userInfo and localizedDescription are nonnull after their Swift types there.
+@property (readonly, copy, nonnull) NSErrorDomain domain;
 @property (readonly) NSInteger code;
-@property (readonly, copy) NSDictionary<NSErrorUserInfoKey, id> *userInfo;
-@property (readonly, copy) NSString *localizedDescription;
-@property (readonly, copy) NSString *localizedFailureReason;
-@property (readonly, copy) NSString *localizedRecoverySuggestion;
-@property (readonly, copy) NSArray<NSString *> *localizedRecoveryOptions;
-@property (readonly, strong) id recoveryAttempter;
-@property (readonly, copy) NSString *helpAnchor;
+@property (readonly, copy, nonnull) NSDictionary<NSErrorUserInfoKey, id> *userInfo;
+@property (readonly, copy, nonnull) NSString *localizedDescription;
+@property (readonly, copy, nullable) NSString *localizedFailureReason;
+@property (readonly, copy, nullable) NSString *localizedRecoverySuggestion;
+@property (readonly, copy, nullable) NSArray<NSString *> *localizedRecoveryOptions;
+@property (readonly, strong, nullable) id recoveryAttempter;
+@property (readonly, copy, nullable) NSString *helpAnchor;
 
 // A block that gives the value of a user info key that an error of the domain
 // lacks; the accessors above, and the descriptions, ask it
