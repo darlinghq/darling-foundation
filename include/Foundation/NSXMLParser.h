@@ -198,6 +198,10 @@ typedef NS_ENUM(NSInteger, NSXMLParserError) {
     BOOL _shouldProcessNamespaces;
     BOOL _shouldReportNamespacePrefixes;
     BOOL _shouldResolveExternalEntities;
+    // The names of the current element's namespace declaration attributes, and for each open element the
+    // prefix and URI pairs it declares, both in document order
+    NSMutableArray *_declarationNames;
+    NSMutableArray *_namespaceStack;
     NSError *_parserError;
     NSString *_systemID;
     NSString *_publicID;
