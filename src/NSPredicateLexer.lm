@@ -105,6 +105,9 @@ SIZE               { return SIZE; }
 "&"                { return BITAND; }
 "|"                { return BITOR; }
 "^"                { return BITXOR; }
+"<<"               { return LSHIFT; }
+">>"               { return RSHIFT; }
+"~"                { return TILDE; }
 
 "@"                { yylval->string = @"@"; return AT; }
 

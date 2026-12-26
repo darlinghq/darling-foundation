@@ -40,6 +40,9 @@
     static SEL bitwiseAnd_with_;
     static SEL bitwiseOr_with_;
     static SEL bitwiseXor_with_;
+    static SEL leftshift_by_;
+    static SEL rightshift_by_;
+    static SEL onesComplement_;
     static SEL from_subtract_;
     static SEL multiply_by_;
     static SEL divide_by_;
@@ -155,13 +158,14 @@
 %nonassoc GREATER_THAN_OR_EQUAL
 
 %token AND OR NOT PERIOD
-%token BITOR BITXOR BITAND PLUS MINUS TIMES DIVIDE POWER ASSIGN
+%token TILDE
+%token BITOR BITXOR BITAND LSHIFT RSHIFT PLUS MINUS TIMES DIVIDE POWER ASSIGN
 
 %left OR
 %left AND
 %left NOT
 %right ASSIGN
-%left BITOR BITXOR BITAND
+%left BITOR BITXOR BITAND LSHIFT RSHIFT
 %left PLUS MINUS
 %left TIMES DIVIDE
 %left POWER
@@ -277,8 +281,11 @@ BinaryExpression:
 | Expression BITAND Expression     { $$ = binaryFunc(bitwiseAnd_with_, $1, $3); }
 | Expression BITOR Expression      { $$ = binaryFunc(bitwiseOr_with_, $1, $3); }
 | Expression BITXOR Expression     { $$ = binaryFunc(bitwiseXor_with_, $1, $3); }
+| Expression LSHIFT Expression     { $$ = binaryFunc(leftshift_by_, $1, $3); }
+| Expression RSHIFT Expression     { $$ = binaryFunc(rightshift_by_, $1, $3); }
 | Expression MINUS Expression      { $$ = binaryFunc(from_subtract_, $1, $3); }
 | MINUS Expression %prec NEGATION  { $$ = binaryFunc(from_subtract_, zeroExpression, $2); }
+| TILDE Expression %prec NEGATION  { $$ = [[[NSFunctionExpression alloc] initWithSelector:onesComplement_ argumentArray:[NSArray arrayWithObject:$2]] autorelease]; }
 | Expression LSQUARE Index RSQUARE { $$ = binaryFunc(objectFrom_withIndex_, $1, $3); }
 
 Index:
@@ -430,6 +437,9 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
         bitwiseAnd_with_ = sel_registerName("bitwiseAnd:with:");
         bitwiseOr_with_ = sel_registerName("bitwiseOr:with:");
         bitwiseXor_with_ = sel_registerName("bitwiseXor:with:");
+        leftshift_by_ = sel_registerName("leftshift:by:");
+        rightshift_by_ = sel_registerName("rightshift:by:");
+        onesComplement_ = sel_registerName("onesComplement:");
         from_subtract_ = sel_registerName("from:subtract:");
         multiply_by_ = sel_registerName("multiply:by:");
         divide_by_ = sel_registerName("divide:by:");
