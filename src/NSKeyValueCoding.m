@@ -236,7 +236,8 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 {
     for (NSString *key in keyedValues)
     {
-        [self setValue:[keyedValues objectForKey:key] forKey:key];
+        id value = [keyedValues objectForKey:key];
+        [self setValue:value == [NSNull null] ? nil : value forKey:key];
     }
 }
 
