@@ -13,6 +13,8 @@
 // TODO: invoke most methods asynchronously
 //       everything is mostly already set up to enable this, we're just not doing it
 
+// The accesses that wait or are under way, in the order they arrived. It is the lock for their `isOngoing` as well.
+static NSMutableArray<FileAccessRequest*>* requests = nil;
 static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 
 @interface NSString (PathAdditions)
@@ -47,6 +49,11 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 @synthesize reply = _reply;
 @synthesize purposeIdentifier = _purposeIdentifier;
 @synthesize isDirectoryOperation = _isDirectoryOperation;
+
++ (void)initialize
+{
+	requests = [NSMutableArray new];
+}
 
 - (void)dealloc
 {
@@ -311,9 +318,143 @@ static NSMutableDictionary<NSString*, FileAccessQueue*>* queuesByPath = nil;
 	}
 }
 
+- (BOOL)hasSamePurposeAs: (FileAccessRequest*)request
+{
+	return [self.purposeIdentifier isEqualToString: request.purposeIdentifier];
+}
+
+- (BOOL)affectsChildren
+{
+	return self.isWriteOperation && (self.writingOptions & (NSFileCoordinatorWritingForDeleting | NSFileCoordinatorWritingForMoving | NSFileCoordinatorWritingForReplacing)) != 0;
+}
+
+// Accesses with the same purpose identifier never wait for each other: one can be nested in the other.
+// A directory and what is in it only wait for each other when the directory is deleted, moved or replaced.
+- (BOOL)conflictsWith: (FileAccessRequest*)request
+{
+	if ([self hasSamePurposeAs: request]) {
+		return NO;
+	}
+	if ([self.path isEqualToString: request.path]) {
+		return self.isWriteOperation || request.isWriteOperation;
+	}
+	return ([self.path isParentDirectoryOf: request.path] && self.affectsChildren) ||
+		([request.path isParentDirectoryOf: self.path] && request.affectsChildren);
+}
+
+// Whether this waiting request can go ahead. Requests go in the order they arrived, except that one whose purpose
+// already has an access only waits for others that are under way: whoever came first may be waiting for that access.
+- (BOOL)canStart
+{
+	BOOL holdsAccess = NO;
+	BOOL isBehind = NO;
+	BOOL isEarlier = YES;
+	for (FileAccessRequest* request in requests) {
+		if (request == self) {
+			isEarlier = NO;
+		} else if (request.isOngoing) {
+			if ([self conflictsWith: request]) {
+				return NO;
+			}
+			holdsAccess = holdsAccess || [self hasSamePurposeAs: request];
+		} else if (isEarlier && [self conflictsWith: request]) {
+			isBehind = YES;
+		}
+	}
+	return holdsAccess || !isBehind;
+}
+
++ (void)startWaitingRequests
+{
+	NSMutableArray<FileAccessRequest*>* started = [NSMutableArray array];
+	@synchronized(requests) {
+		NSUInteger count;
+		do {
+			// one that starts can let an earlier one of its purpose go ahead
+			count = [started count];
+			for (FileAccessRequest* request in requests) {
+				if (!request.isOngoing && [request canStart]) {
+					request.isOngoing = YES;
+					[started addObject: request];
+				}
+			}
+		} while ([started count] > count);
+	}
+	for (FileAccessRequest* request in started) {
+		[request askPresenters];
+	}
+}
+
 - (void)start
 {
-	[[FileAccessQueue queueForPath: _path] addRequest: self];
+	@synchronized(requests) {
+		[requests addObject: self];
+	}
+	[FileAccessRequest startWaitingRequests];
+}
+
+- (void)askPresenters
+{
+	NSSet<XPCObject*>* currentClients = nil;
+	@synchronized(clients) {
+		currentClients = [NSSet setWithSet: clients];
+	}
+	NSUInteger total = [currentClients count];
+	if (total == 0) {
+		// the client that made the request is gone too
+		[self answer: YES];
+		return;
+	}
+
+	__block _Atomic NSUInteger responsesReceived = 0;
+	__block _Atomic BOOL canProceed = YES;
+	for (XPCObject* client in currentClients) {
+		[[XPCMessage messageForConnection: client withRawMessage: self.initialPresenterMessageDetails] sendWithReply: ^(NSError* error, XPCMessage* reply) {
+			if (error) {
+				FCDDebug(@"request %@ received error %@ from a client; continuing...", self, error);
+			} else if (![self canProceedWithPresenterResponse: reply]) {
+				canProceed = NO;
+			}
+			if (atomic_fetch_add(&responsesReceived, 1) + 1 == total) {
+				[self answer: canProceed];
+			}
+		}];
+	}
+}
+
+- (void)answer: (BOOL)canProceed
+{
+	xpc_dictionary_set_uint64(self.reply.object, DaemonMessageTypeKey, DaemonMessageTypeIntentReply);
+	xpc_dictionary_set_uint64(self.reply.object, DaemonIntentReplyResultKey, canProceed ? DaemonIntentReplyResultOk : DaemonIntentReplyResultError);
+	if (!canProceed) {
+		[self.reply send];
+		[self finish];
+		return;
+	}
+	// the client answers when its operation is over; it also is when the client ends
+	[self.reply sendWithReply: ^(NSError* error, XPCMessage* completionMessage) {
+		FCDDebug(@"request %@ is complete, with error %@ or message %@", self, error, completionMessage);
+		if (completionMessage != nil) {
+			[[XPCMessage messageInReplyTo: completionMessage] send];
+		}
+		[self finish];
+	}];
+}
+
+- (void)finish
+{
+	NSSet<XPCObject*>* currentClients = nil;
+	@synchronized(clients) {
+		currentClients = [NSSet setWithSet: clients];
+	}
+	for (XPCObject* client in currentClients) {
+		// nothing waits for the answer: the presenters' queue can be busy with the next access
+		[[XPCMessage messageForConnection: client withRawMessage: self.finalPresenterMessageDetails] sendWithReply: ^(NSError* error, XPCMessage* reply) {}];
+	}
+	@synchronized(requests) {
+		[requests removeObjectIdenticalTo: self];
+	}
+	[FileAccessRequest startWaitingRequests];
 }
 
 - (void)cancel
