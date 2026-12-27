@@ -7,6 +7,8 @@
 
 #import "NSGrammarCheckingResult.h"
 #import <Foundation/NSArray.h>
+#import <Foundation/NSString.h>
+#import "NSTextCheckingResultCoding.h"
 
 @implementation NSGrammarCheckingResult
 
@@ -35,6 +37,11 @@
 - (NSRange)range
 {
     return _range;
+}
+
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) details:_details] autorelease];
 }
 
 - (NSTextCheckingType)resultType

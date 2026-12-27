@@ -51,6 +51,11 @@
     return _range;
 }
 
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) phoneNumber:_phoneNumber underlyingResult:_underlyingResult] autorelease];
+}
+
 - (NSTextCheckingType)resultType
 {
     return NSTextCheckingTypePhoneNumber;

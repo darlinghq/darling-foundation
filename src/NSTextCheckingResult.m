@@ -15,6 +15,8 @@
 #import "NSSpellCheckingResult.h"
 #import "NSOrthographyCheckingResult.h"
 #import "NSAddressCheckingResult.h"
+#import "NSTextCheckingResultCoding.h"
+#import "NSObjectInternal.h"
 #import <Foundation/NSRegularExpression.h>
 #import <Foundation/NSException.h>
 
@@ -33,6 +35,19 @@ NSString * const NSTextCheckingCountryKey = @"Country";
 NSString * const NSTextCheckingPhoneKey = @"Phone";
 NSString * const NSTextCheckingAirlineKey = @"Airline";
 NSString * const NSTextCheckingFlightKey = @"Flight";
+
+// QUIRK: a range that was not found stays as it is, and an offset that would move a range to before 0 raises
+// NSInvalidArgumentException. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: tests/text-checking-result-adjust-ranges.m
+NSRange NSTextCheckingResultAdjustRange(NSTextCheckingResult *result, SEL selector, NSRange range, NSInteger offset)
+{
+    if (range.location == NSNotFound)
+        return range;
+    if (offset < 0 && range.location < 0 - (NSUInteger)offset)
+        [NSException raise:NSInvalidArgumentException format:@"%@: %ld invalid offset for range %@", _NSFullMethodName(result, selector), (long)offset, NSStringFromRange(range)];
+    range.location += offset;
+    return range;
+}
 
 @implementation NSTextCheckingResult
 

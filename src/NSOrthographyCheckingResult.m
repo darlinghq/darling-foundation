@@ -45,6 +45,11 @@
     return _range;
 }
 
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) orthography:_orthography] autorelease];
+}
+
 - (NSTextCheckingType)resultType
 {
     return NSTextCheckingTypeOrthography;
