@@ -233,7 +233,7 @@ os_log_t nsxpc_get_log(void) {
 - (void)_setQueue: (dispatch_queue_t)queue
 {
     if (queue == NULL)
-        [NSException raise: NSInvalidArgumentException format: @"*** -[NSXPCConnection _setQueue:]: The queue parameter is NULL, which is invalid"];
+        [NSException raise: NSInvalidArgumentException format: @"The queue of a connection is NULL"];
     dispatch_queue_t old;
     @synchronized(self) {
         if (queue == _queue)
@@ -397,7 +397,7 @@ os_log_t nsxpc_get_log(void) {
 - (xpc_connection_t)_xpcConnection
 {
     if (_xpcConnection == NULL)
-        [NSException raise: NSInvalidArgumentException format: @"*** -[NSXPCConnection _xpcConnection]: Custom transports do not support this method."];
+        [NSException raise: NSInvalidArgumentException format: @"A connection with a transport of its own has no XPC connection"];
     return _xpcConnection;
 }
 
