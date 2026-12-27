@@ -49,7 +49,7 @@
 // Documented: the key path is followed to the object that owns the last key, which validates the value.
 - (BOOL)validateValue:(id *)ioValue forKeyPath:(NSString *)keyPath error:(NSError **)outError
 {
-    NSRange dot = [keyPath rangeOfString:@"." options:NSBackwardsSearch];
+    NSRange dot = [keyPath rangeOfString:@"." options:NSBackwardsSearch | NSLiteralSearch];
     if (dot.location == NSNotFound)
         return [self validateValue:ioValue forKey:keyPath error:outError];
     id owner = [self valueForKeyPath:[keyPath substringToIndex:dot.location]];
