@@ -516,8 +516,8 @@ static void applyAttributes(NSFileWrapper *wrapper, NSString *type, uint32_t mti
         if (cursor.failed || cursor.offset != cursor.length)
             wrapper = nil;
     }
-    // NSFileWrapper is a class cluster whose allocator hands out a shared placeholder,
-    // which is not released here; the parsed wrapper is returned instead of self.
+    // NSFileWrapper is a class cluster: the parsed wrapper is returned instead of self.
+    [self release];
     return [wrapper retain];
 }
 
