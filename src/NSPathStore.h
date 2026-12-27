@@ -98,6 +98,30 @@ static inline unichar *_acquireUnicharBuf(unichar *stackBuf, NSUInteger stackCap
     return (unichar *)malloc(len * sizeof(unichar));
 }
 
+// The rest of the path from the given index, without repeated and trailing slashes. "first" replaces its first
+// character unless it is 0.
+static NSString *_NSPathStoreFromIndex(NSString *path, NSUInteger index, unichar first)
+{
+    NSUInteger length = [path length] - index;
+    unichar stackBuf[256];
+    unichar *buffer = _acquireUnicharBuf(stackBuf, sizeof(stackBuf) / sizeof(stackBuf[0]), length);
+    if (buffer == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+    }
+    [path getCharacters:buffer range:NSMakeRange(index, length)];
+    if (first != 0)
+    {
+        buffer[0] = first;
+    }
+    NSString *store = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+    if (buffer != stackBuf)
+    {
+        free(buffer);
+    }
+    return store;
+}
+
 // "~" stands for the home directory and "~name" for that user's. With an unknown name the path stays as it is.
 static NSString *_NSExpandTildeInPath(NSString *path)
 {
@@ -111,16 +135,21 @@ static NSString *_NSExpandTildeInPath(NSString *path)
             path = [home stringByAppendingString:[path substringFromIndex:end]];
         }
     }
-    NSUInteger length = [path length];
-    unichar *buffer = malloc(MAX(length, 1) * sizeof(unichar));
-    if (buffer == NULL)
+    return _NSPathStoreFromIndex(path, 0, 0);
+}
+
+// Only the home directory itself and paths below it get a "~".
+static NSString *_NSAbbreviateWithTildeInPath(NSString *path)
+{
+    path = _NSPathStoreFromIndex(path, 0, 0);
+    NSString *home = NSHomeDirectory();
+    NSUInteger end = [home length];
+    if (end > 1 && [path hasPrefix:home] && ([path length] == end || [path characterAtIndex:end] == PATH_SEP))
     {
-        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        // in place of the last character of the home directory
+        path = _NSPathStoreFromIndex(path, end - 1, PATH_HOME);
     }
-    [path getCharacters:buffer range:NSMakeRange(0, length)];
-    NSString *expanded = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
-    free(buffer);
-    return expanded;
+    return path;
 }
 
 static NSString *_NSStandardizePathUsingCache(NSString *self, BOOL useCache)

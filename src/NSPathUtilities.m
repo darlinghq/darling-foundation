@@ -430,44 +430,7 @@ static const NSUInteger kPathUtilStackChars = 256;
 
 - (NSString *)stringByAbbreviatingWithTildeInPath
 {
-    NSString *homeDir = NSHomeDirectory();
-    NSUInteger homeLen = [homeDir length];
-    NSString *path = [self _stringByStandardizingPathUsingCache:NO];
-    NSUInteger length = [path length];
-    BOOL hasHome = [path hasPrefix:homeDir];
-    NSUInteger outLen = hasHome ? (1 + length - homeLen) : length;
-    unichar stackBuf[kPathUtilStackChars];
-    unichar *buffer = _acquireUnicharBuf(stackBuf, kPathUtilStackChars, outLen);
-    if (buffer == NULL)
-    {
-        return nil;
-    }
-
-    NSString *str = nil;
-    @try
-    {
-        if (hasHome)
-        {
-            buffer[0] = '~';
-            if (length > homeLen)
-            {
-                [path getCharacters:buffer + 1 range:NSMakeRange(homeLen, length - homeLen)];
-            }
-        }
-        else if (length > 0)
-        {
-            [path getCharacters:buffer range:NSMakeRange(0, length)];
-        }
-        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:outLen];
-    }
-    @finally
-    {
-        if (buffer != stackBuf)
-        {
-            free(buffer);
-        }
-    }
-    return str;
+    return _NSAbbreviateWithTildeInPath(self);
 }
 
 
