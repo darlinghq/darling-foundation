@@ -171,12 +171,13 @@ int main(void)
     NSString *utld_exact = [g_home_dir stringByAbbreviatingWithTildeInPath];
     NSString *utld_empty = [[NSString stringWithUTF8String:""] stringByAbbreviatingWithTildeInPath];
     NSString *utld_other = [[NSString stringWithUTF8String:"/var/log"] stringByAbbreviatingWithTildeInPath];
+    NSString *utld_longer = [[NSString stringWithUTF8String:"/Users/testing/a.txt"] stringByAbbreviatingWithTildeInPath];
     const char *exp_upc[4] = { "/", "tmp", "dir", "file.tar.gz" };
     check("NSPathUtils methods exact",
         arr_eq(upc, exp_upc, 4) && eq_c(udel, "/tmp/dir") && eq_c(uext, "gz") &&
         eq_c(udelext, "/tmp/dir/file.tar") && eq_c(uappext, "/tmp/dir/file.tar.gz.bak") &&
         eq_c(utld, "~/docs/a.txt") && eq_c(utld_exact, "~") && eq_c(utld_empty, "") &&
-        eq_c(utld_other, "/var/log"));
+        eq_c(utld_other, "/var/log") && eq_c(utld_longer, "/Users/testing/a.txt"));
     check("NSPathUtils zero malloc/split <=256", g_malloc_calls == 0 && g_split_calls == 0);
 
     // 7. 256/257 boundary and > 256 heap fallback with exact content + balanced malloc/free

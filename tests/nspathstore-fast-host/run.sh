@@ -24,7 +24,7 @@ fi
 : > "$out/pathutils-methods.inc"
 
 awk '
-  /^static inline unichar \*_acquireUnicharBuf\(/ { fn=1 }
+  /^static (inline unichar \*_acquireUnicharBuf|NSString \*_NSPathStoreFromIndex|NSString \*_NSAbbreviateWithTildeInPath)\(/ { fn=1 }
   fn { print; if (/^}$/) fn=0 }
 ' "$psh_src" > "$out/shared-helpers.inc"
 

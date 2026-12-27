@@ -100,20 +100,23 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
          return nil;
     }
     
-    unichar characters[PATH_MAX];
-
     // Simply join strings with slashes. It easier to eliminate unwanted slashes like this.
     NSUInteger dst = 0;
     for (NSString *item in components)
     {
+        dst += [item length] + 1;
+    }
+    unichar stackBuf[kPathStackChars];
+    unichar *characters = _acquireUnicharBuf(stackBuf, kPathStackChars, dst);
+    if (characters == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate character buffer"];
+        return nil;
+    }
+    dst = 0;
+    for (NSString *item in components)
+    {
         NSUInteger itemLength = [item length];
-
-        if (PATH_MAX - dst < itemLength + 1)
-        {
-            [NSException raise:NSInvalidArgumentException format:@"Path too long"];
-            return nil;
-        }
-
         [item getCharacters:&characters[dst] range:NSMakeRange(0, itemLength)];
         dst += itemLength;
 
@@ -128,7 +131,12 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
     // Trailing slashes are removed.
     // If the first component starts with a slash, this is preserved.
     NSUInteger length = _normalizePathChars(characters, dst);
-    return [self _allocPathStoreWithCharacters:characters length:length];
+    NSPathStore2 *store = [self _allocPathStoreWithCharacters:characters length:length];
+    if (characters != stackBuf)
+    {
+        free(characters);
+    }
+    return store;
 }
 
 + (id)pathStoreWithCharacters:(const unichar *)characters length:(NSUInteger)length
@@ -189,37 +197,7 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
 
 - (id)stringByAbbreviatingWithTildeInPath
 {
-    NSString *homeDir = NSHomeDirectory();
-    NSUInteger homeLen = [homeDir length];
-    NSString *path = [self _stringByStandardizingPathUsingCache:NO];
-    NSUInteger length = [path length];
-    unichar *buffer = NULL;
-    if ([path hasPrefix:homeDir])
-    {
-        buffer = malloc((1 + length - homeLen) * sizeof(unichar));
-        if (buffer == NULL)
-        {
-            // throw?
-            return nil;
-        }
-        buffer[0] = '~';
-        [path getCharacters:buffer + 1 range:NSMakeRange(homeLen, length - homeLen)];
-        length = 1 + length - homeLen;
-    }
-    else
-    {
-        buffer = malloc(length * sizeof(unichar));
-        if (buffer == NULL)
-        {
-            // throw?
-            return nil;
-        }
-        [path getCharacters:buffer range:NSMakeRange(0, length)];
-    }
-
-    NSString *str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
-    free(buffer);
-    return str;
+    return _NSAbbreviateWithTildeInPath(self);
 }
 
 - (id)stringByAppendingPathExtension:(NSString *)ext
