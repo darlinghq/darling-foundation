@@ -510,7 +510,6 @@ static void waiterCallback(void* info) {
 			}
 			return NO;
 		}
-		_launched = YES;
 
 		// replace the stored launch info with the info that's actually going to be used
 		oldInfo = _launchInfo;
@@ -706,6 +705,9 @@ static void waiterCallback(void* info) {
 			}
 			return NO;
 		}
+
+		// only now: a task whose launch failed can be changed and launched again
+		_launched = YES;
 
 		// otherwise, everything's good and we need to setup a monitor and a waiter for the process
 
