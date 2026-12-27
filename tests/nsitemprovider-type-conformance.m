@@ -197,14 +197,14 @@ int main(void)
                                                           return nil;
                                                       }];
             await(^(void (^done)(void)) {
-                void (^check)(NSURL *) = ^(NSURL *url) {
+                void (^readOnce)(NSURL *) = ^(NSURL *url) {
                     CHECK([[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL] isEqual:@"once"]);
                     done();
                 };
                 if (item)
-                    [provider loadItemForTypeIdentifier:@"public.png" options:nil completionHandler:^(id loaded, NSError *error) { check(loaded); }];
+                    [provider loadItemForTypeIdentifier:@"public.png" options:nil completionHandler:^(id loaded, NSError *error) { readOnce(loaded); }];
                 else
-                    [provider loadFileRepresentationForTypeIdentifier:@"public.png" completionHandler:^(NSURL *url, NSError *error) { check(url); }];
+                    [provider loadFileRepresentationForTypeIdentifier:@"public.png" completionHandler:^(NSURL *url, NSError *error) { readOnce(url); }];
             });
         }
         [NSFileManager.defaultManager removeItemAtPath:source error:NULL];
