@@ -43,6 +43,8 @@ typedef NS_OPTIONS(unsigned short, NSConcreteFileHandleFlags) {
     NSConcreteFileHandleIsStandardInput =    0x8000,
     NSConcreteFileHandleIsStandardOutput =   0x4000,
     NSConcreteFileHandleIsStandardError =    0x2000,
+    NSConcreteFileHandleRunsHandler =        0x0008, // a readability or writeability handler is running
+    NSConcreteFileHandleClosePending =       0x0004, // closed while it ran: the descriptor is closed when it returns
     NSConcreteFileHandleClosed =             0x0002,
     NSConcreteFileHandleOwnsFileDescriptor = 0x0001,
 };
@@ -913,6 +915,65 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     }
 }
 
+#if __BLOCKS__
+// QUIRK: closing a handle while its readability or writeability handler runs does not wait for the handler. The handle
+// stays usable until the handler returns, and only then is the descriptor closed; no handler starts after the close.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: tests/nsfilehandle-close-in-handler.m
+- (void)closeFile
+{
+    // Not on the queue: cancelling the sources releases the handlers there, and an object that only a handler retained
+    // may close the handle again from its -dealloc.
+    if ((_flags & NSConcreteFileHandleClosed) != 0)
+    {
+        return;
+    }
+    __block BOOL closes = NO;
+    dispatch_sync(_fhQueue, ^{
+        if ((_flags & NSConcreteFileHandleRunsHandler) != 0)
+        {
+            _flags |= NSConcreteFileHandleClosePending;
+        }
+        else if ((_flags & NSConcreteFileHandleClosed) == 0)
+        {
+            _flags |= NSConcreteFileHandleClosed;
+            closes = YES;
+        }
+    });
+    [self _cancelDispatchSources];
+    if (closes)
+    {
+        _NSCloseFileDescriptor(_fd);
+    }
+}
+
+// Both handlers run on the one serial monitoring queue, so at most one runs at a time.
+- (BOOL)_beginHandler
+{
+    __block BOOL begins;
+    dispatch_sync(_fhQueue, ^{
+        begins = (_flags & NSConcreteFileHandleClosed) == 0;
+        if (begins)
+        {
+            _flags |= NSConcreteFileHandleRunsHandler;
+        }
+    });
+    return begins;
+}
+
+- (void)_endHandler
+{
+    __block BOOL closes;
+    dispatch_sync(_fhQueue, ^{
+        closes = (_flags & NSConcreteFileHandleClosePending) != 0;
+        _flags &= ~(NSConcreteFileHandleRunsHandler | NSConcreteFileHandleClosePending);
+    });
+    if (closes)
+    {
+        [self closeFile];
+    }
+}
+#else
 - (void)closeFile
 {
     if ((_flags & NSConcreteFileHandleClosed) != 0)
@@ -924,6 +985,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     [self _cancelDispatchSources];
     _NSCloseFileDescriptor(_fd);
 }
+#endif /* __BLOCKS__ */
 
 #if __BLOCKS__
 - (void (^)(NSFileHandle *))readabilityHandler
@@ -1471,9 +1533,10 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
         // Also called at end of file and hangup, where the source reports no data: the handler reads empty data.
         NS_AUTORELEASEPOOL_BEGIN
             NSConcreteFileHandle *myself = [weakSelf loadWeak];
-            if (myself != nil)
+            if (myself != nil && [myself _beginHandler])
             {
                 handler(myself);
+                [myself _endHandler];
             }
         NS_AUTORELEASEPOOL_END
     });
