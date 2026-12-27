@@ -613,7 +613,7 @@ static void initQueues() {
         id value = [values objectForKey: key];
         if (!NSIsPlistType(value)) {
             [NSException raise: NSInvalidArgumentException
-                        format: @"Attempt to insert non-property list object %@ for key %@", value, key];
+                        format: @"The value %@ of default %@ is not a property list", value, key];
         }
     }
 

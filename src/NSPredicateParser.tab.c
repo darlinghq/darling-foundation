@@ -2092,13 +2092,13 @@ static NSExpression *targetFunction(NSArray *arguments)
 {
     if ([arguments count] < 2)
     {
-        [NSException raise:NSInvalidArgumentException format:@"User-defined function expressions must have at least a target and a selector; got (%@)", arguments];
+        [NSException raise:NSInvalidArgumentException format:@"FUNCTION needs a target and a selector, not %@", arguments];
         return nil;
     }
     NSExpression *selector = [arguments objectAtIndex:1];
     if ([selector expressionType] != NSConstantValueExpressionType || ![[selector constantValue] isNSString__])
     {
-        [NSException raise:NSInvalidArgumentException format:@"User-defined function expressions must have a predefinedSelector; got (%@)", selector];
+        [NSException raise:NSInvalidArgumentException format:@"The selector of FUNCTION has to be a string, not %@", selector];
         return nil;
     }
     NSArray *rest = [arguments subarrayWithRange:NSMakeRange(2, [arguments count] - 2)];
@@ -2110,7 +2110,7 @@ static NSExpression *castFunction(NSArray *arguments)
 {
     if ([arguments count] != 2)
     {
-        [NSException raise:NSInternalInconsistencyException format:@"CAST() requires two args."];
+        [NSException raise:NSInternalInconsistencyException format:@"CAST needs a value and a type"];
         return nil;
     }
     NSExpression *value = [arguments objectAtIndex:0], *type = [arguments objectAtIndex:1];
