@@ -4,6 +4,6 @@ Build `nsfilemanager-copypath-handler.m` against Foundation and run it under Dar
 
 The checks on an unreadable entry in the middle of a tree are skipped when the test runs with enough privilege to read it.
 
-Baseline: `-copyPath:toPath:handler:` does not exist, so the first call raises `unrecognized selector` and the process aborts. Candidate: zero failures. The temporary directory is removed on every path. The test also runs on a Mac (build with the system compiler).
+Baseline: `-copyPath:toPath:handler:` does not exist, so the first call raises `unrecognized selector` and the process aborts. Candidate: zero failures. The temporary directory is removed on every path. On a Mac only the checks of our own error texts fail.
 
 The [documentation](https://developer.apple.com/documentation/foundation/nsfilemanager/copypath:topath:handler:) is silent on most of this; the evidence is the black-box probe in vd-upstream/mac-probes/cristim/batch8a. The order of the entries inside a directory is the directory order and is not tested beyond "a directory before its entries". Not covered: a destination inside the source, ownership and modification date.
