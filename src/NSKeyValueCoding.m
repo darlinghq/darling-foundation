@@ -80,7 +80,7 @@ static NSString *const NSUnknownUserInfoKey = @"NSUnknownUserInfoKey";
 
 - (void)setNilValueForKey:(NSString *)key
 {
-    [NSException raise:NSInvalidArgumentException format:@"[<%@ %p> setNilValueForKey]: could not set nil as the value for the key %@.", NSStringFromClass([self class]), self, key];
+    [NSException raise:NSInvalidArgumentException format:@"<%@ %p>: the key %@ holds a number or a structure and takes no nil value", NSStringFromClass([self class]), self, key];
 }
 
 - (id)valueForKey:(id)key
