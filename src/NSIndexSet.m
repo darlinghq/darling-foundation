@@ -230,14 +230,7 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
         NSUInteger rangeStart = SINGLE_RANGE(self).location;
         NSUInteger rangeEnd = rangeStart + SINGLE_RANGE(self).length;
         
-        if (rangeEnd == start) //adjoining, merge and extend
-        {
-            SET_SINGLE_RANGE(self, NSMakeRange(SINGLE_RANGE(self).location, SINGLE_RANGE(self).length + range.length));
-            return;
-        }
-        if ((start <= rangeStart && rangeEnd <= end) ||
-            (rangeStart <= start && start <= rangeEnd && rangeEnd <= end) ||
-            (start <= rangeStart && rangeStart <= end && end <= rangeEnd))
+        if (start <= rangeEnd && rangeStart <= end) // overlapping or adjoining
         {
             SET_SINGLE_RANGE(self, NSMakeRange(MIN(start, rangeStart), MAX(end, rangeEnd) - MIN(start, rangeStart)));
             return;
@@ -290,7 +283,9 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
             DL_INSERT(MULTIPLE_RANGE_DATA(self), following, newRange);
         }
         
-        [self _mergeOverlappingRangesStartingAtIndex:(ptr ?: MULTIPLE_RANGE_DATA(self))];
+        // The merge stops at the first gap, so a range before that the new one does not reach is not where it starts.
+        BOOL reachesPrevious = ptr != NULL && NSMaxRange(ptr->range) >= range.location;
+        [self _mergeOverlappingRangesStartingAtIndex:reachesPrevious ? ptr : newRange];
     }
 }
 
