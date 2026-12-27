@@ -1111,6 +1111,18 @@ SINGLETON_RR()
     return [[[NSString alloc] initWithCharactersNoCopy:buffer length:range.length freeWhenDone:YES] autorelease];
 }
 
+// The NSStringCompareOptions that CoreFoundation also knows have the values of its flags. Canonical equivalence is
+// kCFCompareNonliteral there, and Foundation applies it unless NSLiteralSearch is given.
+static CFStringCompareFlags _NSStringCanonicalCompareFlags(NSStringCompareOptions mask)
+{
+    CFStringCompareFlags flags = (CFStringCompareFlags)mask;
+    if ((mask & NSLiteralSearch) == 0)
+    {
+        flags |= kCFCompareNonliteral;
+    }
+    return flags;
+}
+
 - (NSComparisonResult)compare:(NSString *)string
 {
     return [self compare:string options:0 range:NSMakeRange(0, [self length]) locale:nil];
@@ -1133,7 +1145,7 @@ SINGLETON_RR()
         // NOTE : "If the value is nil, the behavior is undefined and may change in future versions of OS X."
         return NSOrderedDescending;
     }
-    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), (CFStringCompareFlags)mask, (CFLocaleRef)locale);
+    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), _NSStringCanonicalCompareFlags(mask), (CFLocaleRef)locale);
 }
 
 - (NSComparisonResult)caseInsensitiveCompare:(NSString *)string
@@ -1242,7 +1254,7 @@ SINGLETON_RR()
     }
 
     CFRange found;
-    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), (CFStringCompareFlags)mask, (CFLocaleRef)locale, &found))
+    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(mask), (CFLocaleRef)locale, &found))
     {
         return NSMakeRange(found.location, found.length);
     }
@@ -1986,14 +1998,7 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
 // case insensitivity). Evidence tier: inference. Test: tests/nsstring-common-prefix.m
 - (NSString *)commonPrefixWithString:(NSString *)str options:(NSStringCompareOptions)mask
 {
-    // NSCaseInsensitiveSearch, NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch have the CoreFoundation values
-    // of kCFCompareCaseInsensitive, kCFCompareDiacriticInsensitive and kCFCompareWidthInsensitive; canonical
-    // equivalence is kCFCompareNonliteral and is on unless NSLiteralSearch is given.
-    CFStringCompareFlags flags = (CFStringCompareFlags)(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch));
-    if ((mask & NSLiteralSearch) == 0)
-    {
-        flags |= kCFCompareNonliteral;
-    }
+    CFStringCompareFlags flags = _NSStringCanonicalCompareFlags(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch | NSLiteralSearch));
     NSUInteger length1 = [self length];
     NSUInteger length2 = [str length];
     NSUInteger i = 0;
@@ -2547,16 +2552,20 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
     }
     else
     {
-        CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), (CFStringCompareFlags)options);
-        // each replacement moves the occurrences after it by the difference of the lengths
-        NSInteger diff = (NSInteger)[replacement length] - (NSInteger)[target length];
+        CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(options));
+        // each replacement moves the occurrences after it by the difference of the lengths; a canonically
+        // equivalent occurrence need not be as long as the target. Backwards results start with the last one,
+        // so nothing still to be replaced has moved.
         NSInteger offset = 0;
         NSUInteger count = found != NULL ? CFArrayGetCount(found) : 0;
         for (CFIndex idx = 0; idx < count; idx++)
         {
             CFRange *range = (CFRange *)CFArrayGetValueAtIndex(found, idx);
             [self replaceCharactersInRange:NSMakeRange(range->location + offset, range->length) withString:replacement];
-            offset += diff;
+            if ((options & NSBackwardsSearch) == 0)
+            {
+                offset += (NSInteger)[replacement length] - (NSInteger)range->length;
+            }
         }
         if (found != NULL)
         {
