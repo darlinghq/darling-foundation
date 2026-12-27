@@ -21,7 +21,8 @@
    Software Foundation, Inc., 31 Milk Street #960789 Boston, MA 02196 USA.
 
    Adapted for Darling: GNUstep's retain/release macros expanded to plain
-   Objective-C message sends, which is this project's idiom.
+   Objective-C message sends, which is this project's idiom. Formatting is done
+   by ICU's date interval formatter.
 */
 
 #import <Foundation/NSCalendar.h>
@@ -33,6 +34,8 @@
 #import <Foundation/NSLocale.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSTimeZone.h>
+#include <unicode/udateintervalformat.h>
+#include <unicode/udatpg.h>
 
 // Maps this class's style enum onto NSDateFormatter's. The two share their
 // numeric values, but the mapping is written out so a future divergence in
@@ -52,6 +55,29 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 
 @implementation NSDateIntervalFormatter
 
+- (instancetype)init
+{
+    if ((self = [super init]) != nil)
+    {
+        _dateStyle = NSDateIntervalFormatterShortStyle;
+        _timeStyle = NSDateIntervalFormatterShortStyle;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    NSDateIntervalFormatter *copy = [[[self class] allocWithZone:zone] init];
+    copy->_locale = [_locale copy];
+    copy->_calendar = [_calendar copy];
+    copy->_timeZone = [_timeZone retain];
+    copy->_dateTemplate = [_dateTemplate copy];
+    copy->_hasTemplate = _hasTemplate;
+    copy->_dateStyle = _dateStyle;
+    copy->_timeStyle = _timeStyle;
+    return copy;
+}
+
 - (void)dealloc
 {
     [_locale release];
@@ -63,7 +89,7 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 
 - (NSLocale *)locale
 {
-    return _locale;
+    return _locale != nil ? _locale : [NSLocale currentLocale];
 }
 
 - (void)setLocale:(NSLocale *)locale
@@ -75,7 +101,7 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 
 - (NSCalendar *)calendar
 {
-    return _calendar;
+    return _calendar != nil ? _calendar : [NSCalendar currentCalendar];
 }
 
 - (void)setCalendar:(NSCalendar *)calendar
@@ -87,25 +113,38 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 
 - (NSTimeZone *)timeZone
 {
-    return _timeZone;
+    return _timeZone != nil ? _timeZone : [NSTimeZone defaultTimeZone];
 }
 
 - (void)setTimeZone:(NSTimeZone *)timeZone
 {
     id old = _timeZone;
-    _timeZone = [timeZone copy];
+    // Time zones are immutable.
+    _timeZone = [timeZone retain];
     [old release];
 }
 
+// The pattern NSDateFormatter uses for the current styles and locale.
+- (NSString *)patternForStyles
+{
+    NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
+    [formatter setLocale:[self locale]];
+    [formatter setDateStyle:NSDateFormatterStyleFromIntervalStyle(_dateStyle)];
+    [formatter setTimeStyle:NSDateFormatterStyleFromIntervalStyle(_timeStyle)];
+    return [formatter dateFormat];
+}
+
+// A template that was set holds until a style is set again; otherwise the styles give it.
 - (NSString *)dateTemplate
 {
-    return _dateTemplate;
+    return _hasTemplate ? _dateTemplate : [self patternForStyles];
 }
 
 - (void)setDateTemplate:(NSString *)dateTemplate
 {
     id old = _dateTemplate;
     _dateTemplate = [dateTemplate copy];
+    _hasTemplate = YES;
     [old release];
 }
 
@@ -117,6 +156,9 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 - (void)setDateStyle:(NSDateIntervalFormatterStyle)dateStyle
 {
     _dateStyle = dateStyle;
+    [_dateTemplate release];
+    _dateTemplate = nil;
+    _hasTemplate = NO;
 }
 
 - (NSDateIntervalFormatterStyle)timeStyle
@@ -127,69 +169,77 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
 - (void)setTimeStyle:(NSDateIntervalFormatterStyle)timeStyle
 {
     _timeStyle = timeStyle;
+    [_dateTemplate release];
+    _dateTemplate = nil;
+    _hasTemplate = NO;
 }
 
 - (NSString *)stringFromDate:(NSDate *)fromDate toDate:(NSDate *)toDate
 {
-    NSDate *start = fromDate;
-    NSDate *end = toDate;
-    NSDateInterval *interval;
-    NSString *result;
-
-    if ([toDate compare:fromDate] == NSOrderedAscending)
+    NSString *skeleton = _dateTemplate;
+    if (!_hasTemplate)
     {
-        start = toDate;
-        end = fromDate;
+        // ICU takes a skeleton: the fields of the pattern without its punctuation.
+        NSString *pattern = [self patternForStyles];
+        NSUInteger length = [pattern length];
+        unichar characters[length + 1], fields[128];
+        [pattern getCharacters:characters range:NSMakeRange(0, length)];
+        UErrorCode status = U_ZERO_ERROR;
+        int32_t count = udatpg_getSkeleton(NULL, characters, (int32_t)length, fields, 128, &status);
+        skeleton = U_SUCCESS(status) ? [NSString stringWithCharacters:fields length:count] : nil;
+    }
+    if ([skeleton length] == 0 || fromDate == nil || toDate == nil)
+    {
+        return @"";
     }
 
-    interval = [[NSDateInterval alloc] initWithStartDate:start endDate:end];
-    result = [self stringFromDateInterval:interval];
-    [interval release];
+    NSString *identifier = [[self locale] localeIdentifier];
+    if (_calendar != nil)
+    {
+        NSMutableDictionary *components = [NSMutableDictionary dictionaryWithDictionary:
+                                              [NSLocale componentsFromLocaleIdentifier:identifier]];
+        [components setObject:[_calendar calendarIdentifier] forKey:(NSString *)kCFLocaleCalendarIdentifier];
+        identifier = [NSLocale localeIdentifierFromComponents:components];
+    }
+
+    NSString *zone = [[self timeZone] name];
+    NSUInteger zoneLength = [zone length], skeletonLength = [skeleton length];
+    unichar zoneCharacters[zoneLength + 1], skeletonCharacters[skeletonLength];
+    [zone getCharacters:zoneCharacters range:NSMakeRange(0, zoneLength)];
+    [skeleton getCharacters:skeletonCharacters range:NSMakeRange(0, skeletonLength)];
+
+    UErrorCode status = U_ZERO_ERROR;
+    UDateIntervalFormat *format = udtitvfmt_open([identifier UTF8String], skeletonCharacters, (int32_t)skeletonLength,
+                                                 zoneCharacters, (int32_t)zoneLength, &status);
+    if (U_FAILURE(status))
+    {
+        return @"";
+    }
+
+    UDate from = [fromDate timeIntervalSince1970] * 1000.0, to = [toDate timeIntervalSince1970] * 1000.0;
+    int32_t count = udtitvfmt_format(format, from, to, NULL, 0, NULL, &status);
+    NSString *result = @"";
+    if (status == U_BUFFER_OVERFLOW_ERROR && count > 0)
+    {
+        unichar characters[count];
+        status = U_ZERO_ERROR;
+        udtitvfmt_format(format, from, to, characters, count, NULL, &status);
+        if (U_SUCCESS(status))
+        {
+            result = [NSString stringWithCharacters:characters length:count];
+        }
+    }
+    udtitvfmt_close(format);
     return result;
 }
 
 - (NSString *)stringFromDateInterval:(NSDateInterval *)dateInterval
 {
-    NSDateFormatter *formatter;
-    NSString *result;
-
     if (dateInterval == nil)
     {
         return nil;
     }
-
-    formatter = [[NSDateFormatter alloc] init];
-
-    if (_locale != nil)
-    {
-        [formatter setLocale:_locale];
-    }
-    if (_calendar != nil)
-    {
-        [formatter setCalendar:_calendar];
-    }
-    if (_timeZone != nil)
-    {
-        [formatter setTimeZone:_timeZone];
-    }
-
-    if ([_dateTemplate length] > 0)
-    {
-        [formatter setDateFormat:[NSDateFormatter dateFormatFromTemplate:_dateTemplate
-                                                                 options:0
-                                                                  locale:_locale]];
-    }
-    else
-    {
-        [formatter setDateStyle:NSDateFormatterStyleFromIntervalStyle(_dateStyle)];
-        [formatter setTimeStyle:NSDateFormatterStyleFromIntervalStyle(_timeStyle)];
-    }
-
-    result = [NSString stringWithFormat:@"%@ - %@",
-                                        [formatter stringFromDate:[dateInterval startDate]],
-                                        [formatter stringFromDate:[dateInterval endDate]]];
-    [formatter release];
-    return result;
+    return [self stringFromDate:[dateInterval startDate] toDate:[dateInterval endDate]];
 }
 
 - (NSString *)stringForObjectValue:(id)obj
@@ -212,6 +262,7 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
             _calendar = [[coder decodeObjectForKey:@"NS.calendar"] retain];
             _timeZone = [[coder decodeObjectForKey:@"NS.timeZone"] retain];
             _dateTemplate = [[coder decodeObjectForKey:@"NS.dateTemplate"] retain];
+            _hasTemplate = _dateTemplate != nil;
             _dateStyle = [coder decodeIntegerForKey:@"NS.dateStyle"];
             _timeStyle = [coder decodeIntegerForKey:@"NS.timeStyle"];
         }
@@ -223,6 +274,7 @@ static NSDateFormatterStyle NSDateFormatterStyleFromIntervalStyle(NSDateInterval
             [coder decodeValueOfObjCType:@encode(id) at:&_dateTemplate];
             [coder decodeValueOfObjCType:@encode(NSUInteger) at:&_dateStyle];
             [coder decodeValueOfObjCType:@encode(NSUInteger) at:&_timeStyle];
+            _hasTemplate = _dateTemplate != nil;
         }
     }
     return self;
