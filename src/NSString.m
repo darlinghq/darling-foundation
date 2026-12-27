@@ -2554,14 +2554,18 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
     {
         CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(options));
         // each replacement moves the occurrences after it by the difference of the lengths; a canonically
-        // equivalent occurrence need not be as long as the target
+        // equivalent occurrence need not be as long as the target. Backwards results start with the last one,
+        // so nothing still to be replaced has moved.
         NSInteger offset = 0;
         NSUInteger count = found != NULL ? CFArrayGetCount(found) : 0;
         for (CFIndex idx = 0; idx < count; idx++)
         {
             CFRange *range = (CFRange *)CFArrayGetValueAtIndex(found, idx);
             [self replaceCharactersInRange:NSMakeRange(range->location + offset, range->length) withString:replacement];
-            offset += (NSInteger)[replacement length] - (NSInteger)range->length;
+            if ((options & NSBackwardsSearch) == 0)
+            {
+                offset += (NSInteger)[replacement length] - (NSInteger)range->length;
+            }
         }
         if (found != NULL)
         {

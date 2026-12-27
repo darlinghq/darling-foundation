@@ -93,6 +93,13 @@ int main(void)
     Primitive *primitive = [[[Primitive alloc] initWithText:U('e', 0x301, '-', 'e', 0x301, '-')] autorelease];
     CHECK([primitive replaceOccurrencesOfString:pre withString:@"Q" options:0 range:NSMakeRange(0, 6)], 2);
     CHECK([primitive isEqualToString:@"Q-Q-"], YES);
+    // Backwards, the later occurrences are replaced first, so the earlier ones do not move.
+    Primitive *backwards = [[[Primitive alloc] initWithText:@"aa-aa-"] autorelease];
+    CHECK([backwards replaceOccurrencesOfString:@"aa" withString:@"b" options:NSBackwardsSearch range:NSMakeRange(0, 6)], 2);
+    CHECK([backwards isEqualToString:@"b-b-"], YES);
+    backwards = [[[Primitive alloc] initWithText:@"a-a-a"] autorelease];
+    CHECK([backwards replaceOccurrencesOfString:@"a" withString:@"XX" options:NSBackwardsSearch range:NSMakeRange(0, 5)], 3);
+    CHECK([backwards isEqualToString:@"XX-XX-XX"], YES);
     NSScanner *scanner = [NSScanner scannerWithString:inDec];
     [scanner scanString:@"x" intoString:NULL];
     CHECK([scanner scanString:pre intoString:NULL], YES);
