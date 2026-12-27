@@ -3,10 +3,10 @@
 // NSNumberFormatter's minimum and maximum, as observed on macOS 26.7.3 (black-box): both are nil
 // by default, the setters keep the number and a copy of the formatter keeps them, and a number
 // outside them is not accepted: -getObjectValue:forString:... returns NO with an NSFormattingError
-// ("The value 3 is too small." / "... is too large.", the number in the decimal style of the
-// current locale) and -numberFromString: returns nil. The minimum is checked first.
+// (which names the number in the decimal style of the current locale) and -numberFromString:
+// returns nil. The minimum is checked first.
 //
-// Build: clang -framework Foundation numberformatter-minimum-maximum.m
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
@@ -14,7 +14,7 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
 static NSString *expected(NSNumber *n, NSString *kind) {
-    return [NSString stringWithFormat: @"The value %@ is too %@.",
+    return [NSString stringWithFormat: @"%@ is %@.",
             [NSNumberFormatter localizedStringFromNumber: n numberStyle: NSNumberFormatterDecimalStyle], kind];
 }
 
@@ -39,27 +39,27 @@ int main(void) {
 
         value = nil;
         CHECK(![f getObjectValue: &value forString: @"3" errorDescription: &description]);
-        CHECK(value == nil && [description isEqualToString: expected(@3, @"small")]);
+        CHECK(value == nil && [description isEqualToString: expected(@3, @"below the minimum")]);
         CHECK(![f getObjectValue: &value forString: @"12" errorDescription: &description]);
-        CHECK(value == nil && [description isEqualToString: expected(@12, @"large")]);
+        CHECK(value == nil && [description isEqualToString: expected(@12, @"above the maximum")]);
 
         NSError *error = nil;
         NSRange range = NSMakeRange(0, 1);
         CHECK(![f getObjectValue: &value forString: @"3" range: &range error: &error]);
         CHECK([[error domain] isEqualToString: NSCocoaErrorDomain] && [error code] == NSFormattingError);
-        CHECK([[error localizedDescription] isEqualToString: expected(@3, @"small")]);
+        CHECK([[error localizedDescription] isEqualToString: expected(@3, @"below the minimum")]);
         CHECK([f numberFromString: @"3"] == nil && [f numberFromString: @"12"] == nil);
         CHECK([copy numberFromString: @"3"] == nil);
 
         // a fractional minimum, and a maximum below it: below both is too small
         [f setMinimum: [NSDecimalNumber decimalNumberWithString: @"2.5"]];
         CHECK(![f getObjectValue: &value forString: @"2.4" errorDescription: &description]);
-        CHECK([description isEqualToString: expected(@2.4, @"small")]);
+        CHECK([description isEqualToString: expected(@2.4, @"below the minimum")]);
         [f setMaximum: @1];
         CHECK(![f getObjectValue: &value forString: @"0" errorDescription: &description]);
-        CHECK([description isEqualToString: expected(@0, @"small")]);
+        CHECK([description isEqualToString: expected(@0, @"below the minimum")]);
         CHECK(![f getObjectValue: &value forString: @"3" errorDescription: &description]);
-        CHECK([description isEqualToString: expected(@3, @"large")]);
+        CHECK([description isEqualToString: expected(@3, @"above the maximum")]);
 
         // nil removes a limit
         [f setMinimum: nil];
