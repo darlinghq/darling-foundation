@@ -91,7 +91,7 @@ static NSString* xpc_nsdescription(xpc_object_t object) {
 //
 
 static const char kFilePresenterAssociatedPurposeIdentifierKey = 0;
-static const char kFilePresenterAssociatedCompletionHandlerKey = 0;
+static const char kFilePresenterAssociatedAccessesKey = 0;
 static NSMutableDictionary<NSString*, NSMutableSet<id<NSFilePresenter>>*>* filePresentersByPath = nil;
 // presenters whose item URL is nil: they are registered (and listed by +filePresenters) but have no path to be notified on;
 // guarded by @synchronized(filePresentersByPath)
@@ -150,6 +150,104 @@ static SEL presenterNotificationTypeToSelector(DaemonPresenterNotificationItemTy
 	return theSelector;
 };
 
+// The accesses a presenter has given up its item to. As on macOS it is asked once for readers and once for writers,
+// however many there are. It takes the item back from the readers when none is left, and from the writers when no
+// access is left. The arrays are for readers (0) and writers (1).
+@interface NSFilePresenterAccesses : NSObject {
+	NSMutableSet<NSString*>* _identifiers[2];
+	BOOL _asked[2];
+	NSMutableArray* _waiting[2]; // while the presenter has not answered yet
+	void (^_reacquirers[2])(void);
+}
+@end
+
+@implementation NSFilePresenterAccesses
+
++ (instancetype)accessesOfPresenter: (id<NSFilePresenter>)presenter
+{
+	@synchronized(filePresentersByPath) {
+		NSFilePresenterAccesses* accesses = objc_getAssociatedObject(presenter, &kFilePresenterAssociatedAccessesKey);
+		if (accesses == nil) {
+			accesses = [[[self alloc] init] autorelease];
+			objc_setAssociatedObject(presenter, &kFilePresenterAssociatedAccessesKey, accesses, OBJC_ASSOCIATION_RETAIN);
+		}
+		return [[accesses retain] autorelease];
+	}
+}
+
+- (instancetype)init
+{
+	if (self = [super init]) {
+		_identifiers[0] = [[NSMutableSet alloc] init];
+		_identifiers[1] = [[NSMutableSet alloc] init];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	for (int writing = 0; writing < 2; writing++) {
+		[_identifiers[writing] release];
+		[_waiting[writing] release];
+		[_reacquirers[writing] release];
+	}
+	[super dealloc];
+}
+
+// Returns whether the presenter has to be asked. `givenUp` runs once the item is given up.
+- (BOOL)addAccess: (NSString*)identifier writing: (BOOL)writing givenUp: (void (^)(void))givenUp
+{
+	@synchronized(self) {
+		[_identifiers[writing] addObject: identifier];
+		if (!_asked[writing]) {
+			_asked[writing] = YES;
+			_waiting[writing] = [[NSMutableArray alloc] initWithObjects: givenUp, nil];
+			return YES;
+		}
+		if (_waiting[writing] != nil) {
+			[_waiting[writing] addObject: givenUp];
+			return NO;
+		}
+	}
+	givenUp();
+	return NO;
+}
+
+- (void)didGiveUpForWriting: (BOOL)writing reacquirer: (void (^)(void))reacquirer
+{
+	NSArray* waiting = nil;
+	@synchronized(self) {
+		if (_waiting[writing] == nil) {
+			return;
+		}
+		waiting = [_waiting[writing] autorelease];
+		_waiting[writing] = nil;
+		_reacquirers[writing] = [reacquirer copy];
+	}
+	for (void (^givenUp)(void) in waiting) {
+		givenUp();
+	}
+}
+
+// Schedules what the presenter has to run now, before it can be asked for the next access.
+- (void)removeAccess: (NSString*)identifier queue: (NSOperationQueue*)queue
+{
+	@synchronized(self) {
+		[_identifiers[0] removeObject: identifier];
+		[_identifiers[1] removeObject: identifier];
+		for (int writing = 0; writing < 2 && [_identifiers[writing] count] == 0; writing++) {
+			_asked[writing] = NO;
+			if (_reacquirers[writing] != nil) {
+				[queue addOperationWithBlock: _reacquirers[writing]];
+				[_reacquirers[writing] release];
+				_reacquirers[writing] = nil;
+			}
+		}
+	}
+}
+
+@end
+
 // TODO: we need to notify parents as well
 #if __BLOCKS__
 static void handle_xpc_notification(xpc_object_t message) {
@@ -183,6 +281,8 @@ static void handle_xpc_notification(xpc_object_t message) {
 	xpc_array_apply(notifications, ^bool (size_t index, xpc_object_t notification) {
 		DaemonPresenterNotificationItemType itemType = xpc_dictionary_get_uint64(notification, DaemonPresenterNotificationItemTypeKey);
 		NSString* path = [NSString stringWithUTF8String: xpc_dictionary_get_string(notification, DaemonPresenterNotificationItemPathKey)];
+		const char* access = xpc_dictionary_get_string(notification, DaemonPresenterNotificationItemAccessIdentifierKey);
+		NSString* accessIdentifier = access != NULL ? [NSString stringWithUTF8String: access] : nil;
 		xpc_object_t response = xpc_dictionary_create(NULL, NULL, 0);
 		NSMutableSet<id<NSFilePresenter>>* mutablePresentersForPath = nil;
 		NSSet<id<NSFilePresenter>>* presentersForPath = nil;
@@ -236,28 +336,24 @@ static void handle_xpc_notification(xpc_object_t message) {
 			switch (itemType) {
 				case DaemonPresenterNotificationItemTypeRelinquishToReader: /* fallthrough */
 				case DaemonPresenterNotificationItemTypeRelinquishToWriter: {
-					void (^relinquished)(void (^)(void)) = [[^(void (^reacquirer)(void)) {
-						if (reacquirer != nil) {
-							FCDebug(@"saving reacquirer block %p for presenter %p", (void*)reacquirer, (void*)presenter);
-							objc_setAssociatedObject(presenter, &kFilePresenterAssociatedCompletionHandlerKey, reacquirer, OBJC_ASSOCIATION_COPY);
-						}
-						singlePresenterFinished();
-					} copy] autorelease];
-					// both relinquish methods are optional: a presenter without one has nothing to give up
-					if ([presenter respondsToSelector: notificationSelector]) {
-						operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: relinquished] autorelease];
+					NSFilePresenterAccesses* accesses = [NSFilePresenterAccesses accessesOfPresenter: presenter];
+					BOOL writing = itemType == DaemonPresenterNotificationItemTypeRelinquishToWriter;
+					if (![accesses addAccess: accessIdentifier writing: writing givenUp: singlePresenterFinished]) {
+						continue;
 					}
+					// both relinquish methods are optional: a presenter without one has nothing to give up
+					if (![presenter respondsToSelector: notificationSelector]) {
+						[accesses didGiveUpForWriting: writing reacquirer: nil];
+						continue;
+					}
+					void (^relinquished)(void (^)(void)) = [[^(void (^reacquirer)(void)) {
+						[accesses didGiveUpForWriting: writing reacquirer: reacquirer];
+					} copy] autorelease];
+					operation = [[[NSInvocationOperation alloc] initWithTarget: presenter selector: notificationSelector object: relinquished] autorelease];
 				} break;
 
 				case DaemonPresenterNotificationItemTypeReacquireAccess: {
-					void (^reacquirer)(void) = objc_getAssociatedObject(presenter, &kFilePresenterAssociatedCompletionHandlerKey);
-					if (reacquirer != nil) {
-						// it reacquires once: later accesses on the path must not run it again
-						objc_setAssociatedObject(presenter, &kFilePresenterAssociatedCompletionHandlerKey, nil, OBJC_ASSOCIATION_COPY);
-						FCDebug(@"invoking reacquirer block %p for presenter %p", (void*)reacquirer, (void*)presenter);
-						operation = [NSBlockOperation blockOperationWithBlock: reacquirer];
-						operation.completionBlock = singlePresenterFinished;
-					}
+					[[NSFilePresenterAccesses accessesOfPresenter: presenter] removeAccess: accessIdentifier queue: presenter.presentedItemOperationQueue];
 				} break;
 
 				case DaemonPresenterNotificationItemTypeSave: /* fallthrough */
@@ -586,6 +682,10 @@ xpc_connection_send_message(daemonConnection, message);
 	}
 	@synchronized(presentersForPath) {
 		FCDebug(@"adding presenter %@ for path %@", filePresenter, path);
+		if (![presentersForPath containsObject: filePresenter]) {
+			// it was removed during an access, perhaps
+			objc_setAssociatedObject(filePresenter, &kFilePresenterAssociatedAccessesKey, nil, OBJC_ASSOCIATION_RETAIN);
+		}
 		[presentersForPath addObject: filePresenter];
 	}
 }

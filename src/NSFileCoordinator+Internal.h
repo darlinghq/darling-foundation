@@ -149,6 +149,8 @@ typedef NS_ENUM(uint64_t, DaemonIntentReplyResult) {
 #define DaemonPresenterNotificationArrayKey "notifications"
 #define DaemonPresenterNotificationItemTypeKey "notification-type"
 #define DaemonPresenterNotificationItemPathKey "path"
+// which access the item is given up for or taken back from
+#define DaemonPresenterNotificationItemAccessIdentifierKey "access-identifier"
 // the purpose identifier of the coordinator that caused the notification: presenters with it are not notified
 #define DaemonPresenterNotificationItemPurposeIdentifierKey "purpose-identifier"
 

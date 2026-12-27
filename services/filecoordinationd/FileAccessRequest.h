@@ -27,6 +27,7 @@ typedef void (^FileAccessQueueMemberWaiter)();
 	NSUInteger _options;
 	XPCMessage* _reply;
 	NSString* _purposeIdentifier;
+	NSString* _accessIdentifier;
 	FileAccessRequestState _state;
 	BOOL _isDirectoryOperation;
 	NSMutableSet<FileAccessRequestWaiter>* _waiters;

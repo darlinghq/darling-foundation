@@ -1,5 +1,6 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSFileManager.h>
+#import <Foundation/NSUUID.h>
 
 #include <stdatomic.h>
 
@@ -59,6 +60,7 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	[_path release];
 	[_reply release];
 	[_purposeIdentifier release];
+	[_accessIdentifier release];
 	[_waiters release];
 	[super dealloc];
 }
@@ -70,6 +72,7 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 		self.options = options;
 		self.reply = reply;
 		self.purposeIdentifier = purposeIdentifier;
+		_accessIdentifier = [[[NSUUID UUID] UUIDString] copy];
 		_waiters = [NSMutableSet new];
 
 		BOOL isDir = NO;
@@ -529,6 +532,7 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	xpc_object_t relinquishDict = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_uint64(relinquishDict, DaemonPresenterNotificationItemTypeKey, self.isReadOperation ? DaemonPresenterNotificationItemTypeRelinquishToReader : DaemonPresenterNotificationItemTypeRelinquishToWriter);
 	xpc_dictionary_set_string(relinquishDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+	xpc_dictionary_set_string(relinquishDict, DaemonPresenterNotificationItemAccessIdentifierKey, _accessIdentifier.UTF8String);
 	if (self.purposeIdentifier != nil)
 		xpc_dictionary_set_string(relinquishDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 	xpc_array_append_value(notificationArray, relinquishDict);
@@ -555,6 +559,7 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	xpc_object_t regainDict = xpc_dictionary_create(NULL, NULL, 0);
 	xpc_dictionary_set_uint64(regainDict, DaemonPresenterNotificationItemTypeKey, DaemonPresenterNotificationItemTypeReacquireAccess);
 	xpc_dictionary_set_string(regainDict, DaemonPresenterNotificationItemPathKey, self.path.UTF8String);
+	xpc_dictionary_set_string(regainDict, DaemonPresenterNotificationItemAccessIdentifierKey, _accessIdentifier.UTF8String);
 	if (self.purposeIdentifier != nil)
 		xpc_dictionary_set_string(regainDict, DaemonPresenterNotificationItemPurposeIdentifierKey, self.purposeIdentifier.UTF8String);
 	xpc_array_append_value(notificationArray, regainDict);
