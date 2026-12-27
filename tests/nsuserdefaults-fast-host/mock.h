@@ -343,6 +343,7 @@ static int CFPreferencesSynchronize(CFStringRef app, id user, id host) { (void)a
 - (NSDictionary *)dictionaryRepresentation;
 - (NSDictionary *)volatileDomainForName:(NSString *)domainName;
 - (void)setVolatileDomain:(NSDictionary *)domain forName:(NSString *)domainName;
+- (void)_addValues:(NSDictionary *)values toVolatileDomain:(NSString *)domainName replacing:(BOOL)replacing;
 - (void)setPersistentDomain:(NSDictionary *)domain forName:(NSString *)domainName;
 @end
 #define APP_NAME (self->_suiteName != nil ? (CFStringRef)self->_suiteName : (CFStringRef)kCFPreferencesCurrentApplication)

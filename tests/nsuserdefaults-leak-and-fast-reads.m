@@ -57,9 +57,9 @@ int main(void)
               "stringArrayForKey: <=256 filters non-strings cleanly");
 
         [ud setVolatileDomain:[NSDictionary dictionaryWithObject:@"v2" forKey:@"k_reg2"] forName:NSRegistrationDomain];
-        check([[ud objectForKey:@"k_reg"] isEqualToString:@"from_reg"] &&
+        check([ud objectForKey:@"k_reg"] == nil &&
               [[ud objectForKey:@"k_reg2"] isEqualToString:@"v2"],
-              "setVolatileDomain: merges into existing domain");
+              "setVolatileDomain: replaces the existing domain");
 
         [ud removeObjectForKey:@"k_pref"];
         [ud removeObjectForKey:@"k_arg"];

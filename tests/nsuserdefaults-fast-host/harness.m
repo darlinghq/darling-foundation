@@ -92,7 +92,7 @@ int main(void) {
     id nk = [ud objectForKey:nil];
     ck(nk == nil && g_cf_copy_app_calls == 0, "objectForKey:nil returns nil without CF call");
 
-    /* 3. Domain precedence + setVolatileDomain: avoids allKeys and merges. */
+    /* 3. Domain precedence + setVolatileDomain: avoids allKeys and replaces. */
     StrVal *argV = [[StrVal alloc] init];
     StrVal *regV = [[StrVal alloc] init];
     NSMutableDictionary *argD = [[NSMutableDictionary alloc] initWithCapacity:2];
@@ -111,8 +111,11 @@ int main(void) {
     NSMutableDictionary *regD2 = [[NSMutableDictionary alloc] initWithCapacity:2];
     [regD2 setObject:regV2 forKeyedSubscript:(id)@"k_reg2"];
     [ud setVolatileDomain:regD2 forName:NSRegistrationDomain];
+    ck([ud objectForKey:(id)@"k_reg"] == nil && [ud objectForKey:(id)@"k_reg2"] == regV2,
+       "setVolatileDomain: replaces the existing domain");
+    [ud _addValues:regD toVolatileDomain:NSRegistrationDomain replacing:NO];
     ck([ud objectForKey:(id)@"k_reg"] == regV && [ud objectForKey:(id)@"k_reg2"] == regV2,
-       "setVolatileDomain: merges into existing domain");
+       "registered values are added to the existing domain");
     drain_pool();
     [argD release]; [regD release]; [regD2 release]; [argV release]; [regV release]; [regV2 release];
 
