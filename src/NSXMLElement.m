@@ -359,7 +359,8 @@ static xmlAttrPtr attributeNamed(xmlNodePtr node, NSString *name)
                 return [ns name];
         }
     }
-    for (NSString *prefix in @[ @"xml", @"xs", @"xsi", @"fn", @"local" ]) {
+    // no array literal: the ppc compiler has none
+    for (NSString *prefix in [NSArray arrayWithObjects: @"xml", @"xs", @"xsi", @"fn", @"local", nil]) {
         if ([[[NSXMLNode predefinedNamespaceForPrefix: prefix] stringValue] isEqualToString: uri])
             return prefix;
     }
