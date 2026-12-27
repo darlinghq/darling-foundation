@@ -33,13 +33,19 @@ int main(void)
 		/* Queue from another thread while the main loop sleeps in a long run. */
 		NSTimeInterval start = [NSDate timeIntervalSinceReferenceDate];
 		__block BOOL done = NO;
+		__block NSTimeInterval ranAt = 0;
 		dispatch_async(dispatch_get_global_queue(0, 0), ^{
 			usleep(200000);
-			[NSRunLoop.mainRunLoop performBlock:^{ done = YES; }];
+			[NSRunLoop.mainRunLoop performBlock:^{
+				ranAt = [NSDate timeIntervalSinceReferenceDate];
+				done = YES;
+			}];
 		});
 		while (!done && [NSDate timeIntervalSinceReferenceDate] - start < 10)
 			[NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:10]];
-		NSTimeInterval took = [NSDate timeIntervalSinceReferenceDate] - start;
+		/* A block is not a source that makes runMode:beforeDate: return (macOS 26.7.3 stays until the date), so
+		   what counts is when the block ran. */
+		NSTimeInterval took = ranAt - start;
 		if (!done || took > 3) {
 			printf("FAIL: cross-thread block took %.2fs (done=%d)\n", took, (int)done);
 			failures++;
