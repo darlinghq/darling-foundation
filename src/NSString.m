@@ -1254,7 +1254,7 @@ static CFStringCompareFlags _NSStringCanonicalCompareFlags(NSStringCompareOption
     }
 
     CFRange found;
-    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), (CFStringCompareFlags)mask, (CFLocaleRef)locale, &found))
+    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(mask), (CFLocaleRef)locale, &found))
     {
         return NSMakeRange(found.location, found.length);
     }
@@ -2552,16 +2552,16 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
     }
     else
     {
-        CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), (CFStringCompareFlags)options);
-        // each replacement moves the occurrences after it by the difference of the lengths
-        NSInteger diff = (NSInteger)[replacement length] - (NSInteger)[target length];
+        CFArrayRef found = CFStringCreateArrayWithFindResults(kCFAllocatorDefault, (CFStringRef)self, (CFStringRef)target, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(options));
+        // each replacement moves the occurrences after it by the difference of the lengths; a canonically
+        // equivalent occurrence need not be as long as the target
         NSInteger offset = 0;
         NSUInteger count = found != NULL ? CFArrayGetCount(found) : 0;
         for (CFIndex idx = 0; idx < count; idx++)
         {
             CFRange *range = (CFRange *)CFArrayGetValueAtIndex(found, idx);
             [self replaceCharactersInRange:NSMakeRange(range->location + offset, range->length) withString:replacement];
-            offset += diff;
+            offset += (NSInteger)[replacement length] - (NSInteger)range->length;
         }
         if (found != NULL)
         {

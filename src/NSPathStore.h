@@ -127,7 +127,7 @@ static NSString *_NSExpandTildeInPath(NSString *path)
 {
     if ([path hasPrefix:NSPathHome])
     {
-        NSUInteger slash = [path rangeOfString:NSPathSep].location;
+        NSUInteger slash = [path rangeOfString:NSPathSep options:NSLiteralSearch].location;
         NSUInteger end = slash != NSNotFound ? slash : [path length];
         NSString *home = end == 1 ? NSHomeDirectory() : NSHomeDirectoryForUser([path substringWithRange:NSMakeRange(1, end - 1)]);
         if (home != nil)
