@@ -57,8 +57,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (void) addNamespace: (NSXMLNode *) aNamespace;
 - (void) removeNamespaceForPrefix: (NSString *) prefix;
 
-- (void) resolveNamespaceForName: (NSString *) name;
-- (void) resolvePrefixForNamespaceURI: (NSString *) uri;
+- (NSXMLNode *) resolveNamespaceForName: (NSString *) name;
+- (NSString *) resolvePrefixForNamespaceURI: (NSString *) uri;
 
 - (void) normalizeAdjacentTextNodesPreservingCDATA: (BOOL) preserve;
 
