@@ -1,46 +1,46 @@
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
-/* The format Notes passes at startup: SUBQUERY(collection, $var, predicate) is an expression, usable with
+/* SUBQUERY(collection, $var, predicate) is an expression, usable with
  * a key path such as .@count; self and the operators are case-insensitive / alternate spellings. */
 
 static int failures;
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); failures++; } } while (0)
 
-static NSDictionary *folder(id owner, int type, NSArray *deletedFlags)
+static NSDictionary *box(id parent, int type, NSArray *archivedFlags)
 {
-    NSMutableArray *notes = [NSMutableArray array];
-    for (NSNumber *flag in deletedFlags)
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSNumber *flag in archivedFlags)
     {
-        [notes addObject:@{@"markedForDeletion": flag}];
+        [items addObject:@{@"archived": flag}];
     }
-    return @{@"owner": owner, @"folderType": @(type), @"notes": notes};
+    return @{@"parent": parent, @"kind": @(type), @"items": items};
 }
 
 int main(void)
 {
     @autoreleasepool {
-        NSString *format = @"owner != self && folderType != %d && (folderType != %d || SUBQUERY(notes, $n, $n.markedForDeletion != YES).@count > 0)";
+        NSString *format = @"kind != %d && parent != self && (SUBQUERY(items, $i, $i.archived != YES).@count > 0 || kind != %d)";
         NSPredicate *p = [NSPredicate predicateWithFormat:format, 1, 3];
         CHECK(p != nil);
 
-        id owner = @"someone";
-        // folderType 2: passes the first two clauses and the (!= 3) branch
-        CHECK([p evaluateWithObject:folder(owner, 2, @[])]);
-        // folderType 3: needs a live note
-        CHECK([p evaluateWithObject:folder(owner, 3, @[@YES, @NO])]);
-        CHECK(![p evaluateWithObject:folder(owner, 3, @[@YES])]);
-        CHECK(![p evaluateWithObject:folder(owner, 3, @[])]);
-        // folderType 1 is excluded outright
-        CHECK(![p evaluateWithObject:folder(owner, 1, @[@NO])]);
+        id parent = @"someone";
+        // kind 2: passes the first two clauses and the (!= 3) branch
+        CHECK([p evaluateWithObject:box(parent, 2, @[])]);
+        // kind 3: needs an item that is not archived
+        CHECK([p evaluateWithObject:box(parent, 3, @[@YES, @NO])]);
+        CHECK(![p evaluateWithObject:box(parent, 3, @[@YES])]);
+        CHECK(![p evaluateWithObject:box(parent, 3, @[])]);
+        // kind 1 is excluded outright
+        CHECK(![p evaluateWithObject:box(parent, 1, @[@NO])]);
 
-        NSPredicate *sub = [NSPredicate predicateWithFormat:@"SUBQUERY(notes, $n, $n.markedForDeletion != YES).@count > 0"];
-        CHECK([sub evaluateWithObject:folder(owner, 3, @[@NO])]);
-        CHECK(![sub evaluateWithObject:folder(owner, 3, @[@YES])]);
+        NSPredicate *sub = [NSPredicate predicateWithFormat:@"SUBQUERY(items, $i, $i.archived != YES).@count > 0"];
+        CHECK([sub evaluateWithObject:box(parent, 3, @[@NO])]);
+        CHECK(![sub evaluateWithObject:box(parent, 3, @[@YES])]);
 
-        NSPredicate *lower = [NSPredicate predicateWithFormat:@"subquery(notes, $n, $n.markedForDeletion == YES).@count == 2"];
-        CHECK([lower evaluateWithObject:folder(owner, 3, @[@YES, @YES, @NO])]);
+        NSPredicate *lower = [NSPredicate predicateWithFormat:@"subquery(items, $i, $i.archived == YES).@count == 2"];
+        CHECK([lower evaluateWithObject:box(parent, 3, @[@YES, @YES, @NO])]);
 
         // the subquery expression is built, and round-trips through predicateFormat
         NSComparisonPredicate *cmp = (NSComparisonPredicate *)sub;
@@ -48,15 +48,15 @@ int main(void)
         CHECK([lhs expressionType] == NSFunctionExpressionType);
         NSExpression *operand = [lhs operand];
         CHECK([operand expressionType] == NSSubqueryExpressionType);
-        CHECK([[(NSExpression *)operand variable] isEqualToString:@"n"]);
+        CHECK([[(NSExpression *)operand variable] isEqualToString:@"i"]);
 
         NSPredicate *again = [NSPredicate predicateWithFormat:[sub predicateFormat]];
         CHECK([again isEqual:sub]);
-        CHECK([again evaluateWithObject:folder(owner, 3, @[@NO])]);
+        CHECK([again evaluateWithObject:box(parent, 3, @[@NO])]);
 
-        // nested SUBQUERY: folders that have at least one live note
-        NSDictionary *tree = @{@"folders": @[folder(owner, 3, @[@NO]), folder(owner, 3, @[@YES]), folder(owner, 3, @[])]};
-        NSPredicate *nested = [NSPredicate predicateWithFormat:@"SUBQUERY(folders, $f, SUBQUERY($f.notes, $n, $n.markedForDeletion != YES).@count > 0).@count == 1"];
+        // nested SUBQUERY: boxes that have at least one item that is not archived
+        NSDictionary *tree = @{@"boxes": @[box(parent, 3, @[@NO]), box(parent, 3, @[@YES]), box(parent, 3, @[])]};
+        NSPredicate *nested = [NSPredicate predicateWithFormat:@"SUBQUERY(boxes, $f, SUBQUERY($f.items, $i, $i.archived != YES).@count > 0).@count == 1"];
         CHECK([nested evaluateWithObject:tree]);
 
         // an inner $x shadows the outer $x and the outer binding is restored afterwards
@@ -96,7 +96,7 @@ int main(void)
         CHECK([[decoded predicateFormat] isEqualToString:[sub predicateFormat]]);
         // a securely decoded predicate refuses evaluation until allowEvaluation is called
         [decoded allowEvaluation];
-        CHECK([decoded evaluateWithObject:folder(owner, 3, @[@NO])]);
+        CHECK([decoded evaluateWithObject:box(parent, 3, @[@NO])]);
 
         // SELF is the documented evaluated-object expression type, which CoreData's SQL generator switches on
         CHECK([[NSExpression expressionForEvaluatedObject] expressionType] == NSEvaluatedObjectExpressionType);
@@ -108,7 +108,7 @@ int main(void)
         CHECK(![lowerSelf evaluateWithObject:@"c"]);
 
         BOOL raised = NO;
-        @try { [NSPredicate predicateWithFormat:@"SUBQUERY(notes, $n).@count > 0"]; }
+        @try { [NSPredicate predicateWithFormat:@"SUBQUERY(items, $n).@count > 0"]; }
         @catch (NSException *e) { raised = YES; }
         CHECK(raised);
     }
