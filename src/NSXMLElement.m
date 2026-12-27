@@ -170,7 +170,7 @@ static xmlAttrPtr attributeNamed(xmlNodePtr node, NSString *name)
         return nil;
     NSMutableArray *namespaces = [NSMutableArray array];
     for (xmlNsPtr ns = node->nsDef; ns != NULL; ns = ns->next)
-        [namespaces addObject: _NSXMLNodeForXMLNode((xmlNodePtr)ns)];
+        [namespaces addObject: _NSXMLNamespaceOfElement(ns, node)];
     return namespaces;
 }
 
@@ -179,7 +179,7 @@ static xmlAttrPtr attributeNamed(xmlNodePtr node, NSString *name)
     for (xmlNsPtr ns = node ? node->nsDef : NULL; ns != NULL; ns = ns->next) {
         BOOL match = [prefix length] ? (ns->prefix && xmlStrEqual(ns->prefix, xmlString(prefix))) : ns->prefix == NULL;
         if (match)
-            return _NSXMLNodeForXMLNode((xmlNodePtr)ns);
+            return _NSXMLNamespaceOfElement(ns, node);
     }
     return nil;
 }
