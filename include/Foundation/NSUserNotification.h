@@ -22,6 +22,9 @@
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDate.h>
+#import <Foundation/NSAttributedString.h>
+#import <Foundation/NSCalendar.h>
+#import <Foundation/NSTimeZone.h>
 #import <Foundation/NSLegacyIvarLayout.h>
 
 typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
@@ -32,7 +35,7 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
     NSUserNotificationActivationTypeAdditionalActionClicked = 4
 };
 
-@class NSUserNotificationAction;
+@class NSImage, NSUserNotificationAction;
 
 @interface NSUserNotification : NSObject <NSCopying, NSSecureCoding> {
 @package
@@ -54,6 +57,10 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
     NSUserNotificationActivationType _activationType;
     NSUserNotificationAction *_additionalActivationAction;
     NSArray<NSUserNotificationAction *> *_additionalActions;
+    NSImage *_contentImage;
+    NSString *_responsePlaceholder;
+    NSTimeZone *_deliveryTimeZone;
+    NSDateComponents *_deliveryRepeatInterval;
     NS_EXTRA_IVARS_END(NSUserNotification)
 }
 
@@ -66,7 +73,14 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
 @property (copy) NSString *soundName;
 @property (copy) NSDictionary *userInfo;
 @property (copy) NSDate *deliveryDate;
+@property (copy) NSTimeZone *deliveryTimeZone;
+// At least a minute; raises NSInvalidArgumentException for less.
+@property (copy) NSDateComponents *deliveryRepeatInterval;
 @property (copy) NSDate *actualDeliveryDate;
+@property (copy) NSImage *contentImage;
+@property (copy) NSString *responsePlaceholder;
+// The text of a NSUserNotificationActivationTypeReplied reply. Replies are not implemented: always nil.
+@property (readonly, copy) NSAttributedString *response;
 @property BOOL hasActionButton;
 @property BOOL hasReplyButton;
 @property (readonly, getter=isPresented) BOOL presented;
