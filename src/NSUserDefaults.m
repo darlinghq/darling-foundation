@@ -112,7 +112,7 @@ static void initQueues() {
     initQueues();
 
     _suiteName = [name copy];
-    _volatileDomains = [[NSMutableDictionary alloc] init];
+    _volatileDomains = [self _sharedVolatileDomains];
     _synchronizeTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, synchronizeQueue);
 
     // set interval
@@ -125,17 +125,14 @@ static void initQueues() {
 
     // now that the timer is set up, start it up
     dispatch_resume(_synchronizeTimer);
-
-    [self setVolatileDomain: [self parseArguments] forName: NSArgumentDomain];
     return self;
 }
 #else
 - (id) initWithSuiteName: (NSString *) name {
     _suiteName = [name copy];
-    _volatileDomains = [[NSMutableDictionary alloc] init];
+    _volatileDomains = [self _sharedVolatileDomains];
 
     // (no timer synchronises the preferences every SYNC_INTERVAL seconds without libdispatch: they are synchronised on request)
-    [self setVolatileDomain: [self parseArguments] forName: NSArgumentDomain];
     return self;
 }
 #endif /* __BLOCKS__ */
@@ -157,7 +154,6 @@ static void initQueues() {
 #endif /* __BLOCKS__ */
 
     [_suiteName release];
-    [_volatileDomains release];
     [super dealloc];
 }
 
@@ -204,6 +200,18 @@ static void initQueues() {
     }
 
     return [res autorelease];
+}
+
+// Every instance sees the same volatile domains, as on macOS 26.7.3, also after +resetStandardUserDefaults.
+// Test: tests/userdefaults-volatile-domains.m
+- (NSMutableDictionary *) _sharedVolatileDomains {
+    static NSMutableDictionary *domains = nil;
+    static __CFOnceToken once;
+
+    CF_ONCE_BEGIN(once)
+        domains = [[NSMutableDictionary alloc] initWithObjectsAndKeys: [self parseArguments], NSArgumentDomain, nil];
+    CF_ONCE_END(once);
+    return domains;
 }
 
 // one value of a volatile domain, without copying the domain as
@@ -312,7 +320,7 @@ static void initQueues() {
 
 - (void)registerDefaults:(NSDictionary *)dictionary
 {
-   [self setVolatileDomain: dictionary forName: NSRegistrationDomain];
+    [self _addValues: dictionary toVolatileDomain: NSRegistrationDomain replacing: NO];
 }
 
 - (void)removeObjectForKey:(NSString *)key
@@ -597,41 +605,44 @@ static void initQueues() {
         res = [[_volatileDomains objectForKey:domainName] copy];
     }
 
-    return [res autorelease];
+    return res != nil ? [res autorelease] : [NSDictionary dictionary];
 }
 
-- (void) setVolatileDomain: (NSDictionary *) domain forName: (NSString *) domainName {
-    if (!NSIsPlistType(domain)) {
-        NSLog(@"%@ is not a valid type to set in NSUserDefaults", domain);
-        return;
+- (void) _addValues: (NSDictionary *) values toVolatileDomain: (NSString *) domainName replacing: (BOOL) replacing {
+    for (NSString *key in values) {
+        id value = [values objectForKey: key];
+        if (!NSIsPlistType(value)) {
+            [NSException raise: NSInvalidArgumentException
+                        format: @"Attempt to insert non-property list object %@ for key %@", value, key];
+        }
     }
 
     @synchronized (_volatileDomains) {
-        NSMutableDictionary<NSString *, id> *existing = [_volatileDomains objectForKey:domainName];
-        BOOL created = NO;
-        if (existing == nil) {
-            existing = [[NSMutableDictionary alloc] initWithCapacity:[domain count]];
-            if (existing == nil) {
-                [NSException raise:NSMallocException format:@"Could not allocate volatile domain"];
-                return;
-            }
-            created = YES;
-        }
+        NSDictionary *existing = replacing ? nil : [_volatileDomains objectForKey: domainName];
+        NSMutableDictionary *domain = [[NSMutableDictionary alloc] initWithCapacity: [existing count] + [values count]];
         @try {
-            for (NSString *key in domain) {
-                [existing setObject:[domain objectForKey:key] forKeyedSubscript:key];
-            }
-            if (created)
-                [_volatileDomains setObject:existing forKeyedSubscript:domainName];
+            for (NSString *key in existing)
+                [domain setObject: [existing objectForKey: key] forKeyedSubscript: key];
+            for (NSString *key in values)
+                [domain setObject: [values objectForKey: key] forKeyedSubscript: key];
+            [_volatileDomains setObject: domain forKeyedSubscript: domainName];
         }
         @finally {
-            if (created)
-                [existing release];
+            [domain release];
         }
     }
+    [[NSNotificationCenter defaultCenter] postNotificationName: NSUserDefaultsDidChangeNotification object: self userInfo: nil];
 }
 
+- (void) setVolatileDomain: (NSDictionary *) domain forName: (NSString *) domainName {
+    [self _addValues: domain toVolatileDomain: domainName replacing: YES];
+}
+
+// The two domains that always exist stay as they are.
 - (void) removeVolatileDomainForName: (NSString *) domainName {
+    if ([domainName isEqualToString: NSArgumentDomain] || [domainName isEqualToString: NSRegistrationDomain])
+        return;
+
     @synchronized (_volatileDomains) {
         [_volatileDomains removeObjectForKey: domainName];
     }

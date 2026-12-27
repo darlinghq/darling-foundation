@@ -31,6 +31,7 @@ extract() {
       /^- \(id\)objectForKey:\(NSString \*\)key$/ { m=1 }
       /^- \(NSArray \*\)stringArrayForKey:/ { m=1 }
       /^- \(NSDictionary \*\)dictionaryRepresentation/ { m=1 }
+      /^- \(void\) _addValues:/ { m=1 }
       /^- \(void\) setVolatileDomain:/ { m=1 }
       /^- \(void\) setPersistentDomain:/ { m=1 }
       m { print; if (/^}$/) m=0 }
