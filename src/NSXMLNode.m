@@ -511,6 +511,16 @@ NSXMLNode *_NSXMLNodeForXMLNode(xmlNodePtr node)
     return [object autorelease];
 }
 
+NSXMLNode *_NSXMLNamespaceOfElement(xmlNsPtr ns, xmlNodePtr element)
+{
+    NSXMLNode *object = privateObject((xmlNodePtr)ns);
+    if (object == nil) {
+        object = _NSXMLNodeForXMLNode((xmlNodePtr)ns);
+        setOwner(object, _NSXMLNodeForXMLNode(topOf(element)));
+    }
+    return object;
+}
+
 
 #pragma mark - parsing
 

@@ -43,6 +43,9 @@ CF_PRIVATE void _NSXMLInitialize(void);
 
 // The object for a libxml2 node, made if there is none yet (autoreleased then).
 CF_PRIVATE NSXMLNode *_NSXMLNodeForXMLNode(xmlNodePtr node);
+// The same for a namespace that element declares. libxml2 does not know the element from the declaration, so that without it
+// the object would be the top of a tree of its own and free the declaration that the element still has.
+CF_PRIVATE NSXMLNode *_NSXMLNamespaceOfElement(xmlNsPtr ns, xmlNodePtr element);
 CF_PRIVATE xmlNodePtr _NSXMLNodeGetXMLNode(NSXMLNode *node);
 // The topmost node of the tree that node is in.
 CF_PRIVATE xmlNodePtr _NSXMLTopNode(xmlNodePtr node);
