@@ -874,6 +874,10 @@ static id parseObject(_NSJSONReader *reader, const unichar **buffer, NSJSONReadi
     {
         return NO;
     }
+    if ([obj isNSNumber__] && !isfinite([obj doubleValue]))
+    {
+        return NO;
+    }
     if ([obj isNSString__] || [obj isNSNumber__] || obj == [NSNull null])
     {
         return depth != 1 || frags;
@@ -1440,6 +1444,14 @@ static BOOL _writerWriteObject(_NSJSONWriter *w, id object, NSJSONWritingOptions
     }
     if ([object isNSNumber__])
     {
+        const char *type = [object objCType];
+        if ((*type == 'd' || *type == 'f') && ![object isKindOfClass:[NSDecimalNumber class]])
+        {
+            // Every digit it takes to read the same number again. -stringValue rounds to fewer.
+            char digits[32];
+            int length = snprintf_l(digits, sizeof(digits), NULL, "%.17g", [object doubleValue]);
+            return _writerAppendBytes(w, digits, length);
+        }
         NSString *value = [object stringValue];
         const char *utf8 = [value UTF8String];
         if (utf8 == NULL)
