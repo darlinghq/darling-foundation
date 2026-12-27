@@ -9,7 +9,6 @@
 #import "logging.h"
 
 NSMutableSet<XPCObject*>* clients = nil;
-static NSMutableDictionary<NSFileAccessCancellationToken*, FileAccessRequest*>* pendingRequests = nil;
 
 static void handleXPCError(xpc_object_t error) {
 	char* desc = xpc_copy_description(error);
@@ -17,11 +16,8 @@ static void handleXPCError(xpc_object_t error) {
 	free(desc);
 };
 
-static void handleIntent(XPCMessage* reply, NSString* path, NSUInteger options, NSFileAccessCancellationToken* cancellationToken, NSString* purposeIdentifier) {
+static void handleIntent(XPCMessage* reply, NSString* path, NSUInteger options, NSString* purposeIdentifier) {
 	FileAccessRequest* request = [FileAccessRequest requestForPath: path withOptions: options reply: reply purposeIdentifier: purposeIdentifier];
-	@synchronized(pendingRequests) {
-		pendingRequests[cancellationToken] = request;
-	}
 	[request start];
 };
 
@@ -65,17 +61,6 @@ static void handleNotification(DaemonNotificationType type, NSString* path, xpc_
 	}
 };
 
-static void handleCancellation(NSFileAccessCancellationToken* cancellationToken) {
-	FileAccessRequest* request = nil;
-	@synchronized(pendingRequests) {
-		request = pendingRequests[cancellationToken];
-		[pendingRequests removeObjectForKey: cancellationToken];
-	}
-	if (request != nil) {
-		[request cancel];
-	}
-};
-
 static void handleNewConnection(xpc_connection_t connection) {
 	XPCObject* connectionObject = [XPCObject objectWithXPCObject: connection];
 	@synchronized(clients) {
@@ -104,11 +89,10 @@ static void handleNewConnection(xpc_connection_t connection) {
 					case DaemonMessageTypeIntent: {
 						NSString* path = [NSString stringWithUTF8String: xpc_dictionary_get_string(object, DaemonIntentPathKey)];
 						NSUInteger options = xpc_dictionary_get_uint64(object, DaemonIntentOptionsKey);
-						NSFileAccessCancellationToken* cancellationToken = [NSString stringWithUTF8String: xpc_dictionary_get_string(object, DaemonIntentCancellationTokenKey)];
 						NSString* purposeIdentifier = [NSString stringWithUTF8String: xpc_dictionary_get_string(object, DaemonIntentPurposeIdentifierKey)];
 						XPCMessage* reply = [XPCMessage messageInReplyTo: [XPCMessage messageForConnection: connectionObject withRawMessage: [XPCObject objectWithXPCObject: object]]];
 
-						handleIntent(reply, path, options, cancellationToken, purposeIdentifier);
+						handleIntent(reply, path, options, purposeIdentifier);
 					} break;
 					case DaemonMessageTypeNotification: {
 						DaemonNotificationType type = xpc_dictionary_get_uint64(object, DaemonNotificationTypeKey);
@@ -116,11 +100,6 @@ static void handleNewConnection(xpc_connection_t connection) {
 						xpc_object_t details = xpc_dictionary_get_value(object, DaemonNotificationDetailsKey);
 
 						handleNotification(type, path, details);
-					} break;
-					case DaemonMessageTypeCancellation: {
-						NSFileAccessCancellationToken* cancellationToken = [NSString stringWithUTF8String: xpc_dictionary_get_string(object, DaemonCancellationCancellationTokenKey)];
-
-						handleCancellation(cancellationToken);
 					} break;
 					default: {
 						// invalid message and/or message sequence
@@ -141,7 +120,6 @@ int main(int argc, char** argv) {
 	//xpc_main(handle_new_connection);
 
 	clients = [NSMutableSet new];
-	pendingRequests = [NSMutableDictionary new];
 
 	dispatch_queue_t queue = dispatch_queue_create(DAEMON_SERVICE_NAME ".connection-queue", DISPATCH_QUEUE_CONCURRENT);
 	xpc_connection_t server = xpc_connection_create_mach_service(DAEMON_SERVICE_NAME, queue, XPC_CONNECTION_MACH_SERVICE_LISTENER);
