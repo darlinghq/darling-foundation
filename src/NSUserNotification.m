@@ -24,6 +24,7 @@
 #include "CFOnce.h"
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSProcessInfo.h>
+#import <Foundation/NSThread.h>
 #import <Foundation/NSUUID.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSData.h>
@@ -31,7 +32,9 @@
 #import <Foundation/NSObjCRuntime.h>
 #import <Foundation/NSSet.h>
 
+#include <dlfcn.h>
 #include <math.h>
+#include <objc/message.h>
 #include <xpc/xpc.h>
 #if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
@@ -58,6 +61,8 @@
 #define UN_KEY_TIME_INTERVAL "time-interval"
 #define UN_KEY_REPEATS "repeats"
 #define UN_KEY_ACTION_KEY "action-key"
+#define UN_KEY_FOREGROUND "foreground"
+#define UN_KEY_PRESENT_OPTIONS "present-options"
 #define UN_KEY_IDENTIFIERS "identifiers"
 
 #define UN_OP_CHECKIN "checkin"
@@ -66,6 +71,9 @@
 #define UN_OP_REMOVE_ALL_DELIVERED "remove-all-delivered"
 #define UN_OP_REMOVE_PENDING "remove-pending"
 #define UN_OP_ACTION_INVOKED "action-invoked"
+#define UN_OP_WILL_PRESENT "will-present"
+#define UN_PRESENT_SOUND (1 << 1)
+#define UN_PRESENT_ALERT (1 << 2)
 
 // AppKit's, which Foundation does not link with: only a program that has AppKit has images.
 @protocol NSUserNotificationImage
@@ -368,10 +376,108 @@ static __CFOnceToken s_foundation_conn_once;
 
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSUserNotificationCenter, delegate, _delegate, id<NSUserNotificationCenterDelegate>, delegate, setDelegate:)
 
+// The NSApplication if there is one, without making it, and whether it is active. The same as application_is_active() of
+// UserNotifications (UNUserNotificationCenter.m).
+static id application(void)
+{
+    id *pointer = dlsym(RTLD_DEFAULT, "NSApp");
+    return pointer != NULL ? *pointer : nil;
+}
+
+static BOOL applicationIsActive(void)
+{
+    id app = application();
+    return [app respondsToSelector:@selector(isActive)] && ((BOOL (*)(id, SEL))objc_msgSend)(app, @selector(isActive));
+}
+
+// A notification is due: whether to show it. The active application shows only what its delegate wants to show.
+static BOOL shouldPresent(NSUserNotificationCenter *center, NSUserNotification *notification, BOOL active)
+{
+    id<NSUserNotificationCenterDelegate> delegate = center.delegate;
+    BOOL present = !active ||
+                   ([delegate respondsToSelector:@selector(userNotificationCenter:shouldPresentNotification:)] &&
+                    [delegate userNotificationCenter:center shouldPresentNotification:notification]);
+
+    notification.actualDeliveryDate = [NSDate date];
+    NS_EXTRA(NSUserNotification, notification)->_presented = present;
+    return present;
+}
+
+static BOOL isDelivered(NSUserNotificationCenter *center, NSUserNotification *notification)
+{
+    @synchronized (center) {
+        return [NS_EXTRA(NSUserNotificationCenter, center)->_deliveredNotifications indexOfObjectIdenticalTo:notification] != NSNotFound;
+    }
+}
+
+static void tellDelivered(NSUserNotificationCenter *center, NSUserNotification *notification)
+{
+    id<NSUserNotificationCenterDelegate> delegate = center.delegate;
+    if ([delegate respondsToSelector:@selector(userNotificationCenter:didDeliverNotification:)])
+        [delegate userNotificationCenter:center didDeliverNotification:notification];
+}
+
 #if __BLOCKS__
+static NSUserNotification *notificationWithIdentifier(NSArray *notifications, NSString *identifier)
+{
+    for (NSUserNotification *notification in notifications) {
+        if ([notification.identifier isEqualToString:identifier])
+            return notification;
+    }
+    return nil;
+}
+
+// A scheduled notification is due; usernoted waits for the answer whether to show it.
+static void handleDueNotification(xpc_object_t request)
+{
+    NSUserNotificationCenter *center = [NSUserNotificationCenter defaultUserNotificationCenter];
+    const char *ident = xpc_dictionary_get_string(request, UN_KEY_NOTIFICATION_ID);
+    NSString *identifier = ident ? [NSString stringWithUTF8String:ident] : @"";
+    NSUserNotification *notification;
+
+    @synchronized (center) {
+        NSMutableArray *scheduled = NS_EXTRA(NSUserNotificationCenter, center)->_scheduledNotifications;
+        NSMutableArray *delivered = NS_EXTRA(NSUserNotificationCenter, center)->_deliveredNotifications;
+        notification = [[notificationWithIdentifier(scheduled, identifier) retain] autorelease];
+        if (notification.deliveryRepeatInterval != nil)
+            notification = [[notification copy] autorelease]; // it stays scheduled for the next time
+        else if (notification != nil)
+            [scheduled removeObjectAtIndex:[scheduled indexOfObjectIdenticalTo:notification]]; // only this time of it
+        if (notification != nil) {
+            NSUserNotification *earlier = notificationWithIdentifier(delivered, identifier);
+            if (earlier != nil)
+                [delivered removeObjectIdenticalTo:earlier];
+            [delivered addObject:notification];
+        }
+    }
+
+    // Not shown when the program has removed it, before or while the delegate was asked
+    BOOL present = notification != nil && shouldPresent(center, notification, applicationIsActive());
+    BOOL removed = notification == nil || !isDelivered(center, notification);
+    xpc_object_t reply = xpc_dictionary_create_reply(request);
+    if (reply != NULL) {
+        xpc_dictionary_set_bool(reply, UN_KEY_FOREGROUND, true);
+        xpc_dictionary_set_int64(reply, UN_KEY_PRESENT_OPTIONS, present && !removed ? UN_PRESENT_ALERT | UN_PRESENT_SOUND : 0);
+        xpc_connection_send_message(s_foundation_usernoted_conn, reply);
+        xpc_release(reply);
+    }
+    if (!removed)
+        tellDelivered(center, notification);
+}
+
 static void handle_foundation_daemon_message(xpc_object_t msg)
 {
     const char *op = xpc_dictionary_get_string(msg, UN_KEY_OP);
+    if (op && strcmp(op, UN_OP_WILL_PRESENT) == 0) {
+        if (!xpc_dictionary_get_bool(msg, UN_KEY_IS_NSUSER))
+            return; // meant for UserNotifications
+        xpc_retain(msg);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handleDueNotification(msg);
+            xpc_release(msg);
+        });
+        return;
+    }
     if (!op || strcmp(op, UN_OP_ACTION_INVOKED) != 0)
         return;
 
@@ -384,16 +490,10 @@ static void handle_foundation_daemon_message(xpc_object_t msg)
     NSUserNotificationCenter *center = [NSUserNotificationCenter defaultUserNotificationCenter];
     NSString *notification_id = ident ? [NSString stringWithUTF8String:ident] : @"";
 
-    NSUserNotification *found = nil;
+    NSUserNotification *found;
     @synchronized (center) {
-        for (NSUserNotification *n in NS_EXTRA(NSUserNotificationCenter, center)->_deliveredNotifications) {
-            if ([n.identifier isEqualToString:notification_id]) {
-                found = [[n copy] autorelease];
-                break;
-            }
-        }
+        found = [[notificationWithIdentifier(NS_EXTRA(NSUserNotificationCenter, center)->_deliveredNotifications, notification_id) copy] autorelease];
     }
-
     if (!found) {
         found = [[[NSUserNotification alloc] init] autorelease];
         found.identifier = notification_id;
@@ -542,6 +642,15 @@ static xpc_object_t createPostMessage(NSUserNotification *notification)
 }
 
 #if __BLOCKS__
+// Sends the message and releases it
+static void showNow(NSUserNotificationCenter *center, NSUserNotification *notification, xpc_object_t msg)
+{
+	xpc_connection_send_message_with_reply(get_foundation_usernoted_conn(), msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
+		tellDelivered(center, notification);
+	});
+	xpc_release(msg);
+}
+
 - (void)deliverNotification:(NSUserNotification *)notification {
 	if (!notification)
 		return;
@@ -549,24 +658,31 @@ static xpc_object_t createPostMessage(NSUserNotification *notification)
 	if (!notification.identifier) {
 		notification.identifier = [[NSUUID UUID] UUIDString];
 	}
-	NS_EXTRA(NSUserNotification, notification)->_actualDeliveryDate = [[NSDate date] retain];
-	NS_EXTRA(NSUserNotification, notification)->_presented = YES;
 
 	@synchronized (self) {
 		[NS_EXTRA(NSUserNotificationCenter, self)->_deliveredNotifications addObject:notification];
 	}
 
-	xpc_connection_t conn = get_foundation_usernoted_conn();
 	xpc_object_t msg = createPostMessage(notification);
 	xpc_dictionary_set_int64(msg, UN_KEY_TRIGGER_TYPE, 0);
 
-	xpc_connection_send_message_with_reply(conn, msg, dispatch_get_main_queue(), ^(xpc_object_t reply) {
-		id<NSUserNotificationCenterDelegate> del = self.delegate;
-		if ([del respondsToSelector:@selector(userNotificationCenter:didDeliverNotification:)]) {
-			[del userNotificationCenter:self didDeliverNotification:notification];
+	// At once if there is nothing to ask, as a command line tool may exit next. The delegate and NSApp are for the main thread.
+	if (application() == nil || ([NSThread isMainThread] && !applicationIsActive())) {
+		shouldPresent(self, notification, NO);
+		showNow(self, notification, msg);
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		BOOL present = isDelivered(self, notification) && shouldPresent(self, notification, applicationIsActive());
+		BOOL removed = !isDelivered(self, notification);
+		if (present && !removed) {
+			showNow(self, notification, msg);
+			return;
 		}
+		xpc_release(msg);
+		if (!removed)
+			tellDelivered(self, notification);
 	});
-	xpc_release(msg);
 }
 #endif /* __BLOCKS__ */
 
