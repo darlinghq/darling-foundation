@@ -135,11 +135,16 @@ static void drain_pool(void) {
 - (oneway void)release {}
 - (id)autorelease { return self; }
 - (BOOL)isEqual:(id)other { return self == other || (other && [other isNSString__] && strcmp(c_string, [(id)other UTF8String]) == 0); }
+- (BOOL)isEqualToString:(id)other { return [self isEqual:other]; }
 - (BOOL)isNSString__ { return YES; }
 - (const char *)UTF8String { return c_string; }
 @end
-@interface NSString : NSObject @end
-@implementation NSString @end
+@interface NSString : NSObject
+- (BOOL)isEqualToString:(NSString *)other;
+@end
+@implementation NSString
+- (BOOL)isEqualToString:(NSString *)other { return [self isEqual:other]; }
+@end
 
 @interface NSException : NSObject { id _name; }
 + (void)raise:(id)name format:(id)fmt, ...;
@@ -296,6 +301,11 @@ static void dispatch_sync(dispatch_queue_t q, void (^block)(void)) {
 
 /* Mock CFPreferences store. */
 static NSMutableDictionary *g_cf_store = nil;
+// What CFPreferences does with volatile values is tested in userdefaults-volatile-domains-cfpreferences.m
+static void _CFPreferencesReplaceArguments(CFDictionaryRef arguments) {}
+static void _CFPreferencesReplaceRegisteredDefaults(CFDictionaryRef defaults) {}
+static void _CFXPreferencesRegisterDefaultValues(CFDictionaryRef defaults) {}
+
 static CFPropertyListRef CFPreferencesCopyAppValue(CFStringRef key, CFStringRef app) {
     (void)app;
     g_cf_copy_app_calls++;
