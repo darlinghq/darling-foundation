@@ -437,14 +437,14 @@ static UBool enumerateFindProgressCallback(const void *context, int64_t matchInd
 {
     if (string == nil || block == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"Nil argument passed to NSRegularExpression API"];
+        [NSException raise:NSInvalidArgumentException format:@"There is no string to search, or no block to call"];
         return;
     }
 
     NSUInteger strLen = [string length];
     if (range.location > strLen || range.length > strLen - range.location)
     {
-        [NSException raise:NSRangeException format:@"Range {%lu, %lu} out of bounds; string length %lu",
+        [NSException raise:NSRangeException format:@"Cannot search {%lu, %lu} in a string of %lu characters",
             (unsigned long)range.location, (unsigned long)range.length, (unsigned long)strLen];
         return;
     }
@@ -869,7 +869,7 @@ static UBool enumerateFindProgressCallback(const void *context, int64_t matchInd
 {
     if (string == nil || templ == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"source string and template cannot be nil"];
+        [NSException raise:NSInvalidArgumentException format:@"There is no string to change, or no template"];
         return nil;
     }
 

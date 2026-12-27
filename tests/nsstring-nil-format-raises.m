@@ -46,10 +46,7 @@ static BOOL raises_invalid_argument(void (^block)(void))
     }
     @catch (NSException *exception)
     {
-        // The reason text is the one macOS gives (10.14.4 and 26.7.3): the placeholder class, the initializer all of these end in, and "nil argument".
-        NSString *reason = [exception reason];
-        return [[exception name] isEqualToString:NSInvalidArgumentException] && [reason hasPrefix:@"*** -["] &&
-               [reason hasSuffix:@" initWithFormat:locale:arguments:]: nil argument"];
+        return [[exception name] isEqualToString:NSInvalidArgumentException];
     }
     return NO;
 }

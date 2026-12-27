@@ -131,7 +131,7 @@ static NSString *tokenTypeTag(NSString *token) {
 
 static void checkRange(NSString *string, NSRange range) {
     if (range.location > [string length] || NSMaxRange(range) > [string length])
-        [NSException raise:NSRangeException format:@"range {%lu, %lu} out of bounds; string length %lu", (unsigned long)range.location,
+        [NSException raise:NSRangeException format:@"{%lu, %lu} does not fit into a string of %lu characters", (unsigned long)range.location,
                      (unsigned long)range.length, (unsigned long)[string length]];
 }
 
@@ -243,7 +243,7 @@ static void enumerate(NSString *string, NSRange range, NSLinguisticTaggerUnit un
 
 static NSString *tagAt(NSString *string, NSUInteger index, NSLinguisticTaggerUnit unit, NSString *scheme, NSRangePointer tokenRange) {
     if (index >= [string length])
-        [NSException raise:NSRangeException format:@"index %lu out of bounds; string length %lu", (unsigned long)index, (unsigned long)[string length]];
+        [NSException raise:NSRangeException format:@"There is no character %lu in a string of %lu characters", (unsigned long)index, (unsigned long)[string length]];
     NSRange whole = NSMakeRange(0, [string length]);
     __block NSString *found = nil;
     __block NSRange foundRange = NSMakeRange(NSNotFound, 0);

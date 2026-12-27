@@ -360,7 +360,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     }
     if (![value isKindOfClass:[NSData class]])
     {
-        [NSException raise:NSInvalidArgumentException format:@"Cannot unarchive type from non-NSData object."];
+        [NSException raise:NSInvalidArgumentException format:@"Only NSData can be turned back into an object"];
     }
 
     NSError *error = nil;
@@ -370,7 +370,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     {
         NSLog(@"%@: refused an archive: %@", [self class], error);
         [NSException raise:NSInvalidUnarchiveOperationException
-                    format:DARLING_USTR("The data couldn\u2019t be read because it isn\u2019t in the correct format.")];
+                    format:@"The data holds no object of an allowed class, or is damaged"];
     }
     return object;
 }
@@ -385,7 +385,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     if (![[self class] _allowsTopLevelObject:value])
     {
         [NSException raise:NSInvalidArgumentException
-                    format:@"Object of class %@ is not among allowed top level class list %@", [value class],
+                    format:@"%@ objects cannot be archived here, only these: %@", [value class],
                            [[self class] allowedTopLevelClasses]];
     }
 
@@ -395,7 +395,7 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     {
         NSLog(@"%@: cannot archive: %@", [self class], error);
         [NSException raise:NSInvalidArchiveOperationException
-                    format:DARLING_USTR("The data couldn\u2019t be written because it isn\u2019t in the correct format.")];
+                    format:@"The object could not be turned into data"];
     }
     return data;
 }

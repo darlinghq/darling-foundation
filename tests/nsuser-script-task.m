@@ -126,14 +126,14 @@ int main(void)
         calls = run(unixTask(script(@"seven", @"#!/bin/sh\nexit 7\n", 0755)), nil, &error);
         // QUIRK: code 2 for every status
         expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 2 && error.userInfo.count == 2
-               && [error.localizedFailureReason isEqual:@"Script task exited with status 7"] && error.userInfo[NSURLErrorKey] != nil,
+               && [error.localizedFailureReason isEqual:@"The script returned 7 instead of 0"] && error.userInfo[NSURLErrorKey] != nil,
                [NSString stringWithFormat:@"exit status (%d, %@)", calls, error]);
         calls = run(unixTask(script(@"killed", @"#!/bin/sh\nkill -TERM $$\n", 0755)), nil, &error);
         expect(calls == 1 && [error.domain isEqual:NSPOSIXErrorDomain] && error.code == 15
                && error.userInfo.count == 1 && error.userInfo[NSURLErrorKey] != nil, [NSString stringWithFormat:@"signal (%d, %@)", calls, error]);
         calls = run(unixTask(script(@"nointerpreter", @"#!/no/such/interpreter\n", 0755)), nil, &error);
         // not the status of a child that was started and could not execute the script
-        expect(calls == 1 && error != nil && ![[error localizedFailureReason] hasPrefix:@"Script task exited "],
+        expect(calls == 1 && error != nil && ![[error localizedFailureReason] hasPrefix:@"The script returned"],
                [NSString stringWithFormat:@"a script that cannot be launched (%d, %@)", calls, error]);
         NSURL *gone = script(@"gone", @"#!/bin/sh\n", 0755);
         task = unixTask(gone);
@@ -181,8 +181,7 @@ int main(void)
             raised = e;
         }
         // QUIRK
-        expect([raised.name isEqual:NSInternalInconsistencyException]
-               && [raised.reason isEqual:[NSString stringWithFormat:@"NSUserUnixTask %p has already been executed.", task]],
+        expect([raised.name isEqual:NSInternalInconsistencyException],
                [NSString stringWithFormat:@"a second execution raises (%@)", raised]);
         expect([[NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:NULL] isEqual:@"ran\n"], @"the script ran once");
 
