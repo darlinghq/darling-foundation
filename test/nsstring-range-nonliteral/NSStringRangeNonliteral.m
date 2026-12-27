@@ -141,6 +141,10 @@ int main(void)
     CHECK(observer->count, 0);
     [inner setObject:[NSMutableArray arrayWithObject:@1] forKey:marked];
     CHECK([[outer mutableArrayValueForKeyPath:keyPath] count], 1);
+    [inner setObject:[NSMutableSet setWithObject:@1] forKey:marked];
+    CHECK([[outer mutableSetValueForKeyPath:keyPath] count], 1);
+    [inner setObject:[NSMutableOrderedSet orderedSetWithObject:@1] forKey:marked];
+    CHECK([[outer mutableOrderedSetValueForKeyPath:keyPath] count], 1);
 
     printf(failures ? "FAILED %d\n" : "PASSED\n", failures);
     [pool drain];
