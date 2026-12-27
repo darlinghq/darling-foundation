@@ -11,9 +11,6 @@
 // TODO: treat packages as files
 // TODO: handle file/directory moving
 
-// TODO: invoke most methods asynchronously
-//       everything is mostly already set up to enable this, we're just not doing it
-
 // The accesses that wait or are under way, in the order they arrived. It is the lock for their `isOngoing` as well.
 static NSMutableArray<FileAccessRequest*>* requests = nil;
 
@@ -48,7 +45,7 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 @synthesize options = _options;
 @synthesize reply = _reply;
 @synthesize purposeIdentifier = _purposeIdentifier;
-@synthesize isDirectoryOperation = _isDirectoryOperation;
+@synthesize isOngoing = _isOngoing;
 
 + (void)initialize
 {
@@ -61,7 +58,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	[_reply release];
 	[_purposeIdentifier release];
 	[_accessIdentifier release];
-	[_waiters release];
 	[super dealloc];
 }
 
@@ -73,10 +69,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 		self.reply = reply;
 		self.purposeIdentifier = purposeIdentifier;
 		_accessIdentifier = [[[NSUUID UUID] UUIDString] copy];
-		_waiters = [NSMutableSet new];
-
-		BOOL isDir = NO;
-		_isDirectoryOperation = [[NSFileManager defaultManager] fileExistsAtPath: _path isDirectory: &isDir] && isDir;
 	}
 	return self;
 }
@@ -84,56 +76,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 + (instancetype)requestForPath: (NSString*)path withOptions: (NSUInteger)options reply: (XPCMessage*)reply purposeIdentifier: (NSString*)purposeIdentifier
 {
 	return [[[FileAccessRequest alloc] initForPath: path withOptions: options reply: reply purposeIdentifier: purposeIdentifier] autorelease];
-}
-
-- (void)didFinishWaitingInQueue
-{
-	// nothing to do
-	FCDDebug(@"request %@ did finish waiting in queue", self);
-}
-
-- (void)didFinishWaitingForOtherRequests
-{
-	// nothing to do
-	FCDDebug(@"request %@ did finish waiting for other requests", self);
-}
-
-- (void)didFinishWaitingForPresenters
-{
-	FCDDebug(@"request %@ did finish waiting for presenters", self);
-	// we can tell our requester whether or not they can go ahead with their operation now
-	xpc_dictionary_set_uint64(self.reply.object, DaemonMessageTypeKey, DaemonMessageTypeIntentReply);
-	xpc_dictionary_set_uint64(self.reply.object, DaemonIntentReplyResultKey, self.accessDidFail ? DaemonIntentReplyResultError : DaemonIntentReplyResultOk);
-	[self.reply sendWithReply: ^(NSError* error, XPCMessage* completionMessage) {
-		if (error) {
-			if ([error.domain isEqualToString: XPCMessageErrorDomain] && error.code == XPCMessageConnectionInvalidated) {
-				FCDDebug(@"client died before they could reply to request %@; continuing...", self);
-			} else {
-				FCDLog(@"request %@ received error %@ while waiting for reply from client", self, error);
-			}
-			self.reply = nil;
-		} else {
-			FCDDebug(@"request %@ received completion message from client with content: %@", self, completionMessage);
-			FCDAssert(xpc_dictionary_get_uint64(completionMessage.object, DaemonMessageTypeKey) == DaemonMessageTypeIntentCompletion);
-			self.reply = [XPCMessage messageInReplyTo: completionMessage];
-		}
-		self.isComplete = YES;
-		[self complete];
-	}];
-}
-
-
-- (void)didFinishWaitingForPresentersAgain
-{
-	FCDDebug(@"request %@ did finish waiting for presenters again", self);
-	if (self.reply == nil) {
-		FCDDebug(@"request %@ did not have a reply object pending. this means the client died before they could send an operation completion message; continuing...", self);
-	} else {
-		// and now, the final message to our requester: everything is done
-		xpc_dictionary_set_uint64(self.reply.object, DaemonMessageTypeKey, DaemonMessageTypeIntentCompletionReply);
-		FCDDebug(@"request %@ sending message to client with content %@", self, self.reply);
-		[self.reply send];
-	}
 }
 
 - (BOOL)isReadOperation
@@ -146,70 +88,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	return (self.options & DaemonIntentOperationKindMask) == DaemonIntentOperationKindWriting;
 }
 
-- (BOOL)isOngoing
-{
-	return (_state & FileAccessRequestIsOngoing);
-}
-
-- (void)setIsOngoing: (BOOL)isOngoing
-{
-	if (isOngoing) {
-		_state |= FileAccessRequestIsOngoing;
-	} else {
-		_state &= ~FileAccessRequestIsOngoing;
-	}
-}
-
-- (BOOL)isQueued
-{
-	return (_state & FileAccessRequestIsQueued);
-}
-
-- (void)setIsQueued: (BOOL)isQueued
-{
-	if (isQueued) {
-		_state |= FileAccessRequestIsQueued;
-	} else {
-		_state &= ~FileAccessRequestIsQueued;
-	}
-}
-
-- (BOOL)isComplete
-{
-	@synchronized(self) {
-		return (_state & FileAccessRequestIsComplete);
-	}
-}
-
-- (void)setIsComplete: (BOOL)isComplete
-{
-	@synchronized(self) {
-		if (isComplete) {
-			_state |= FileAccessRequestIsComplete;
-		} else {
-			_state &= ~FileAccessRequestIsComplete;
-		}
-	}
-}
-
-- (BOOL)accessDidFail
-{
-	@synchronized(self) {
-		return (_state & FileAccessRequestDidFail);
-	}
-}
-
-- (void)setAccessDidFail: (BOOL)accessDidFail
-{
-	@synchronized(self) {
-		if (accessDidFail) {
-			_state |= FileAccessRequestDidFail;
-		} else {
-			_state &= ~FileAccessRequestDidFail;
-		}
-	}
-}
-
 - (NSFileCoordinatorReadingOptions)readingOptions
 {
 	return _options >> 2;
@@ -218,106 +96,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 - (NSFileCoordinatorWritingOptions)writingOptions
 {
 	return _options >> 2;
-}
-
-- (BOOL)isMoreRestrictiveThan: (FileAccessRequest*)request
-{
-	// these cases should never occur, since this method is only meant to be used for operations that are cooperating
-	// (and writes can't cooperate), but just in case...
-	if (self.isWriteOperation && !request.isWriteOperation) {
-		// write operations are always more restrictive than read operations
-		return YES;
-	} else if (request.isWriteOperation) {
-		// we're a read operation and they're a write operation
-		// they're more restrictive
-		return NO;
-	}
-
-	if ((self.readingOptions & NSFileCoordinatorReadingWithoutChanges) == 0 && (request.readingOptions & NSFileCoordinatorReadingWithoutChanges) != 0) {
-		// waiting for changes is more restrictive
-		return YES;
-	}
-
-	// we're either equally restrictive or less restrictive
-	return NO;
-}
-
-// assumes that `self` the ongoing/queued operation and `request` is the request that wants to cooperate (and is not currently ongoing/queued).
-// note that the criteria for who we can cooperate with changes slightly depending on whether or not we're an ongoing operation
-//
-// the documentation says that coordinated reads and writes with the same purpose identifier never block each other, but that doesn't make sense.
-// (e.g. how can you allow a write to occur simultaneously with a read?)
-- (BOOL)canCooperateWith: (FileAccessRequest*)request
-{
-	// write operations can't cooperate--ever
-	if (self.isWriteOperation || request.isWriteOperation) {
-		return NO;
-	}
-
-	// at this point, both of us are read operations
-
-	// if we're already ongoing and we're a read operation that waits for changes to be saved,
-	// we can cooperate with all other read operations
-	if (self.isOngoing && (self.readingOptions & NSFileCoordinatorReadingWithoutChanges) == 0) {
-		return YES;
-	} else if ((self.readingOptions & NSFileCoordinatorReadingWithoutChanges) == (request.readingOptions & NSFileCoordinatorReadingWithoutChanges)) {
-		// if we both require changes to be written or we both don't, we can cooperate
-		return YES;
-	}
-
-	// otherwise, nope; we won't get along
-	return NO;
-}
-
-- (BOOL)needsToWaitFor: (FileAccessRequest*)request
-{
-	if ([self.path isParentDirectoryOf: request.path]) {
-		// parents always need to wait for their children to finish
-		// possible BUG: do parents have to wait for children for all their operations? even for directory read operations?
-		return YES;
-	} else if ([request.path isParentDirectoryOf: self.path]) {
-		if ((request->_options & (NSFileCoordinatorWritingForDeleting | NSFileCoordinatorWritingForMoving)) != 0) {
-			// children have to wait for parents to be deleted or moved
-			return YES;
-		}
-		// ...but not for anything else
-		return NO;
-	} else {
-		return NO;
-	}
-}
-
-- (void)registerWaiter: (FileAccessRequestWaiter)waiter
-{
-	@synchronized(self) {
-		if (_didFire) {
-			FCDDebug(@"request %@ is already complete; calling waiter %p immediately", self, (void*)waiter);
-			waiter();
-			return;
-		}
-		FCDDebug(@"request %@ is registering waiter %p", self, (void*)waiter);
-		[_waiters addObject: [[waiter copy] autorelease]];
-	}
-}
-
-- (void)complete
-{
-	NSSet<FileAccessRequestWaiter>* waiters;
-	@synchronized(self) {
-		if (_didFire) {
-			FCDDebug(@"someone tried to mark request %@ as complete, but it was already complete", self);
-			return;
-		}
-		FCDDebug(@"marking request %@ as complete", self);
-		_didFire = YES;
-		self.isComplete = YES;
-		waiters = [NSSet setWithSet: _waiters];
-		[_waiters removeAllObjects];
-	}
-	for (FileAccessRequestWaiter waiter in waiters) {
-		FCDDebug(@"request %@ is calling waiter %p", self, (void*)waiter);
-		waiter();
-	}
 }
 
 - (BOOL)hasSamePurposeAs: (FileAccessRequest*)request
