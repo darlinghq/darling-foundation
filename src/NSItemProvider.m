@@ -374,6 +374,12 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 #pragma mark Loading
 
+// For a handler that gives neither a file nor an error.
+static NSError *DarlingFileError(NSError *error)
+{
+    return error ?: DarlingProviderError(NSItemProviderItemUnavailableError, @"The file is not available.");
+}
+
 static NSProgress *DarlingFinishedProgress(NSProgress *given)
 {
     if (given)
@@ -405,7 +411,7 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
         case DarlingProviderFile:
             return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
                 NSData *data = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-                completionHandler(data, data ? nil : error);
+                completionHandler(data, data ? nil : DarlingFileError(error));
             }));
         default:
             e->itemHandler(^(id item, NSError *error) {
@@ -453,7 +459,7 @@ static void DarlingWithCopyOfFile(NSURL *source, NSString *name, NSString *type,
     if (source == nil)
     {
         void (^h)(NSURL *, NSError *) = [[handler copy] autorelease];
-        NSError *reason = error ?: DarlingProviderError(NSItemProviderItemUnavailableError, @"The file is not available.");
+        NSError *reason = DarlingFileError(error);
         DarlingAsync(^{ h(nil, reason); });
         return;
     }
@@ -471,7 +477,7 @@ static void DarlingWithCopyOfFile(NSURL *source, NSString *name, NSString *type,
     if (e && wantInPlace && (e->fileOptions & NSItemProviderFileOptionOpenInPlace))
     {
         DarlingInPlaceDone asyncHandler = DarlingAsyncInPlace(handler);
-        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), error); }));
+        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), url ? error : DarlingFileError(error)); }));
     }
     NSString *suggested = [self suggestedName];
     e = [self _entryConformingTo:typeIdentifier kind:-1];
@@ -526,7 +532,7 @@ static void DarlingWithCopyOfFile(NSURL *source, NSString *name, NSString *type,
             // file. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
             // tests/nsitemprovider-type-conformance.m
             if (e->fileOptions & NSItemProviderFileOptionOpenInPlace)
-                e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { done((id<NSSecureCoding>)url, error); });
+                e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { done((id<NSSecureCoding>)url, url ? error : DarlingFileError(error)); });
             else if (completionHandler)
                 e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
                     DarlingWithCopyOfFile(url, [url lastPathComponent], nil, error, ^(NSURL *copy, NSError *copyError) { completionHandler((id<NSSecureCoding>)copy, copyError); });
@@ -547,7 +553,7 @@ static void DarlingWithCopyOfFile(NSURL *source, NSString *name, NSString *type,
 - (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(__kindof id<NSItemProviderReading> _Nullable object, NSError * _Nullable error))completionHandler
 {
     // A load that matches no readable type fails with NSItemProviderUnavailableCoercionError (black-box observation on
-    // macOS 26.7.3: "Could not coerce an item to class ..."; tests/nsitemprovider-load-object.m passes there).
+    // macOS 26.7.3: "Could not coerce an item to class ..."; test_missing_type in tests/nsitemprovider-load-object.m passes there).
     // QUIRK: the order of the class's types decides, not the order of the registrations, and the class is asked with
     // its own type, not the more specific registered one. Undocumented; black-box observation on macOS 26.7.3 (tier 2).
     // Test: tests/nsitemprovider-type-conformance.m
