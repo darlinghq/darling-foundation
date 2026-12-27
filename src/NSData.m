@@ -2309,6 +2309,66 @@ static BOOL NSDataIsEncodedEmpty(const void *source, size_t sourceLength, compre
     return same;
 }
 
+// LZMA goes through the stream functions: the buffer decoder gives 0 both for a corrupt stream and for output that does
+// not fit, so growing the buffer would never end for the former. On success as for NSDataDecode.
+static BOOL NSDataDecodeLZMA(const void *source, size_t sourceLength, uint8_t **output, size_t *outputLength)
+{
+    compression_stream stream;
+    if (compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_LZMA) != COMPRESSION_STATUS_OK)
+    {
+        return NO;
+    }
+    size_t capacity = sourceLength * 4 + 1024;
+    size_t written = 0;
+    uint8_t *buffer = malloc(capacity);
+    stream.src_ptr = source;
+    stream.src_size = sourceLength;
+    compression_status status = COMPRESSION_STATUS_ERROR;
+    while (buffer != NULL)
+    {
+        stream.dst_ptr = buffer + written;
+        stream.dst_size = capacity - written;
+        size_t left = stream.src_size;
+        status = compression_stream_process(&stream, COMPRESSION_STREAM_FINALIZE);
+        size_t added = capacity - written - stream.dst_size;
+        written += added;
+        if (status != COMPRESSION_STATUS_OK)
+        {
+            break;
+        }
+        if (stream.dst_size == 0)
+        {
+            uint8_t *grown = capacity <= SIZE_MAX / 2 ? realloc(buffer, capacity * 2) : NULL;
+            if (grown == NULL)
+            {
+                status = COMPRESSION_STATUS_ERROR;
+                break;
+            }
+            buffer = grown;
+            capacity *= 2;
+        }
+        else if (added == 0 && stream.src_size == left)
+        {
+            status = COMPRESSION_STATUS_ERROR; // the stream is cut off
+            break;
+        }
+    }
+    compression_stream_destroy(&stream);
+    if (status != COMPRESSION_STATUS_END)
+    {
+        free(buffer);
+        return NO;
+    }
+    if (written == 0)
+    {
+        free(buffer);
+        return YES;
+    }
+    *output = buffer;
+    *outputLength = written;
+    return YES;
+}
+
 // On success *output is NULL with *outputLength 0, or a malloc'ed buffer that the caller owns.
 static BOOL NSDataDecode(const void *source, size_t sourceLength, compression_algorithm backend, uint8_t **output, size_t *outputLength)
 {
@@ -2318,6 +2378,10 @@ static BOOL NSDataDecode(const void *source, size_t sourceLength, compression_al
     if (sourceLength == 0)
     {
         return NO;
+    }
+    if (backend == COMPRESSION_LZMA)
+    {
+        return sourceLength <= SIZE_MAX / 8 && NSDataDecodeLZMA(source, sourceLength, output, outputLength);
     }
     size_t limit = NSDataBackendLimit(backend);
     if (sourceLength > limit || sourceLength > SIZE_MAX / 8)
@@ -2345,13 +2409,6 @@ static BOOL NSDataDecode(const void *source, size_t sourceLength, compression_al
             if (NSDataIsEncodedEmpty(source, sourceLength, backend))
             {
                 return YES;
-            }
-            // LZMA gives 0 also when the output does not fit (see libcompression), so the room grows until the stream
-            // decodes, malloc fails or the buffer would take a quarter of the address space.
-            if (backend == COMPRESSION_LZMA && capacity < ((size_t)1 << (sizeof(size_t) * 8 - 2)) && capacity < limit)
-            {
-                capacity = capacity > limit / 2 ? limit : capacity * 2;
-                continue;
             }
             return NO;
         }
