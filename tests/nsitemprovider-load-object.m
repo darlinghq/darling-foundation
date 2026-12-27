@@ -4,7 +4,7 @@
 // This test registers a UTF-8 text representation, loads a text object (the ProviderText reader below) through -loadObjectOfClass:completionHandler:,
 // and checks that the handler runs off the calling thread and delivers the string; a missing type must deliver an
 // NSItemProviderErrorDomain error, also asynchronously. Expected values come from the public documentation and
-// NSItemProvider.h; the test passes unchanged on macOS 26.7.3.
+// NSItemProvider.h; the test passes on macOS 26.7.3, except test_file_suggested_name.
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #import <unistd.h>
@@ -125,6 +125,8 @@ static void test_file_copy(void)
 }
 
 // The suggested name names a file in the private temporary directory made for the load, whatever it holds.
+// The replacements for unsafe names are this implementation's own: macOS writes "a:b.txt" for "a/b" and names a file
+// without a name after its type ("text.txt").
 static void test_file_suggested_name(void)
 {
     char bytes[256];
