@@ -2305,9 +2305,9 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
         return NO;
     }
     NSUInteger index = found.location;
+    NSUInteger length = [self length];
 
-    ch = [self characterAtIndex:index];
-    while ((ch < 127 && __NSNumberSet[ch >> 3] & (1 << (ch & 7))))
+    while (index < length && (ch = [self characterAtIndex:index]) < 127 && __NSNumberSet[ch >> 3] & (1 << (ch & 7)))
     {
         if (numChars >= capacity - 1)
         {
@@ -2324,7 +2324,6 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
         }
         charPtr[numChars++] = (char)ch;
         index++;
-        ch = [self characterAtIndex:index];
     }
     charPtr[numChars++] = 0;
     if (type == NSNumericLongValue)
