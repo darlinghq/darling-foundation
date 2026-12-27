@@ -7,6 +7,7 @@
 
 #import <Foundation/NSPathUtilities.h>
 #include "CFOnce.h"
+#include <CoreFoundation/CFPriv.h>
 #import "NSPathStore.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSException.h>
@@ -15,7 +16,6 @@
 #import "NSObjectInternal.h"
 #import <stdlib.h>
 #include <stdint.h>
-#import <errno.h>
 #import <pwd.h>
 #import <unistd.h>
 
@@ -473,12 +473,7 @@ static const NSUInteger kPathUtilStackChars = 256;
 
 - (id)stringByExpandingTildeInPath
 {
-    NSUInteger length = [self length];
-    NSUInteger capacity = MAX([self length], BUG_COMPLIANT_PATH_MAX);
-    unichar *buffer = alloca(capacity * sizeof(unichar));
-    [self getCharacters:buffer range:NSMakeRange(0, length)];
-    length = _NSExpandTildeInPath(buffer, length);
-    return (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+    return _NSExpandTildeInPath(self);
 }
 
 - (NSString *)_stringByStandardizingPathUsingCache:(BOOL)useCache
@@ -562,51 +557,25 @@ NSString *NSFullUserName(void)
     return (NSString *)CFGetUserName();
 }
 
+static NSString *homePath(CFURLRef url)
+{
+    CFURLRef absolute = url != NULL ? CFURLCopyAbsoluteURL(url) : NULL;
+    CFStringRef path = absolute != NULL ? CFURLCopyFileSystemPath(absolute, kCFURLPOSIXPathStyle) : NULL;
+    if (absolute != NULL) CFRelease(absolute);
+    if (url != NULL) CFRelease(url);
+    return [(NSString *)path autorelease];
+}
+
+// CFFIXED_USER_HOME, or else the user database, as CoreFoundation has it. macOS does not use HOME, and it
+// notices a change of CFFIXED_USER_HOME while the program runs.
 NSString *NSHomeDirectory(void)
 {
-    static __CFOnceToken once = 0L;
-    static NSString *path = nil;
-    CF_ONCE_BEGIN(once)
-        // HOME when it is set; without it (an application LaunchServices launches can run without one), the user's
-        // home directory from the user database, as on macOS
-        const char* home = getenv("HOME");
-        if (!home) {
-            struct passwd* pw = getpwuid(getuid());
-            home = (pw != NULL && pw->pw_dir != NULL) ? pw->pw_dir : "/";
-        }
-        path = [[NSString alloc] initWithUTF8String:home];
-    CF_ONCE_END(once);
-    return path;
+    return NSHomeDirectoryForUser(nil) ?: @"/";
 }
 
 NSString *NSHomeDirectoryForUser(NSString *userName)
 {
-    // GUESS: no name means the current user, as NSHomeDirectory() has it.
-    if (userName == nil) {
-        return NSHomeDirectory();
-    }
-    const char *name = [userName UTF8String];
-    struct passwd entry, *account = NULL;
-    char *buffer = NULL;
-    size_t size = 1024;
-    int err;
-    do {
-        char *bigger = realloc(buffer, size);
-        if (bigger == NULL) {
-            free(buffer);
-            return nil;
-        }
-        buffer = bigger;
-        err = getpwnam_r(name, &entry, buffer, size, &account);
-        size *= 2;
-    } while (err == ERANGE);
-    // nil for an unknown user, and for one whose database entry has no home directory
-    NSString *home = nil;
-    if (err == 0 && account != NULL && account->pw_dir != NULL && account->pw_dir[0] != '\0') {
-        home = [NSString stringWithUTF8String:account->pw_dir];
-    }
-    free(buffer);
-    return home;
+    return homePath(CFCopyHomeDirectoryURLForUser((CFStringRef)userName));
 }
 
 NSString *NSTemporaryDirectory(void)
@@ -666,44 +635,26 @@ static void insertAccountSearchPaths(NSMutableArray *paths, NSSearchPathDirector
 
 NSArray *NSSearchPathForDirectoriesInDomains(NSSearchPathDirectory directory, NSSearchPathDomainMask domainMask, BOOL expandTilde)
 {
-    static __CFOnceToken once = 0L;
-    static NSMutableDictionary *searchPaths = nil;
-    CF_ONCE_BEGIN(once)
-        searchPaths = [[NSMutableDictionary alloc] init];
-    CF_ONCE_END(once);
-    NSUInteger key = directory | (domainMask << 8) | (expandTilde ? (1 << 7) : 0);
-    NSArray *paths = nil;
-    @synchronized(searchPaths)
+    NSMutableArray *items = [NSMutableArray array];
+    NSSearchPathEnumerationState state = NSStartSearchPathEnumeration(directory, domainMask);
+    uint8_t path[PATH_MAX];
+    while ((state = NSGetNextSearchPathEnumeration(state, (char *)path)))
     {
-        paths = [[searchPaths objectForKey:[NSNumber numberWithUnsignedInteger:key]] retain];
-        if (paths == nil)
+        if (expandTilde && path[0] == PATH_HOME)
         {
-            NSMutableArray *items = [[NSMutableArray alloc] init];
-            NSSearchPathEnumerationState state = NSStartSearchPathEnumeration(directory, domainMask);
-            uint8_t path[PATH_MAX];
-            while ((state = NSGetNextSearchPathEnumeration(state, (char *)path)))
-            {
-                if (expandTilde && path[0] == PATH_HOME)
-                {
-                    [items addObject:[NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithUTF8String:(const char *)&path[1]]]];
-                }
-                else
-                {
-                    [items addObject:[NSString stringWithUTF8String:(const char *)path]];
-                }
-            }
-            // QUIRK: Foundation treats bit 16 as a request for paths under the
-            // account's home directory, even when the ordinary user domain uses
-            // an overridden home. The low-level enumeration ignores this bit.
-            // Observed through both APIs on Intel macOS 26.7.3 (25G342).
-            // Regression: tests/search-path-account-domain.m.
-            if (domainMask & (1U << 16))
-                insertAccountSearchPaths(items, directory, (domainMask & NSUserDomainMask) != 0, expandTilde);
-
-            paths = [items copy];
-            [items release];
-            [searchPaths setObject:paths forKeyedSubscript:[NSNumber numberWithUnsignedInteger:key]];
+            [items addObject:[NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithUTF8String:(const char *)&path[1]]]];
+        }
+        else
+        {
+            [items addObject:[NSString stringWithUTF8String:(const char *)path]];
         }
     }
-    return [paths autorelease]; // cached
+    // QUIRK: Foundation treats bit 16 as a request for paths under the
+    // account's home directory, even when the ordinary user domain uses
+    // an overridden home. The low-level enumeration ignores this bit.
+    // Observed through both APIs on Intel macOS 26.7.3 (25G342).
+    // Regression: tests/search-path-account-domain.m.
+    if (domainMask & (1U << 16))
+        insertAccountSearchPaths(items, directory, (domainMask & NSUserDomainMask) != 0, expandTilde);
+    return [[items copy] autorelease];
 }
