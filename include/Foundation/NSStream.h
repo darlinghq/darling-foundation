@@ -25,6 +25,7 @@ FOUNDATION_EXPORT NSString * const NSStreamNetworkServiceTypeVoIP;
 FOUNDATION_EXPORT NSString * const NSStreamNetworkServiceTypeVideo;
 FOUNDATION_EXPORT NSString * const NSStreamNetworkServiceTypeBackground;
 FOUNDATION_EXPORT NSString * const NSStreamNetworkServiceTypeVoice;
+FOUNDATION_EXPORT NSString * const NSStreamNetworkServiceTypeCallSignaling;
 
 typedef NS_ENUM(NSUInteger, NSStreamStatus) {
     NSStreamStatusNotOpen = 0,
