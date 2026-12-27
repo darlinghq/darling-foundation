@@ -16,7 +16,7 @@
 
 NSError *_NSFormatterInvalidValueError(NSString *string)
 {
-    NSString *description = [NSString stringWithFormat:DARLING_USTR("The value \u201c%@\u201d is invalid."), string];
+    NSString *description = [NSString stringWithFormat:DARLING_USTR("\u201c%@\u201d does not fit this format."), string];
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }

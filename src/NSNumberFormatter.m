@@ -49,7 +49,7 @@ static NSArray *patternSegments(NSString *pattern)
 static NSError *limitError(NSNumber *number, BOOL tooSmall)
 {
     NSString *value = [NSNumberFormatter localizedStringFromNumber:number numberStyle:NSNumberFormatterDecimalStyle];
-    NSString *description = [NSString stringWithFormat:tooSmall ? @"The value %@ is too small." : @"The value %@ is too large.", value];
+    NSString *description = [NSString stringWithFormat:tooSmall ? @"%@ is below the minimum." : @"%@ is above the maximum.", value];
     return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFormattingError
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ description } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
 }

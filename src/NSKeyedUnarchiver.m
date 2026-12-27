@@ -1293,7 +1293,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     {
         if (error != NULL)
         {
-            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data isn't in the correct format." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The saved data cannot be read." } forKeys:(id[]){ NSLocalizedDescriptionKey } count:1]];
         }
         return nil;
     }
@@ -1327,7 +1327,7 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
     // archives alike. Not documented in detail. Evidence: black-box observation on
     // macOS 26.7.3 (tier 2), MC26.13.
     // Test: test_quirk_set_error_policy_returns_nil in tests/secure-coding-conformance.m
-    NSError *failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
+    NSError *failure = [NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:[NSDictionary dictionaryWithObjects:(id[]){ @"The saved data cannot be read.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
     _helper->_error = [failure retain];
     return YES;
 }
@@ -2298,7 +2298,7 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
         *error = nil;
     if (data == nil || classes == nil || (strict && [classes count] == 0)) {
         if (error)
-            *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
+            *error = unarchivingError(NSCoderReadCorruptError, @"The saved data or the expected classes are missing.");
         return nil;
     }
 
@@ -2309,7 +2309,7 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
         if (unarchiver == nil) {
             // Data that is not a keyed archive is corrupt, not merely lacking a root object.
             if (error)
-                *error = unarchivingError(NSCoderReadCorruptError, @"The data isn't in the correct format.");
+                *error = unarchivingError(NSCoderReadCorruptError, @"The saved data cannot be read.");
             return nil;
         }
         if (strict)
@@ -2324,7 +2324,7 @@ static id unarchiveRootObject(NSSet *classes, NSData *data, BOOL strict, NSError
         if (error)
             *error = [NSError errorWithDomain: NSCocoaErrorDomain
                                          code: NSCoderReadCorruptError
-                                     userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The data couldn't be read because it isn't in the correct format.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
+                                     userInfo: [NSDictionary dictionaryWithObjects:(id[]){ @"The saved data cannot be read.", [exception reason] ?: @"" } forKeys:(id[]){ NSLocalizedDescriptionKey, NSDebugDescriptionErrorKey } count:2]];
     }
     [unarchiver release];
 

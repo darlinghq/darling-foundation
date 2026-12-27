@@ -220,7 +220,7 @@ static NSString *stringFromDate(CFDateFormatterRef formatter, NSDate *date)
     {
         if (error != NULL)
         {
-            *error = [NSString stringWithFormat:DARLING_USTR("The value “%@” is invalid."), string];
+            *error = [NSString stringWithFormat:DARLING_USTR("“%@” does not fit this format."), string];
         }
         return NO;
     }
