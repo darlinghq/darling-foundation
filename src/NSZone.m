@@ -10,6 +10,7 @@
 #import <malloc/malloc.h>
 #import <limits.h>
 #import <mach/mach.h>
+#import <stdlib.h>
 #import <strings.h>
 
 NSZone *NSDefaultMallocZone(void)
@@ -109,6 +110,12 @@ NSUInteger NSRoundDownToMultipleOfPageSize(NSUInteger bytes)
 {
     NSUInteger size = NSPageSize();
      return (bytes / size) * size;
+}
+
+// From the days of garbage collection: zeroed memory, freed with free().
+void *NSAllocateScannedUncollectable(size_t bytes)
+{
+    return calloc(1, bytes);
 }
 
 void *NSAllocateMemoryPages(NSUInteger bytes)

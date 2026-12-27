@@ -24,6 +24,7 @@ FOUNDATION_EXPORT NSString * const NSExtensionItemsAndErrorsKey;
 
 /* Undocumented */
 FOUNDATION_EXPORT NSString * const NSExtensionPointName;
+FOUNDATION_EXPORT NSString * const NSExtensionPointUIServices;
 /* End undocumented */
 
 /* Theres more constants but they are only for iOS */
