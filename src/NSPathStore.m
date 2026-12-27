@@ -249,55 +249,22 @@ static id *_growPathComponentBuf(id *buf, id *stackBuf, NSUInteger count, NSUInt
     return str;
 }
 
-static int _pathExtensionIndex(NSPathStore2 *aPathStore)
-{
-    NSUInteger idx = [aPathStore length];
-    if (idx == 0)
-    {
-        return idx;
-    }
-
-    unichar *_characters = aPathStore->_characters;
-
-    while (--idx > 0)
-    {
-        if (_characters[idx] == PATH_SEP)
-        {
-            // We have hit the beginning of the last component without finding an extension.
-            return 0;
-        }
-
-        if (_characters[idx] == PATH_DOT)
-        {
-            break;
-        }
-    }
-
-    return idx;
-}
-
 - (id)pathExtension
 {
-    NSUInteger length = [self length];
-    NSUInteger idx = _pathExtensionIndex(self);
-
-    if (idx > 0)
+    NSUInteger end;
+    NSRange extension = _pathExtensionRange(_characters, [self length], &end);
+    if (extension.location == NSNotFound)
     {
-        return [NSString stringWithCharacters:_characters + idx + 1 length:length - idx - 1];
+        return @"";
     }
-
-    return @"";
+    return [NSString stringWithCharacters:_characters + extension.location length:extension.length];
 }
 
 - (NSString *)stringByDeletingPathExtension
 {
-    NSUInteger length = [self length];
-    NSUInteger idx = _pathExtensionIndex(self);
-    if (!idx)
-    {
-        idx = length;
-    }
-    return [NSPathStore2 pathStoreWithCharacters:_characters length:idx];
+    NSUInteger end;
+    NSRange extension = _pathExtensionRange(_characters, [self length], &end);
+    return [NSPathStore2 pathStoreWithCharacters:_characters length:extension.location == NSNotFound ? end : extension.location - 1];
 }
 
 - (NSString *)stringByAppendingPathComponent:(NSString *)component

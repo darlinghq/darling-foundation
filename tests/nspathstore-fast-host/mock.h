@@ -30,6 +30,7 @@ typedef void NSZone;
 #define NO  ((BOOL)0)
 #define nil ((id)0)
 #define NSUIntegerMax (~(NSUInteger)0)
+#define NSNotFound ((NSInteger)(NSUIntegerMax >> 1))
 #define PATH_MAX 1024
 #define PATH_SEP '/'
 #define PATH_DOT '.'

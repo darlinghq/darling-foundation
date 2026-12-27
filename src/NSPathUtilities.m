@@ -313,18 +313,11 @@ static const NSUInteger kPathUtilStackChars = 256;
     {
         [self getCharacters:characters range:NSMakeRange(0, length)];
 
-        NSUInteger idx = length;
-        while (--idx > 0)
+        NSUInteger end;
+        NSRange range = _pathExtensionRange(characters, length, &end);
+        if (range.location != NSNotFound)
         {
-            if (characters[idx] == PATH_SEP)
-            {
-                break;
-            }
-            if (characters[idx] == PATH_DOT)
-            {
-                extension = [NSString stringWithCharacters:characters + idx + 1 length:length - idx - 1];
-                break;
-            }
+            extension = [NSString stringWithCharacters:characters + range.location length:range.length];
         }
     }
     @finally
@@ -357,19 +350,9 @@ static const NSUInteger kPathUtilStackChars = 256;
     @try
     {
         [self getCharacters:buffer range:NSMakeRange(0, length)];
-        for (NSUInteger idx = length - 2; idx > 0; idx--)
-        {
-            if (buffer[idx] == PATH_DOT && buffer[idx - 1] != PATH_SEP)
-            {
-                length = idx;
-                break;
-            }
-            if (buffer[idx] == PATH_SEP)
-            {
-                break;
-            }
-        }
-        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:length];
+        NSUInteger end;
+        NSRange extension = _pathExtensionRange(buffer, length, &end);
+        str = (NSString *)[NSPathStore2 pathStoreWithCharacters:buffer length:extension.location == NSNotFound ? end : extension.location - 1];
     }
     @finally
     {
