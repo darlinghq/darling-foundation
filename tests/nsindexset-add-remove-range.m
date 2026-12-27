@@ -39,7 +39,7 @@ static NSString *rangesOfSet(NSIndexSet *set)
     return text;
 }
 
-static int check(const char *what, unsigned before, NSRange range, NSIndexSet *set, unsigned expected)
+static int checkSet(const char *what, unsigned before, NSRange range, NSIndexSet *set, unsigned expected)
 {
     BOOL right = [rangesOfSet(set) isEqualToString:rangesOfBits(expected)] && [set count] == (NSUInteger)__builtin_popcount(expected);
     for (NSUInteger i = 0; i < INDEXES; i++)
@@ -56,16 +56,16 @@ int main(void)
     for (unsigned bits = 0; bits < 1u << INDEXES; bits++)
         @autoreleasepool {
             NSIndexSet *before = setOfBits(bits);
-            failures += check("built", bits, NSMakeRange(0, 0), before, bits);
+            failures += checkSet("built", bits, NSMakeRange(0, 0), before, bits);
             for (unsigned start = 0; start < INDEXES; start++)
                 for (unsigned length = 1; start + length <= INDEXES; length++) {
                     NSRange range = NSMakeRange(start, length);
                     unsigned mask = ((1u << length) - 1) << start;
                     NSMutableIndexSet *added = [[before mutableCopy] autorelease], *removed = [[before mutableCopy] autorelease];
                     [added addIndexesInRange:range];
-                    failures += check("add", bits, range, added, bits | mask);
+                    failures += checkSet("add", bits, range, added, bits | mask);
                     [removed removeIndexesInRange:range];
-                    failures += check("remove", bits, range, removed, bits & ~mask);
+                    failures += checkSet("remove", bits, range, removed, bits & ~mask);
                 }
         }
     printf("%s, %d failures\n", failures ? "FAIL" : "PASS", failures);
