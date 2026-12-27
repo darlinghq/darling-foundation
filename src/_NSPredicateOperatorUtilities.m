@@ -75,6 +75,11 @@ static NSString* make_string_with_flags(NSString *string, NSComparisonPredicateO
     // also assumes _field1 is nil if _field2 is NULL.
     if (!comntext->_field2) {
         if (protect) {
+            // LIKE matches canonically equivalent text unless [n] is given: both sides are compared precomposed.
+            if ((flags & NSNormalizedPredicateOption) == 0) {
+                pattern = [pattern precomposedStringWithCanonicalMapping];
+            }
+
             // Match '*' and '?' but not '\*' and '\?'
             pattern = [pattern stringByReplacingOccurrencesOfString:@"\\*(?<!\\\\)" withString:@".*" options:NSRegularExpressionSearch range:NSMakeRange(0, [pattern length])];
 
@@ -127,6 +132,9 @@ static NSString* make_string_with_flags(NSString *string, NSComparisonPredicateO
       NSLocaleSensitivePredicateOption
     */
 
+    if (protect && (flags & NSNormalizedPredicateOption) == 0) {
+        string = [string precomposedStringWithCanonicalMapping];
+    }
     string = make_string_with_flags(string, flags);
 
     // set string to search in

@@ -318,7 +318,7 @@ OBJC_PROTOCOL_IMPL_POP
     }
 
     NSString *key = [idKeyPath description];
-    NSRange remainderRange = [key rangeOfString:@"."];
+    NSRange remainderRange = [key rangeOfString:@"." options:NSLiteralSearch];
     NSString *remainderPath = nil;
 
     if (remainderRange.location != NSNotFound)
