@@ -49,7 +49,12 @@ static NSError *unreadable(void) {
 }
 
 + (instancetype)objectWithItemProviderData:(NSData *)data typeIdentifier:(NSString *)typeIdentifier error:(NSError **)outError {
-    NSString *string = [[[self alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+    // Plain text can be the more specific UTF-16 type. GUESS: a byte order mark or a NUL byte tells it from UTF-8.
+    const unsigned char *bytes = [data bytes];
+    NSUInteger length = [data length];
+    BOOL marked = length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF));
+    BOOL wide = ![typeIdentifier isEqualToString:UTF8Text] && length % 2 == 0 && (marked || (length > 0 && memchr(bytes, 0, length) != NULL));
+    NSString *string = [[[self alloc] initWithData:data encoding:wide ? NSUnicodeStringEncoding : NSUTF8StringEncoding] autorelease];
     if (string == nil && outError != NULL)
         *outError = unreadable();
     return string;
