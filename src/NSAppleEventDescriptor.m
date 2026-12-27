@@ -262,7 +262,7 @@ static BOOL isTextType(DescType type)
     return nil;
 }
 
-// Coercions between the plain types scripts use most; the AE Descriptor Manager itself only duplicates.
+// Coercions between the plain types scripts use most. The Apple Event Manager does those from other types.
 - (NSAppleEventDescriptor *) coerceToDescriptorType: (DescType) type {
     DescType from = _desc.descriptorType;
     if (type == from || type == typeWildCard)
@@ -296,7 +296,7 @@ static BOOL isTextType(DescType type)
     } else
         haveNumber = NO;
 
-    switch (type) {
+    if (haveNumber || isTextType(from)) switch (type) {
         case typeSInt32:
             if (!haveNumber || number < INT32_MIN || number > INT32_MAX)
                 return nil;
