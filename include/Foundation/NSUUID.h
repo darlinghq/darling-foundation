@@ -2,11 +2,7 @@
 #import <CoreFoundation/CFUUID.h>
 #import <uuid/uuid.h>
 
-#if __OBJC2__
 #define FOUNDATION_INSTANCETYPE instancetype
-#else
-#define FOUNDATION_INSTANCETYPE id
-#endif
 
 @interface NSUUID : NSObject <NSCopying, NSSecureCoding>
 
