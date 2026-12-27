@@ -920,6 +920,12 @@ static void __NSBundleMainBundleDealloc()
 
 - (Class)_firstClassInLoadableBundle
 {
+    // A program is not a loadable bundle, although one without an Info.plist has the package type BNDL.
+    if (self == mainBundle)
+    {
+        return Nil;
+    }
+
     UInt32 packageType;
     CFBundleGetPackageInfo(_cfBundle, &packageType, NULL);
     if (packageType != 'BNDL' || ![self isLoaded])
