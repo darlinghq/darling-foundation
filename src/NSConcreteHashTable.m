@@ -851,11 +851,10 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
   GSIMapTable   t = (GSIMapTable)self;
   GSIMapNode	n;
 
+  // The parameter is nullable: adding nil does nothing.
   if (anObject == nil)
     {
-      [NSException raise: NSInvalidArgumentException
-		  format: @"[%@-%@:] given nil argument",
-        NSStringFromClass([self class]), NSStringFromSelector(_cmd)];
+      return;
     }
 
   n = GSIMapNodeForKey(t, (GSIMapKey)anObject);
