@@ -32,6 +32,7 @@
 @end
 
 #include <spawn.h>
+#include <fcntl.h>
 extern int posix_spawnattr_setmacpolicyinfo_np(posix_spawnattr_t*, const char*, void*, size_t);
 #include <stdlib.h>
 #include <string.h>
@@ -138,6 +139,19 @@ static dispatch_queue_t nstask_monitor_queue(void) {
 static int NSTaskStatusFromWaitStatus(int status)
 {
 	return WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+static void setUpDescriptor(posix_spawn_file_actions_t* actions, int target, int fd)
+{
+	if (fd == -1) {
+		// the handle of the null device has no descriptor
+		posix_spawn_file_actions_addopen(actions, target, "/dev/null", O_RDWR, 0);
+	} else if (fd != target) {
+		posix_spawn_file_actions_adddup2(actions, fd, target);
+	} else if (fcntl(target, F_GETFD) != -1) {
+		// the descriptor is already in place; with POSIX_SPAWN_CLOEXEC_DEFAULT it must be marked as inherited
+		posix_spawn_file_actions_addinherit_np(actions, target);
+	}
 }
 
 @implementation NSConcreteTask
@@ -471,9 +485,10 @@ static void waiterCallback(void* info) {
 
 		const char** cArgs = NULL;
 		const char** cEnv = NULL;
-		int cStdin = -1;
-		int cStdout = -1;
-		int cStderr = -1;
+		// What is not set is inherited, as Apple documents.
+		int cStdin = 0;
+		int cStdout = 1;
+		int cStderr = 2;
 		int previousCWD = -1;
 
 		posix_spawn_file_actions_t actions;
@@ -626,29 +641,9 @@ static void waiterCallback(void* info) {
 
 		posix_spawn_file_actions_init(&actions);
 
-		if (cStdin != -1 && cStdin != 0) {
-			posix_spawn_file_actions_addclose(&actions, 0);
-			posix_spawn_file_actions_adddup2(&actions, cStdin, 0);
-		} else if (cStdin == 0) {
-			// the descriptor is already in place; with POSIX_SPAWN_CLOEXEC_DEFAULT it must be marked as inherited
-			posix_spawn_file_actions_addinherit_np(&actions, 0);
-		}
-
-		if (cStdout != -1 && cStdout != 1) {
-			posix_spawn_file_actions_addclose(&actions, 1);
-			posix_spawn_file_actions_adddup2(&actions, cStdout, 1);
-		} else if (cStdout == 1) {
-			// the descriptor is already in place; with POSIX_SPAWN_CLOEXEC_DEFAULT it must be marked as inherited
-			posix_spawn_file_actions_addinherit_np(&actions, 1);
-		}
-
-		if (cStderr != -1 && cStderr != 2) {
-			posix_spawn_file_actions_addclose(&actions, 2);
-			posix_spawn_file_actions_adddup2(&actions, cStderr, 2);
-		} else if (cStderr == 2) {
-			// the descriptor is already in place; with POSIX_SPAWN_CLOEXEC_DEFAULT it must be marked as inherited
-			posix_spawn_file_actions_addinherit_np(&actions, 2);
-		}
+		setUpDescriptor(&actions, 0, cStdin);
+		setUpDescriptor(&actions, 1, cStdout);
+		setUpDescriptor(&actions, 2, cStderr);
 
 		if (cwd) {
 			posix_spawn_file_actions_addchdir_np(&actions, cwd.fileSystemRepresentation);
