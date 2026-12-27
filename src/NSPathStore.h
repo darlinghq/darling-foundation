@@ -85,6 +85,55 @@ CF_PRIVATE
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 
+// Text with these in the place of an extension could be shown as another one: a space, and the signs that change the direction.
+static inline BOOL _isBarredInPathExtension(unichar character)
+{
+    return character == ' ' || character == 0x061c || character == 0x200e || character == 0x200f
+        || (character >= 0x202a && character <= 0x202e) || (character >= 0x2066 && character <= 0x2069);
+}
+
+// Where the extension of a path is: after the last dot of its last component. There is none if it is empty or has a barred
+// character, or if the name before the dot is empty, "." or "..". *end is the length of the path without slashes at the end.
+static inline NSRange _pathExtensionRange(const unichar *characters, NSUInteger length, NSUInteger *end)
+{
+    const NSRange none = NSMakeRange(NSNotFound, 0);
+    while (length > 1 && characters[length - 1] == PATH_SEP)
+    {
+        length--;
+    }
+    *end = length;
+
+    NSUInteger start = length;
+    while (start > 0 && characters[start - 1] != PATH_DOT)
+    {
+        start--;
+        if (characters[start] == PATH_SEP || _isBarredInPathExtension(characters[start]))
+        {
+            return none;
+        }
+    }
+    if (start == 0 || start == length)
+    {
+        return none;
+    }
+
+    NSUInteger dot = start - 1, name = dot;
+    while (name > 0 && characters[name - 1] != PATH_SEP)
+    {
+        name--;
+    }
+    NSUInteger dots = 0;
+    while (name + dots < dot && characters[name + dots] == PATH_DOT)
+    {
+        dots++;
+    }
+    if (name + dots == dot && dots <= 2)
+    {
+        return none;
+    }
+    return NSMakeRange(start, length - start);
+}
+
 static inline unichar *_acquireUnicharBuf(unichar *stackBuf, NSUInteger stackCap, NSUInteger len)
 {
     if (len <= stackCap)
