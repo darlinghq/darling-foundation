@@ -330,8 +330,10 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
         return;
     for (_NSNotificationObserver *obs in bucket)
     {
+        // An observer of one sender does not get a notification without a sender
+        // (macOS 26.7.3, tests/nsnotificationcenter-post-without-sender.m).
         id obsObj = [obs object];
-        if (postObj == nil || obsObj == nil || obsObj == postObj)
+        if (obsObj == nil || obsObj == postObj)
         {
             if (*outCount == *outCap)
             {
