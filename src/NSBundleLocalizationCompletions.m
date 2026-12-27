@@ -60,38 +60,29 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
     return [[[NSAttributedString alloc] initWithString:str ?: @""] autorelease];
 }
 
-// The first of the given localizations that the bundle has decides which strings table is read; the given order is the
-// order of preference, not the system's. A localization names a bundle one when the identifiers are equal ignoring case
-// and the difference between "_" and "-", or when only its language part equals the bundle's ("fr_FR" and "fr-CA" use
-// "fr"). The key is looked up only in that table: a key missing there gives the value (or the key when the value is
-// empty), without trying the next localization. With no localizations, or none the bundle has, the ordinary lookup
-// through the bundle's own preferred localizations is used.
+// The strings table is that of the localization which +preferredLocalizationsFromArray:forPreferences: puts first when the
+// given localizations are the preferences; the system's preferences do not count. The key is looked up only in that table:
+// a key missing there gives the value (or the key when the value is empty), without trying another localization. With no
+// localizations given, the ordinary lookup through the bundle's own preferred localizations is used.
 // QUIRK: the documentation of this method is brief; this is what macOS 26.7.3 does (black-box probe, evidence tier 2;
-// the method does not exist in Mac OS X 10.14.4). Test: tests/nsbundle-completions.m
+// the method does not exist in Mac OS X 10.14.4). Tests: tests/nsbundle-completions.m,
+// tests/nsbundle-localizations-matching.m
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName localizations:(NSArray<NSString *> *)localizations
 {
     if (!key)
         return value ?: @"";
 
-    NSArray *bundleLocalizations = [self localizations];
-    for (NSString *loc in localizations)
+    // An entry that is not a string is skipped, as it names no localization.
+    NSMutableArray *preferences = [NSMutableArray arrayWithCapacity:[localizations count]];
+    for (id localization in localizations)
     {
-        if (![loc isKindOfClass:[NSString class]])
-            continue;
-        NSString *wanted = [loc stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
-        NSString *wantedLanguage = [[wanted componentsSeparatedByString:@"-"] firstObject];
-        NSString *match = nil;
-        for (NSString *bLoc in bundleLocalizations)
-        {
-            NSString *have = [bLoc stringByReplacingOccurrencesOfString:@"_" withString:@"-"];
-            if ([have caseInsensitiveCompare:wanted] == NSOrderedSame)
-            {
-                match = bLoc;
-                break;
-            }
-            if (!match && [[[have componentsSeparatedByString:@"-"] firstObject] caseInsensitiveCompare:wantedLanguage] == NSOrderedSame)
-                match = bLoc;
-        }
+        if ([localization isKindOfClass:[NSString class]])
+            [preferences addObject:localization];
+    }
+
+    if ([preferences count] > 0)
+    {
+        NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
         if (match)
         {
             id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
