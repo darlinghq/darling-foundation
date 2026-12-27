@@ -1133,7 +1133,14 @@ SINGLETON_RR()
         // NOTE : "If the value is nil, the behavior is undefined and may change in future versions of OS X."
         return NSOrderedDescending;
     }
-    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), (CFStringCompareFlags)mask, (CFLocaleRef)locale);
+    CFStringCompareFlags flags = (CFStringCompareFlags)mask;
+    // Unless the comparison is literal, canonically equivalent strings are equal and order by their decomposed form
+    // (NSString "Character and grapheme clusters" guide, and observed on macOS 26.7.3).
+    if ((mask & NSLiteralSearch) == 0)
+    {
+        flags |= kCFCompareNonliteral;
+    }
+    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), flags, (CFLocaleRef)locale);
 }
 
 - (NSComparisonResult)caseInsensitiveCompare:(NSString *)string
