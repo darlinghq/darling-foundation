@@ -12,6 +12,7 @@
 #import <Foundation/NSMapTable.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSOperation.h>
+#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSRaise.h>
 #import <Foundation/NSMutableSet.h>
 #import <Foundation/NSString.h>
@@ -575,6 +576,153 @@ static void handle_xpc_notification(xpc_object_t message) {
 }
 #endif /* __BLOCKS__ */
 
+- (void)acquireIntent: (NSFileAccessIntent*)intent completion: (void (^)(NSError* error, NSFileAccessFinisher finisher))completion
+{
+	NSString* token = [[NSUUID UUID] UUIDString];
+	BOOL cancelled = NO;
+
+	completion = [[completion copy] autorelease];
+	@synchronized(self) {
+		cancelled = (_flags & NSFileCoordinatorCancelled) != 0;
+		if (!cancelled) {
+			if (_pendingAccesses == nil) {
+				_pendingAccesses = [[NSMutableDictionary alloc] init];
+			}
+			_pendingAccesses[token] = completion;
+		}
+	}
+	if (cancelled) {
+		completion([NSError errorWithDomain: NSCocoaErrorDomain code: NSUserCancelledError userInfo: nil], nil);
+		return;
+	}
+
+	// whoever takes the completion block calls it: this method or -cancel
+	void (^complete)(NSError*, NSFileAccessFinisher) = [[^(NSError* error, NSFileAccessFinisher finisher) {
+		void (^pending)(NSError*, NSFileAccessFinisher) = nil;
+		@synchronized(self) {
+			pending = [[_pendingAccesses[token] retain] autorelease];
+			[_pendingAccesses removeObjectForKey: token];
+		}
+		if (pending != nil) {
+			pending(error, finisher);
+		} else if (finisher != nil) {
+			finisher();
+		}
+	} copy] autorelease];
+
+	// macOS coordinates files only: with a web or mail URL, or none, the accessor just runs, without an error.
+	if (![intent.URL isFileURL]) {
+		complete(nil, ^{});
+		return;
+	}
+
+	FCDebug(@"submitting intent for path %@ with options %llu", [intent.URL path], (long long unsigned)intent.options);
+
+	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_uint64(message, DaemonMessageTypeKey, DaemonMessageTypeIntent);
+	xpc_dictionary_set_string(message, DaemonIntentPathKey, [[NSFileManager defaultManager] fileSystemRepresentationWithPath: [intent.URL path]]);
+	xpc_dictionary_set_uint64(message, DaemonIntentOptionsKey, intent.options);
+	xpc_dictionary_set_string(message, DaemonIntentPurposeIdentifierKey, [self.purposeIdentifier UTF8String]);
+
+	FCDebug(@"sending intent message: %@", xpc_nsdescription(message));
+
+	xpc_connection_send_message_with_reply(daemonConnection, message, replyQueue, ^(xpc_object_t reply) {
+		FCDebug(@"daemon replied to intent message with message: %@", xpc_nsdescription(reply));
+
+		if (xpc_get_type(reply) == XPC_TYPE_ERROR || xpc_dictionary_get_uint64(reply, DaemonIntentReplyResultKey) != DaemonIntentReplyResultOk) {
+			FCDebug(@"daemon indicated failure/denial to perform operation");
+			// TODO: more detailed errors
+			complete([NSError errorWithDomain: @"org.darlinghq.Foundation.FileCoordination" // bogus error domain
+			                             code: 1
+			                         userInfo: nil], nil);
+			return;
+		}
+
+		xpc_retain(reply);
+		complete(nil, ^{
+			xpc_object_t completionMessage = xpc_dictionary_create_reply(reply);
+			xpc_release(reply);
+			xpc_dictionary_set_uint64(completionMessage, DaemonMessageTypeKey, DaemonMessageTypeIntentCompletion);
+			FCDebug(@"sending completion notification message: %@", xpc_nsdescription(completionMessage));
+			xpc_connection_send_message(daemonConnection, completionMessage);
+			xpc_release(completionMessage);
+		});
+	});
+	xpc_release(message);
+}
+
+- (void)acquireIntents: (NSArray<NSFileAccessIntent*>*)intents after: (NSArray<NSFileAccessFinisher>*)finishers completion: (void (^)(NSError* error, NSArray<NSFileAccessFinisher>* finishers))completion
+{
+	if ([finishers count] == [intents count]) {
+		completion(nil, finishers);
+		return;
+	}
+	[self acquireIntent: intents[[finishers count]] completion: ^(NSError* error, NSFileAccessFinisher finisher) {
+		if (error != nil) {
+			for (NSFileAccessFinisher held in finishers) {
+				held();
+			}
+			completion(error, nil);
+			return;
+		}
+		[self acquireIntents: intents after: [finishers arrayByAddingObject: [[finisher copy] autorelease]] completion: completion];
+	}];
+}
+
+- (void)acquireIntents: (NSArray<NSFileAccessIntent*>*)intents completion: (void (^)(NSError* error, NSArray<NSFileAccessFinisher>* finishers))completion
+{
+	// in the order of the paths, whatever the caller's order: two coordinators that want the same files must not each
+	// hold one and wait for the other. What is in a directory comes directly after it, before "directory-2".
+	NSArray<NSFileAccessIntent*>* sorted = [intents sortedArrayUsingComparator: ^NSComparisonResult (NSFileAccessIntent* first, NSFileAccessIntent* second) {
+		NSString* firstPath = first.URL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path ?: @"";
+		NSString* secondPath = second.URL.URLByStandardizingPath.URLByResolvingSymlinksInPath.path ?: @"";
+		firstPath = [firstPath stringByReplacingOccurrencesOfString: @"/" withString: @"\1"];
+		secondPath = [secondPath stringByReplacingOccurrencesOfString: @"/" withString: @"\1"];
+		NSComparisonResult order = [firstPath compare: secondPath options: NSLiteralSearch];
+		if (order == NSOrderedSame) {
+			// writing first: two calls that read and write one file must not both get to read it
+			NSUInteger firstWrites = first.options & DaemonIntentOperationKindWriting;
+			NSUInteger secondWrites = second.options & DaemonIntentOperationKindWriting;
+			return firstWrites > secondWrites ? NSOrderedAscending : firstWrites < secondWrites ? NSOrderedDescending : NSOrderedSame;
+		}
+		return order;
+	}];
+	[self acquireIntents: sorted after: @[] completion: [[completion copy] autorelease]];
+}
+
+- (BOOL)accessIntents: (NSArray<NSFileAccessIntent*>*)intents error: (NSError**)outError byAccessor: (void (^)(void))accessor
+{
+	__block NSError* accessError = nil;
+	__block NSArray<NSFileAccessFinisher>* heldFinishers = nil;
+	dispatch_semaphore_t waiter = dispatch_semaphore_create(0);
+
+	[self acquireIntents: intents completion: ^(NSError* error, NSArray<NSFileAccessFinisher>* finishers) {
+		accessError = [error retain];
+		heldFinishers = [finishers retain];
+		dispatch_semaphore_signal(waiter);
+	}];
+	dispatch_semaphore_wait(waiter, DISPATCH_TIME_FOREVER);
+	dispatch_release(waiter);
+
+	if (accessError != nil) {
+		[accessError autorelease];
+		if (outError != NULL) {
+			*outError = accessError;
+		}
+		return NO;
+	}
+
+	@try {
+		accessor();
+	} @finally {
+		for (NSFileAccessFinisher finisher in heldFinishers) {
+			finisher();
+		}
+		[heldFinishers release];
+	}
+	return YES;
+}
+
 - (void)submitNotificationForURL: (NSURL*)url ofType: (DaemonNotificationType)type withDetails: (xpc_object_t)notificationDetails
 {
 	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
@@ -733,6 +881,7 @@ xpc_connection_send_message(daemonConnection, message);
 - (void)dealloc
 {
 	[_purposeIdentifier release];
+	[_pendingAccesses release];
 	[super dealloc];
 }
 
@@ -758,170 +907,95 @@ xpc_connection_send_message(daemonConnection, message);
 
 - (void)setPurposeIdentifier: (NSString*)newIdentifier
 {
-	if (_flags & NSFileCoordinatorPurposeIdentifierAlreadyAssigned) {
-		// TODO: we have to throw an exception if it's already been assigned
-		return;
+	if ([newIdentifier length] == 0) {
+		[NSException raise: NSInvalidArgumentException format: @"A purpose identifier has to contain at least one character"];
 	}
-
-	_purposeIdentifier = [newIdentifier copy];
-	_flags |= NSFileCoordinatorPurposeIdentifierAlreadyAssigned;
+	@synchronized(self) {
+		if (_flags & NSFileCoordinatorPurposeIdentifierAlreadyAssigned) {
+			[NSException raise: NSGenericException format: @"This file coordinator already has its purpose identifier"];
+		}
+		[_purposeIdentifier release];
+		_purposeIdentifier = [newIdentifier copy];
+		_flags |= NSFileCoordinatorPurposeIdentifierAlreadyAssigned;
+	}
 }
 
 #if __BLOCKS__
 - (void)coordinateAccessWithIntents: (NSArray<NSFileAccessIntent*>*)intents queue: (NSOperationQueue*)queue byAccessor: (void (^)(NSError* error))accessor
 {
-	NSMutableArray<NSFileAccessCancellationToken*>* cancellationTokens = [[NSMutableArray alloc] init];
-	NSUInteger totalCount = [intents count];
-	__block _Atomic NSUInteger finishedCount = 0;
-	__block _Atomic BOOL errored = NO;
-	__block NSError* errorPointer = nil;
-	accessor = [[accessor copy] autorelease];
-
-	void (^intentComplete)(NSError*) = [[^(NSError* error) {
-		if (error != nil) {
-			if (!errored) {
-				errored = YES;
-				for (NSFileAccessCancellationToken* cancellationToken in cancellationTokens) {
-					[self submitCancellationWithToken: cancellationToken];
-				}
-				errorPointer = [error retain];
-			}
-		}
-
-		if (atomic_fetch_add(&finishedCount, 1) + 1 == totalCount) {
-			// since this block is called on the user's queue, just call out to the user's block directly
-			accessor([errorPointer autorelease]);
-			[cancellationTokens release];
-		}
-	} copy] autorelease];
-
-	for (NSFileAccessIntent* intent in intents) {
-		// not sure if we should allocate our own operation queue or if its okay to use the user's queue
-		// for our own access completion blocks
-		[cancellationTokens addObject: [self submitIntent: intent onQueue: queue withBlock: intentComplete]];
-		if (errored) {
-			break;
-		}
+	if (queue == nil) {
+		// macOS never runs the accessor then
+		return;
 	}
+	accessor = [[accessor copy] autorelease];
+	[self acquireIntents: intents completion: ^(NSError* error, NSArray<NSFileAccessFinisher>* finishers) {
+		[queue addOperationWithBlock: ^{
+			accessor(error);
+			for (NSFileAccessFinisher finisher in finishers) {
+				finisher();
+			}
+		}];
+	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateReadingItemAtURL: (NSURL*)url options:(NSFileCoordinatorReadingOptions)options error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL))reader
 {
-	// no need to copy `reader` block because we are synchronous
-	NSFileAccessIntent* intent = [NSFileAccessIntent readingIntentWithURL: url options: options];
-	[self submitIntent: intent onQueue: nil withBlock: ^(NSError* error) {
-		if (error) {
-			if (outError) {
-				*outError = error;
-			}
-			return;
-		} else {
-			reader(intent.URL);
-		}
+	[self accessIntents: @[[NSFileAccessIntent readingIntentWithURL: url options: options]] error: outError byAccessor: ^{
+		reader(url);
 	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateWritingItemAtURL: (NSURL*)url options:(NSFileCoordinatorWritingOptions)options error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL))writer
 {
-	// ditto
-	NSFileAccessIntent* intent = [NSFileAccessIntent writingIntentWithURL: url options: options];
-	[self submitIntent: intent onQueue: nil withBlock: ^(NSError* error) {
-		if (error) {
-			if (outError) {
-				*outError = error;
-			}
-			return;
-		} else {
-			writer(intent.URL);
-		}
+	[self accessIntents: @[[NSFileAccessIntent writingIntentWithURL: url options: options]] error: outError byAccessor: ^{
+		writer(url);
 	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateReadingItemAtURL: (NSURL*)readingURL options:(NSFileCoordinatorReadingOptions)readingOptions writingItemAtURL: (NSURL*)writingURL options: (NSFileCoordinatorWritingOptions)writingOptions error: (NSError**)outError byAccessor: (void (^)(NSURL* newReadingURL, NSURL* newWritingURL))readerWriter
 {
-	// the documentation for this method is really confusing
-	NSUnimplementedMethod();
+	NSArray<NSFileAccessIntent*>* intents = @[
+		[NSFileAccessIntent readingIntentWithURL: readingURL options: readingOptions],
+		[NSFileAccessIntent writingIntentWithURL: writingURL options: writingOptions],
+	];
+	[self accessIntents: intents error: outError byAccessor: ^{
+		readerWriter(readingURL, writingURL);
+	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)coordinateWritingItemAtURL: (NSURL*)url1 options:(NSFileCoordinatorWritingOptions)options1 writingItemAtURL: (NSURL*)url2 options: (NSFileCoordinatorWritingOptions)options2 error: (NSError**)outError byAccessor: (void (^)(NSURL* newURL1, NSURL* newURL2))writer
 {
-	// ditto
-	NSUnimplementedMethod();
+	NSArray<NSFileAccessIntent*>* intents = @[
+		[NSFileAccessIntent writingIntentWithURL: url1 options: options1],
+		[NSFileAccessIntent writingIntentWithURL: url2 options: options2],
+	];
+	[self accessIntents: intents error: outError byAccessor: ^{
+		writer(url1, url2);
+	}];
 }
-#endif /* __BLOCKS__ */
 
-#if __BLOCKS__
 - (void)prepareForReadingItemsAtURLs: (NSArray*)readingURLs options:(NSFileCoordinatorReadingOptions)readingOptions writingItemsAtURLs: (NSArray*)writingURLs options:(NSFileCoordinatorWritingOptions)writingOptions error: (NSError**)outError byAccessor: (void (^)(void (^completionHandler)(void)))batchAccessor
 {
-	// i'm pretty sure this isn't implemented correctly
-
-	// summary of what we're doing here:
-	// first, we asynchronously submit intents for each of the urls to the daemon
-	// if we encounter an error, we cancel all the intents, wait for all of them to be cancelled, and then return
-	// otherwise, if everything goes smoothly, we wait until all the intents have been processed, and then call the user's block
-	// the user has to call our completion block, which unblocks us and then we return
-
-	NSOperationQueue* operationQueue = [[NSOperationQueue alloc] init];
-	NSMutableArray<NSFileAccessCancellationToken*>* cancellationTokens = [NSMutableArray array];
-	NSUInteger totalCount = [readingURLs count] + [writingURLs count];
-	__block _Atomic NSUInteger finishedCount = 0;
-	__block _Atomic BOOL errored = NO;
-	__block NSError* firstError = nil;
-	dispatch_semaphore_t waiter = dispatch_semaphore_create(0);
-
-	void (^intentComplete)(NSError*) = [[^(NSError* error) {
-		if (error != nil) {
-			if (!atomic_exchange(&errored, YES)) {
-				firstError = [error retain];
-				@synchronized(cancellationTokens) {
-					for (NSFileAccessCancellationToken* cancellationToken in cancellationTokens) {
-						[self submitCancellationWithToken: cancellationToken];
-					}
-				}
-			}
-		}
-
-		if (atomic_fetch_add(&finishedCount, 1) + 1 == totalCount) {
-			if (errored) {
-				dispatch_semaphore_signal(waiter);
-			} else {
-				batchAccessor(^{
-					dispatch_semaphore_signal(waiter);
-				});
-			}
-		}
-	} copy] autorelease];
-
+	NSMutableArray<NSFileAccessIntent*>* intents = [NSMutableArray array];
 	for (NSURL* url in readingURLs) {
-		NSFileAccessIntent* intent = [NSFileAccessIntent readingIntentWithURL: url options: readingOptions];
-		NSFileAccessCancellationToken* cancellationToken = [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete];
-		@synchronized(cancellationTokens) {
-			[cancellationTokens addObject: cancellationToken];
-		}
+		[intents addObject: [NSFileAccessIntent readingIntentWithURL: url options: readingOptions]];
 	}
 	for (NSURL* url in writingURLs) {
-		NSFileAccessIntent* intent = [NSFileAccessIntent writingIntentWithURL: url options: writingOptions];
-		NSFileAccessCancellationToken* cancellationToken = [self submitIntent: intent onQueue: operationQueue withBlock: intentComplete];
-		@synchronized(cancellationTokens) {
-			[cancellationTokens addObject: cancellationToken];
-		}
+		[intents addObject: [NSFileAccessIntent writingIntentWithURL: url options: writingOptions]];
 	}
 
+	// This only prepares the presenters. The items are not held during the batch, on macOS neither: the accessor
+	// coordinates its access to each of them.
+	if (![self accessIntents: intents error: outError byAccessor: ^{}]) {
+		return;
+	}
+
+	dispatch_semaphore_t waiter = dispatch_semaphore_create(0);
+	batchAccessor(^{
+		dispatch_semaphore_signal(waiter);
+	});
 	dispatch_semaphore_wait(waiter, DISPATCH_TIME_FOREVER);
 	dispatch_release(waiter);
-	[operationQueue release];
-	[firstError autorelease];
-	if (outError != NULL && firstError != nil) {
-		*outError = firstError;
-	}
 }
 #endif /* __BLOCKS__ */
 
@@ -963,15 +1037,19 @@ xpc_connection_send_message(daemonConnection, message);
 	xpc_release(details);
 }
 
+// All waiting and all later accesses of this coordinator fail; one whose accessor runs is not affected.
 - (void)cancel
 {
-	NSSet<NSFileAccessCancellationToken*>* cancellationTokens = nil;
-	@synchronized(_pendingCancellationTokens) {
-		cancellationTokens = [NSSet setWithSet: _pendingCancellationTokens];
+	NSArray* completions = nil;
+	@synchronized(self) {
+		_flags |= NSFileCoordinatorCancelled;
+		completions = [_pendingAccesses allValues];
+		[_pendingAccesses removeAllObjects];
 	}
 
-	for (NSFileAccessCancellationToken* cancellationToken in cancellationTokens) {
-		[self submitCancellationWithToken: cancellationToken];
+	NSError* error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSUserCancelledError userInfo: nil];
+	for (void (^completion)(NSError*, NSFileAccessFinisher) in completions) {
+		completion(error, nil);
 	}
 }
 

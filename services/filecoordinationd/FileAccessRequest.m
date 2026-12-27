@@ -436,9 +436,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	// the client answers when its operation is over; it also is when the client ends
 	[self.reply sendWithReply: ^(NSError* error, XPCMessage* completionMessage) {
 		FCDDebug(@"request %@ is complete, with error %@ or message %@", self, error, completionMessage);
-		if (completionMessage != nil) {
-			[[XPCMessage messageInReplyTo: completionMessage] send];
-		}
 		[self finish];
 	}];
 }

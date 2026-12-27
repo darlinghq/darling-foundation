@@ -40,6 +40,7 @@ typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorWritingOptions) {
     NSString *_purposeIdentifier;
     NSUInteger _flags;
     NSMutableSet<NSString *> *_pendingCancellationTokens;
+    NSMutableDictionary *_pendingAccesses;
 }
 
 @property(class, readonly, copy) NSArray<id<NSFilePresenter>> *filePresenters;

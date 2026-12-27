@@ -166,6 +166,7 @@ typedef NSString NSFileAccessCancellationToken;
 
 typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorFlags) {
 	NSFileCoordinatorPurposeIdentifierAlreadyAssigned = 1 << 0,
+	NSFileCoordinatorCancelled = 1 << 1,
 };
 
 //
@@ -186,6 +187,8 @@ typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorFlags) {
 //
 
 typedef void (^NSFileAccessIntentBlock)(NSError* error);
+// Ends an access.
+typedef void (^NSFileAccessFinisher)(void);
 
 @interface NSFileCoordinator (Internal)
 
@@ -197,6 +200,22 @@ typedef void (^NSFileAccessIntentBlock)(NSError* error);
  * Returns a token that can be submitted later to cancel the file access. The token is autoreleased on return.
  */
 - (NSFileAccessCancellationToken*)submitIntent: (NSFileAccessIntent*)intent onQueue: (NSOperationQueue*)queue withBlock: (NSFileAccessIntentBlock)block;
+
+/**
+ * Asks the daemon for an access and calls `completion` once, on any queue: with an error, or with the block that ends
+ * the access. After `cancel` the error is NSUserCancelledError; an access the daemon still grants then ends at once.
+ */
+- (void)acquireIntent: (NSFileAccessIntent*)intent completion: (void (^)(NSError* error, NSFileAccessFinisher finisher))completion;
+
+/**
+ * Asks for all accesses, one after the other. With an error, none of them is held.
+ */
+- (void)acquireIntents: (NSArray<NSFileAccessIntent*>*)intents completion: (void (^)(NSError* error, NSArray<NSFileAccessFinisher>* finishers))completion;
+
+/**
+ * Runs `accessor` on the calling thread while all accesses are held. Returns whether it ran.
+ */
+- (BOOL)accessIntents: (NSArray<NSFileAccessIntent*>*)intents error: (NSError**)outError byAccessor: (void (^)(void))accessor;
 
 /**
  * Submits a notification to the daemon, asychronously.
