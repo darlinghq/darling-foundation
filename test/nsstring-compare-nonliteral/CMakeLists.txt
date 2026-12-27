@@ -1,0 +1,2 @@
+add_darling_executable(foundation_nsstring_compare_nonliteral NSStringCompareNonliteral.m)
+target_link_libraries(foundation_nsstring_compare_nonliteral Foundation)

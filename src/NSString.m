@@ -1111,6 +1111,18 @@ SINGLETON_RR()
     return [[[NSString alloc] initWithCharactersNoCopy:buffer length:range.length freeWhenDone:YES] autorelease];
 }
 
+// The NSStringCompareOptions that CoreFoundation also knows have the values of its flags. Canonical equivalence is
+// kCFCompareNonliteral there, and Foundation applies it unless NSLiteralSearch is given.
+static CFStringCompareFlags _NSStringCanonicalCompareFlags(NSStringCompareOptions mask)
+{
+    CFStringCompareFlags flags = (CFStringCompareFlags)mask;
+    if ((mask & NSLiteralSearch) == 0)
+    {
+        flags |= kCFCompareNonliteral;
+    }
+    return flags;
+}
+
 - (NSComparisonResult)compare:(NSString *)string
 {
     return [self compare:string options:0 range:NSMakeRange(0, [self length]) locale:nil];
@@ -1133,7 +1145,7 @@ SINGLETON_RR()
         // NOTE : "If the value is nil, the behavior is undefined and may change in future versions of OS X."
         return NSOrderedDescending;
     }
-    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), (CFStringCompareFlags)mask, (CFLocaleRef)locale);
+    return (NSComparisonResult)CFStringCompareWithOptionsAndLocale((CFStringRef)self, (CFStringRef)string, CFRangeMake(compareRange.location, compareRange.length), _NSStringCanonicalCompareFlags(mask), (CFLocaleRef)locale);
 }
 
 - (NSComparisonResult)caseInsensitiveCompare:(NSString *)string
@@ -1986,14 +1998,7 @@ static const char* bytesInEncoding(NSString *string, BOOL externalRep, NSStringE
 // case insensitivity). Evidence tier: inference. Test: tests/nsstring-common-prefix.m
 - (NSString *)commonPrefixWithString:(NSString *)str options:(NSStringCompareOptions)mask
 {
-    // NSCaseInsensitiveSearch, NSDiacriticInsensitiveSearch and NSWidthInsensitiveSearch have the CoreFoundation values
-    // of kCFCompareCaseInsensitive, kCFCompareDiacriticInsensitive and kCFCompareWidthInsensitive; canonical
-    // equivalence is kCFCompareNonliteral and is on unless NSLiteralSearch is given.
-    CFStringCompareFlags flags = (CFStringCompareFlags)(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch));
-    if ((mask & NSLiteralSearch) == 0)
-    {
-        flags |= kCFCompareNonliteral;
-    }
+    CFStringCompareFlags flags = _NSStringCanonicalCompareFlags(mask & (NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch | NSLiteralSearch));
     NSUInteger length1 = [self length];
     NSUInteger length2 = [str length];
     NSUInteger i = 0;
