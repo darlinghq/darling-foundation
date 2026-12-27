@@ -103,8 +103,6 @@ typedef void (^FileAccessQueueMemberWaiter)();
 
 - (BOOL)tryAddingRequest: (FileAccessRequest*)request;
 
-// to be called by `FileAccessQueue` once this member is dequeued and should start performing operations
-- (void)didFinishWaitingInQueue;
 - (void)didFinishWaitingForOtherRequests;
 - (void)didFinishWaitingForPresenters;
 - (void)didFinishPerformingOperations;
@@ -116,44 +114,5 @@ typedef void (^FileAccessQueueMemberWaiter)();
 - (void)registerWaiter: (FileAccessRequestWaiter)waiter;
 
 - (void)complete;
-
-@end
-
-/**
- * Represents a queue to wait for access to a file or directory.
- */
-@interface FileAccessQueue : NSObject {
-	NSString* _path;
-	FileAccessQueueMember* _ongoingMember;
-	NSMutableArray<FileAccessQueueMember*>* _members;
-	NSMutableSet<FileAccessQueue*>* _children;
-}
-
-@property(readonly) FileAccessQueueMember* ongoingMember;
-@property(readonly) NSString* path;
-@property(readonly) NSSet<FileAccessQueue*>* immediateChildren;
-@property(readonly) NSSet<FileAccessQueue*>* recursiveChildren;
-@property(readonly) FileAccessQueue* parentQueue;
-
-/**
- * Array of all parent queues, from most immediate to most distant (e.g. ["/foo/bar", "/foo", "/"]).
- */
-@property(readonly) NSArray<FileAccessQueue*>* parentQueues;
-
-/**
- * Initializes the queue for the given path. If a queue for the given path already exists, this method will
- * release `self` and return the existing queue.
- */
-- (instancetype)initForPath: (NSString*)path;
-
-/**
- * Returns the existing queue for the given path or creates it if it doesn't exist yet.
- */
-+ (instancetype)queueForPath: (NSString*)path;
-
-- (void)addRequest: (FileAccessRequest*)request;
-- (FileAccessQueueMember*)peek;
-- (void)enqueue: (FileAccessQueueMember*)member;
-- (void)ongoingRequestDidFinish;
 
 @end
