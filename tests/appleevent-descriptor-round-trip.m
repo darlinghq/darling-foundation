@@ -21,6 +21,21 @@ int main(void)
 		CHECK([i descriptorType] == typeSInt32);
 		CHECK([i int32Value] == -1234567);
 
+		// Numbers of other types are read as integers too, unless they do not fit.
+		const UInt16 u16 = 4711;
+		const UInt32 u32 = 4711, u32Large = 0x80000001u;
+		const UInt64 u64 = 4711;
+		const double real = 4711;
+		NSAppleEventDescriptor *u = [NSAppleEventDescriptor descriptorWithDescriptorType:typeUInt32 bytes:&u32 length:sizeof(u32)];
+		CHECK([u int32Value] == 4711);
+		CHECK([[u coerceToDescriptorType:typeSInt32] descriptorType] == typeSInt32);
+		CHECK([[NSAppleEventDescriptor descriptorWithDescriptorType:typeUInt16 bytes:&u16 length:sizeof(u16)] int32Value] == 4711);
+		CHECK([[NSAppleEventDescriptor descriptorWithDescriptorType:typeUInt64 bytes:&u64 length:sizeof(u64)] int32Value] == 4711);
+		CHECK([[NSAppleEventDescriptor descriptorWithDescriptorType:typeIEEE64BitFloatingPoint bytes:&real length:sizeof(real)] int32Value] == 4711);
+		u = [NSAppleEventDescriptor descriptorWithDescriptorType:typeUInt32 bytes:&u32Large length:sizeof(u32Large)];
+		CHECK([u int32Value] == 0);
+		CHECK([u coerceToDescriptorType:typeSInt32] == nil);
+
 		NSAppleEventDescriptor *s = [NSAppleEventDescriptor descriptorWithString:@"héllo 世界"];
 		CHECK(s != nil);
 		CHECK([s descriptorType] == typeUnicodeText);
