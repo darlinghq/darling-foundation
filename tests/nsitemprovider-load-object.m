@@ -125,7 +125,7 @@ static void test_file_copy(void)
 }
 
 // The suggested name names a file in the private temporary directory made for the load, whatever it holds.
-// The replacements for unsafe names are this implementation's own: macOS writes "a:b.txt" for "a/b" and names a file
+// The folder and the replacements for unsafe and overlong names are this implementation's own: macOS writes "a:b.txt" for "a/b" and names a file
 // without a name after its type ("text.txt").
 static void test_file_suggested_name(void)
 {

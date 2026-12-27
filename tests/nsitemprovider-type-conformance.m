@@ -1,10 +1,11 @@
+// CFLAGS: -fobjc-arc -framework Foundation -DDARLING=1
 // NSItemProvider: which registration answers a requested type, the names of temporary files, and that a program gets the
 // registered file itself only if it may be opened in place.
 //
 // Documented: https://developer.apple.com/documentation/foundation/nsitemprovider
 // The rest is black-box observation; the test passes unchanged on macOS 26.7.3.
 //
-// Build: clang -fobjc-arc -framework Foundation nsitemprovider-type-conformance.m
+// On macOS, build without -DDARLING=1.
 #import <Foundation/Foundation.h>
 
 static int failures;
@@ -87,6 +88,22 @@ static NSString *loadObject(NSItemProvider *provider, NSArray *types)
     return text;
 }
 
+static NSString *loadString(NSString *type, NSData *data)
+{
+    NSItemProvider *provider = [NSItemProvider new];
+    [provider registerDataRepresentationForTypeIdentifier:type visibility:NSItemProviderRepresentationVisibilityAll
+                                              loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
+                                                  done(data, nil);
+                                                  return nil;
+                                              }];
+    CHECK([provider canLoadObjectOfClass:NSString.class]);
+    __block NSString *string = nil;
+    await(^(void (^done)(void)) {
+        [provider loadObjectOfClass:NSString.class completionHandler:^(id object, NSError *error) { string = object; done(); }];
+    });
+    return string;
+}
+
 static BOOL isSource(NSURL *url)
 {
     return [url.path.stringByResolvingSymlinksInPath isEqual:source.stringByResolvingSymlinksInPath];
@@ -133,18 +150,14 @@ int main(void)
         CHECK([loadObject(dataProvider(@[@"public.image"]), @[@"public.png"]) isEqual:@"-1200"]);
 
         // NSString reads plain text, and so also the types that conform to it.
-        NSItemProvider *wide = [NSItemProvider new];
-        [wide registerDataRepresentationForTypeIdentifier:@"public.utf16-plain-text" visibility:NSItemProviderRepresentationVisibilityAll
-                                              loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
-                                                  done([@"wide" dataUsingEncoding:NSUnicodeStringEncoding], nil);
-                                                  return nil;
-                                              }];
-        CHECK([wide canLoadObjectOfClass:NSString.class]);
-        __block NSString *string = nil;
-        await(^(void (^done)(void)) {
-            [wide loadObjectOfClass:NSString.class completionHandler:^(id object, NSError *error) { string = object; done(); }];
-        });
-        CHECK([string isEqual:@"wide"]);
+        CHECK([loadString(@"public.utf16-plain-text", [@"wide" dataUsingEncoding:NSUnicodeStringEncoding]) isEqual:@"wide"]);
+        CHECK([loadString(@"public.plain-text", [@"text" dataUsingEncoding:NSUTF8StringEncoding]) isEqual:@"text"]);
+        // Without a byte order mark the encoding is a guess, which macOS need not share.
+#ifdef DARLING
+        CHECK([loadString(@"public.utf16-plain-text", [@"wide" dataUsingEncoding:NSUTF16LittleEndianStringEncoding]) isEqual:@"wide"]);
+        CHECK([loadString(@"public.utf16-plain-text", [@"wide" dataUsingEncoding:NSUTF16BigEndianStringEncoding]) isEqual:@"wide"]);
+        CHECK([loadString(@"public.plain-text", [NSData dataWithBytes:"abc" length:4]) length] == 4);
+#endif
 
         // Temporary files have the extension of their type.
         CHECK([loadName(fileProvider(@"public.png", @"name", 0), @"public.png") isEqual:@"name.png"]);
