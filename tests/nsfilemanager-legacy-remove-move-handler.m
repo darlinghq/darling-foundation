@@ -7,6 +7,8 @@
 // move returns the answer, a move onto an existing destination or into itself returns NO whatever is answered; a
 // directory without access permission inside a removed tree does not stop it. See the QUIRK comments in
 // src/NSFileManager.m.
+// The error texts are our own.
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 #include <objc/message.h>
 #include <stdio.h>
@@ -116,7 +118,7 @@ static void testRemove(void)
     CHECK((!removeAt(P(@"nope"), h)), "missing returns NO");
     CHECK(([h->processed isEqualToArray:@[P(@"nope")]]), "missing announced");
     CHECK((!h->lastWillExisted), "missing did not exist");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Error removing", P(@"nope"), nil)]]), "missing error dictionary");
+    CHECK(([h->errors isEqualToArray:@[dict(@"The item cannot be removed", P(@"nope"), nil)]]), "missing error dictionary");
     h = [[Handler alloc] init]; h->proceed = YES;
     CHECK((removeAt(P(@"nope"), h)), "missing returns YES when the handler goes on");
     CHECK((!removeAt(P(@"nope"), nil)), "missing without handler is NO");
@@ -161,7 +163,7 @@ static void testRemove(void)
         makeDir(P(@"ro")); put(P(@"ro/f"), @"x"); chmod([P(@"ro") fileSystemRepresentation], 0555);
         h = [[Handler alloc] init];
         CHECK((!removeAt(P(@"ro/f"), h) && exists(P(@"ro/f"))), "item in read-only directory fails");
-        CHECK(([h->errors isEqualToArray:@[dict(@"Error removing", P(@"ro/f"), nil)]]), "its error dictionary");
+        CHECK(([h->errors isEqualToArray:@[dict(@"The item cannot be removed", P(@"ro/f"), nil)]]), "its error dictionary");
         h = [[Handler alloc] init]; h->proceed = YES;
         CHECK((removeAt(P(@"ro/f"), h) && exists(P(@"ro/f"))), "a YES answer makes it return YES");
         chmod([P(@"ro") fileSystemRepresentation], 0755);
@@ -198,7 +200,7 @@ static void testMove(void)
     h = [[Handler alloc] init];
     CHECK((!moveTo(P(@"m2"), P(@"m2b"), h)), "onto existing is NO");
     CHECK(([h->processed isEqualToArray:@[P(@"m2b")]] && h->lastWillExisted), "destination announced while it exists");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Already Exists", P(@"m2b"), nil)]]), "Already Exists dictionary");
+    CHECK(([h->errors isEqualToArray:@[dict(@"The destination is taken", P(@"m2b"), nil)]]), "The destination is taken dictionary");
     CHECK((exists(P(@"m2b"))), "destination kept");
     h = [[Handler alloc] init]; h->proceed = YES;
     CHECK((!moveTo(P(@"m2"), P(@"m2b"), h)), "onto existing is NO even when the handler goes on");
@@ -214,13 +216,13 @@ static void testMove(void)
     h = [[Handler alloc] init];
     CHECK((!moveTo(P(@"nosrc"), P(@"x1"), h)), "missing source is NO");
     CHECK(([h->processed isEqualToArray:@[P(@"x1")]]), "its destination announced");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Error renaming", P(@"nosrc"), P(@"x1"))]]), "Error renaming dictionary");
+    CHECK(([h->errors isEqualToArray:@[dict(@"The item cannot be moved", P(@"nosrc"), P(@"x1"))]]), "The item cannot be moved dictionary");
     h = [[Handler alloc] init]; h->proceed = YES;
     CHECK((moveTo(P(@"nosrc"), P(@"x2"), h)), "missing source returns the YES answer");
     put(P(@"m3"), @"m");
     h = [[Handler alloc] init];
     CHECK((!moveTo(P(@"m3"), P(@"nodir/x"), h) && exists(P(@"m3"))), "destination parent missing");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Error renaming", P(@"m3"), P(@"nodir/x"))]]), "its dictionary");
+    CHECK(([h->errors isEqualToArray:@[dict(@"The item cannot be moved", P(@"m3"), P(@"nodir/x"))]]), "its dictionary");
     h = [[Handler alloc] init]; h->proceed = YES;
     CHECK((moveTo(P(@"m3"), P(@"nodir/x"), h)), "destination parent missing, handler goes on");
     CHECK((!moveTo(P(@"nosrc"), P(@"x3"), nil)), "failure without handler");
@@ -229,7 +231,7 @@ static void testMove(void)
     makeDir(P(@"mdd")); makeDir(P(@"mdd/s"));
     h = [[Handler alloc] init]; h->proceed = YES;
     CHECK((!moveTo(P(@"mdd"), P(@"mdd/s/t"), h) && exists(P(@"mdd/s"))), "directory into itself");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Destination is a subdirectory of the source", P(@"mdd"), P(@"mdd/s/t"))]]), "its dictionary");
+    CHECK(([h->errors isEqualToArray:@[dict(@"An item cannot be moved into itself", P(@"mdd"), P(@"mdd/s/t"))]]), "its dictionary");
 
     // handlers without one of the callbacks
     put(P(@"m5"), @"m");
@@ -250,7 +252,7 @@ static void testMove(void)
     h = [[Handler alloc] init];
     CHECK((!moveTo(nil, P(@"y"), h)), "nil source is NO");
     CHECK(([h->processed isEqualToArray:@[P(@"y")]]), "nil source: destination announced");
-    CHECK(([h->errors isEqualToArray:@[dict(@"Already Exists", P(@"y"), nil)]]), "nil source: reported like an existing destination");
+    CHECK(([h->errors isEqualToArray:@[dict(@"The destination is taken", P(@"y"), nil)]]), "nil source: reported like an existing destination");
     CHECK((!moveTo(nil, P(@"y"), nil)), "nil source without handler");
     h = [[Handler alloc] init]; h->hasError = NO;
     CHECK((!moveTo(P(@"m1b"), nil, h) && h->processed.count == 1 && h->processed[0] == (id)[NSNull null]), "nil destination announced, NO");
@@ -267,7 +269,7 @@ static void testMove(void)
         makeDir(P(@"ro3")); put(P(@"ro3/f"), @"x"); chmod([P(@"ro3") fileSystemRepresentation], 0555);
         h = [[Handler alloc] init];
         CHECK((!moveTo(P(@"ro3/f"), P(@"ro3f"), h) && exists(P(@"ro3/f"))), "move out of a read-only directory");
-        CHECK(([h->errors isEqualToArray:@[dict(@"Error renaming", P(@"ro3/f"), P(@"ro3f"))]]), "its dictionary");
+        CHECK(([h->errors isEqualToArray:@[dict(@"The item cannot be moved", P(@"ro3/f"), P(@"ro3f"))]]), "its dictionary");
         chmod([P(@"ro3") fileSystemRepresentation], 0755);
     }
 }

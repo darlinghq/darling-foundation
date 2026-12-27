@@ -5,6 +5,8 @@
 // the next item and the call returns YES, a NO answer stops it and returns NO; without a handler or the error callback
 // an error gives NO; a nil path gives NO, or raises NSInvalidArgumentException when the handler has the error callback. See the QUIRK comment in src/NSFileManager.m.
 // Link and permission handling follows the documented contract (links are copied as links).
+// The error texts are our own.
+// CFLAGS: -framework Foundation
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -167,7 +169,7 @@ static void run(NSString *root)
     NSSet *keys = [NSSet setWithArray:[[refusing->errors firstObject] allKeys]];
     CHECK(([keys isEqual:[NSSet setWithObjects:@"Path", @"Error", nil]]), "errorInfo has exactly @\"Path\" and @\"Error\"");
     CHECK([errorPath(refusing, 0) isEqual:existing], "existing destination: @\"Path\" is the destination");
-    CHECK([errorText(refusing, 0) isEqual:@"Couldn't create"], "existing destination: @\"Error\" for a file");
+    CHECK([errorText(refusing, 0) isEqual:@"The file cannot be made"], "existing destination: @\"Error\" for a file");
     CHECK([refusing->processed isEqual:@[ existing ]], "willProcessPath: is also sent when the copy then fails");
 
     // A YES from the error callback makes the call return YES.
@@ -193,7 +195,7 @@ static void run(NSString *root)
     RecordingHandler *dirForgiving = [[RecordingHandler alloc] init];
     dirForgiving->proceed = YES;
     CHECK([fm copyPath:src toPath:existingDir handler:dirForgiving], "existing destination directory: handler answering YES gives YES");
-    CHECK([errorText(dirForgiving, 0) isEqual:@"Couldn't create directory"] && [errorPath(dirForgiving, 0) isEqual:existingDir],
+    CHECK([errorText(dirForgiving, 0) isEqual:@"The folder cannot be made"] && [errorPath(dirForgiving, 0) isEqual:existingDir],
           "existing destination directory: @\"Error\" for a directory");
     CHECK([[fm contentsOfDirectoryAtPath:existingDir error:NULL] count] == 0, "existing destination directory: nothing copied into it");
 
@@ -205,7 +207,7 @@ static void run(NSString *root)
     RecordingHandler *missingHandler = [[RecordingHandler alloc] init];
     missingHandler->proceed = YES;
     CHECK([fm copyPath:missing toPath:missingCopy handler:missingHandler], "missing source: handler answering YES gives YES");
-    CHECK([errorPath(missingHandler, 0) isEqual:missing] && [errorText(missingHandler, 0) isEqual:@"Couldn't open"], "missing source: @\"Path\" is the source");
+    CHECK([errorPath(missingHandler, 0) isEqual:missing] && [errorText(missingHandler, 0) isEqual:@"The item cannot be opened"], "missing source: @\"Path\" is the source");
     CHECK([missingHandler->processed count] == 0, "missing source: no willProcessPath:");
 
     // The destination's parent must be an existing directory: a missing parent is not created, and a regular file as a
@@ -214,7 +216,7 @@ static void run(NSString *root)
     NSString *absentParent = [root stringByAppendingPathComponent:@"absent/dir"];
     CHECK(![fm copyPath:file toPath:[absentParent stringByAppendingPathComponent:@"x"] handler:noParent], "missing destination parent gives NO");
     CHECK(![fm fileExistsAtPath:absentParent], "missing destination parent is not created");
-    CHECK([errorPath(noParent, 0) isEqual:absentParent] && [errorText(noParent, 0) isEqual:@"Couldn't open"], "missing destination parent: the parent is reported");
+    CHECK([errorPath(noParent, 0) isEqual:absentParent] && [errorText(noParent, 0) isEqual:@"The item cannot be opened"], "missing destination parent: the parent is reported");
     CHECK([noParent->processed count] == 0, "missing destination parent: no willProcessPath:");
     RecordingHandler *blocked = [[RecordingHandler alloc] init];
     NSString *underFile = [file stringByAppendingPathComponent:@"child"];

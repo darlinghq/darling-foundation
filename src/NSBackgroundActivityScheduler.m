@@ -153,7 +153,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     @synchronized (self) { executing = NS_EXTRA(NSBackgroundActivityScheduler, self)->_executing; }
     if (!executing)
     {
-        [NSException raise:NSRangeException format:@"*** -[NSBackgroundActivityScheduler shouldDefer]: This method may only be called during the invocation of the activity block or asynchronous activity"];
+        [NSException raise:NSRangeException format:@"shouldDefer can only be asked while the block of the activity runs"];
     }
     // No system conditions (power source, thermal state) are tracked, so deferral is never recommended.
     return NO;
@@ -258,7 +258,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
 {
     if (block == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"*** -[NSBackgroundActivityScheduler scheduleWithBlock:]: block is nil"];
+        [NSException raise:NSInvalidArgumentException format:@"scheduleWithBlock: needs a block"];
     }
 
     NSTimeInterval interval = [self interval];

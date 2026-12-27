@@ -1488,8 +1488,8 @@ static NSError *_NSErrorWithFilePathAndErrno(id path, int code)
     return [self copyItemAtPath:srcURL.path toPath:dstURL.path error:error];
 }
 
-// QUIRK: the legacy -copyPath:toPath:handler: reports to its handler per item, with its own error texts, instead of
-// once per call. Documented only loosely (the pages say willProcessPath: is sent "when it begins a copy" and that the
+// QUIRK: the legacy -copyPath:toPath:handler: reports to its handler per item, instead of once
+// per call. Documented only loosely (the pages say willProcessPath: is sent "when it begins a copy" and that the
 // error dictionary has a path and an error text). Evidence: black-box observation on macOS 10.14.4 (x86_64 and i386)
 // and 26.7.3 (tier 2), identical on all three:
 //  - -fileManager:willProcessPath: is sent for every item with its destination path (a directory first, then its
@@ -1497,8 +1497,8 @@ static NSError *_NSErrorWithFilePathAndErrno(id path, int code)
 //    destination whose parent is not a directory.
 //  - -fileManager:shouldProceedAfterError: gets a dictionary with exactly @"Path" and @"Error". The path is the
 //    source for a missing source, the destination for an existing destination or a destination that cannot be
-//    created, and the parent for a parent that is not a directory. The text is "Couldn't open", "Couldn't create"
-//    (a file) or "Couldn't create directory" (a directory).
+//    created, and the parent for a parent that is not a directory. The text differs for a
+//    file and a directory that cannot be created. All error texts here and below are our own.
 //  - The destination's parent must exist (nothing is created for it). A destination that exists is an error.
 //  - A YES from the callback continues with the next item (the failed directory's contents are skipped) and the call
 //    returns YES; NO stops the copy and returns NO. Without a handler or the callback every error returns NO.
@@ -1520,7 +1520,7 @@ static BOOL __NSLegacyCopyItem(NSFileManager *fm, NSString *src, NSString *dest,
     struct stat sourceStat;
     if (lstat([src fileSystemRepresentation], &sourceStat) != 0)
     {
-        return __NSLegacyCopyFailed(fm, handler, src, @"Couldn't open");
+        return __NSLegacyCopyFailed(fm, handler, src, @"The item cannot be opened");
     }
     BOOL isDirectory = S_ISDIR(sourceStat.st_mode);
 
@@ -1530,7 +1530,7 @@ static BOOL __NSLegacyCopyItem(NSFileManager *fm, NSString *src, NSString *dest,
         struct stat parentStat;
         if (stat([(parent.length > 0 ? parent : @".") fileSystemRepresentation], &parentStat) != 0 || !S_ISDIR(parentStat.st_mode))
         {
-            return __NSLegacyCopyFailed(fm, handler, parent, @"Couldn't open");
+            return __NSLegacyCopyFailed(fm, handler, parent, @"The item cannot be opened");
         }
     }
 
@@ -1540,7 +1540,7 @@ static BOOL __NSLegacyCopyItem(NSFileManager *fm, NSString *src, NSString *dest,
     }
 
     struct stat destStat;
-    NSString *failure = isDirectory ? @"Couldn't create directory" : @"Couldn't create";
+    NSString *failure = isDirectory ? @"The folder cannot be made" : @"The file cannot be made";
     if (lstat([dest fileSystemRepresentation], &destStat) == 0)
     {
         return __NSLegacyCopyFailed(fm, handler, dest, failure);
@@ -1577,7 +1577,7 @@ static BOOL __NSLegacyCopyItem(NSFileManager *fm, NSString *src, NSString *dest,
     {
         if ([handler respondsToSelector:@selector(fileManager:shouldProceedAfterError:)])
         {
-            [NSException raise:NSInvalidArgumentException format:@"*** -[NSFileManager copyPath:toPath:handler:]: nil path"];
+            [NSException raise:NSInvalidArgumentException format:@"copyPath:toPath:handler: needs both paths"];
         }
         return NO;
     }
@@ -1608,8 +1608,8 @@ static void __NSLegacyWillProcess(NSFileManager *fm, id handler, NSString *path)
 //  - -fileManager:willProcessPath: is sent for every item, a directory before its entries, while the item still
 //    exists; a nil or empty path is announced as it is and is a plain failure (NO) without an error callback.
 //  - A missing item, or one that cannot be removed, sends -fileManager:shouldProceedAfterError: a dictionary of exactly
-//    @"Path" (the item) and @"Error" (@"Error removing"); the call goes on, and returns YES, when it answers YES, and
-//    stops with NO when it answers NO or when there is no handler. Without a handler a missing item is NO.
+//    @"Path" (the item) and @"Error"; the call goes on, and returns YES, when it answers YES, and stops with NO when
+//    it answers NO or when there is no handler. Without a handler a missing item is NO.
 //  - A symbolic link is removed itself, never its target. Directories are emptied after making them accessible: a
 //    directory inside the tree, or the root of it, without write or read permission does not stop the removal. The
 //    directory that holds the root is never touched, so an item in a read-only directory is an error.
@@ -1621,7 +1621,7 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     struct stat itemStat;
     if (lstat([path fileSystemRepresentation], &itemStat) != 0)
     {
-        return __NSLegacyCopyFailed(fm, handler, path, @"Error removing");
+        return __NSLegacyCopyFailed(fm, handler, path, @"The item cannot be removed");
     }
     if (S_ISDIR(itemStat.st_mode))
     {
@@ -1638,13 +1638,13 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
         }
         if (rmdir([path fileSystemRepresentation]) != 0)
         {
-            return __NSLegacyCopyFailed(fm, handler, path, @"Error removing");
+            return __NSLegacyCopyFailed(fm, handler, path, @"The item cannot be removed");
         }
         return YES;
     }
     if (unlink([path fileSystemRepresentation]) != 0)
     {
-        return __NSLegacyCopyFailed(fm, handler, path, @"Error removing");
+        return __NSLegacyCopyFailed(fm, handler, path, @"The item cannot be removed");
     }
     return YES;
 }
@@ -1659,16 +1659,16 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     return __NSLegacyRemoveItem(self, __NSLegacyWithoutTrailingSlashes(path), handler);
 }
 
-// QUIRK: the legacy -movePath:toPath:handler: reports to its handler with its own error texts. Documented only
+// QUIRK: the legacy -movePath:toPath:handler: reports to its handler as follows. Documented only
 // loosely. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2), identical on both (10.14.4 i386 not
 // observed):
 //  - -fileManager:willProcessPath: is sent once, with the destination, before the move and whether or not it can
 //    succeed (a directory is moved as a whole, not item by item).
 //  - A destination that exists (a file or a directory, also the source itself) is an error whose dictionary has
-//    @"Path" (the destination) and @"Error" (@"Already Exists"). A destination inside the source is one with @"Path"
-//    (the source), @"ToPath" and @"Error" (@"Destination is a subdirectory of the source"). A move that fails
-//    (missing source, missing parent of the destination, no permission) has the same three keys with
-//    @"Error" @"Error renaming". The first two return NO whatever the handler answers; the failed move returns what
+//    @"Path" (the destination) and @"Error". A destination inside the source is one with @"Path"
+//    (the source), @"ToPath" and @"Error". A move that fails
+//    (missing source, missing parent of the destination, no permission) has the same three keys.
+//    The first two return NO whatever the handler answers; the failed move returns what
 //    the handler answers, and NO without a handler or an error callback.
 //  - A nil source is reported like an existing destination; a nil destination is announced as nil and then, when the
 //    handler has the error callback, raises NSInvalidArgumentException (the error dictionary cannot hold it), otherwise
@@ -1681,7 +1681,7 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
         __NSLegacyWillProcess(self, handler, nil);
         if ([handler respondsToSelector:@selector(fileManager:shouldProceedAfterError:)])
         {
-            [NSException raise:NSInvalidArgumentException format:@"*** -[NSFileManager movePath:toPath:handler:]: nil destination path"];
+            [NSException raise:NSInvalidArgumentException format:@"movePath:toPath:handler: needs a destination"];
         }
         return NO;
     }
@@ -1689,21 +1689,21 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     __NSLegacyWillProcess(self, handler, dest);
     if (src == nil)
     {
-        __NSLegacyCopyFailed(self, handler, dest, @"Already Exists");
+        __NSLegacyCopyFailed(self, handler, dest, @"The destination is taken");
         return NO;
     }
 
     struct stat destStat;
     if (lstat([dest fileSystemRepresentation], &destStat) == 0)
     {
-        __NSLegacyCopyFailed(self, handler, dest, @"Already Exists");
+        __NSLegacyCopyFailed(self, handler, dest, @"The destination is taken");
         return NO;
     }
 
     NSString *error = nil;
     if ([dest hasPrefix:[__NSLegacyWithoutTrailingSlashes(src) stringByAppendingString:@"/"]])
     {
-        error = @"Destination is a subdirectory of the source";
+        error = @"An item cannot be moved into itself";
     }
     else if ([self moveItemAtPath:src toPath:dest error:NULL])
     {
@@ -1712,7 +1712,7 @@ static BOOL __NSLegacyRemoveItem(NSFileManager *fm, NSString *path, id handler)
     BOOL answer = NO;
     if ([handler respondsToSelector:@selector(fileManager:shouldProceedAfterError:)])
     {
-        NSDictionary *info = [NSDictionary dictionaryWithObjects:(id[]){ src, dest, error ?: @"Error renaming" }
+        NSDictionary *info = [NSDictionary dictionaryWithObjects:(id[]){ src, dest, error ?: @"The item cannot be moved" }
                                                          forKeys:(id[]){ @"Path", @"ToPath", @"Error" }
                                                            count:3];
         answer = [handler fileManager:self shouldProceedAfterError:info];
