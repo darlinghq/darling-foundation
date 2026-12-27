@@ -2,6 +2,7 @@
     #import <Foundation/NSPredicate.h>
     #import <Foundation/NSCompoundPredicate.h>
     #import <Foundation/NSComparisonPredicate.h>
+    #import <Foundation/NSDate.h>
     #import <Foundation/NSExpression.h>
     #import <Foundation/NSNull.h>
     #import "NSPredicateInternal.h"
@@ -40,6 +41,9 @@
     static SEL bitwiseAnd_with_;
     static SEL bitwiseOr_with_;
     static SEL bitwiseXor_with_;
+    static SEL leftshift_by_;
+    static SEL rightshift_by_;
+    static SEL onesComplement_;
     static SEL from_subtract_;
     static SEL multiply_by_;
     static SEL divide_by_;
@@ -47,6 +51,9 @@
     static SEL objectFrom_withIndex_;
 
     static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpression *rhs);
+    static NSExpression *negatedExpression(NSExpression *operand);
+    static NSExpression *targetFunction(NSArray *arguments);
+    static NSExpression *castFunction(NSArray *arguments);
     static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs);
     static SEL selectorFromIdentifier(NSString *name, NSUInteger argumentCount);
     static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatType);
@@ -155,13 +162,14 @@
 %nonassoc GREATER_THAN_OR_EQUAL
 
 %token AND OR NOT PERIOD
-%token BITOR BITXOR BITAND PLUS MINUS TIMES DIVIDE POWER ASSIGN
+%token TILDE
+%token BITOR BITXOR BITAND LSHIFT RSHIFT PLUS MINUS TIMES DIVIDE POWER ASSIGN
 
 %left OR
 %left AND
 %left NOT
 %right ASSIGN
-%left BITOR BITXOR BITAND
+%left BITOR BITXOR BITAND LSHIFT RSHIFT
 %left PLUS MINUS
 %left TIMES DIVIDE
 %left POWER
@@ -194,6 +202,9 @@
 %token FALSE_TOK
 %token SELF
 %token SUBQUERY
+%token FUNCTION
+%token TERNARY
+%token CAST
 
 %token FIRST
 %token LAST
@@ -264,6 +275,10 @@ Expression:
 | IDENTIFIER LPAREN RPAREN                { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, 0) argumentArray:[NSArray array]] autorelease]; }
 | IDENTIFIER LPAREN ExpressionList RPAREN { $$ = [[[NSFunctionExpression alloc] initWithSelector:selectorFromIdentifier($1, [$3 count]) argumentArray:$3] autorelease]; }
 | SUBQUERY LPAREN Expression COMMA Variable COMMA Predicate RPAREN { $$ = [NSExpression expressionForSubquery:$3 usingIteratorVariable:$5 predicate:$7]; }
+| FUNCTION LPAREN RPAREN                  { $$ = targetFunction([NSArray array]); }
+| FUNCTION LPAREN ExpressionList RPAREN   { $$ = targetFunction($3); }
+| TERNARY LPAREN Predicate COMMA Expression COMMA Expression RPAREN { $$ = [[[NSTernaryExpression alloc] initWithPredicate:$3 trueExpression:$5 falseExpression:$7] autorelease]; }
+| CAST LPAREN ExpressionList RPAREN       { $$ = castFunction($3); }
 | Variable ASSIGN Expression              { $$ = [[[NSVariableAssignmentExpression alloc] initWithAssignmentVariable:$1 expression:$3] autorelease]; }
 | KeypathExpression                       { $$ = $1; }
 | ValueExpression                         { $$ = $1; }
@@ -277,15 +292,15 @@ BinaryExpression:
 | Expression BITAND Expression     { $$ = binaryFunc(bitwiseAnd_with_, $1, $3); }
 | Expression BITOR Expression      { $$ = binaryFunc(bitwiseOr_with_, $1, $3); }
 | Expression BITXOR Expression     { $$ = binaryFunc(bitwiseXor_with_, $1, $3); }
+| Expression LSHIFT Expression     { $$ = binaryFunc(leftshift_by_, $1, $3); }
+| Expression RSHIFT Expression     { $$ = binaryFunc(rightshift_by_, $1, $3); }
 | Expression MINUS Expression      { $$ = binaryFunc(from_subtract_, $1, $3); }
-| MINUS Expression %prec NEGATION  { $$ = binaryFunc(from_subtract_, zeroExpression, $2); }
+| MINUS Expression %prec NEGATION  { $$ = negatedExpression($2); }
+| TILDE Expression %prec NEGATION  { $$ = [[[NSFunctionExpression alloc] initWithSelector:onesComplement_ argumentArray:[NSArray arrayWithObject:$2]] autorelease]; }
 | Expression LSQUARE Index RSQUARE { $$ = binaryFunc(objectFrom_withIndex_, $1, $3); }
 
 Index:
   Expression { $$ = $1; }
-| FIRST      { $$ = firstExpression; }
-| LAST       { $$ = lastExpression; }
-| SIZE       { $$ = sizeExpression; }
 
 KeypathExpression:
   IDENTIFIER                   { $$ = [NSExpression expressionForKeyPath:$1]; }
@@ -301,6 +316,9 @@ ValueExpression:
 | TRUE_TOK                     { $$ = yesExpression; }
 | FALSE_TOK                    { $$ = noExpression; }
 | SELF                         { $$ = selfExpression; }
+| FIRST                        { $$ = firstExpression; }
+| LAST                         { $$ = lastExpression; }
+| SIZE                         { $$ = sizeExpression; }
 | LCURLY RCURLY                { $$ = [[[NSAggregateExpression alloc] initWithCollection:[NSArray array]] autorelease]; }
 | LCURLY ExpressionList RCURLY { $$ = [[[NSAggregateExpression alloc] initWithCollection:$2] autorelease]; }
 
@@ -335,8 +353,63 @@ static NSFunctionExpression *binaryFunc(SEL selector, NSExpression *lhs, NSExpre
     return [[[NSFunctionExpression alloc] initWithSelector:selector argumentArray:[NSArray arrayWithObjects:lhs, rhs, nil]] autorelease];
 }
 
+// macOS makes a constant of the minus sign and a number, with 64-bit overflow: -9223372036854775809 is positive.
+static NSExpression *negatedExpression(NSExpression *operand)
+{
+    id value = [operand expressionType] == NSConstantValueExpressionType ? [operand constantValue] : nil;
+    if (![value isNSNumber__])
+    {
+        return binaryFunc(from_subtract_, zeroExpression, operand);
+    }
+    NSNumber *negated = CFNumberIsFloatType((CFNumberRef)value) ?
+        [NSNumber numberWithDouble:0 - [value doubleValue]] :
+        [NSNumber numberWithLongLong:(long long)(0 - [value unsignedLongLongValue])];
+    return [[[NSConstantValueExpression alloc] initWithObject:negated] autorelease];
+}
+
+// FUNCTION(target, 'selector', arguments...)
+static NSExpression *targetFunction(NSArray *arguments)
+{
+    if ([arguments count] < 2)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"User-defined function expressions must have at least a target and a selector; got (%@)", arguments];
+        return nil;
+    }
+    NSExpression *selector = [arguments objectAtIndex:1];
+    if ([selector expressionType] != NSConstantValueExpressionType || ![[selector constantValue] isNSString__])
+    {
+        [NSException raise:NSInvalidArgumentException format:@"User-defined function expressions must have a predefinedSelector; got (%@)", selector];
+        return nil;
+    }
+    NSArray *rest = [arguments subarrayWithRange:NSMakeRange(2, [arguments count] - 2)];
+    return [[[NSFunctionExpression alloc] initWithTarget:[arguments objectAtIndex:0] selectorName:[selector constantValue] arguments:rest] autorelease];
+}
+
+// CAST(value, 'type'). macOS makes a date of a number at once.
+static NSExpression *castFunction(NSArray *arguments)
+{
+    if ([arguments count] != 2)
+    {
+        [NSException raise:NSInternalInconsistencyException format:@"CAST() requires two args."];
+        return nil;
+    }
+    NSExpression *value = [arguments objectAtIndex:0], *type = [arguments objectAtIndex:1];
+    if ([value expressionType] == NSConstantValueExpressionType && [[value constantValue] isNSNumber__] &&
+        [type expressionType] == NSConstantValueExpressionType && [[type constantValue] isEqual:@"NSDate"])
+    {
+        NSDate *date = [NSDate dateWithTimeIntervalSinceReferenceDate:[[value constantValue] doubleValue]];
+        return [[[NSConstantValueExpression alloc] initWithObject:date] autorelease];
+    }
+    return binaryFunc(@selector(castObject:toType:), value, type);
+}
+
 static NSExpression *concatKeypathExpressions(NSExpression *lhs, NSExpression *rhs)
 {
+    if ([rhs isKindOfClass:[NSSymbolicExpression class]])
+    {
+        return [[[NSKeyPathExpression alloc] initWithOperand:lhs andKeyPath:rhs] autorelease];
+    }
+
     NSExpression *operand = lhs;
     NSString *keyPath = [rhs keyPath];
 
@@ -430,6 +503,9 @@ static NSPredicate *parsePredicate(NSString *format, argBlock args)
         bitwiseAnd_with_ = sel_registerName("bitwiseAnd:with:");
         bitwiseOr_with_ = sel_registerName("bitwiseOr:with:");
         bitwiseXor_with_ = sel_registerName("bitwiseXor:with:");
+        leftshift_by_ = sel_registerName("leftshift:by:");
+        rightshift_by_ = sel_registerName("rightshift:by:");
+        onesComplement_ = sel_registerName("onesComplement:");
         from_subtract_ = sel_registerName("from:subtract:");
         multiply_by_ = sel_registerName("multiply:by:");
         divide_by_ = sel_registerName("divide:by:");

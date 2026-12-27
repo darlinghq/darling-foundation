@@ -17,8 +17,17 @@
 
     #import "NSPredicateParser.tab.h"
 
+    #include <ctype.h>
+    #include <errno.h>
+    #include <limits.h>
+    #include <stdlib.h>
+    #include <string.h>
+    #include <xlocale.h>
+
     CF_PRIVATE void _predicate_lexer_create(const char *string, yyscan_t *lexer, YY_BUFFER_STATE *state);
     CF_PRIVATE void _predicate_lexer_destroy(yyscan_t lexer, YY_BUFFER_STATE state);
+
+    static NSNumber *numberFromLiteral(const char *text);
 
     static int predicate_get_column(yyscan_t scanner);
     static void predicate_set_column(int column_no, yyscan_t scanner);
@@ -90,6 +99,9 @@ FALSE              |
 NO                 { return FALSE_TOK; }
 SELF               { return SELF; }
 SUBQUERY           { return SUBQUERY; }
+FUNCTION           { return FUNCTION; }
+TERNARY            { return TERNARY; }
+CAST               { return CAST; }
 
 FIRST              { return FIRST; }
 LAST               { return LAST; }
@@ -105,12 +117,18 @@ SIZE               { return SIZE; }
 "&"                { return BITAND; }
 "|"                { return BITOR; }
 "^"                { return BITXOR; }
+"<<"               { return LSHIFT; }
+">>"               { return RSHIFT; }
+"~"                { return TILDE; }
 
 "@"                { yylval->string = @"@"; return AT; }
 
-[[:digit:]]+               { unsigned int n; sscanf(yytext, "%d", &n); yylval->number = [NSNumber numberWithUnsignedInt:n]; return NUMBER; }
-0[xX][[:xdigit:]]+         { unsigned int n; sscanf(yytext, "%x", &n); yylval->number = [NSNumber numberWithUnsignedInt:n]; return NUMBER; }
-[[:digit:]]+\.[[:digit:]]* { double n; sscanf(yytext, "%lf", &n); yylval->number = [NSNumber numberWithDouble:n]; return NUMBER; }
+[[:digit:]]+               |
+0[xX][[:xdigit:]]+         |
+0[bB][01]+                 |
+0[oO][0-7]+                |
+[[:digit:]]+[eE][+-]?[[:digit:]]+ |
+[[:digit:]]*\.[[:digit:]]+([eE][+-]?[[:digit:]]+)? { yylval->number = numberFromLiteral(yytext); return NUMBER; }
 
 "#"                { BEGIN(ESCAPED_IDENT); }
 
@@ -123,6 +141,9 @@ SIZE               { return SIZE; }
 
 '                        { yylval->stringLiteral = [NSMutableString string]; BEGIN(SINGLE_STRING); };
 \"                       { yylval->stringLiteral = [NSMutableString string]; BEGIN(DOUBLE_STRING); };
+
+.                        |
+<ESCAPED_IDENT>(.|\n)     { _parsePredicateError("unexpected character"); }
 
 <SINGLE_STRING>'         |
 <DOUBLE_STRING>\"        { yylval->string = yylval->stringLiteral; BEGIN(INITIAL); return STRING; }
@@ -154,6 +175,38 @@ SIZE               { return SIZE; }
 %%
 
 #pragma clang diagnostic pop
+
+// The number of a literal, with the types macOS gives: the first of int, long long and unsigned long long that
+// holds it, else double. Binary and octal literals, and hexadecimal ones over 64 bits, are zero there.
+static NSNumber *numberFromLiteral(const char *text)
+{
+    char kind = text[0] == '0' ? (char)tolower(text[1]) : 0;
+    BOOL isHex = kind == 'x';
+    if (kind == 'b' || kind == 'o')
+    {
+        return [NSNumber numberWithDouble:0];
+    }
+    if (!isHex && strpbrk(text, ".eE") != NULL)
+    {
+        return [NSNumber numberWithDouble:strtod_l(text, NULL, NULL)];
+    }
+
+    errno = 0;
+    unsigned long long value = strtoull(text, NULL, isHex ? 16 : 10);
+    if (errno == ERANGE)
+    {
+        return [NSNumber numberWithDouble:isHex ? 0 : strtod_l(text, NULL, NULL)];
+    }
+    if (value <= INT_MAX)
+    {
+        return [NSNumber numberWithInt:(int)value];
+    }
+    if (value <= LLONG_MAX)
+    {
+        return [NSNumber numberWithLongLong:(long long)value];
+    }
+    return [NSNumber numberWithUnsignedLongLong:value];
+}
 
 void _predicate_lexer_create(const char *string, yyscan_t *lexer, YY_BUFFER_STATE *state)
 {

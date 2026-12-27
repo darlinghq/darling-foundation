@@ -310,6 +310,12 @@ static inline BOOL NSPredicateTestString(NSString *str)
     return [NSNumber numberWithInteger:~[n integerValue]];
 }
 
+// As on 64-bit macOS, only the low bits of the distance count: 1 << 64 is 1.
+static NSUInteger shiftDistance(NSNumber *n)
+{
+    return (NSUInteger)[n integerValue] & (sizeof(NSInteger) * 8 - 1);
+}
+
 + (NSNumber *)rightshift:(NSNumber *)n1 by:(NSNumber *)n2
 {
     if (!NSPredicateTestNumbers(n1, n2))
@@ -317,7 +323,7 @@ static inline BOOL NSPredicateTestString(NSString *str)
         return nil;
     }
 
-    return [NSNumber numberWithInteger:[n1 integerValue] >> [n2 integerValue]];
+    return [NSNumber numberWithInteger:[n1 integerValue] >> shiftDistance(n2)];
 }
 
 + (NSNumber *)leftshift:(NSNumber *)n1 by:(NSNumber *)n2
@@ -327,7 +333,7 @@ static inline BOOL NSPredicateTestString(NSString *str)
         return nil;
     }
 
-    return [NSNumber numberWithInteger:[n1 integerValue] << [n2 integerValue]];
+    return [NSNumber numberWithInteger:(NSInteger)((NSUInteger)[n1 integerValue] << shiftDistance(n2))];
 }
 
 + (NSNumber *)bitwiseXor:(NSNumber *)n1 with:(NSNumber *)n2
