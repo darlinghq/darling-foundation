@@ -72,8 +72,8 @@
     if (needed > size)
     {
         [NSException raise:NSInvalidArgumentException
-                    format:@"*** -[%@ decodeValueOfObjCType:at:size:]: the type '%s' needs %lu bytes, but only %lu were provided",
-                           NSStringFromClass([self class]), type, (unsigned long)needed, (unsigned long)size];
+                    format:@"a value of type %s does not fit into %lu bytes, it needs %lu",
+                           type, (unsigned long)size, (unsigned long)needed];
         return;
     }
     [self decodeValueOfObjCType:type at:data];

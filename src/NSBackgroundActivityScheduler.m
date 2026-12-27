@@ -53,7 +53,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
 - (instancetype)init
 {
     [self release];
-    [NSException raise:NSInvalidArgumentException format:@"Use -initWithIdentifier:"];
+    [NSException raise:NSInvalidArgumentException format:@"an activity scheduler is made with initWithIdentifier:"];
     return nil;
 }
 #pragma clang diagnostic pop
@@ -63,7 +63,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     if (![identifier isKindOfClass:[NSString class]] || [identifier length] == 0)
     {
         [self release];
-        [NSException raise:NSInvalidArgumentException format:@"The identifier should be a reverse-DNS style string, for example com.mycompany.myapp.activity_name"];
+        [NSException raise:NSInvalidArgumentException format:@"an activity scheduler needs an identifier that is not empty"];
         return nil;
     }
     self = [super init];
@@ -126,7 +126,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
 {
     if (!(interval >= 1))
     {
-        [NSException raise:NSInvalidArgumentException format:@"%@: Invalid value for interval (%f). The value must be >= 1.", self, interval];
+        [NSException raise:NSInvalidArgumentException format:@"%@: the interval has to be at least one second, not %f", self, interval];
     }
     @synchronized (self) { NS_EXTRA(NSBackgroundActivityScheduler, self)->_interval = interval; }
 }
@@ -141,7 +141,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
 {
     if (!(tolerance >= 0))
     {
-        [NSException raise:NSInvalidArgumentException format:@"%@: Invalid value for tolerance (%f). The value must be >= 0.", self, tolerance];
+        [NSException raise:NSInvalidArgumentException format:@"%@: the tolerance cannot be below zero, but %f was given", self, tolerance];
     }
     @synchronized (self) { NS_EXTRA(NSBackgroundActivityScheduler, self)->_tolerance = tolerance; }
 }
@@ -153,7 +153,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     @synchronized (self) { executing = NS_EXTRA(NSBackgroundActivityScheduler, self)->_executing; }
     if (!executing)
     {
-        [NSException raise:NSRangeException format:@"*** -[NSBackgroundActivityScheduler shouldDefer]: This method may only be called during the invocation of the activity block or asynchronous activity"];
+        [NSException raise:NSRangeException format:@"shouldDefer can only be asked while the block of the activity runs"];
     }
     // No system conditions (power source, thermal state) are tracked, so deferral is never recommended.
     return NO;
@@ -258,7 +258,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
 {
     if (block == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"*** -[NSBackgroundActivityScheduler scheduleWithBlock:]: block is nil"];
+        [NSException raise:NSInvalidArgumentException format:@"scheduleWithBlock: needs a block"];
     }
 
     NSTimeInterval interval = [self interval];
@@ -273,7 +273,7 @@ static qos_class_t QOSClassForQualityOfService(NSQualityOfService qos)
     // Test: test_quirk_tolerance_must_leave_half_second in tests/nsbackgroundactivityscheduler.m
     if (interval > 0 && tolerance > interval - 0.5)
     {
-        [NSException raise:NSInvalidArgumentException format:@"%@: Invalid value for tolerance (%f). The value must be less than the interval.", self, tolerance];
+        [NSException raise:NSInvalidArgumentException format:@"%@: a tolerance of %f does not leave half a second of the interval", self, tolerance];
     }
 
     block = [[block copy] autorelease];
