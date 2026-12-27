@@ -25,17 +25,11 @@ typedef NS_ENUM(uint64_t, DaemonMessageType) {
 	// client to server -- a notification that the client has completed their operation on the file
 	DaemonMessageTypeIntentCompletion,
 
-	// server to client -- an acknowledgement of the client's earlier `DaemonMessageTypeIntentCompletion` message
-	DaemonMessageTypeIntentCompletionReply,
-
 	// client to server -- a notification to the server about an action that occured with the given file
 	DaemonMessageTypeNotification,
 
 	// server to client -- an acknowledgement of the client's earlier `DaemonMessageTypeNotification` message
 	DaemonMessageTypeNotificationReply,
-
-	// client to server -- a request to cancel a pending file access
-	DaemonMessageTypeCancellation,
 
 	// server to client -- a notification to all the presenters in the client that someone wants to use the given file
 	DaemonMessageTypePresenterNotification,
@@ -133,7 +127,6 @@ typedef NS_ENUM(uint64_t, DaemonIntentReplyResult) {
 
 #define DaemonIntentPathKey "path"
 #define DaemonIntentOptionsKey "options"
-#define DaemonIntentCancellationTokenKey "cancellation-token"
 #define DaemonIntentPurposeIdentifierKey "purpose-identifier"
 
 #define DaemonIntentReplyResultKey "result"
@@ -143,8 +136,6 @@ typedef NS_ENUM(uint64_t, DaemonIntentReplyResult) {
 #define DaemonNotificationDetailsKey "details"
 #define DaemonNotificationDetailsNewPathKey "new-path"
 #define DaemonNotificationDetailsChangedAttributesKey "changed-attributes"
-
-#define DaemonCancellationCancellationTokenKey "cancellation-token"
 
 #define DaemonPresenterNotificationArrayKey "notifications"
 #define DaemonPresenterNotificationItemTypeKey "notification-type"
@@ -161,8 +152,6 @@ typedef NS_ENUM(uint64_t, DaemonIntentReplyResult) {
 //
 // other typedefs
 //
-
-typedef NSString NSFileAccessCancellationToken;
 
 typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorFlags) {
 	NSFileCoordinatorPurposeIdentifierAlreadyAssigned = 1 << 0,
@@ -186,20 +175,10 @@ typedef NS_OPTIONS(NSUInteger, NSFileCoordinatorFlags) {
 // NSFileCoordinator internal
 //
 
-typedef void (^NSFileAccessIntentBlock)(NSError* error);
 // Ends an access.
 typedef void (^NSFileAccessFinisher)(void);
 
 @interface NSFileCoordinator (Internal)
-
-/**
- * Submits a file access intent to the daemon.
- * If `queue` is `nil`, the entire operation executes synchronously.
- * Otherwise, the operation executes asynchronously and the queue is used to execute the block when access is acquired.
- *
- * Returns a token that can be submitted later to cancel the file access. The token is autoreleased on return.
- */
-- (NSFileAccessCancellationToken*)submitIntent: (NSFileAccessIntent*)intent onQueue: (NSOperationQueue*)queue withBlock: (NSFileAccessIntentBlock)block;
 
 /**
  * Asks the daemon for an access and calls `completion` once, on any queue: with an error, or with the block that ends
@@ -223,8 +202,6 @@ typedef void (^NSFileAccessFinisher)(void);
  * `notificationDetails` should be a dictionary containing the information to submit along with the notification, if any.
  */
 - (void)submitNotificationForURL: (NSURL*)url ofType: (DaemonNotificationType)type withDetails: (xpc_object_t)notificationDetails;
-
-- (void)submitCancellationWithToken: (NSFileAccessCancellationToken*)cancellationToken;
 
 @end
 #endif /* __BLOCKS__ */

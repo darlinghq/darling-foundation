@@ -36,6 +36,5 @@
 + (instancetype)requestForPath: (NSString*)path withOptions: (NSUInteger)options reply: (XPCMessage*)reply purposeIdentifier: (NSString*)purposeIdentifier;
 
 - (void)start;
-- (void)cancel;
 
 @end

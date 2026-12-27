@@ -234,13 +234,6 @@ static NSMutableArray<FileAccessRequest*>* requests = nil;
 	[FileAccessRequest startWaitingRequests];
 }
 
-- (void)cancel
-{
-	// TODO
-	// cancelling stuff is hard
-	FCDUnimplementedMethod();
-}
-
 - (BOOL)canProceedWithPresenterResponse: (XPCObject*)presenterResponse
 {
 	FCDAssert(xpc_dictionary_get_uint64(presenterResponse.object, DaemonMessageTypeKey) == DaemonMessageTypePresenterReply);
