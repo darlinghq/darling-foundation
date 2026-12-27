@@ -1402,16 +1402,17 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
                         dispatch_data_t newData = dispatch_data_create_concat(_resultData, data);
                         dispatch_release(_resultData);
                         _resultData = newData;
+                    }
 
-                        if (done)
-                        {
-                            dispatch_release(channel);
+                    // The last call has no data when the end of the file or an error comes by itself.
+                    if (done)
+                    {
+                        dispatch_release(channel);
 
-                            CFRunLoopSourceSignal(runLoopSource);
-                            CFRunLoopWakeUp(currentRunLoop);
+                        CFRunLoopSourceSignal(runLoopSource);
+                        CFRunLoopWakeUp(currentRunLoop);
 
-                            CFRelease(currentRunLoop);
-                        }
+                        CFRelease(currentRunLoop);
                     }
                 });
 #endif /* __BLOCKS__ */
