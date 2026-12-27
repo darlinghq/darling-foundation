@@ -1005,7 +1005,11 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     dispatch_sync(_fhQueue, ^{
         [self _locked_clearHandler:&_readabilityHandler forSource:&_readMonitoringSource];
         _readabilityHandler = copy;
-        if (_readabilityHandler != nil)
+        // QUIRK: a closed handle keeps the handler and does not raise. Not documented. Evidence: black-box observation
+        // on macOS 26.7.3 (tier 2). Test: tests/nsfilehandle-handler-when-closed.m
+        // The handler is not called. macOS calls it over and over for another file that has got the descriptor's number
+        // since; that is not followed, as nothing can be read or written through a closed handle.
+        if (_readabilityHandler != nil && (_flags & NSConcreteFileHandleClosed) == 0)
         {
             _readMonitoringSource = [self _monitor:NO];
         }
@@ -1031,7 +1035,8 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     dispatch_sync(_fhQueue, ^{
         [self _locked_clearHandler:&_writeabilityHandler forSource:&_writeMonitoringSource];
         _writeabilityHandler = copy;
-        if (_writeabilityHandler != nil)
+        // As for reading.
+        if (_writeabilityHandler != nil && (_flags & NSConcreteFileHandleClosed) == 0)
         {
             _writeMonitoringSource = [self _monitor:YES];
         }
@@ -1514,6 +1519,12 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     int dupFd = dup(_fd);
     if (dupFd == -1)
     {
+        // QUIRK: a handler for a descriptor that is not open is kept and not called. Not documented. Evidence: black-box
+        // observation on macOS 26.7.3 (tier 2). Test: tests/nsfilehandle-handler-when-closed.m
+        if (errno == EBADF)
+        {
+            return NULL;
+        }
         FAIL();
         return NULL;
     }
