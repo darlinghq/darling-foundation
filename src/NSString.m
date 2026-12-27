@@ -1123,6 +1123,21 @@ static CFStringCompareFlags _NSStringCanonicalCompareFlags(NSStringCompareOption
     return flags;
 }
 
+// The same for a search. When both strings are stored as eight-bit ASCII, which is known without reading them, there
+// is nothing for canonical equivalence to match differently, and the much faster literal search gives the answer.
+// Both have to qualify: a combining mark after a match in the searched string changes the result.
+static CFStringCompareFlags _NSStringCanonicalSearchFlags(NSStringCompareOptions mask, NSString *string, NSString *target)
+{
+    CFStringCompareFlags flags = _NSStringCanonicalCompareFlags(mask);
+    if ((flags & kCFCompareNonliteral) && target != nil
+        && CFStringGetCStringPtr((CFStringRef)string, kCFStringEncodingASCII) != NULL
+        && CFStringGetCStringPtr((CFStringRef)target, kCFStringEncodingASCII) != NULL)
+    {
+        flags &= ~kCFCompareNonliteral;
+    }
+    return flags;
+}
+
 - (NSComparisonResult)compare:(NSString *)string
 {
     return [self compare:string options:0 range:NSMakeRange(0, [self length]) locale:nil];
@@ -1254,7 +1269,7 @@ static CFStringCompareFlags _NSStringCanonicalCompareFlags(NSStringCompareOption
     }
 
     CFRange found;
-    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalCompareFlags(mask), (CFLocaleRef)locale, &found))
+    if (CFStringFindWithOptionsAndLocale((CFStringRef)self, (CFStringRef)str, CFRangeMake(searchRange.location, searchRange.length), _NSStringCanonicalSearchFlags(mask, self, str), (CFLocaleRef)locale, &found))
     {
         return NSMakeRange(found.location, found.length);
     }
