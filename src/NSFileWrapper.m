@@ -194,13 +194,6 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 // Not implemented yet; the property must not be synthesized.
 @dynamic serializedRepresentation;
 
-+ (id) alloc
-{
-	static NSFileWrapper* sharedInstance = nil;
-	if (!sharedInstance) sharedInstance = [super alloc];
-	return sharedInstance;
-}
-
 - (BOOL) updateFromPath: (NSString*) path attributes: (NSDictionary*) attrs
 {
     [_path release];
@@ -242,6 +235,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 		self = [self initSymbolicLinkWithDestination: 
 			nil];
     } else {
+		[self release];
 		self = nil; // should never happen
 	}
 	[self updateFromPath: path attributes: attrs];
@@ -275,7 +269,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
                     [children setObject: child forKey: name];
                     [child release];
                 }
-                if (complete) result = [self initDirectoryWithFileWrappers: children];
+                if (complete) self = result = [self initDirectoryWithFileWrappers: children];
             }
         } else if ([type isEqualToString: NSFileTypeRegular]) {
             NSData* data = nil;
@@ -283,12 +277,12 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
                 data = [NSData dataWithContentsOfURL: url options: dataReadingOptions(options) error: &error];
             }
             if (!(options & NSFileWrapperReadingImmediate) || data) {
-                result = [self initRegularFileWithContents: data];
+                self = result = [self initRegularFileWithContents: data];
                 [(NSFileWrapperFile*)result setReadingPath: path options: options];
             }
         } else if ([type isEqualToString: NSFileTypeSymbolicLink]) {
             NSString* destination = [manager destinationOfSymbolicLinkAtPath: path error: &error];
-            if (destination) result = [self initSymbolicLinkWithDestination: destination];
+            if (destination) self = result = [self initSymbolicLinkWithDestination: destination];
         }
         if (result) {
             [result setFileAttributes: attributes];
@@ -298,7 +292,7 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
         }
     }
     if (outError) *outError = fileWrapperReadError(url, path, error);
-    // self is the shared +alloc placeholder, which must never be released.
+    [self release];
     return nil;
 }
 
@@ -386,18 +380,21 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 // Init and return an instance for a regular file type
 - (id) initRegularFileWithContents: (NSData*) data
 {
+	[self release];
 	return [[NSFileWrapperFile alloc] initRegularFileWithContents: data];
 }
 
 // Init and return an instance for a directory type
 - (id) initDirectoryWithFileWrappers: (NSDictionary*) docs;
 {	
+	[self release];
 	return [[NSFileWrapperDirectory alloc] initDirectoryWithFileWrappers: docs];
 }
 
 // Init and return an instance for a symbolic link type
 - (id) initSymbolicLinkWithDestination: (NSString*) path
 {
+	[self release];
 	return [[NSFileWrapperLink alloc] initSymbolicLinkWithDestination: path];
 }
 
@@ -589,11 +586,6 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 @end
 
 @implementation NSFileWrapperFile
-
-+ (id) alloc
-{
-	return NSAllocateObject(self, 0, NULL);
-}
 
 // Init instance of regular file type
 - (id) initRegularFileWithContents: (NSData*) data
@@ -924,12 +916,6 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	return NO;
 }
 
-+ (id) alloc
-{
-	return NSAllocateObject(self, 0, NULL);
-}
-
-
 
 @end
 
@@ -1000,12 +986,6 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	}
 	return NO;
 }
-
-+ (id) alloc
-{
-	return NSAllocateObject(self, 0, NULL);
-}
-
 
 
 @end
