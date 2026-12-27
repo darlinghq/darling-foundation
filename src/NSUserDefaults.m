@@ -249,7 +249,7 @@ static void initQueues() {
     if (domainName == nil || [domainName length] == 0)
     {
         [NSException raise:NSInvalidArgumentException
-                    format:@"*** -[NSUserDefaults objectForKey:inDomain:]: domain name cannot be nil or empty"];
+                    format:@"objectForKey:inDomain: needs the name of a domain"];
     }
 
     if (key == nil)
