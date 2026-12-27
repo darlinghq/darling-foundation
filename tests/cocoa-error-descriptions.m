@@ -51,6 +51,7 @@ int main(void) {
         NSURL *url = [NSURL URLWithString:@"testscheme://example.com/dir/page.html"];
         id volume = nil;
         [[NSURL fileURLWithPath:@"/tmp" isDirectory:YES] getResourceValue:&volume forKey:NSURLVolumeNameKey error:NULL];
+        NSMutableDictionary *seen = [NSMutableDictionary dictionary];
 
         for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) {
             long code = codes[i].code;
@@ -58,8 +59,10 @@ int main(void) {
             NSError *plain = make(code, nil);
             NSString *text = [plain localizedDescription], *number = [NSString stringWithFormat:@"%ld", code];
 
-            // An own description: not empty, and not the general one with the number.
+            // An own description: not empty, not the general one with the number, and not that of another code.
             expect([text length] > 0 && !has(text, number), code, "has a description", text);
+            expect([seen objectForKey:text] == nil, code, "the description is of this code only", text);
+            [seen setObject:number forKey:text];
             expect(has(text, @"%{PROPERTY}@") == has(flags, @"P"), code, "names the property", text);
             expect(([[plain localizedFailureReason] length] > 0) == has(flags, @"r"), code, "failure reason", [plain localizedFailureReason]);
             expect(([[plain localizedRecoverySuggestion] length] > 0) == has(flags, @"s"), code, "recovery suggestion",
@@ -125,6 +128,21 @@ int main(void) {
 
         NSString *folder = [make(4, @{ @"NSUserStringVariant" : @"Folder" }) localizedDescription];
         expect([folder length] > 0 && ![folder isEqual:[make(4, nil) localizedDescription]], 4, "the Folder variant without a path", folder);
+
+        // Each code has the text that is meant for it: a word of ours that others with the same forms do not have.
+        const struct { long code; NSString *word; } words[] = {
+            { 255, @"lock" }, { 257, @"read" }, { 259, @"damaged" }, { 263, @"big" }, { 264, @"encoded" }, { 513, @"write" }, { 516, @"taken" },
+            { 640, @"full" }, { 642, @"written" }, { 1590, @"more items" }, { 1580, @"fewer items" }, { 1610, @"above" }, { 1620, @"below" },
+            { 1630, @"after" }, { 1640, @"before" }, { 1660, @"more characters" }, { 1670, @"fewer characters" }, { 3841, @"version" },
+            { 3842, @"Reading" }, { 3851, @"Writing" }, { 4354, @"uploaded" }, { 4865, @"incomplete" }, { 5122, @"many people" },
+        };
+        for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+            NSString *text = [make(words[i].code, nil) localizedDescription];
+            expect(has(text, words[i].word), words[i].code, "is about its code", text);
+        }
+
+        NSString *taken = [make(516, @{ NSFilePathErrorKey : path }) localizedFailureReason];
+        expect(has(taken, quotedName), 516, "the reason names the file", taken);
 
         // A code without texts of its own is described by its number.
         NSError *unlisted = make(265, nil);
