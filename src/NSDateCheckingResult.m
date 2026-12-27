@@ -104,6 +104,11 @@
     return _range;
 }
 
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) date:_date timeZone:_timeZone duration:_duration referenceDate:_referenceDate underlyingResult:_underlyingResult timeIsSignificant:_timeIsSignificant timeIsApproximate:_timeIsApproximate] autorelease];
+}
+
 - (NSTextCheckingType)resultType
 {
     return NSTextCheckingTypeDate;

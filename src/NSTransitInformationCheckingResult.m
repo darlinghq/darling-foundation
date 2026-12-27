@@ -53,6 +53,11 @@
     return _range;
 }
 
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) components:_components underlyingResult:_underlyingResult] autorelease];
+}
+
 - (NSTextCheckingType)resultType
 {
     return NSTextCheckingTypeTransitInformation;

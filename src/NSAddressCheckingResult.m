@@ -41,8 +41,7 @@
 
 - (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
 {
-	NSLog(@"STUB NSAddressCheckingResult resultByAdjustingRangesWithOffset");
-	return nil;
+    return [[[[self class] alloc] initWithRange:NSTextCheckingResultAdjustRange(self, _cmd, _range, offset) components:_components underlyingResult:_underlyingResult] autorelease];
 }
 
 - (BOOL)_adjustRangesWithOffset:(NSInteger)offset

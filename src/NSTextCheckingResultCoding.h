@@ -17,11 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The keyed coding every NSTextCheckingResult subclass shares: the matched
-// range under NSRangeLocation and NSRangeLength.
+// What the NSTextCheckingResult subclasses share: the adjusting of a range, and
+// the keyed coding of the matched range under NSRangeLocation and NSRangeLength.
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSRange.h>
 #import <Foundation/NSSet.h>
+#import <Foundation/NSTextCheckingResult.h>
+
+// The range moved by the offset, for -resultByAdjustingRangesWithOffset:.
+CF_PRIVATE NSRange NSTextCheckingResultAdjustRange(NSTextCheckingResult *result, SEL selector, NSRange range, NSInteger offset);
 
 static inline void NSTextCheckingResultEncodeRange(NSCoder *coder, NSRange range)
 {

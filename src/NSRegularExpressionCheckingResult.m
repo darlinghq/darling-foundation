@@ -76,16 +76,7 @@
         for (NSUInteger i = 0; i < numRanges; ++i)
         {
             NSValue *rangeValue = [ranges objectAtIndex:i];
-            NSRange range = [rangeValue rangeValue];
-            
-            if (range.location != NSNotFound)
-            {
-                if (offset < 0 && range.location < offset)
-                {
-                    [NSException raise:NSInvalidArgumentException format:@"%@: %ld invalid offset for range %@", _NSFullMethodName(self, _cmd), (long)offset, NSStringFromRange(range)];
-                }
-                range.location += offset;
-            }
+            NSRange range = NSTextCheckingResultAdjustRange(self, _cmd, [rangeValue rangeValue], offset);
             [newRanges addObject:[NSValue valueWithRange:range]];
         }
     }
