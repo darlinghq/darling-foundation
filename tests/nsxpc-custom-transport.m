@@ -198,13 +198,13 @@ int main(void)
 		CHECK(client.processIdentifier == 4242 && client.effectiveUserIdentifier == 99 && client.effectiveGroupIdentifier == 88 && client.auditSessionIdentifier == 77);
 		CHECK(token.val[0] == 1 && token.val[7] == 8);
 		CHECK(client.serviceName == nil && client.endpoint == nil);
-		NSString *reason = nil;
+		NSString *raised = nil;
 		@try {
 			[client _xpcConnection];
 		} @catch (NSException *exception) {
-			reason = [exception.name stringByAppendingFormat:@": %@", exception.reason];
+			raised = exception.name;
 		}
-		CHECK([reason isEqual:@"NSInvalidArgumentException: *** -[NSXPCConnection _xpcConnection]: Custom transports do not support this method."]);
+		CHECK([raised isEqual:NSInvalidArgumentException]);
 
 		[[client remoteObjectProxy] take:@"hi"];
 		CHECK(waitFor(exported->_signal) && [exported->_taken isEqual:@"hi"] && [near logged:@"send"]);

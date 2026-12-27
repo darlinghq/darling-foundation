@@ -220,8 +220,8 @@ static NSStringEncoding __NSDefaultCStringEncoding()
 
 // The format-taking initializers, class factories and appenders are reached through the
 // NSString and NSMutableString placeholders and end in their -initWithFormat:locale:arguments:,
-// so the documented nil-format check lives here once. The reason text is the one macOS gives
-// (observed on 10.14.4 and 26.7.3 for every one of these entry points). -[NSMutableString appendFormat:]
+// so the documented nil-format check lives here once. The exception is the one macOS raises
+// (observed on 10.14.4 and 26.7.3 for every one of these entry points), the text is ours. -[NSMutableString appendFormat:]
 // on a CoreFoundation-backed string does not pass through them: it goes straight to CoreFoundation and, as
 // on those macOS versions, crashes for a nil format.
 static void __NSStringRequireFormat(id placeholder, NSString *format)
@@ -229,7 +229,7 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
     if (format == nil)
     {
         [NSException raise:NSInvalidArgumentException
-                    format:@"*** -[%@ initWithFormat:locale:arguments:]: nil argument", NSStringFromClass([placeholder class])];
+                    format:@"%@ cannot make a string without a format", NSStringFromClass([placeholder class])];
     }
 }
 

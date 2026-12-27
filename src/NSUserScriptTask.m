@@ -71,7 +71,7 @@ static NSError *_NSScriptStatusError(NSTask *task, NSURL *url)
     {
         return nil;
     }
-    NSString *reason = [NSString stringWithFormat:@"Script task exited with status %d", status];
+    NSString *reason = [NSString stringWithFormat:@"The script returned %d instead of 0", status];
     return [NSError errorWithDomain:NSPOSIXErrorDomain code:2
                            userInfo:[NSDictionary dictionaryWithObjects:(id[]){ reason, url } forKeys:(id[]){ NSLocalizedFailureReasonErrorKey, NSURLErrorKey } count:2]];
 }
@@ -257,7 +257,7 @@ static void _NSScriptSetStream(id task, NSFileHandle **slot, NSFileHandle *handl
     // GUESS: it also raises after an execution that could not start; measured only after one that ran.
     if (again)
     {
-        [NSException raise:NSInternalInconsistencyException format:@"%@ %p has already been executed.", [self class], self];
+        [NSException raise:NSInternalInconsistencyException format:@"%@ has been run already; use a new one for each run", self];
     }
     // The directory's canonical path, as NSTask would otherwise resolve ".." by name and might run another file. The
     // last component stays: a script that is a symbolic link sees the link's name in $0. macOS 26.7.3 gives $0 the path
