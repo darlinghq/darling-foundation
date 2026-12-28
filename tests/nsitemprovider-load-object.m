@@ -4,7 +4,7 @@
 // This test registers a UTF-8 text representation, loads a text object (the ProviderText reader below) through -loadObjectOfClass:completionHandler:,
 // and checks that the handler runs off the calling thread and delivers the string; a missing type must deliver an
 // NSItemProviderErrorDomain error, also asynchronously. Expected values come from the public documentation and
-// NSItemProvider.h; the test passes unchanged on macOS 26.7.3.
+// NSItemProvider.h; the test passes on macOS 26.7.3, except test_file_suggested_name.
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #import <unistd.h>
@@ -12,8 +12,7 @@
 static int fails, checks;
 #define CK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-// NSString and NSURL do not yet adopt NSItemProviderReading in this Foundation (follow-up), so the test uses its own
-// reader class: UTF-8 text in, a ProviderText object out.
+// A reader class of the test's own: UTF-8 text in, a ProviderText object out.
 @interface ProviderText : NSObject <NSItemProviderReading>
 @property (nonatomic, copy) NSString *text;
 @end
@@ -126,6 +125,8 @@ static void test_file_copy(void)
 }
 
 // The suggested name names a file in the private temporary directory made for the load, whatever it holds.
+// The folder and the replacements for unsafe and overlong names are this implementation's own: macOS writes "a:b.txt" for "a/b" and names a file
+// without a name after its type ("text.txt").
 static void test_file_suggested_name(void)
 {
     char bytes[256];
@@ -135,18 +136,18 @@ static void test_file_suggested_name(void)
     const unichar trailingNul[] = {'.', '.', 0}, innerNul[] = {'a', 0, 'b'};
     // Keep the name with a NUL inside last: without the fix it aborts the process.
     NSString *names[][2] = {
-        {nil, @"item"}, {@"notes.txt", @"notes.txt"}, {@"a/b", @"b"}, {@"../escape", @"escape"},
-        {@"/", @"item"}, {@"", @"item"}, {@".", @"item"}, {@"..", @"item"}, {@"a/..", @"item"},
-        {longest, longest}, {tooLong, @"item"},
-        {[NSString stringWithCharacters:trailingNul length:3], @"item"},
-        {[NSString stringWithCharacters:innerNul length:3], @"item"},
+        {nil, @"item.txt"}, {@"notes.txt", @"notes.txt"}, {@"a/b", @"b.txt"}, {@"../escape", @"escape.txt"},
+        {@"/", @"item.txt"}, {@"", @"item.txt"}, {@".", @"item.txt"}, {@"..", @"item.txt"}, {@"a/..", @"item.txt"},
+        {longest, longest}, {tooLong, @"item.txt"},
+        {[NSString stringWithCharacters:trailingNul length:3], @"item.txt"},
+        {[NSString stringWithCharacters:innerNul length:3], @"item.txt"},
     };
     NSUInteger depth = [[[NSTemporaryDirectory() stringByAppendingPathComponent:@"x"] pathComponents] count] + 1;
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
     {
         NSItemProvider *p = [[NSItemProvider alloc] init];
         p.suggestedName = names[i][0];
-        [p registerDataRepresentationForTypeIdentifier:kUTF8Text visibility:NSItemProviderRepresentationVisibilityAll loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
+        [p registerDataRepresentationForTypeIdentifier:@"public.plain-text" visibility:NSItemProviderRepresentationVisibilityAll loadHandler:^NSProgress *(void (^done)(NSData *, NSError *)) {
             done([@"named" dataUsingEncoding:NSUTF8StringEncoding], nil);
             return nil;
         }];
@@ -154,7 +155,7 @@ static void test_file_suggested_name(void)
         __block NSString *body = nil;
         __block NSNumber *mode = nil;
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        [p loadFileRepresentationForTypeIdentifier:kUTF8Text completionHandler:^(NSURL *url, NSError *error) {
+        [p loadFileRepresentationForTypeIdentifier:@"public.plain-text" completionHandler:^(NSURL *url, NSError *error) {
             got = [url retain];
             if (url)
             {

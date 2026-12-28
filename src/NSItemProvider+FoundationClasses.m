@@ -32,6 +32,25 @@ static NSError *unreadable(void) {
     return [NSError errorWithDomain:NSItemProviderErrorDomain code:NSItemProviderUnexpectedValueClassError userInfo:nil];
 }
 
+// Plain text can be the more specific UTF-16 type. GUESS: a byte order mark tells, or several NUL bytes that are all at
+// even or all at odd offsets. Anything else is UTF-8.
+static NSStringEncoding plainTextEncoding(NSData *data) {
+    const unsigned char *bytes = [data bytes];
+    NSUInteger length = [data length], nuls[2] = {0, 0};
+    if (length % 2 != 0)
+        return NSUTF8StringEncoding;
+    if (length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF)))
+        return NSUnicodeStringEncoding;
+    for (NSUInteger i = 0; i < length; i++)
+        if (bytes[i] == 0)
+            nuls[i % 2]++;
+    if (nuls[0] == 0 && nuls[1] > 1)
+        return NSUTF16LittleEndianStringEncoding;
+    if (nuls[1] == 0 && nuls[0] > 1)
+        return NSUTF16BigEndianStringEncoding;
+    return NSUTF8StringEncoding;
+}
+
 @implementation NSString (NSItemProvider)
 
 + (NSArray<NSString *> *)writableTypeIdentifiersForItemProvider {
@@ -49,7 +68,8 @@ static NSError *unreadable(void) {
 }
 
 + (instancetype)objectWithItemProviderData:(NSData *)data typeIdentifier:(NSString *)typeIdentifier error:(NSError **)outError {
-    NSString *string = [[[self alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+    NSStringEncoding encoding = [typeIdentifier isEqualToString:UTF8Text] ? NSUTF8StringEncoding : plainTextEncoding(data);
+    NSString *string = [[[self alloc] initWithData:data encoding:encoding] autorelease];
     if (string == nil && outError != NULL)
         *outError = unreadable();
     return string;

@@ -19,16 +19,15 @@
 
 // NSItemProvider: registration of representations (data, file, item, object) and loading them back, from the public
 // header and the documentation. The provider keeps its registrations in order; a load picks the first registration
-// whose type identifier matches the requested one.
+// whose type identifier is the requested one, or else the first one that conforms to it.
 //
 // QUIRK: representations are only visible inside this process (there is no inter-process transfer behind this
-// Foundation), so every visibility is treated as all. Type identifier conformance (public.png conforms to
-// public.image) is not evaluated: only exact equality matches. The expected value class a load handler is told about
-// is Nil (the real implementation reads it from the completion block's signature). Evidence tier: inference.
+// Foundation), so every visibility is treated as all. The expected value class a load handler is told about is Nil (the real implementation reads it from the completion block's signature). Evidence tier: inference.
 // Test: tests/nsitemprovider-load-object.m
 
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
+#include <dlfcn.h>
 #include <limits.h>
 
 // NSItemProvider.h declares the class only for the 64-bit Objective-C runtime, as on macOS; the i386 and ppc slices
@@ -63,12 +62,53 @@ typedef NS_ENUM(NSInteger, DarlingProviderKind) { DarlingProviderData, DarlingPr
 }
 @end
 
-// Exact type identifier equality. QUIRK: conformance (public.png conforms to public.image) is not evaluated: the
-// system's UTTypeConformsTo needs the LaunchServices daemon, which a guest does not reliably have. Evidence tier:
-// inference. Test: tests/nsitemprovider-load-object.m
+// The type database is part of LaunchServices, which links Foundation, so it is looked up when a type is first asked for.
+#define LAUNCH_SERVICES_PATH "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices"
+
+static struct
+{
+    Boolean (*conformsTo)(CFStringRef type, CFStringRef to);
+    CFArrayRef (*copyAllTags)(CFStringRef type, CFStringRef tagClass);
+} types;
+
+static void DarlingLoadTypes(void)
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *library = dlopen(LAUNCH_SERVICES_PATH, RTLD_LAZY);
+        if (library == NULL)
+            return;
+        types.conformsTo = dlsym(library, "UTTypeConformsTo");
+        types.copyAllTags = dlsym(library, "UTTypeCopyAllTagsWithClass");
+    });
+}
+
+// Without the type database a type conforms only to itself.
 static BOOL DarlingTypeConforms(NSString *type, NSString *to)
 {
-    return [type isEqualToString:to];
+    if ([type isEqualToString:to])
+        return YES;
+    DarlingLoadTypes();
+    return types.conformsTo != NULL && types.conformsTo((CFStringRef)type, (CFStringRef)to);
+}
+
+// QUIRK: the name of a temporary file ends with the preferred extension of its type, also when the suggested name has
+// another extension. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
+// tests/nsitemprovider-type-conformance.m
+// GUESS: any extension of the type is left as it is, not only the preferred one.
+static NSString *DarlingNameForType(NSString *name, NSString *type)
+{
+    DarlingLoadTypes();
+    NSArray *extensions = types.copyAllTags ? [(NSArray *)types.copyAllTags((CFStringRef)type, CFSTR("public.filename-extension")) autorelease] : nil;
+    NSString *preferred = [extensions count] > 0 ? [extensions objectAtIndex:0] : @"";
+    // A dynamic type can hold any text as its extension; the name has to stay a name.
+    if ([preferred length] == 0 || [preferred rangeOfString:@"/"].location != NSNotFound ||
+        [preferred rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound)
+        return name;
+    for (NSString *extension in extensions)
+        if ([[name pathExtension] caseInsensitiveCompare:extension] == NSOrderedSame)
+            return name;
+    return [name stringByAppendingFormat:@".%@", preferred];
 }
 
 // The documented contract is that completion handlers run asynchronously on a background queue, whichever path
@@ -314,18 +354,31 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
     return NO;
 }
 
+// QUIRK: a registration of the requested type itself comes before an earlier one that only conforms to it. Undocumented;
+// black-box observation on macOS 26.7.3 (tier 2). Test: tests/nsitemprovider-type-conformance.m
 - (_DarlingProviderEntry *)_entryConformingTo:(NSString *)typeIdentifier kind:(int)kind
 {
+    NSArray *entries;
     @synchronized(self)
     {
-        for (_DarlingProviderEntry *e in _registrations)
-            if (DarlingTypeConforms(e->typeIdentifier, typeIdentifier) && (kind < 0 || (int)e->kind == kind))
-                return e;
+        entries = [[_registrations copy] autorelease];
     }
+    for (_DarlingProviderEntry *e in entries)
+        if ([e->typeIdentifier isEqualToString:typeIdentifier] && (kind < 0 || (int)e->kind == kind))
+            return e;
+    for (_DarlingProviderEntry *e in entries)
+        if ((kind < 0 || (int)e->kind == kind) && DarlingTypeConforms(e->typeIdentifier, typeIdentifier))
+            return e;
     return nil;
 }
 
 #pragma mark Loading
+
+// For a handler that gives neither a file nor an error.
+static NSError *DarlingFileError(NSError *error)
+{
+    return error ?: DarlingProviderError(NSItemProviderItemUnavailableError, @"The file is not available.");
+}
 
 static NSProgress *DarlingFinishedProgress(NSProgress *given)
 {
@@ -340,8 +393,12 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 // or a file URL.
 - (NSProgress *)loadDataRepresentationForTypeIdentifier:(NSString *)typeIdentifier completionHandler:(void (^)(NSData *, NSError *))completionHandler
 {
+    return [self _loadDataOfEntry:[self _entryConformingTo:typeIdentifier kind:-1] completionHandler:completionHandler];
+}
+
+- (NSProgress *)_loadDataOfEntry:(_DarlingProviderEntry *)e completionHandler:(void (^)(NSData *, NSError *))completionHandler
+{
     completionHandler = DarlingAsyncData(completionHandler);
-    _DarlingProviderEntry *e = [self _entryConformingTo:typeIdentifier kind:-1];
     if (!e)
     {
         completionHandler(nil, DarlingProviderError(NSItemProviderItemUnavailableError, @"No representation is registered for the type."));
@@ -354,7 +411,7 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
         case DarlingProviderFile:
             return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
                 NSData *data = url ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
-                completionHandler(data, data ? nil : error);
+                completionHandler(data, data ? nil : DarlingFileError(error));
             }));
         default:
             e->itemHandler(^(id item, NSError *error) {
@@ -365,6 +422,53 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
     }
 }
 
+// Makes a file in a directory of its own, before this returns: the program can remove its own file right afterwards.
+// Then calls the handler on a background queue and removes the directory. With a type, the name gets its extension.
+static void DarlingWithTemporaryFile(NSString *name, NSString *type, BOOL (^make)(NSURL *url, NSError **error), void (^handler)(NSURL *, NSError *))
+{
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:NULL];
+    // The suggested name is the caller's and may hold a path; the file has to stay inside the directory.
+    // GUESS: a name with "/" in it is cut to its last component.
+    name = [name lastPathComponent];
+    // The conversion fails for no name, an empty or too long one and a NUL inside it, which would make
+    // +fileURLWithPath: raise below. It lets trailing NULs through, so look for those too.
+    char representation[NAME_MAX + 1];
+    if (![name getFileSystemRepresentation:representation maxLength:sizeof(representation)] ||
+        [name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound ||
+        [name isEqualToString:@"."] || [name isEqualToString:@".."] || [name isEqualToString:@"/"])
+        name = @"item";
+    NSString *extended = type ? DarlingNameForType(name, type) : name;
+    // GUESS: a name that has no room for the extension stays as it is.
+    if ([extended getFileSystemRepresentation:representation maxLength:sizeof(representation)])
+        name = extended;
+    NSURL *url = [NSURL fileURLWithPath:[path stringByAppendingPathComponent:name]];
+    NSError *error = nil;
+    if (!make(url, &error))
+        url = nil;
+    void (^h)(NSURL *, NSError *) = [[handler copy] autorelease];
+    DarlingAsync(^{
+        h(url, url ? nil : error);
+        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    });
+}
+
+// A copy of a registered file.
+static void DarlingWithCopyOfFile(NSURL *source, NSString *name, NSString *type, NSError *error, void (^handler)(NSURL *, NSError *))
+{
+    if (source == nil)
+    {
+        void (^h)(NSURL *, NSError *) = [[handler copy] autorelease];
+        NSError *reason = DarlingFileError(error);
+        DarlingAsync(^{ h(nil, reason); });
+        return;
+    }
+    DarlingWithTemporaryFile(name, type, ^BOOL(NSURL *url, NSError **copyError) {
+        // Of a link, the file it leads to.
+        return [[NSFileManager defaultManager] copyItemAtURL:[source URLByResolvingSymlinksInPath] toURL:url error:copyError];
+    }, handler);
+}
+
 // The URL handed to the handler is a file that exists for the duration of the call: the registered file itself when it
 // can be opened in place, otherwise a temporary copy that is removed afterwards.
 - (NSProgress *)_loadFileForType:(NSString *)typeIdentifier inPlace:(BOOL)wantInPlace handler:(void (^)(NSURL *, BOOL, NSError *))handler
@@ -373,33 +477,26 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
     if (e && wantInPlace && (e->fileOptions & NSItemProviderFileOptionOpenInPlace))
     {
         DarlingInPlaceDone asyncHandler = DarlingAsyncInPlace(handler);
-        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), error); }));
+        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { asyncHandler(url, url && (e->fileOptions & NSItemProviderFileOptionOpenInPlace), url ? error : DarlingFileError(error)); }));
     }
-    return [self loadDataRepresentationForTypeIdentifier:typeIdentifier completionHandler:^(NSData *data, NSError *error) {
+    NSString *suggested = [self suggestedName];
+    e = [self _entryConformingTo:typeIdentifier kind:-1];
+    if (e && e->kind == DarlingProviderFile)
+    {
+        return DarlingFinishedProgress(e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
+            BOOL named = [suggested length] > 0;
+            DarlingWithCopyOfFile(url, named ? suggested : [url lastPathComponent], named ? e->typeIdentifier : nil, error, ^(NSURL *copy, NSError *copyError) { handler(copy, NO, copyError); });
+        }));
+    }
+    return [self _loadDataOfEntry:e completionHandler:^(NSData *data, NSError *error) {
         if (!data)
         {
             handler(nil, NO, error);
             return;
         }
-        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-        [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:NULL];
-        // The suggested name is the caller's and may hold a path; the file has to stay inside the directory.
-        // GUESS: a name with "/" in it is cut to its last component.
-        NSString *name = [[self suggestedName] lastPathComponent];
-        // The conversion fails for no name, an empty or too long one and a NUL inside it, which would make
-        // +fileURLWithPath: raise below. It lets trailing NULs through, so look for those too.
-        char representation[NAME_MAX + 1];
-        if (![name getFileSystemRepresentation:representation maxLength:sizeof(representation)] ||
-            [name rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(0, 1)]].location != NSNotFound ||
-            [name isEqualToString:@"."] || [name isEqualToString:@".."] || [name isEqualToString:@"/"])
-            name = @"item";
-        NSURL *url = [NSURL fileURLWithPath:[path stringByAppendingPathComponent:name]];
-        NSError *writeError = nil;
-        if ([data writeToURL:url options:0 error:&writeError])
-            handler(url, NO, nil);
-        else
-            handler(nil, NO, writeError);
-        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+        DarlingWithTemporaryFile(suggested, e->typeIdentifier, ^BOOL(NSURL *url, NSError **writeError) {
+            return [data writeToURL:url options:0 error:writeError];
+        }, ^(NSURL *url, NSError *writeError) { handler(url, NO, writeError); });
     }];
 }
 
@@ -431,7 +528,15 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
             e->dataHandler(^(NSData *data, NSError *error) { done((id<NSSecureCoding>)data, error); });
             break;
         default:
-            e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { done((id<NSSecureCoding>)url, error); });
+            // QUIRK: the item of a file that may not be opened in place is a temporary copy with the name of the
+            // file. Undocumented; black-box observation on macOS 26.7.3 (tier 2). Test:
+            // tests/nsitemprovider-type-conformance.m
+            if (e->fileOptions & NSItemProviderFileOptionOpenInPlace)
+                e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) { done((id<NSSecureCoding>)url, url ? error : DarlingFileError(error)); });
+            else if (completionHandler)
+                e->fileHandler(^(NSURL *url, BOOL coordinated, NSError *error) {
+                    DarlingWithCopyOfFile(url, [url lastPathComponent], nil, error, ^(NSURL *copy, NSError *copyError) { completionHandler((id<NSSecureCoding>)copy, copyError); });
+                });
     }
 }
 
@@ -448,13 +553,13 @@ static NSProgress *DarlingFinishedProgress(NSProgress *given)
 - (NSProgress *)loadObjectOfClass:(Class<NSItemProviderReading>)aClass completionHandler:(void (^)(__kindof id<NSItemProviderReading> _Nullable object, NSError * _Nullable error))completionHandler
 {
     // A load that matches no readable type fails with NSItemProviderUnavailableCoercionError (black-box observation on
-    // macOS 26.7.3: "Could not coerce an item to class ..."; tests/nsitemprovider-load-object.m passes there). The
-    // provider's own registration order decides which type is used (providers list the highest-fidelity
-    // representation first), not the class's order.
-    NSArray *readable = [(Class)aClass readableTypeIdentifiersForItemProvider];
-    for (NSString *type in [self registeredTypeIdentifiers])
+    // macOS 26.7.3: "Could not coerce an item to class ..."; test_missing_type in tests/nsitemprovider-load-object.m passes there).
+    // QUIRK: the order of the class's types decides, not the order of the registrations, and the class is asked with
+    // its own type, not the more specific registered one. Undocumented; black-box observation on macOS 26.7.3 (tier 2).
+    // Test: tests/nsitemprovider-type-conformance.m
+    for (NSString *type in [(Class)aClass readableTypeIdentifiersForItemProvider])
     {
-        if (![readable containsObject:type])
+        if (![self hasItemConformingToTypeIdentifier:type])
             continue;
         return [self loadDataRepresentationForTypeIdentifier:type completionHandler:^(NSData *data, NSError *error) {
             if (!data)
