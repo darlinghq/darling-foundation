@@ -32,7 +32,7 @@ typedef NS_ENUM(NSInteger, NSUserNotificationActivationType) {
     NSUserNotificationActivationTypeAdditionalActionClicked = 4
 };
 
-@class NSUserNotificationAction;
+@class NSImage, NSUserNotificationAction;
 
 @interface NSUserNotification : NSObject <NSCopying, NSSecureCoding> {
 @package
