@@ -56,7 +56,9 @@ Boolean NSKVOSetterEqual(const void *value1, const void *value2)
 CFHashCode NSKVOSetterHash(const void *value)
 {
     NSKVOSetterStruct *key = (NSKVOSetterStruct *)value;
-    return [key->cls hash] ^ [key->key hash];
+    // Hash cls by pointer identity to match NSKVOSetterEqual and avoid messaging
+    // dynamically disposed/uninitialized classes during CFBasicHash rehashes.
+    return ((CFHashCode)(uintptr_t)key->cls >> 4) ^ [key->key hash];
 }
 
 void _NSSetUsingKeyValueSetter(id obj, NSKeyValueSetter *setter, id value)
