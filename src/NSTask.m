@@ -34,6 +34,7 @@
 #include <spawn.h>
 #include <fcntl.h>
 extern int posix_spawnattr_setmacpolicyinfo_np(posix_spawnattr_t*, const char*, void*, size_t);
+extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t*, int);
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -63,6 +64,7 @@ static NSString* const kEnv = @"_NSTaskEnvironmentDictionary";
 static NSString* const kExec = @"_NSTaskExecutablePath";
 static NSString* const kArchs = @"_NSTaskPreferredArchitectureArray";
 static NSString* const kNoProcGroup = @"_NSTaskNoNewProcessGroup";
+static NSString* const kDisclaimed = @"_NSTaskSpawnedProcessDisclaimed";
 static NSString* const kStderr = @"_NSTaskDiagnosticFileHandle";
 static NSString* const kStdin = @"_NSTaskInputFileHandle";
 static NSString* const kStdout = @"_NSTaskOutputFileHandle";
@@ -372,6 +374,18 @@ static void setUpDescriptor(posix_spawn_file_actions_t* actions, int target, int
 	[self _setInfo: [NSNumber numberWithBool: !startsNewProcessGroup] forKey: kNoProcGroup copy: YES];
 }
 
+// QUIRK: whether the program is started as its own responsible process. Not in the public headers. Evidence (tier 2):
+// black-box observation on macOS 26.7.3. Test: tests/nstask-spawned-process-disclaimed.m.
+- (BOOL)isSpawnedProcessDisclaimed
+{
+	return [[self _getInfoForKey: kDisclaimed] boolValue];
+}
+
+- (void)setSpawnedProcessDisclaimed: (BOOL)disclaimed
+{
+	[self _setInfo: [NSNumber numberWithBool: disclaimed] forKey: kDisclaimed copy: YES];
+}
+
 - (instancetype)init
 {
 	if (self = [super init]) {
@@ -667,6 +681,13 @@ static void waiterCallback(void* info) {
 		NSData* policy = requirement.darlingLaunchRequirementData;
 		int spawn_rc = policy ? posix_spawnattr_setmacpolicyinfo_np(&attrs, DSERVER_LAUNCH_REQUIREMENT_POLICY,
 			(void*)policy.bytes, policy.length) : 0;
+		if (spawn_rc == 0 && [[info objectForKey: kDisclaimed] boolValue]) {
+#ifdef __ppc__
+			spawn_rc = ENOTSUP; // there is no ppc libquarantine
+#else
+			spawn_rc = responsibility_spawnattrs_setdisclaim(&attrs, 1);
+#endif
+		}
 		if (spawn_rc == 0) {
 			spawn_rc = posix_spawn(&_pid, cArgs[0], &actions, &attrs, cArgs, cEnv);
 		}
