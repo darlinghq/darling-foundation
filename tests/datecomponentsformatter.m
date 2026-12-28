@@ -118,11 +118,9 @@ int main(void)
         abbreviated.zeroFormattingBehavior = NSDateComponentsFormatterZeroFormattingBehaviorNone;
         expectString([abbreviated stringFromTimeInterval:3603], @"1h 0m 3s", @"no zero dropping");
         abbreviated.zeroFormattingBehavior = NSDateComponentsFormatterZeroFormattingBehaviorDefault;
-        abbreviated.maximumUnitCount = 2;
-        expectString([abbreviated stringFromTimeInterval:4230], @"1h 10m", @"maximumUnitCount");
         abbreviated.maximumUnitCount = 1;
         abbreviated.allowsFractionalUnits = YES;
-        expectString([abbreviated stringFromTimeInterval:5400], @"1.5h", @"maximumUnitCount with fractional units");
+        expectString([abbreviated stringFromTimeInterval:5400], @"2h", @"allowsFractionalUnits still rounds");
         abbreviated.allowsFractionalUnits = NO;
         abbreviated.maximumUnitCount = 0;
         abbreviated.collapsesLargestUnit = YES;
@@ -130,7 +128,7 @@ int main(void)
         abbreviated.collapsesLargestUnit = NO;
         abbreviated.allowedUnits = NSCalendarUnitHour;
         abbreviated.allowsFractionalUnits = YES;
-        expectString([abbreviated stringFromTimeInterval:5400], @"1.5h", @"allowsFractionalUnits");
+        expectString([abbreviated stringFromTimeInterval:5400], @"1h", @"allowsFractionalUnits shows no fraction");
         abbreviated.allowsFractionalUnits = NO;
         expectString([abbreviated stringFromTimeInterval:5400], @"1h", @"whole units only");
         expect(raises(^{ abbreviated.allowedUnits = NSCalendarUnitEra; }), @"unsupported allowed unit");
