@@ -521,6 +521,30 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     return YES;
 }
 
+// Whether the dropped unit `next` rounds the unit `kept` up. As measured on macOS 26, each unit has its own
+// limit and no smaller unit counts: 1h 29m 40s is 1h, but 1d 30m is 2d if hours are not allowed.
+- (BOOL)_unit:(int)next ofValues:(const double *)values roundsUp:(int)kept from:(NSDate *)start calendar:(NSCalendar *)calendar
+{
+    switch (next)
+    {
+        case NSDCFMonth: return values[next] > 6;
+        case NSDCFWeek: return kept == NSDCFMonth && values[next] > 2;
+        case NSDCFDay: break;
+        case NSDCFHour: return values[next] >= 12;
+        default: return values[next] >= 30;
+    }
+    // Days: more than half of the week, month or year that they are in.
+    NSDateComponents *whole = [[[NSDateComponents alloc] init] autorelease];
+    for (int i = 0; i <= kept; i++)
+    {
+        NSDCFSetComponentValue(whole, i, (NSInteger)values[i]);
+    }
+    NSDate *from = [calendar dateByAddingComponents:whole toDate:start options:0];
+    NSDCFSetComponentValue(whole, kept, (NSInteger)values[kept] + 1);
+    NSDate *to = [calendar dateByAddingComponents:whole toDate:start options:0];
+    return from != nil && to != nil && 2 * values[next] > round([to timeIntervalSinceDate:from] / 86400);
+}
+
 - (NSString *)_stringFromDate:(NSDate *)start toDate:(NSDate *)end units:(NSCalendarUnit)units calendar:(NSCalendar *)calendar
 {
     if (_includesApproximationPhrase || _includesTimeRemainingPhrase)
@@ -574,8 +598,19 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         }
     }
 
-    // "1m 3s" becomes "63s": a largest unit of exactly one is re-expressed in the next allowed unit.
-    if (_collapsesLargestUnit && first >= 0 && first < smallest && values[first] == 1)
+    // "1m 3s" becomes "63s": a largest unit of exactly one is re-expressed in the next allowed unit,
+    // unless it is the only one kept and rounds up to two.
+    BOOL collapses = _collapsesLargestUnit && first >= 0 && first < smallest && values[first] == 1;
+    if (collapses && _maximumUnitCount == 1)
+    {
+        int next = first + 1;
+        while (!allowed[next])
+        {
+            next++;
+        }
+        collapses = ![self _unit:next ofValues:values roundsUp:first from:start calendar:calendar];
+    }
+    if (collapses)
     {
         units &= ~NSDCFCalendarUnits[first];
         allowed[first] = NO;
@@ -583,60 +618,38 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         {
             return nil;
         }
-        first = -1;
-        for (int i = 0; i < NSDCFUnitCount && first < 0; i++)
-        {
-            if (values[i] != 0)
-            {
-                first = i;
-            }
-        }
     }
 
-    int lastKept = smallest;
-    if (_maximumUnitCount > 0 && first >= 0)
+    // Zero units take no place in the count. If the others do not all fit, the units after the last one
+    // that does are not shown, not even as zeros; the next allowed one can round the last one up.
+    int last = -1;
+    NSInteger places = _maximumUnitCount;
+    BOOL drops = NO;
+    for (int i = 0; i < NSDCFUnitCount && _maximumUnitCount > 0 && !drops; i++)
     {
-        NSInteger slots = 0;
-        for (int i = first; i < NSDCFUnitCount; i++)
+        if (values[i] != 0)
         {
-            if (!allowed[i])
-            {
-                continue;
-            }
-            if (++slots > _maximumUnitCount)
-            {
-                values[i] = 0;
-            }
-            else
-            {
-                lastKept = i;
-            }
+            drops = places-- == 0;
+            last = drops ? last : i;
         }
     }
-
-    if (_allowsFractionalUnits)
+    if (drops)
     {
-        NSDateComponents *whole = [[[NSDateComponents alloc] init] autorelease];
-        for (int i = 0; i < NSDCFUnitCount; i++)
+        int next = last + 1;
+        while (!allowed[next])
         {
-            if (allowed[i] && values[i] != 0)
-            {
-                NSDCFSetComponentValue(whole, i, (NSInteger)values[i]);
-            }
+            next++;
         }
-        NSDate *reached = [calendar dateByAddingComponents:whole toDate:start options:0];
-        NSDateComponents *one = [[[NSDateComponents alloc] init] autorelease];
-        NSDCFSetComponentValue(one, lastKept, 1);
-        NSDate *next = reached != nil ? [calendar dateByAddingComponents:one toDate:reached options:0] : nil;
-        if (next == nil)
+        BOOL up = [self _unit:next ofValues:values roundsUp:last from:start calendar:calendar];
+        values[last] += up;
+        // Only minutes and hours carry: macOS gives 1h for 59m 40s, but 7d and 12mo.
+        while (up && last > NSDCFDay && allowed[last - 1] && values[last] == (last == NSDCFMinute ? 60 : 24))
         {
-            return nil;
+            values[--last]++;
         }
-        NSTimeInterval remainder = [end timeIntervalSinceDate:reached];
-        NSTimeInterval unitLength = [next timeIntervalSinceDate:reached];
-        if (remainder > 0 && unitLength > 0)
+        for (int i = last + 1; i < NSDCFUnitCount; i++)
         {
-            values[lastKept] += remainder / unitLength;
+            allowed[i] = NO;
         }
     }
 
@@ -689,13 +702,13 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
         shownCount += shown[i];
     }
 
-    // Keep the smallest unit ("0s"); a positional clock keeps two of its units ("0:05").
+    // Keep the smallest unit ("0s"); a positional clock keeps two of its units ("0:05") unless the count forbids it.
     if (shownCount == 0)
     {
         shown[smallest] = YES;
         shownCount = 1;
     }
-    for (int i = smallest; positional && i >= NSDCFHour && shownCount < 2; i--)
+    for (int i = smallest; positional && !drops && _maximumUnitCount != 1 && i >= NSDCFHour && shownCount < 2; i--)
     {
         if (allowed[i] && !shown[i] && (firstNonZero < 0 || i < firstNonZero))
         {
@@ -742,21 +755,31 @@ static NSString *NSDCFFormatPositional(const char *locale, const double *values,
     BOOL numeric = hasHour + hasMinute + hasSecond >= 2;
     BOOL padAll = (_zeroFormattingBehavior & NSDateComponentsFormatterZeroFormattingBehaviorPad) != 0;
 
-    BOOL needMeasure = NO;
-    for (int i = 0; i < NSDCFUnitCount; i++)
+    BOOL dates = NO;
+    for (int i = 0; i < NSDCFHour; i++)
     {
-        if (shown[i] && (!numeric || i < NSDCFHour))
-        {
-            needMeasure = YES;
-            break;
-        }
+        dates = dates || shown[i];
     }
-    if (numeric && !needMeasure)
+    if (!dates && numeric)
     {
         return NSDCFFormatPositional(locale, values, hasHour, hasSecond, padAll);
     }
+    if (!dates)
+    {
+        UErrorCode numberStatus = U_ZERO_ERROR;
+        UNumberFormat *number = unum_open(UNUM_DECIMAL, NULL, 0, locale, NULL, &numberStatus);
+        if (U_FAILURE(numberStatus))
+        {
+            return nil;
+        }
+        unum_setAttribute(number, UNUM_GROUPING_USED, 0);
+        double value = values[hasHour ? NSDCFHour : hasMinute ? NSDCFMinute : NSDCFSecond];
+        NSString *text = NSDCFFormatNumber(number, value, padAll ? 2 : 1);
+        unum_close(number);
+        return text;
+    }
 
-    // Units a clock face cannot show (and a lone hour, minute or second) fall back to abbreviated units.
+    // Units a clock face cannot show fall back to abbreviated units.
     NSMutableArray *parts = [NSMutableArray array];
     UErrorCode status = U_ZERO_ERROR;
     UAMeasureFormat *narrow = uameasfmt_open(locale, UAMEASFMT_WIDTH_NARROW, NULL, &status);
