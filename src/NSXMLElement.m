@@ -336,10 +336,35 @@ static xmlAttrPtr attributeNamed(xmlNodePtr node, NSString *name)
     }
 }
 
-- (void) resolveNamespaceForName: (NSString *) name {
+// The declaration of the name's prefix on this element or the nearest one above it. A name without a prefix has the
+// default namespace.
+- (NSXMLNode *) resolveNamespaceForName: (NSString *) name {
+    NSString *prefix = [NSXMLNode prefixForName: name];
+    for (NSXMLNode *e = self; [e kind] == NSXMLElementKind; e = [e parent]) {
+        NSXMLNode *ns = [(NSXMLElement *)e namespaceForPrefix: prefix];
+        if (ns != nil)
+            return ns;
+    }
+    return [NSXMLNode predefinedNamespaceForPrefix: prefix];
 }
 
-- (void) resolvePrefixForNamespaceURI: (NSString *) uri {
+// The nearest prefix that is declared for the URI.
+// QUIRK: also one that an element in between declares again for another URI, so that it does not stand for this URI here.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: tests/nsxml-resolve-namespaces.m, "although m declares the prefix again".
+- (NSString *) resolvePrefixForNamespaceURI: (NSString *) uri {
+    for (NSXMLNode *e = self; [e kind] == NSXMLElementKind; e = [e parent]) {
+        for (NSXMLNode *ns in [(NSXMLElement *)e namespaces]) {
+            if ([[ns stringValue] isEqualToString: uri])
+                return [ns name];
+        }
+    }
+    // no array literal: the ppc compiler has none
+    for (NSString *prefix in [NSArray arrayWithObjects: @"xml", @"xs", @"xsi", @"fn", @"local", nil]) {
+        if ([[[NSXMLNode predefinedNamespaceForPrefix: prefix] stringValue] isEqualToString: uri])
+            return prefix;
+    }
+    return nil;
 }
 
 - (void) normalizeAdjacentTextNodesPreservingCDATA: (BOOL) preserve {
