@@ -1125,6 +1125,9 @@ static NSURL *_NSItemReplacementDirectoryForItem(NSURL *item, NSError **error)
 
 - (BOOL)createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)createIntermediates attributes:(NSDictionary *)attributes error:(NSError **)error
 {
+    // QUIRK: a nil path fails with NSFileNoSuchFileError (NSCocoaErrorDomain) and raises nothing, with and
+    // without intermediate directories. Not documented. Evidence: black-box observation on macOS 26.7.3.
+    // Test: foundation_nil_directory_path (darling, tests/src/foundation_nil_directory_path.m)
     if (path == nil)
     {
         if (error)
