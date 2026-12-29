@@ -1,4 +1,6 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 
 @class NSArray, NSDate, NSDictionary, NSString, NSURL;
 
