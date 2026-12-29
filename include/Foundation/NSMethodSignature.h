@@ -31,6 +31,6 @@ typedef struct {
 - (NSMethodType *) _argInfo: (NSUInteger) index;
 - (NSString *) _typeString;
 - (BOOL) _stret;
-- (NSMethodSignature*)_signatureForBlockAtArgumentIndex: (NSUInteger)index;
-- (Class)_classForObjectAtArgumentIndex: (NSUInteger)index;
+- (NSMethodSignature*)_signatureForBlockAtArgumentIndex: (NSInteger)index;
+- (Class)_classForObjectAtArgumentIndex: (NSInteger)index;
 @end
