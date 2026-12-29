@@ -3,6 +3,8 @@
 
 @class NSString, NSArray<ObjectType>, NSDictionary<KeyType, ObjectType>, NSURL;
 
+NS_ASSUME_NONNULL_BEGIN
+
 FOUNDATION_EXPORT NSNotificationName const NSTaskDidTerminateNotification;
 
 typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
@@ -38,7 +40,7 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 
 - (instancetype)init;
 
-- (BOOL)launchAndReturnError:(out NSError **_Nullable)error ;
+- (BOOL)launchAndReturnError:(out NSError **_Nullable)error NS_SWIFT_NAME(run());
 
 - (void)interrupt;
 - (void)terminate;
@@ -60,3 +62,5 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 + (NSTask *)launchedTaskWithLaunchPath:(NSString *)path arguments:(NSArray<NSString *> *)arguments;
 
 @end
+
+NS_ASSUME_NONNULL_END
