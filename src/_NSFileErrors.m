@@ -126,6 +126,10 @@ NSError *_NSFileItemReadError(int err, NSString *path)
 // The path with symbolic links resolved, or path when it cannot be resolved.
 static NSString *_NSFileResolvedPath(NSString *path)
 {
+    if ([path length] == 0)
+    {
+        return path;
+    }
     char resolved[PATH_MAX];
     if (realpath([path fileSystemRepresentation], resolved) == NULL)
     {
@@ -142,8 +146,12 @@ NSError *_NSFileDirectoryListingError(int err, NSString *path, NSURL *url)
     {
         // The path and the URL name the directory with its symbolic links resolved.
         NSString *resolved = _NSFileResolvedPath(path);
-        NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithObject:[NSURL fileURLWithPath:resolved isDirectory:NO]
-                                                                         forKey:NSURLErrorKey];
+        NSMutableDictionary *extra = [NSMutableDictionary dictionary];
+        NSURL *resolvedURL = [resolved length] > 0 ? [NSURL fileURLWithPath:resolved isDirectory:NO] : nil;
+        if (resolvedURL != nil)
+        {
+            [extra setObject:resolvedURL forKey:NSURLErrorKey];
+        }
         if (url == nil)
         {
             [extra addEntriesFromDictionary:folder];
@@ -155,11 +163,15 @@ NSError *_NSFileDirectoryListingError(int err, NSString *path, NSURL *url)
         return _NSFileErrorWithErrno(err, path, YES, [NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1]);
     }
     struct stat st;
-    if (err == ENOTDIR && lstat([path fileSystemRepresentation], &st) == 0 && !S_ISLNK(st.st_mode))
+    if (err == ENOTDIR && [path length] > 0 && lstat([path fileSystemRepresentation], &st) == 0 && !S_ISLNK(st.st_mode))
     {
         // The path itself names a file.
         NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:folder];
-        [extra setObject:[NSURL fileURLWithPath:path isDirectory:YES] forKey:NSURLErrorKey];
+        NSURL *fileURL = [NSURL fileURLWithPath:path isDirectory:YES];
+        if (fileURL != nil)
+        {
+            [extra setObject:fileURL forKey:NSURLErrorKey];
+        }
         return _NSFileErrorWithErrno(err, path, YES, extra);
     }
     if (err == ENOENT || err == ENOTDIR)
@@ -167,7 +179,12 @@ NSError *_NSFileDirectoryListingError(int err, NSString *path, NSURL *url)
         // A missing directory, a path below a file and a link that does not lead to a directory: the
         // underlying error is an OSStatus (fnfErr), not an errno.
         NSMutableDictionary *info = [NSMutableDictionary dictionaryWithDictionary:folder];
-        [info setObject:path forKey:NSFilePathErrorKey];
+        // GUESS: omit NSFilePathErrorKey when path is nil (matching _NSFileErrorWithLocationAndCode)
+        // instead of throwing NSInvalidArgumentException from NSMutableDictionary.
+        if (path != nil)
+        {
+            [info setObject:path forKey:NSFilePathErrorKey];
+        }
         [info setObject:[NSError errorWithDomain:NSOSStatusErrorDomain code:-43 userInfo:nil] forKey:NSUnderlyingErrorKey];
         return [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadNoSuchFileError userInfo:info];
     }

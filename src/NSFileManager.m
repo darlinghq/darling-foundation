@@ -360,7 +360,7 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
             {
                 // An existing item that is not a directory (a file, a link to one, a dangling link)
                 // has no sub-paths, which is not an error.
-                if ((err == ENOTDIR || err == ENOENT) && lstat([path fileSystemRepresentation], &st) == 0)
+                if ((err == ENOTDIR || err == ENOENT) && [path length] > 0 && lstat([path fileSystemRepresentation], &st) == 0)
                 {
                     return;
                 }
@@ -368,7 +368,11 @@ static inline BOOL _NSFileAccessibleForMode(NSString *path, int mode)
             }
             else
             {
-                *error = _NSFileDirectoryListingError(err, path, (options & NSDirectoryEnumerationGenerateURLs) ? [NSURL fileURLWithPath:path isDirectory:NO] : nil);
+                // GUESS: when path is nil or empty, fall back to a nil errorURL rather than passing an invalid path to +[NSURL fileURLWithPath:isDirectory:].
+                NSURL *errorURL = ((options & NSDirectoryEnumerationGenerateURLs) && [path length] > 0)
+                        ? [NSURL fileURLWithPath:path isDirectory:NO]
+                        : nil;
+                *error = _NSFileDirectoryListingError(err, path, errorURL);
             }
         }
         return;

@@ -45,7 +45,10 @@ static void expect(const char *label, id result, NSError *e, NSInteger code, NSS
     else
         good = good && u == nil;
     good = good && [keysOf(e) isEqualToString:keys];
-    good = good && [[[e userInfo] objectForKey:NSFilePathErrorKey] isEqualToString:path];
+    if (path != nil)
+        good = good && [[[e userInfo] objectForKey:NSFilePathErrorKey] isEqualToString:path];
+    else
+        good = good && [[e userInfo] objectForKey:NSFilePathErrorKey] == nil;
     if (url != nil)
         good = good && [[[[e userInfo] objectForKey:NSURLErrorKey] absoluteString] isEqualToString:url];
     id variant = [[e userInfo] objectForKey:@"NSUserStringVariant"];
@@ -67,6 +70,8 @@ static void expect(const char *label, id result, NSError *e, NSInteger code, NSS
 #define URLKEYS @"NSFilePath,NSURL,NSUnderlyingError"
 #define FOLDERKEYS @"NSFilePath,NSUnderlyingError,NSUserStringVariant"
 #define FOLDERURLKEYS @"NSFilePath,NSURL,NSUnderlyingError,NSUserStringVariant"
+#define NILFOLDERKEYS @"NSUnderlyingError,NSUserStringVariant"
+#define NILPATHKEYS @"NSUnderlyingError"
 
 int main(void)
 {
@@ -90,6 +95,8 @@ int main(void)
         EXPECT("list a dangling link", [FM contentsOfDirectoryAtPath:P(@"rw/dangling") error:&e], NSFileReadNoSuchFileError, NSOSStatusErrorDomain, -43, FOLDERKEYS, P(@"rw/dangling"), nil);
         EXPECT("list a link to a file", [FM contentsOfDirectoryAtPath:P(@"rw/filelink") error:&e], NSFileReadNoSuchFileError, NSOSStatusErrorDomain, -43, FOLDERKEYS, P(@"rw/filelink"), nil);
         EXPECT("list the empty path", [FM contentsOfDirectoryAtPath:@"" error:&e], NSFileReadNoSuchFileError, NSOSStatusErrorDomain, -43, FOLDERKEYS, @"", nil);
+        // GUESS: nil path returns nil with NSFileReadNoSuchFileError and omits NSFilePathErrorKey instead of raising.
+        EXPECT("list nil path", [FM contentsOfDirectoryAtPath:nil error:&e], NSFileReadNoSuchFileError, NSOSStatusErrorDomain, -43, NILFOLDERKEYS, nil, nil);
         EXPECT("list a directory of mode 0", [FM contentsOfDirectoryAtPath:P(@"dirnoperm") error:&e], NSFileReadNoPermissionError, NSPOSIXErrorDomain, 13, FOLDERURLKEYS, noperm, nopermURL);
         EXPECT("list a file", [FM contentsOfDirectoryAtPath:P(@"file") error:&e], NSFileReadUnknownError, NSPOSIXErrorDomain, 20, FOLDERURLKEYS, P(@"file"), [[@"file://" stringByAppendingString:P(@"file")] stringByAppendingString:@"/"]);
 
@@ -97,9 +104,14 @@ int main(void)
         EXPECT("list a missing directory by URL", [FM contentsOfDirectoryAtURL:[NSURL fileURLWithPath:P(@"gone")] includingPropertiesForKeys:nil options:0 error:&e], NSFileReadNoSuchFileError, NSPOSIXErrorDomain, 2, URLKEYS, P(@"gone"), [@"file://" stringByAppendingString:P(@"gone")]);
         EXPECT("list a directory of mode 0 by URL", [FM contentsOfDirectoryAtURL:[NSURL fileURLWithPath:P(@"dirnoperm")] includingPropertiesForKeys:nil options:0 error:&e], NSFileReadNoPermissionError, NSPOSIXErrorDomain, 13, URLKEYS, noperm, nopermURL);
         EXPECT("list a file by URL", [FM contentsOfDirectoryAtURL:[NSURL fileURLWithPath:P(@"file")] includingPropertiesForKeys:nil options:0 error:&e], NSFileReadUnknownError, NSPOSIXErrorDomain, 20, URLKEYS, P(@"file"), [@"file://" stringByAppendingString:P(@"file")]);
+        // GUESS: nil URL falls back to nil errorURL and returns NSFileReadNoSuchFileError without raising.
+        EXPECT("list nil URL", [FM contentsOfDirectoryAtURL:nil includingPropertiesForKeys:nil options:0 error:&e], NSFileReadNoSuchFileError, NSOSStatusErrorDomain, -43, NILFOLDERKEYS, nil, nil);
 
         // subpathsOfDirectoryAtPath:
         EXPECT("subpaths of a missing directory", [FM subpathsOfDirectoryAtPath:P(@"gone") error:&e], NSFileReadNoSuchFileError, NSPOSIXErrorDomain, 2, PATHKEYS, P(@"gone"), nil);
+        // GUESS: empty and nil paths return NSFileReadNoSuchFileError without calling fileSystemRepresentation.
+        EXPECT("subpaths of the empty path", [FM subpathsOfDirectoryAtPath:@"" error:&e], NSFileReadNoSuchFileError, NSPOSIXErrorDomain, 2, PATHKEYS, @"", nil);
+        EXPECT("subpaths of nil path", [FM subpathsOfDirectoryAtPath:nil error:&e], NSFileReadNoSuchFileError, NSPOSIXErrorDomain, 2, NILPATHKEYS, nil, nil);
         EXPECT("subpaths of a directory of mode 0", [FM subpathsOfDirectoryAtPath:P(@"dirnoperm") error:&e], NSFileReadNoPermissionError, NSPOSIXErrorDomain, 13, PATHKEYS, P(@"dirnoperm"), nil);
         EXPECT("subpaths below a file", [FM subpathsOfDirectoryAtPath:P(@"file/x") error:&e], NSFileReadUnknownError, NSPOSIXErrorDomain, 20, PATHKEYS, P(@"file/x"), nil);
         EXPECT("list below a file by URL", [FM contentsOfDirectoryAtURL:[NSURL fileURLWithPath:P(@"file/x")] includingPropertiesForKeys:nil options:0 error:&e], NSFileReadUnknownError, NSPOSIXErrorDomain, 20, URLKEYS, P(@"file/x"), [@"file://" stringByAppendingString:P(@"file/x")]);
@@ -128,7 +140,9 @@ int main(void)
             if (![[FM subpathsOfDirectoryAtPath:P(@"file") error:&e] isEqual:@[]] || ![[FM subpathsOfDirectoryAtPath:P(@"rw/dangling") error:&e] isEqual:@[]] || e != nil) { printf("FAIL subpaths of an item that is not a directory\n"); failures++; }
             if ([FM contentsOfDirectoryAtPath:P(@"gone") error:NULL] != nil || [FM attributesOfItemAtPath:P(@"gone") error:NULL] != nil
                 || [FM destinationOfSymbolicLinkAtPath:P(@"gone") error:NULL] != nil || [FM subpathsOfDirectoryAtPath:P(@"gone") error:NULL] != nil
-                || [FM contentsAtPath:P(@"gone")] != nil)
+                || [FM contentsAtPath:P(@"gone")] != nil
+                || [FM contentsOfDirectoryAtPath:nil error:NULL] != nil || [FM directoryContentsAtPath:nil] != nil
+                || [[FM enumeratorAtPath:nil] nextObject] != nil || [FM subpathsAtPath:nil] != nil)
             { printf("FAIL failures without an error pointer\n"); failures++; }
         }
 
