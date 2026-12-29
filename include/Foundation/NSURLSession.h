@@ -10,7 +10,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionTaskState) {
     NSURLSessionTaskStateSuspended = 1,
     NSURLSessionTaskStateCanceling = 2,
     NSURLSessionTaskStateCompleted = 3,
-};
+} NS_SWIFT_NAME(URLSessionTask.State);
 
 typedef NS_ENUM(NSInteger, NSURLSessionAuthChallengeDisposition) {
     NSURLSessionAuthChallengeUseCredential = 0,
@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class NSURLSessionUploadTask, NSURLSessionTaskMetrics, NSDateInterval;
 @class NSURLSessionWebSocketTask, NSURLSessionWebSocketMessage;
 
+NS_SWIFT_NAME(URLSessionDelegate)
 @protocol NSURLSessionDelegate <NSObject>
 @optional
 
@@ -48,6 +49,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+NS_SWIFT_NAME(URLSessionTaskDelegate)
 @protocol NSURLSessionTaskDelegate <NSURLSessionDelegate>
 @optional
 
@@ -66,6 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+NS_SWIFT_NAME(URLSessionDataDelegate)
 @protocol NSURLSessionDataDelegate <NSURLSessionTaskDelegate>
 @optional
 
@@ -80,9 +83,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+NS_SWIFT_NAME(URLSessionDownloadDelegate)
 @protocol NSURLSessionDownloadDelegate <NSURLSessionTaskDelegate>
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didFinishDownloadingToURL:(NSURL *)location;
+@optional
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite;
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask didResumeAtOffset:(int64_t)fileOffset expectedTotalBytes:(int64_t)expectedTotalBytes;
 

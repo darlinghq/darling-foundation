@@ -337,6 +337,32 @@
 #define NS_ERROR_ENUM(_domain, _name) NS_ENUM(NSInteger, _name)
 #endif
 
+#ifndef NS_CLOSED_ENUM
+#if (__cplusplus && __cplusplus >= 201103L && (__has_extension(cxx_strong_enums) || __has_feature(objc_fixed_enum))) || (!__cplusplus && __has_feature(objc_fixed_enum))
+#define NS_CLOSED_ENUM(_type, _name) enum __attribute__((enum_extensibility(closed))) _name : _type _name; enum _name : _type
+#else
+#define NS_CLOSED_ENUM(_type, _name) NS_ENUM(_type, _name)
+#endif
+#endif
+
+#ifndef NS_SWIFT_NOTHROW
+#if __has_attribute(swift_error)
+#define NS_SWIFT_NOTHROW __attribute__((swift_error(none)))
+#else
+#define NS_SWIFT_NOTHROW
+#endif
+#endif
+
+#ifndef NS_EXTENSION_UNAVAILABLE
+#define NS_EXTENSION_UNAVAILABLE(_msg)
+#endif
+#ifndef NS_EXTENSION_UNAVAILABLE_IOS
+#define NS_EXTENSION_UNAVAILABLE_IOS(_msg)
+#endif
+#ifndef NS_EXTENSION_UNAVAILABLE_MAC
+#define NS_EXTENSION_UNAVAILABLE_MAC(_msg)
+#endif
+
 FOUNDATION_EXPORT double NSFoundationVersionNumber;
 
 #if TARGET_OS_IPHONE

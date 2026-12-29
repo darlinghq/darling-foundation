@@ -26,6 +26,12 @@ enum {
 @property (class, readonly, copy) NSCharacterSet *capitalizedLetterCharacterSet;
 @property (class, readonly, copy) NSCharacterSet *symbolCharacterSet;
 @property (class, readonly, copy) NSCharacterSet *newlineCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLUserAllowedCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLPasswordAllowedCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLHostAllowedCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLPathAllowedCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLQueryAllowedCharacterSet;
+@property (class, readonly, copy) NSCharacterSet *URLFragmentAllowedCharacterSet;
 + (NSCharacterSet *)characterSetWithRange:(NSRange)range;
 + (NSCharacterSet *)characterSetWithCharactersInString:(NSString *)string;
 + (NSCharacterSet *)characterSetWithBitmapRepresentation:(NSData *)data;
