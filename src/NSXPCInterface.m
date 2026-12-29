@@ -73,7 +73,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
 
             if (paramTypeLen > 1 && paramType[0] == '@' && paramType[1] == '?') {
                 // found the block
-                _replyBlockSignature = [[_methodSignature _signatureForBlockAtArgumentIndex: i + 1] retain];
+                _replyBlockSignature = [[_methodSignature _signatureForBlockAtArgumentIndex: i] retain];
                 break;
             }
         }
@@ -102,7 +102,7 @@ extern const char* _protocol_getMethodTypeEncoding(Protocol* proto, SEL sel, BOO
         }
 
         // determine the return class
-        _returnClass = [_methodSignature _classForObjectAtArgumentIndex: 0];
+        _returnClass = [_methodSignature _classForObjectAtArgumentIndex: -1];
     }
     return self;
 }
