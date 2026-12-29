@@ -81,8 +81,8 @@ FOUNDATION_EXPORT NSString * const NSISO8601Calendar;
 @interface NSLocale (NSLocaleCreation)
 
 + (id)systemLocale;
-+ (id)currentLocale;
-+ (instancetype)autoupdatingCurrentLocale;
+@property (class, readonly, copy, nonnull) NSLocale *currentLocale;
+@property (class, readonly, copy, nonnull) NSLocale *autoupdatingCurrentLocale;
 + (instancetype)localeWithLocaleIdentifier:(NSString *)identifier;
 - (instancetype)initWithLocaleIdentifier:(NSString *)string;
 - (id)init;

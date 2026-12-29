@@ -1,4 +1,5 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSNotification.h>
 #if !DARLING_NO_LIBDISPATCH
 #import <dispatch/dispatch.h>
 #endif
@@ -8,7 +9,7 @@
 FOUNDATION_EXPORT NSString * const NSGlobalDomain;
 FOUNDATION_EXPORT NSString * const NSArgumentDomain;
 FOUNDATION_EXPORT NSString * const NSRegistrationDomain;
-FOUNDATION_EXPORT NSString * const NSUserDefaultsDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const NSUserDefaultsDidChangeNotification NS_SWIFT_NAME(UserDefaults.didChangeNotification);
 
 // The keys of the locale dictionaries of the early releases of Mac OS X (formats, names of months and days, separators,
 // currency formats). Each constant is a string equal to its own name.

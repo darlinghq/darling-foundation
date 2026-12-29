@@ -225,7 +225,7 @@ typedef NS_ENUM(NSInteger, NSXMLParserError) {
 }
 
 - (instancetype) initWithData: (NSData *) data;
-- (instancetype) initWithContentsofURL: (NSURL *) url;
+- (nullable instancetype) initWithContentsOfURL: (NSURL *) url;
 
 - (id) delegate;
 - (BOOL) shouldProcessNamespaces;

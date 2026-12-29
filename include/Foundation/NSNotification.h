@@ -1,7 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <pthread.h>
 
-typedef NSString *NSNotificationName NS_EXTENSIBLE_STRING_ENUM;
+typedef NSString *NSNotificationName NS_EXTENSIBLE_STRING_ENUM NS_SWIFT_NAME(NSNotification.Name);
 
 @class NSString, NSDictionary, NSOperationQueue, NSMutableArray;
 

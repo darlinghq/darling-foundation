@@ -1,24 +1,26 @@
 #import <Foundation/NSObject.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 
 @class NSArray, NSDate, NSDictionary, NSString, NSURL;
-
-FOUNDATION_EXPORT NSString * const NSHTTPCookieName;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieValue;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieOriginURL;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieVersion;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieDomain;
-FOUNDATION_EXPORT NSString * const NSHTTPCookiePath;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieSecure;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieExpires;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieComment;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieCommentURL;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieDiscard;
-FOUNDATION_EXPORT NSString * const NSHTTPCookieMaximumAge;
-FOUNDATION_EXPORT NSString * const NSHTTPCookiePort;
 
 typedef NSString * NSHTTPCookiePropertyKey NS_TYPED_EXTENSIBLE_ENUM;
 // the values of a cookie's SameSite policy (macOS 10.15)
 typedef NSString * NSHTTPCookieStringPolicy NS_TYPED_ENUM;
+
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieName;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieValue;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieOriginURL;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieVersion;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieDomain;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookiePath;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieSecure;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieExpires;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieComment;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieCommentURL;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieDiscard;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookieMaximumAge;
+FOUNDATION_EXPORT NSHTTPCookiePropertyKey const NSHTTPCookiePort;
 
 // Value: NSHTTPCookieSameSiteLax or NSHTTPCookieSameSiteStrict; a cookie
 // without it has no SameSite policy.
@@ -41,11 +43,11 @@ typedef struct __CFHTTPCookie *CFHTTPCookieRef;
 #endif
 }
 
-+ (id)cookieWithProperties:(NSDictionary *)properties;
-+ (NSDictionary *)requestHeaderFieldsWithCookies:(NSArray *)cookies;
-+ (NSArray *)cookiesWithResponseHeaderFields:(NSDictionary *)headerFields forURL:(NSURL *)URL;
-- (id)initWithProperties:(NSDictionary *)properties;
-@property (readonly, copy) NSDictionary *properties;
++ (nullable instancetype)cookieWithProperties:(NSDictionary<NSHTTPCookiePropertyKey, id> *)properties;
++ (NSDictionary<NSString *, NSString *> *)requestHeaderFieldsWithCookies:(NSArray<NSHTTPCookie *> *)cookies NS_SWIFT_NAME(requestHeaderFields(with:));
++ (NSArray<NSHTTPCookie *> *)cookiesWithResponseHeaderFields:(NSDictionary<NSString *, NSString *> *)headerFields forURL:(NSURL *)URL;
+- (nullable instancetype)initWithProperties:(NSDictionary<NSHTTPCookiePropertyKey, id> *)properties;
+@property (readonly, copy, nullable) NSDictionary<NSHTTPCookiePropertyKey, id> *properties;
 @property (readonly) NSUInteger version;
 @property (readonly, copy) NSString *name;
 @property (readonly, copy) NSString *value;
