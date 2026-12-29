@@ -92,6 +92,7 @@ static void NSOperationRunInBackground(void (*function)(void *), void *argument)
     dispatch_queue_t _underlying_queue;
 #endif
     NSString *_name;
+    BOOL _overcommitsOperations;
 }
 
 @end
@@ -939,6 +940,9 @@ static char NSOperationNameKey;
     if (self)
     {
         _name = [name retain];
+        // GUESS: macOS default and GCD overcommit scheduling effect have not
+        // been probed yet; default to YES and store/report the flag.
+        _overcommitsOperations = YES;
 #if __BLOCKS__
         _schedule_queue = dispatch_queue_create([_name UTF8String], DISPATCH_QUEUE_SERIAL);
 #endif /* __BLOCKS__ */
@@ -1574,6 +1578,27 @@ void (^start)(void) = ^{
         dispatch_release(oldQueue);
 }
 #endif /* __BLOCKS__ */
+
+// GUESS: private Foundation SPI observed in Mail compose; the default and
+// scheduling effect have not been probed on macOS yet, so store and report
+// the boolean under _queuelock without changing scheduling.
+- (BOOL)overcommitsOperations
+{
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    _NSOperationQueueInternal *internal = NS_EXTRA(NSOperationQueue, self)->_internal;
+    BOOL value = internal != nil ? internal->_overcommitsOperations : YES;
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    return value;
+}
+
+- (void)setOvercommitsOperations:(BOOL)overcommits
+{
+    pthread_mutex_lock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+    _NSOperationQueueInternal *internal = NS_EXTRA(NSOperationQueue, self)->_internal;
+    if (internal != nil)
+        internal->_overcommitsOperations = overcommits ? YES : NO;
+    pthread_mutex_unlock(&NS_EXTRA(NSOperationQueue, self)->_queuelock);
+}
 
 @end
 
