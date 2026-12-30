@@ -13,7 +13,7 @@ typedef NS_OPTIONS(NSUInteger, NSRegularExpressionOptions) {
     NSRegularExpressionUseUnixLineSeparators      = 1 << 5,
     NSRegularExpressionUseUnicodeWordBoundaries   = 1 << 6
 
-};
+} NS_SWIFT_NAME(NSRegularExpression.Options);
 
 @interface NSRegularExpression : NSObject <NSCopying, NSSecureCoding> {
     NSString *_pattern;
@@ -39,7 +39,7 @@ typedef NS_OPTIONS(NSUInteger, NSMatchingOptions) {
    NSMatchingAnchored               = 1 << 2,
    NSMatchingWithTransparentBounds  = 1 << 3,
    NSMatchingWithoutAnchoringBounds = 1 << 4
-};
+} NS_SWIFT_NAME(NSRegularExpression.MatchingOptions);
 
 typedef NS_OPTIONS(NSUInteger, NSMatchingFlags) {
    NSMatchingProgress               = 1 << 0,
@@ -47,7 +47,7 @@ typedef NS_OPTIONS(NSUInteger, NSMatchingFlags) {
    NSMatchingHitEnd                 = 1 << 2,
    NSMatchingRequiredEnd            = 1 << 3,
    NSMatchingInternalError          = 1 << 4
-};
+} NS_SWIFT_NAME(NSRegularExpression.MatchingFlags);
 
 @interface NSRegularExpression (NSMatching)
 

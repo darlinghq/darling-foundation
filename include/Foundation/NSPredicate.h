@@ -15,9 +15,9 @@ typedef NS_OPTIONS(NSUInteger, NSPredicateEvaluationFlags) {
 #endif
 }
 
-+ (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat argumentArray:(NSArray *)arguments;
-+ (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat, ...;
-+ (NSPredicate *)predicateWithFormat:(NSString *)predicateFormat arguments:(va_list)args;
++ (nonnull NSPredicate *)predicateWithFormat:(nonnull NSString *)predicateFormat argumentArray:(nullable NSArray *)arguments;
++ (nonnull NSPredicate *)predicateWithFormat:(nonnull NSString *)predicateFormat, ...;
++ (nonnull NSPredicate *)predicateWithFormat:(nonnull NSString *)predicateFormat arguments:(va_list)args;
 + (NSPredicate *)predicateWithValue:(BOOL)value;
 #if NS_BLOCKS_AVAILABLE
 #if __BLOCKS__
