@@ -142,10 +142,20 @@ typedef GSIMapNode_t *GSIMapNode;
 #define GSI_MAP_READ_VALUE(M,addr) \
 	(M->legacy ? *(addr)\
 	  : (typeof(*addr))pointerFunctionsRead(&M->cb.pf.v, (void**)addr))
-#define GSI_MAP_ZEROED(M)\
-        (M->legacy ? 0\
-          : (((M->cb.pf.k.options | M->cb.pf.v.options)\
-            & NSPointerFunctionsZeroingWeakMemory) ? YES : NO))
+#define GSI_MAP_KEY_IS_EMPTY(M, node) \
+        (M->legacy ? NO \
+          : pointerFunctionsWeakSlotIsEmpty(&M->cb.pf.k, &(node)->key.ptr))
+#define GSI_MAP_VAL_IS_EMPTY(M, node) \
+        (M->legacy ? NO \
+          : pointerFunctionsWeakSlotIsEmpty(&M->cb.pf.v, &(node)->value.ptr))
+#define GSI_MAP_KEY_ZEROED(M) \
+        (M->legacy ? NO \
+          : memoryType(M->cb.pf.k.options, NSPointerFunctionsWeakMemory))
+#define GSI_MAP_VAL_ZEROED(M) \
+        (M->legacy ? NO \
+          : memoryType(M->cb.pf.v.options, NSPointerFunctionsWeakMemory))
+#define GSI_MAP_ZEROED(M) \
+        (GSI_MAP_KEY_ZEROED(M) || GSI_MAP_VAL_ZEROED(M))
 
 #define	GSI_MAP_ENUMERATOR	NSMapEnumerator
 
@@ -170,8 +180,8 @@ replaceNodeValue(GSIMapTable t, GSIMapNode n, GSIMapVal value)
     {
       GSIMapVal	tmp = n->value;
 
+      GSI_MAP_RETAIN_VAL(t, value);
       n->value = value;
-      GSI_MAP_RETAIN_VAL(t, n->value);
       GSI_MAP_RELEASE_VAL(t, tmp);
     }
 }
@@ -251,13 +261,28 @@ equalPointers(const void *item1, const void *item2,
   return (item1 == item2) ? YES : NO;
 }
 
+static BOOL
+compareLegacyMapValues(NSConcreteMapTable *c1, void *v1, void *v2)
+{
+  if (v1 == 0 || v2 == 0)
+    {
+      return (v1 == v2);
+    }
+  if ((c1->cb.old.v.retain == NSObjectMapValueCallBacks.retain
+        && c1->cb.old.v.release == NSObjectMapValueCallBacks.release)
+      || c1->cb.old.v.describe == NSObjectMapValueCallBacks.describe
+      || c1->cb.old.v.describe == NSNonRetainedObjectMapValueCallBacks.describe)
+    {
+      return [(id)v1 isEqual: (id)v2];
+    }
+  return (v1 == v2);
+}
+
 /**
  * Compares the two map tables for equality.
  * If the tables are different sizes, returns NO.
- * Otherwise, compares the keys <em>(not the values)</em>
- * in the two map tables and returns NO if they differ.<br />
- * The GNUstep implementation enumerates the keys in table1
- * and uses the hash and isEqual functions of table2 for comparison.
+ * Otherwise, compares the keys and corresponding values
+ * in the two map tables and returns NO if they differ.
  */
 BOOL
 NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
@@ -306,21 +331,41 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
     
 	  while ((n1 = GSIMapEnumeratorNextNode(&enumerator)) != 0)
 	    {
+	      GSIMapKey		k1 = GSI_MAP_READ_KEY(t1, &n1->key);
+	      GSIMapVal		v1 = GSI_MAP_READ_VALUE(t1, &n1->value);
 	      GSIMapNode	n2;
 
-	      n2 = GSIMapNodeForKey(t2, n1->key);
+	      if ((GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
+		|| (GSI_MAP_VAL_ZEROED(t1) && v1.addr == 0))
+		{
+		  result = NO;
+		  break;
+		}
+	      n2 = GSIMapNodeForKey(t2, k1);
 	      if (n2 == 0)
 		{
 		  result = NO;
 		}
 	      else
 		{
-		  void		*v1 = n1->value.ptr;
-		  void		*v2 = n2->value.ptr;
+		  GSIMapVal	v2 = GSI_MAP_READ_VALUE(t2, &n2->value);
 
-		  result = (c1->legacy
-		    ? c1->cb.old.k.isEqual(c1, v1, v2)
-		    : pointerFunctionsEqual(&c1->cb.pf.v, v2, v2));
+		  if (GSI_MAP_VAL_ZEROED(t2) && v2.addr == 0)
+		    {
+		      result = NO;
+		    }
+		  else if (c1->legacy)
+		    {
+		      result = compareLegacyMapValues(c1, v1.ptr, v2.ptr);
+		    }
+		  else if (v1.ptr == 0 || v2.ptr == 0)
+		    {
+		      result = (v1.ptr == v2.ptr);
+		    }
+		  else
+		    {
+		      result = pointerFunctionsEqual(&c1->cb.pf.v, v1.ptr, v2.ptr);
+		    }
 		}
 	      if (result == NO)
 		{
@@ -332,13 +377,32 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
 	{
 	  while ((n1 = GSIMapEnumeratorNextNode(&enumerator)) != 0)
 	    {
-	      void	*k1 = n1->key.ptr;
-	      void	*v1 = n1->value.ptr;
-	      void	*v2 = NSMapGet(table2, k1);
+	      GSIMapKey	k1 = GSI_MAP_READ_KEY(t1, &n1->key);
+	      GSIMapVal	v1 = GSI_MAP_READ_VALUE(t1, &n1->value);
+	      void	*v2 = 0;
 
-	      result = (c1->legacy
-		? c1->cb.old.k.isEqual(c1, v1, v2)
-		: pointerFunctionsEqual(&c1->cb.pf.v, v1, v2));
+	      if ((GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
+		|| (GSI_MAP_VAL_ZEROED(t1) && v1.addr == 0))
+		{
+		  result = NO;
+		  break;
+		}
+	      if (NSMapMember(table2, k1.ptr, 0, &v2) == NO)
+		{
+		  result = NO;
+		}
+	      else if (c1->legacy)
+		{
+		  result = compareLegacyMapValues(c1, v1.ptr, v2);
+		}
+	      else if (v1.ptr == 0 || v2 == 0)
+		{
+		  result = (v1.ptr == v2);
+		}
+	      else
+		{
+		  result = pointerFunctionsEqual(&c1->cb.pf.v, v1.ptr, v2);
+		}
 	      if (result == NO)
 		{
 		  break;
@@ -369,9 +433,22 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
       enumerator = NSEnumerateMapTable(table1);
       while (NSNextMapEnumeratorPair(&enumerator, &k1, &v1) == YES)
 	{
-	  void	*v2 = NSMapGet(table2, k1);
+	  void	*v2 = 0;
 
-	  if ((*isEqualFunction)(v1, v2, sizeFunction) == NO)
+	  if (NSMapMember(table2, k1, 0, &v2) == NO)
+	    {
+	      result = NO;
+	      break;
+	    }
+	  if (v1 == 0 || v2 == 0)
+	    {
+	      if (v1 != v2)
+		{
+		  result = NO;
+		  break;
+		}
+	    }
+	  else if ((*isEqualFunction)(v1, v2, sizeFunction) == NO)
 	    {
 	      result = NO;
 	      break;
@@ -400,28 +477,40 @@ NSCopyMapTableWithZone(NSMapTable *table, NSZone *zone)
       NSWarnFLog(@"Null table argument supplied");
       return 0;
     }
-  t = (GSIMapTable)[concreteClass allocWithZone: zone];
-  t->legacy = o->legacy;
-  if (t->legacy == YES)
+  if (concreteClass == Nil)
     {
-      t->cb.old.k = o->cb.old.k;
-      t->cb.old.v = o->cb.old.v;
+      [NSConcreteMapTable class];
     }
-  else
-    {
-      t->cb.pf.k = o->cb.pf.k;
-      t->cb.pf.v = o->cb.pf.v;
-    }
-  GSIMapInitWithZoneAndCapacity(t, zone, ((GSIMapTable)table)->nodeCount);
-
   if (object_getClass(table) == concreteClass)
     {
       NSMapEnumerator	enumerator;
 
-      enumerator = GSIMapEnumeratorForMap((GSIMapTable)table);
+      t = (GSIMapTable)[concreteClass allocWithZone: zone];
+      t->legacy = o->legacy;
+      if (t->legacy == YES)
+	{
+	  t->cb.old.k = o->cb.old.k;
+	  t->cb.old.v = o->cb.old.v;
+	}
+      else
+	{
+	  t->cb.pf.k = o->cb.pf.k;
+	  t->cb.pf.v = o->cb.pf.v;
+	}
+      GSIMapInitWithZoneAndCapacity(t, zone, o->nodeCount);
+
+      enumerator = GSIMapEnumeratorForMap(o);
       while ((n = GSIMapEnumeratorNextNode(&enumerator)) != 0)
 	{
-	  GSIMapAddPair(t, n->key, n->value);
+	  GSIMapKey	k = GSI_MAP_READ_KEY(o, &n->key);
+	  GSIMapVal	v = GSI_MAP_READ_VALUE(o, &n->value);
+
+	  if ((GSI_MAP_KEY_ZEROED(o) && k.addr == 0)
+	    || (GSI_MAP_VAL_ZEROED(o) && v.addr == 0))
+	    {
+	      continue;
+	    }
+	  GSIMapAddPair(t, k, v);
 	}
       GSIMapEndEnumerator((GSIMapEnumerator)&enumerator);
     }
@@ -430,10 +519,19 @@ NSCopyMapTableWithZone(NSMapTable *table, NSZone *zone)
       NSEnumerator	*enumerator;
       id		k;
 
+      t = (GSIMapTable)[[concreteClass allocWithZone: zone]
+	initWithKeyPointerFunctions: [table keyPointerFunctions]
+	      valuePointerFunctions: [table valuePointerFunctions]
+			   capacity: [table count]];
       enumerator = [table keyEnumerator];
       while ((k = [enumerator nextObject]) != nil)
 	{
-	  GSIMapAddPair(t, (GSIMapKey)k, (GSIMapVal)[table objectForKey: k]);
+	  id	v = [table objectForKey: k];
+
+	  if (v != nil)
+	    {
+	      GSIMapAddPair(t, (GSIMapKey)k, (GSIMapVal)v);
+	    }
 	}
     }
 
@@ -453,6 +551,7 @@ NSCountMapTable(NSMapTable *table)
     }
   if (object_getClass(table) == concreteClass)
     {
+      GSIMapRemoveWeak((GSIMapTable)table);
       return ((GSIMapTable)table)->nodeCount;
     }
   return [table count];
@@ -725,16 +824,23 @@ NSMapInsertIfAbsent(NSMapTable *table, const void *key, const void *value)
 		      format: @"Attempt to place nil key in map"];
 	}
       n = GSIMapNodeForKey(t, (GSIMapKey)key);
-      if (n == 0)
+      if (n != 0)
 	{
-	  GSIMapAddPair(t, (GSIMapKey)key, (GSIMapVal)value);
-	  t->version++;
-	  return 0;
+	  void	*foundKey = GSI_MAP_READ_KEY(t, &n->key).ptr;
+
+	  if (GSI_MAP_KEY_ZEROED(t) && foundKey == 0)
+	    {
+	      GSIMapRemoveKey(t, (GSIMapKey)key);
+	      n = 0;
+	    }
+	  else
+	    {
+	      return foundKey;
+	    }
 	}
-      else
-	{
-	  return n->key.ptr;
-	}
+      GSIMapAddPair(t, (GSIMapKey)key, (GSIMapVal)value);
+      t->version++;
+      return 0;
     }
   else
     {
@@ -826,29 +932,52 @@ NSMapMember(NSMapTable *table, const void *key,
     }
   if (object_getClass(table) == concreteClass)
     {
+      GSIMapTable	t = (GSIMapTable)table;
       GSIMapNode	n;
 
-      n = GSIMapNodeForKey((GSIMapTable)table, (GSIMapKey)key);
+      n = GSIMapNodeForKey(t, (GSIMapKey)key);
       if (n == 0)
 	{
 	  return NO;
 	}
       else
 	{
+	  GSIMapKey	foundKey = GSI_MAP_READ_KEY(t, &n->key);
+	  GSIMapVal	foundVal = GSI_MAP_READ_VALUE(t, &n->value);
+
+	  if ((GSI_MAP_KEY_ZEROED(t) && foundKey.addr == 0)
+	    || (GSI_MAP_VAL_ZEROED(t) && foundVal.addr == 0))
+	    {
+	      return NO;
+	    }
 	  if (originalKey != 0)
 	    {
-	      *originalKey = n->key.ptr;
+	      *originalKey = foundKey.ptr;
 	    }
 	  if (value != 0)
 	    {
-	      *value = n->value.ptr;
+	      *value = foundVal.ptr;
 	    }
 	  return YES;
 	}
     }
   else
     {
-      return [table objectForKey: (id)key] ? YES : NO;
+      id	v = [table objectForKey: (id)key];
+
+      if (v == nil)
+	{
+	  return NO;
+	}
+      if (originalKey != 0)
+	{
+	  *originalKey = (void*)key;
+	}
+      if (value != 0)
+	{
+	  *value = (void*)v;
+	}
+      return YES;
     }
 }
 
@@ -898,22 +1027,26 @@ NSNextMapEnumeratorPair(NSMapEnumerator *enumerator,
     }
   if (enumerator->map != 0)
     {
+      GSIMapTable	t = (GSIMapTable)enumerator->map;
       GSIMapNode	n;
 
       /* The 'map' field is non-null, so this NSMapEnumerator is actually
        * a GSIMapEnumerator and we can use the GSIMap... functions to work
        * with it.
        */
-      n = GSIMapEnumeratorNextNode((GSIMapEnumerator)enumerator);
-      if (n == 0)
+      while ((n = GSIMapEnumeratorNextNode((GSIMapEnumerator)enumerator)) != 0)
 	{
-	  return NO;
-	}
-      else
-	{
+	  GSIMapKey	k = GSI_MAP_READ_KEY(t, &n->key);
+	  GSIMapVal	v = GSI_MAP_READ_VALUE(t, &n->value);
+
+	  if ((GSI_MAP_KEY_ZEROED(t) && k.addr == 0)
+	    || (GSI_MAP_VAL_ZEROED(t) && v.addr == 0))
+	    {
+	      continue;
+	    }
 	  if (key != 0)
 	    {
-	      *key = n->key.ptr;
+	      *key = k.ptr;
 	    }
 	  else
 	    {
@@ -922,7 +1055,7 @@ NSNextMapEnumeratorPair(NSMapEnumerator *enumerator,
 
 	  if (value != 0)
 	    {
-	      *value = n->value.ptr;
+	      *value = v.ptr;
 	    }
 	  else
 	    {
@@ -930,6 +1063,7 @@ NSNextMapEnumeratorPair(NSMapEnumerator *enumerator,
 	    }
 	  return YES;
 	}
+      return NO;
     }
   else if (enumerator->node != 0)
     {
@@ -1248,11 +1382,11 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
   NSPointerFunctionsOptions	valueOptions = legacy ? 0 : self->cb.pf.v.options;
   int				archivedKeyOptions = (int)keyOptions;
   int				archivedValueOptions = (int)valueOptions;
-  int				archivedCount = (int)nodeCount;
+  int				archivedCount = 0;
   BOOL				weakKeys = NSPointerFunctionsOptionsAreWeak(keyOptions);
   BOOL				weakValues = NSPointerFunctionsOptionsAreWeak(valueOptions);
-  NSEnumerator			*enumerator;
-  id				key;
+  GSIMapEnumerator_t		enumerator;
+  GSIMapNode			node;
 
   if (legacy
     || !NSPointerFunctionsOptionsAreArchivable(keyOptions)
@@ -1263,14 +1397,21 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
     }
   [aCoder encodeValueOfObjCType: "i" at: &archivedKeyOptions];
   [aCoder encodeValueOfObjCType: "i" at: &archivedValueOptions];
-  enumerator = [self keyEnumerator];
-  while ((key = [enumerator nextObject]) != nil)
+  enumerator = GSIMapEnumeratorForMap(self);
+  while ((node = GSIMapEnumeratorNextNode(&enumerator)) != 0)
     {
-      id	value = [self objectForKey: key];
+      id	key = GSI_MAP_READ_KEY(self, &node->key).obj;
+      id	value = GSI_MAP_READ_VALUE(self, &node->value).obj;
 
+      if (key == nil || value == nil)
+	{
+	  continue;
+	}
       NSPointerFunctionsEncodeMember(aCoder, key, weakKeys);
       NSPointerFunctionsEncodeMember(aCoder, value, weakValues);
+      archivedCount++;
     }
+  GSIMapEndEnumerator(&enumerator);
   [aCoder encodeObject: nil];
   if ([aCoder allowsKeyedCoding])
     {
@@ -1285,6 +1426,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (NSUInteger) hash
 {
+  GSIMapRemoveWeak(self);
   return (NSUInteger)nodeCount;
 }
 
@@ -1414,11 +1556,6 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 #endif
   GSIMapInitWithZoneAndCapacity(self, zone, initialCapacity);
   return self;
-}
-
-- (BOOL) isEqual: (id)other
-{
-  return NSCompareMapTables(self, other);
 }
 
 - (NSEnumerator*) keyEnumerator
@@ -1571,13 +1708,18 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (id) nextObject
 {
-  GSIMapNode	node = GSIMapEnumeratorNextNode(&enumerator);
+  GSIMapNode	node;
 
-  if (node == 0)
+  while ((node = GSIMapEnumeratorNextNode(&enumerator)) != 0)
     {
-      return nil;
+      id	key = GSI_MAP_READ_KEY(table, &node->key).obj;
+
+      if (key != nil)
+	{
+	  return key;
+	}
     }
-  return node->key.obj;
+  return nil;
 }
 
 - (void) dealloc
@@ -1593,13 +1735,18 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (id) nextObject
 {
-  GSIMapNode	node = GSIMapEnumeratorNextNode(&enumerator);
+  GSIMapNode	node;
 
-  if (node == 0)
+  while ((node = GSIMapEnumeratorNextNode(&enumerator)) != 0)
     {
-      return nil;
+      id	val = GSI_MAP_READ_VALUE(table, &node->value).obj;
+
+      if (val != nil)
+	{
+	  return val;
+	}
     }
-  return node->value.obj;
+  return nil;
 }
 
 @end

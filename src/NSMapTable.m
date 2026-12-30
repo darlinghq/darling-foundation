@@ -193,7 +193,12 @@ static Class	concreteClass = 0;
   enumerator = [self keyEnumerator];
   while ((key = [enumerator nextObject]) != nil)
     {
-      [dictionary setObject: [self objectForKey: key] forKey: key];
+      id	value = [self objectForKey: key];
+
+      if (value != nil)
+	{
+	  [dictionary setObject: value forKey: key];
+	}
     }
   return [[dictionary copy] autorelease];
 }
@@ -255,7 +260,7 @@ static Class	concreteClass = 0;
       id		key;
 
       array = [[NSMutableArray alloc] initWithCapacity: count];
-      enumerator = [self objectEnumerator];
+      enumerator = [self keyEnumerator];
       while ((key = [enumerator nextObject]) != nil)
 	{
 	  [array addObject: key];
