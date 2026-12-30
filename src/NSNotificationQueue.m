@@ -382,6 +382,7 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
     NSMutableArray *obsList = isIdle ? _idleObs : _asapObs;
     NSMutableArray *queue = isIdle ? _idleQueue : _asapQueue;
 
+    // Prune observers that no longer have any matching queued entry.
     NSUInteger i = [obsList count];
     while (i > 0)
     {
@@ -405,6 +406,7 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
         }
     }
 
+    // Ensure an active observer exists for every queued (runLoop, mode) pair.
     NSUInteger qCount = [queue count];
     for (NSUInteger j = 0; j < qCount; j++)
     {
@@ -419,23 +421,112 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
     }
 }
 
+static BOOL runLoopModeIsCommon(CFRunLoopRef rl,
+                                NSString *currentMode,
+                                BOOL alreadyKnownCommon,
+                                NSMutableArray *obsList)
+{
+    if (alreadyKnownCommon)
+    {
+        return YES;
+    }
+    if (currentMode == nil)
+    {
+        return NO;
+    }
+    if ([currentMode isEqualToString:NSDefaultRunLoopMode])
+    {
+        return YES;
+    }
+    NSUInteger count = [obsList count];
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        _NSNotificationQueueObserver *o = [obsList objectAtIndex:i];
+        if (o->_runLoop == rl &&
+            o->_mode == (NSString *)kCFRunLoopCommonModes &&
+            o->_observer != NULL)
+        {
+            return CFRunLoopContainsObserver(rl, o->_observer, (CFStringRef)currentMode) ? YES : NO;
+        }
+    }
+    return NO;
+}
+
+static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
+                                        CFRunLoopRef rl,
+                                        NSString *currentMode,
+                                        BOOL isCommonMode)
+{
+    if (entry->_runLoop != rl)
+    {
+        return NO;
+    }
+    if (currentMode != nil && [entry->_modes containsObject:currentMode])
+    {
+        return YES;
+    }
+    if (isCommonMode && [entry->_modes containsObject:(NSString *)kCFRunLoopCommonModes])
+    {
+        return YES;
+    }
+    return NO;
+}
+
 - (void)_handleObserverFired:(_NSNotificationQueueObserver *)obs
 {
     BOOL isIdle = obs->_isIdle;
+    CFRunLoopRef rl = (CFRunLoopRef)CFRetain(obs->_runLoop);
+    BOOL isCommonMode = (obs->_mode == (NSString *)kCFRunLoopCommonModes);
+    NSString *fallbackMode = [obs->_mode retain];
     NSMutableArray *obsList = isIdle ? _idleObs : _asapObs;
+
+    // Detach and invalidate the firing one-shot observer before posting so a
+    // throwing observer or nested run-loop pass never hits a stuck firing bit.
     [obs invalidate];
     [obsList removeObjectIdenticalTo:obs];
+
+    CFStringRef cfCurrentMode = CFRunLoopCopyCurrentMode(rl);
+    NSString *currentMode = (cfCurrentMode != NULL)
+        ? (NSString *)cfCurrentMode
+        : [fallbackMode retain];
 
     @try {
         while (YES)
         {
             NSMutableArray *queue = isIdle ? _idleQueue : _asapQueue;
-            if (queue == nil || [queue count] == 0)
+            if (queue == nil)
             {
                 break;
             }
-            _NSNotificationQueueEntry *entry = [[queue objectAtIndex:0] retain];
-            [queue removeObjectAtIndex:0];
+
+            NSMutableArray *curObsList = isIdle ? _idleObs : _asapObs;
+            BOOL modeIsCommon = runLoopModeIsCommon(rl, currentMode, isCommonMode, curObsList);
+            NSUInteger matchIdx = NSNotFound;
+            NSUInteger count = [queue count];
+            for (NSUInteger i = 0; i < count; i++)
+            {
+                _NSNotificationQueueEntry *candidate = [queue objectAtIndex:i];
+                if (entryEligibleForRunLoopMode(candidate, rl, currentMode, modeIsCommon))
+                {
+                    matchIdx = i;
+                    break;
+                }
+            }
+            if (matchIdx == NSNotFound)
+            {
+                break;
+            }
+
+            _NSNotificationQueueEntry *entry = [[queue objectAtIndex:matchIdx] retain];
+            [queue removeObjectAtIndex:matchIdx];
+
+            // Install fresh observers for remaining entries before invoking user
+            // observers so nested run loops or throws can still drain them.
+            if ([queue count] > 0)
+            {
+                [self _syncObserversForIdle:isIdle];
+            }
+
             NSNotificationCenter *center = [_notificationCenter retain];
             @try {
                 [center postNotification:entry->_notification];
@@ -446,6 +537,9 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
         }
     } @finally {
         [self _syncObserversForIdle:isIdle];
+        [currentMode release];
+        [fallbackMode release];
+        CFRelease(rl);
     }
 }
 
