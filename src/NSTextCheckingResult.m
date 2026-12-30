@@ -61,6 +61,18 @@ NSRange NSTextCheckingResultAdjustRange(NSTextCheckingResult *result, SEL select
 
 }
 
+// The base class keeps no state in an archive: a subclass of its own calls this and decodes what it
+// added. Observed on macOS 26.7.3. Test: tests/text-checking-result-subclass-coding.m
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [super init];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    NSRequestConcreteImplementation();
+}
+
 + (NSTextCheckingResult *)transitInformationCheckingResultWithRange:(NSRange)range components:(NSDictionary *)components
 {
     return [[[NSTransitInformationCheckingResult alloc] initWithRange:range components:components] autorelease];
