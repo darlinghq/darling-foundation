@@ -92,13 +92,16 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (id) init {
+    if ((self = [super init]) == nil)
+        return nil;
+
     _undoStack = [[NSMutableArray alloc] init];
     _redoStack = [[NSMutableArray alloc] init];
     NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
+    NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
 
     [self setRunLoopModes: [NSArray arrayWithObject: NSDefaultRunLoopMode]];
     [self setGroupsByEvent: YES];
-    NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
 
     return self;
 }
@@ -132,9 +135,11 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NSArray *copy = [modes copy];
     [NS_EXTRA(NSUndoManager, self)->_modes release];
     NS_EXTRA(NSUndoManager, self)->_modes = copy;
-    [self _unregisterPerform];
-    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
-        [self _registerPerform];
+    if (NS_EXTRA(NSUndoManager, self)->_performRegistered) {
+        [self _unregisterPerform];
+        if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
+            [self _registerPerform];
+    }
 }
 
 - (void) setLevelsOfUndo: (NSUInteger) levels {
@@ -146,10 +151,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) setGroupsByEvent: (BOOL) flag {
-    NS_EXTRA(NSUndoManager, self)->_groupsByEvent = flag;
-    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
-        [self _registerPerform];
-    else
+    NS_EXTRA(NSUndoManager, self)->_groupsByEvent = flag != NO;
+    if (!NS_EXTRA(NSUndoManager, self)->_groupsByEvent)
         [self _unregisterPerform];
 }
 
@@ -237,6 +240,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 
     [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
     NS_EXTRA(NSUndoManager, self)->_currentGroup = parentGroup;
+    if (parentGroup == nil)
+        [self _unregisterPerform];
 
     if (postDidClose)
         [[NSNotificationCenter defaultCenter]
@@ -256,10 +261,10 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) runLoopUndo: (id) dummy {
+    NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
     if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES) {
         if (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
             [self endUndoGrouping];
-        NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
     }
 }
 
@@ -353,16 +358,23 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     return (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerRedoing);
 }
 
+- (void) _openImplicitGroupIfNeeded {
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent &&
+        NS_EXTRA(NSUndoManager, self)->_currentGroup == nil) {
+        [self beginUndoGrouping];
+        if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent &&
+            NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
+            [self _registerPerform];
+    }
+}
+
 // Opens the implicit event group if needed. Returns NO while registration is
 // disabled; raises if there's no open group.
 - (BOOL) _canRegisterUndoAction {
     if (NS_EXTRA(NSUndoManager, self)->_disableCount > 0)
         return NO;
 
-    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent && NS_EXTRA(NSUndoManager, self)->_currentGroup == nil) {
-        [self _registerPerform];
-        [self beginUndoGrouping];
-    }
+    [self _openImplicitGroupIfNeeded];
 
     if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
@@ -463,10 +475,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
                     format: @"forwardInvocation called without first preparing "
                             @"a target"];
 
-    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent && NS_EXTRA(NSUndoManager, self)->_currentGroup == nil) {
-        [self _registerPerform];
-        [self beginUndoGrouping];
-    }
+    [self _openImplicitGroupIfNeeded];
 
     if (NS_EXTRA(NSUndoManager, self)->_currentGroup == nil)
         [NSException raise: NSInternalInconsistencyException
