@@ -271,6 +271,9 @@ static void initQueues() {
 #if __BLOCKS__
 - (void)setObject:(id)value forKey:(NSString *)key
 {
+    if (key == nil)
+        return;
+
     if (value != NULL && !NSIsPlistType(value))
     {
         NSLog(@"%@ is not a valid type to set in NSUserDefaults", value);
@@ -300,6 +303,9 @@ static void initQueues() {
 #else
 - (void)setObject:(id)value forKey:(NSString *)key
 {
+    if (key == nil)
+        return;
+
     if (value != NULL && !NSIsPlistType(value))
     {
         NSLog(@"%@ is not a valid type to set in NSUserDefaults", value);
@@ -497,6 +503,9 @@ static void initQueues() {
 
 - (void)setURL:(NSURL *)URL forKey:(NSString *)key
 {
+    if (key == nil)
+        return;
+
     if ([URL isFileURL] || [URL isFileReferenceURL])
     {
         [self setObject:[[URL absoluteURL] path] forKey:key];
