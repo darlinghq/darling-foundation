@@ -87,13 +87,18 @@ OBJC_PROTOCOL_IMPL_POP
     return [self initWithString:str attributes:[NSDictionary dictionary]];
 }
 
+static inline BOOL _rangeOutOfBounds(NSRange range, NSUInteger length)
+{
+    return range.location > length || range.length > length - range.location;
+}
+
 - (NSAttributedString *)attributedSubstringFromRange:(NSRange)range
 {
     NSString *s = [self string];
     NSUInteger length = [s length];
-    if ((uint64_t)range.location + range.length > length)
+    if (_rangeOutOfBounds(range, length))
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)length] userInfo:nil];
     }
     NSString *substring = [s substringWithRange:range];
     NSMutableAttributedString *obj = [[[NSMutableAttributedString alloc] initWithString:substring] autorelease];
@@ -123,9 +128,10 @@ OBJC_PROTOCOL_IMPL_POP
 #if __BLOCKS__
 - (void)enumerateAttributesInRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(NSDictionary<NSAttributedStringKey, id> * _Nonnull attrs, NSRange range, BOOL *stop))block
 {
-    if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
+    NSUInteger totalLength = [self length];
+    if (_rangeOutOfBounds(enumerationRange, totalLength))
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)totalLength] userInfo:nil];
     }
     if (enumerationRange.length == 0)
     {
@@ -135,7 +141,7 @@ OBJC_PROTOCOL_IMPL_POP
     {
         NSUInteger previous;
         NSUInteger limit = enumerationRange.location;
-        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; i >= limit; i = previous)
+        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; ; i = previous)
         {
             NSRange effRange;
             BOOL stop = NO;
@@ -143,19 +149,20 @@ OBJC_PROTOCOL_IMPL_POP
             if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
             {
                 dict = [self attributesAtIndex:i effectiveRange:&effRange];
+                effRange = NSIntersectionRange(effRange, enumerationRange);
             }
             else
             {
                 dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
             }
-            block(dict, effRange, &stop);
-            if (stop)
-            {
-                return;
-            }
-            if (effRange.location == 0)
+            if (effRange.length == 0)
             {
                 break;
+            }
+            block(dict, effRange, &stop);
+            if (stop || effRange.location <= limit)
+            {
+                return;
             }
             previous = effRange.location - 1;
         }
@@ -171,10 +178,15 @@ OBJC_PROTOCOL_IMPL_POP
         if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
         {
             dict = [self attributesAtIndex:i effectiveRange:&effRange];
+            effRange = NSIntersectionRange(effRange, enumerationRange);
         }
         else
         {
             dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
+        }
+        if (effRange.length == 0)
+        {
+            break;
         }
         block(dict, effRange, &stop);
         if (stop)
@@ -189,9 +201,10 @@ OBJC_PROTOCOL_IMPL_POP
 #if __BLOCKS__
 - (void)enumerateAttribute:(NSString *)attrName inRange:(NSRange)enumerationRange options:(NSAttributedStringEnumerationOptions)opts usingBlock:(void (NS_NOESCAPE ^)(id value, NSRange range, BOOL *stop))block
 {
-    if ((uint64_t)enumerationRange.location + enumerationRange.length > [self length])
+    NSUInteger totalLength = [self length];
+    if (_rangeOutOfBounds(enumerationRange, totalLength))
     {
-        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)[self length]] userInfo:nil];
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)enumerationRange.location, (unsigned long)enumerationRange.length, (unsigned long)totalLength] userInfo:nil];
     }
     if (enumerationRange.length == 0)
     {
@@ -201,27 +214,28 @@ OBJC_PROTOCOL_IMPL_POP
     {
         NSUInteger previous;
         NSUInteger limit = enumerationRange.location;
-        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; i >= limit; i = previous)
+        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; ; i = previous)
         {
             NSRange effRange;
             BOOL stop = NO;
-            NSDictionary *dict;
+            id obj;
             if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
             {
-                dict = [self attributesAtIndex:i effectiveRange:&effRange];
+                obj = [self attribute:attrName atIndex:i effectiveRange:&effRange];
+                effRange = NSIntersectionRange(effRange, enumerationRange);
             }
             else
             {
-                dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
+                obj = [self attribute:attrName atIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
             }
-            block(dict, effRange, &stop);
-            if (stop)
-            {
-                return;
-            }
-            if (effRange.location == 0)
+            if (effRange.length == 0)
             {
                 break;
+            }
+            block(obj, effRange, &stop);
+            if (stop || effRange.location <= limit)
+            {
+                return;
             }
             previous = effRange.location - 1;
         }
@@ -237,10 +251,15 @@ OBJC_PROTOCOL_IMPL_POP
         if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
         {
             obj = [self attribute:attrName atIndex:i effectiveRange:&effRange];
+            effRange = NSIntersectionRange(effRange, enumerationRange);
         }
         else
         {
             obj = [self attribute:attrName atIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
+        }
+        if (effRange.length == 0)
+        {
+            break;
         }
         block(obj, effRange, &stop);
         if (stop)
@@ -254,8 +273,7 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSAttributedString *)copyWithZone:(NSZone *)zone
 {
-    // TODO optimize this to retain when input is immutable
-    return [self mutableCopyWithZone:zone];
+    return [[NSAttributedString allocWithZone:zone] initWithAttributedString:self];
 }
 
 - (NSMutableAttributedString *)mutableCopyWithZone:(NSZone *)zone
@@ -280,26 +298,35 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     {
         return retVal;
     }
+    NSUInteger totalLength = [self length];
+    NSUInteger limitMin = MIN(rangeLimit.location, totalLength);
+    NSUInteger limitMax = limitMin + MIN(rangeLimit.length, totalLength - limitMin);
+    NSRange clampedLimit = NSMakeRange(limitMin, limitMax - limitMin);
+    if (clampedLimit.length == 0)
+    {
+        *aRange = NSMakeRange(0, 0);
+        return retVal;
+    }
     NSUInteger min = aRange->location;  // inclusive end
     NSUInteger max = aRange->location + aRange->length;  // exclusive end
     NSRange tempRange;
-    while (min > 0)
+    while (min > limitMin)
     {
         NSDictionary *compareVal = [self attributesAtIndex:min - 1 effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
+        if (!_NSAttrValuesEqual(retVal, compareVal) || tempRange.length == 0 || tempRange.location >= min)
             break;
         min = tempRange.location;
     }
-    while (max < [self length])
+    while (max < limitMax)
     {
         NSDictionary *compareVal = [self attributesAtIndex:max effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
+        if (!_NSAttrValuesEqual(retVal, compareVal) || tempRange.length == 0 || tempRange.location + tempRange.length <= max)
             break;
         max = tempRange.location + tempRange.length;
     }
     aRange->location = min;
     aRange->length = max - min;
-    *aRange = NSIntersectionRange(rangeLimit, *aRange);
+    *aRange = NSIntersectionRange(clampedLimit, *aRange);
     return retVal;
 }
 
@@ -310,26 +337,35 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     {
         return retVal;
     }
+    NSUInteger totalLength = [self length];
+    NSUInteger limitMin = MIN(rangeLimit.location, totalLength);
+    NSUInteger limitMax = limitMin + MIN(rangeLimit.length, totalLength - limitMin);
+    NSRange clampedLimit = NSMakeRange(limitMin, limitMax - limitMin);
+    if (clampedLimit.length == 0)
+    {
+        *aRange = NSMakeRange(0, 0);
+        return retVal;
+    }
     NSUInteger min = aRange->location;  // inclusive end
     NSUInteger max = aRange->location + aRange->length;  // exclusive end
     NSRange tempRange;
-    while (min > 0)
+    while (min > limitMin)
     {
         id compareVal = [self attribute:attrName atIndex:min - 1 effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
+        if (!_NSAttrValuesEqual(retVal, compareVal) || tempRange.length == 0 || tempRange.location >= min)
             break;
         min = tempRange.location;
     }
-    while (max < [self length])
+    while (max < limitMax)
     {
         id compareVal = [self attribute:attrName atIndex:max effectiveRange:&tempRange];
-        if (!_NSAttrValuesEqual(retVal, compareVal))
+        if (!_NSAttrValuesEqual(retVal, compareVal) || tempRange.length == 0 || tempRange.location + tempRange.length <= max)
             break;
         max = tempRange.location + tempRange.length;
     }
     aRange->location = min;
     aRange->length = max - min;
-    *aRange = NSIntersectionRange(rangeLimit, *aRange);
+    *aRange = NSIntersectionRange(clampedLimit, *aRange);
     return retVal;
 }
 
@@ -371,12 +407,19 @@ static inline BOOL _NSAttrValuesEqual(id val1, id val2) {
     for (NSUInteger next, i = 0; i < len; i = next)
     {
         NSRange r1, r2;
-        if (![[self attributesAtIndex:i effectiveRange:&r1] isEqualToDictionary:[other attributesAtIndex:i effectiveRange:&r2]])
+        NSDictionary *d1 = [self attributesAtIndex:i effectiveRange:&r1];
+        NSDictionary *d2 = [other attributesAtIndex:i effectiveRange:&r2];
+        if (d1 != d2)
         {
-            return NO;
+            NSDictionary *e1 = d1 != nil ? d1 : [NSDictionary dictionary];
+            NSDictionary *e2 = d2 != nil ? d2 : [NSDictionary dictionary];
+            if (![e1 isEqualToDictionary:e2])
+            {
+                return NO;
+            }
         }
         NSUInteger limit1 = r1.location + r1.length;
-        NSUInteger limit2 = r2.location + r2.location;
+        NSUInteger limit2 = r2.location + r2.length;
         NSUInteger nextR = MIN(limit1, limit2);
         if (nextR > i)
         {
@@ -914,11 +957,21 @@ OBJC_PROTOCOL_IMPL_POP
 #else
 - (void)addAttributes:(NSDictionary *)attrs range:(NSRange)range
 {
+    NSUInteger totalLength = [self length];
+    if (_rangeOutOfBounds(range, totalLength))
+    {
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)totalLength] userInfo:nil];
+    }
     NSUInteger pos = range.location;
-    while (pos < NSMaxRange(range))
+    NSUInteger end = range.location + range.length;
+    while (pos < end)
     {
         NSRange innerRange;
         NSDictionary *innerAttrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
+        if (innerRange.length == 0)
+        {
+            break;
+        }
         NSMutableDictionary *d = [innerAttrs mutableCopy];
         [d addEntriesFromDictionary:attrs];
         [self setAttributes:d range:innerRange];
@@ -941,11 +994,21 @@ OBJC_PROTOCOL_IMPL_POP
 #else
 - (void)removeAttribute:(NSString *)name range:(NSRange)range
 {
+    NSUInteger totalLength = [self length];
+    if (_rangeOutOfBounds(range, totalLength))
+    {
+        @throw [NSException exceptionWithName:NSRangeException reason:[NSString stringWithFormat:@"range (%lu,%lu) beyond NSAttributedString bounds (%lu)", (unsigned long)range.location, (unsigned long)range.length, (unsigned long)totalLength] userInfo:nil];
+    }
     NSUInteger pos = range.location;
-    while (pos < NSMaxRange(range))
+    NSUInteger end = range.location + range.length;
+    while (pos < end)
     {
         NSRange innerRange;
         NSDictionary *attrs = [self attributesAtIndex:pos longestEffectiveRange:&innerRange inRange:range];
+        if (innerRange.length == 0)
+        {
+            break;
+        }
         NSMutableDictionary *d = [attrs mutableCopy];
         [d removeObjectForKey:name];
         [self setAttributes:d range:innerRange];
@@ -958,23 +1021,44 @@ OBJC_PROTOCOL_IMPL_POP
 #if __BLOCKS__
 - (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
 {
-    [self replaceCharactersInRange:range withString:[attrString string]];
-    [attrString enumerateAttributesInRange:NSMakeRange(0, [attrString length]) options:0 usingBlock:^(NSDictionary *attrs, NSRange replaceRange, BOOL *stop) {
-        [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
-    }];
+    NSAttributedString *source = (attrString == self) ? [attrString copy] : [attrString retain];
+    @try
+    {
+        [self replaceCharactersInRange:range withString:[source string]];
+        [source enumerateAttributesInRange:NSMakeRange(0, [source length]) options:0 usingBlock:^(NSDictionary *attrs, NSRange replaceRange, BOOL *stop) {
+            (void)stop;
+            [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
+        }];
+    }
+    @finally
+    {
+        [source release];
+    }
 }
 #else
 - (void)replaceCharactersInRange:(NSRange)range withAttributedString:(NSAttributedString *)attrString
 {
-    [self replaceCharactersInRange:range withString:[attrString string]];
-    NSRange whole = NSMakeRange(0, [attrString length]);
-    NSUInteger pos = 0;
-    while (pos < whole.length)
+    NSAttributedString *source = (attrString == self) ? [attrString copy] : [attrString retain];
+    @try
     {
-        NSRange replaceRange;
-        NSDictionary *attrs = [attrString attributesAtIndex:pos longestEffectiveRange:&replaceRange inRange:whole];
-        [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
-        pos = NSMaxRange(replaceRange);
+        [self replaceCharactersInRange:range withString:[source string]];
+        NSRange whole = NSMakeRange(0, [source length]);
+        NSUInteger pos = 0;
+        while (pos < whole.length)
+        {
+            NSRange replaceRange;
+            NSDictionary *attrs = [source attributesAtIndex:pos longestEffectiveRange:&replaceRange inRange:whole];
+            if (replaceRange.length == 0)
+            {
+                break;
+            }
+            [self setAttributes:attrs range:NSMakeRange(range.location + replaceRange.location, replaceRange.length)];
+            pos = NSMaxRange(replaceRange);
+        }
+    }
+    @finally
+    {
+        [source release];
     }
 }
 #endif /* __BLOCKS__ */
