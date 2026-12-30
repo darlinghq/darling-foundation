@@ -8,10 +8,14 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
 @interface Result : NSTextCheckingResult
+{
+	NSUInteger _location;	// i386 does not synthesize ivars by itself
+}
 @property (nonatomic) NSUInteger location;
 @end
 
 @implementation Result
+@synthesize location = _location;
 - (NSRange)range { return NSMakeRange(_location, 2); }
 - (NSTextCheckingType)resultType { return 1ULL << 32; }
 - (instancetype)initWithCoder:(NSCoder *)coder
