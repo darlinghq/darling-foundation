@@ -344,6 +344,18 @@ static void __NSStringRequireFormat(id placeholder, NSString *format)
     return YES;
 }
 
+- (CFStringEncoding)_smallestEncodingInCFStringEncoding
+{
+    NSUInteger length = [self length];
+    unichar *characters = malloc((length > 0 ? length : 1) * sizeof(unichar));
+    [self getCharacters:characters range:NSMakeRange(0, length)];
+    CFStringRef copy = CFStringCreateWithCharacters(kCFAllocatorDefault, characters, length);
+    free(characters);
+    CFStringEncoding encoding = CFStringGetSmallestEncoding(copy);
+    CFRelease(copy);
+    return encoding;
+}
+
 - (CFStringEncoding)_fastestEncodingInCFStringEncoding
 {
     return CFStringConvertNSStringEncodingToEncoding([self fastestEncoding]);
@@ -2538,6 +2550,133 @@ static BOOL _NSScanStringValue(NSString *self, NSNumericValueType type, NSNumeri
 - (void)setString:(NSString *)str
 {
     [self replaceCharactersInRange:NSMakeRange(0, [self length]) withString:str];
+}
+
+- (void)appendCharacters:(const unichar *)characters length:(NSUInteger)length
+{
+    NSString *str = [[NSString alloc] initWithCharacters:characters length:length];
+    [self appendString:str];
+    [str release];
+}
+
+/* What CoreFoundation calls for a mutable string that isn't its own, so that its functions work on every subclass. The
+ * changes go through -replaceCharactersInRange:withString:, which a subclass has to implement. */
+
+- (void)_cfAppendCString:(const unsigned char *)cString length:(NSInteger)length
+{
+    // only ASCII arrives here
+    NSString *str = [[NSString alloc] initWithBytes:cString length:length encoding:NSASCIIStringEncoding];
+    [self appendString:str];
+    [str release];
+}
+
+/* CoreFoundation's own string with the same characters. */
+- (CFMutableStringRef)_newCFMutableString
+{
+    NSUInteger length = [self length];
+    unichar *characters = malloc((length > 0 ? length : 1) * sizeof(unichar));
+    [self getCharacters:characters range:NSMakeRange(0, length)];
+    CFMutableStringRef copy = CFStringCreateMutable(kCFAllocatorDefault, 0);
+    CFStringAppendCharacters(copy, characters, length);
+    free(characters);
+    return copy;
+}
+
+- (void)_takeCFMutableString:(CFMutableStringRef)changed
+{
+    [self setString:(NSString *)changed];
+    CFRelease(changed);
+}
+
+- (void)_cfLowercase:(const void *)locale
+{
+    CFMutableStringRef copy = [self _newCFMutableString];
+    CFStringLowercase(copy, (CFLocaleRef)locale);
+    [self _takeCFMutableString:copy];
+}
+
+- (void)_cfUppercase:(const void *)locale
+{
+    CFMutableStringRef copy = [self _newCFMutableString];
+    CFStringUppercase(copy, (CFLocaleRef)locale);
+    [self _takeCFMutableString:copy];
+}
+
+- (void)_cfCapitalize:(const void *)locale
+{
+    CFMutableStringRef copy = [self _newCFMutableString];
+    CFStringCapitalize(copy, (CFLocaleRef)locale);
+    [self _takeCFMutableString:copy];
+}
+
+- (void)_cfNormalize:(CFStringNormalizationForm)form
+{
+    CFMutableStringRef copy = [self _newCFMutableString];
+    CFStringNormalize(copy, form);
+    [self _takeCFMutableString:copy];
+}
+
+/* Cuts the ends only: what stays keeps its place in an attributed string. */
+- (void)_cutToLength:(NSUInteger)kept from:(NSUInteger)start
+{
+    NSUInteger length = [self length];
+    if (start + kept < length)
+    {
+        [self deleteCharactersInRange:NSMakeRange(start + kept, length - start - kept)];
+    }
+    if (start > 0)
+    {
+        [self deleteCharactersInRange:NSMakeRange(0, start)];
+    }
+}
+
+- (void)_cfTrimWS
+{
+    NSCharacterSet *white = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSUInteger start = 0, end = [self length];
+    while (end > 0 && [white characterIsMember:[self characterAtIndex:end - 1]])
+    {
+        end--;
+    }
+    while (start < end && [white characterIsMember:[self characterAtIndex:start]])
+    {
+        start++;
+    }
+    [self _cutToLength:end - start from:start];
+}
+
+- (void)_cfTrim:(CFStringRef)trimmed
+{
+    CFMutableStringRef copy = [self _newCFMutableString];
+    CFIndex length = CFStringGetLength(copy), cut = CFStringGetLength(trimmed), start = 0;
+    CFRange found;
+    if (cut > 0)
+    {
+        while (CFStringFindWithOptions(copy, trimmed, CFRangeMake(start, length - start), kCFCompareAnchored, &found))
+        {
+            start = found.location + found.length;
+        }
+        while (CFStringFindWithOptions(copy, trimmed, CFRangeMake(start, length - start), kCFCompareAnchored | kCFCompareBackwards, &found))
+        {
+            length = found.location;
+        }
+    }
+    CFRelease(copy);
+    [self _cutToLength:length - start from:start];
+}
+
+- (void)_cfPad:(CFStringRef)pad length:(uint32_t)length padIndex:(uint32_t)index
+{
+    NSUInteger old = [self length];
+    if (length <= old)
+    {
+        [self deleteCharactersInRange:NSMakeRange(length, old - length)];
+        return;
+    }
+    CFMutableStringRef added = CFStringCreateMutable(kCFAllocatorDefault, 0);
+    CFStringPad(added, pad, length - old, index);
+    [self appendString:(NSString *)added];
+    CFRelease(added);
 }
 
 - (id)initWithCapacity:(NSUInteger)capacity
