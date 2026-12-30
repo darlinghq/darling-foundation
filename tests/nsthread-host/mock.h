@@ -219,6 +219,12 @@ static void mock_msgSend(id self, SEL sel, id arg);
 - (NSString *)name;
 @end
 
+#define NS_EXTRA(cls, obj) (obj)
+#define NS_EXTRA_FREE(cls, obj) ((void)(obj))
+#define NS_EXTRA_SYNTHESIZE_ASSIGN(cls, prop, ivar, type, getter, setter) \
+    - (type)getter { return (self)->ivar; } \
+    - (void)setter(type)val { (self)->ivar = val; }
+
 @interface NSThread : NSObject {
 @public
     pthread_t _thread;
@@ -238,8 +244,15 @@ static void mock_msgSend(id self, SEL sel, id arg);
     NSLock *_sharedObjectLock;
 #endif
     NSQualityOfService _qualityOfService;
+    int _cancelled;
 }
 @property NSQualityOfService qualityOfService;
+@property double threadPriority;
+@property (copy) NSString *name;
+@property NSUInteger stackSize;
+@property (readonly, getter=isExecuting) BOOL executing;
+@property (readonly, getter=isFinished) BOOL finished;
+@property (readonly, getter=isCancelled) BOOL cancelled;
 + (NSThread *)currentThread;
 + (void)sleepForTimeInterval:(NSTimeInterval)ti;
 + (NSArray *)callStackReturnAddresses;
