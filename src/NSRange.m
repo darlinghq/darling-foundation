@@ -26,13 +26,26 @@ NSRange NSUnionRange(NSRange range1, NSRange range2)
 
 NSRange NSRangeFromString(NSString *str)
 {
+    if (str == nil)
+    {
+        return NSMakeRange(0, 0);
+    }
+
     NSScanner *scanner = [NSScanner scannerWithString:str];
-    scanner.charactersToBeSkipped = [[NSCharacterSet decimalDigitCharacterSet] invertedSet];
-    long long loc = 0;
-    long long len = 0;
-    [scanner scanLongLong:&loc]; // TODO: use scanUnsignedLongLong when it's available
-    [scanner scanLongLong:&len];
-    return NSMakeRange(MAX(loc, 0), MAX(len, 0));
+    [scanner setCharactersToBeSkipped:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]];
+    unsigned long long loc = 0;
+    unsigned long long len = 0;
+    [scanner scanUnsignedLongLong:&loc];
+    [scanner scanUnsignedLongLong:&len];
+    if (loc > NSUIntegerMax)
+    {
+        loc = NSUIntegerMax;
+    }
+    if (len > NSUIntegerMax)
+    {
+        len = NSUIntegerMax;
+    }
+    return NSMakeRange((NSUInteger)loc, (NSUInteger)len);
 }
 
 NSRange NSIntersectionRange(NSRange range1, NSRange range2)

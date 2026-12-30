@@ -15,6 +15,7 @@
 #import <Foundation/NSString.h>
 
 #import <math.h>
+#include <pthread.h>
 
 /*
  *	Constant structs
@@ -126,8 +127,9 @@ NSRect NSUnionRect(NSRect aRect, NSRect bRect)
  * rectangle is returned. */
 NSRect NSIntersectionRect (NSRect aRect, NSRect bRect)
 {
-	if (NSMaxX(aRect) <= NSMinX(bRect) || NSMaxX(bRect) <= NSMinX(aRect)
-		|| NSMaxY(aRect) <= NSMinY(bRect) || NSMaxY(bRect) <= NSMinY(aRect)) 
+	if (NSIsEmptyRect(aRect) || NSIsEmptyRect(bRect)
+		|| !(NSMaxX(aRect) > NSMinX(bRect) && NSMaxX(bRect) > NSMinX(aRect)
+			 && NSMaxY(aRect) > NSMinY(bRect) && NSMaxY(bRect) > NSMinY(aRect)))
     {
 		return NSMakeRect(0.0, 0.0, 0.0, 0.0);
     }
@@ -155,6 +157,8 @@ NSRect NSIntersectionRect (NSRect aRect, NSRect bRect)
 		else
 			rect.size.height = NSMaxY(aRect) - rect.origin.y;
 		
+		if (NSIsEmptyRect(rect))
+			return NSMakeRect(0.0, 0.0, 0.0, 0.0);
 		return rect;
     }
 }
@@ -205,13 +209,14 @@ BOOL NSPointInRect(NSPoint aPoint, NSRect aRect)
 }
 
 /** Returns 'YES' iff aRect totally encloses bRect.  NOTE: For
- * this to be the case, aRect cannot be empty, nor can any side
+ * this to be the case, neither aRect nor bRect can be empty, nor can any side
  * of bRect go beyond any side of aRect. Note that this behavior
  * is different than the original OpenStep behavior, where the sides
  * of bRect could not touch aRect. */
 BOOL NSContainsRect(NSRect aRect, NSRect bRect)
 {
-	return (!NSIsEmptyRect(bRect)
+	return (!NSIsEmptyRect(aRect)
+			&& !NSIsEmptyRect(bRect)
 			&& (NSMinX(aRect) <= NSMinX(bRect))
 			&& (NSMinY(aRect) <= NSMinY(bRect))
 			&& (NSMaxX(aRect) >= NSMaxX(bRect))
@@ -223,10 +228,7 @@ BOOL NSContainsRect(NSRect aRect, NSRect bRect)
 BOOL NSIntersectsRect(NSRect aRect, NSRect bRect)
 {
 	/* Note that intersecting at a line or a point doesn't count */
-	return (NSMaxX(aRect) <= NSMinX(bRect)
-			|| NSMaxX(bRect) <= NSMinX(aRect)
-			|| NSMaxY(aRect) <= NSMinY(bRect)
-			|| NSMaxY(bRect) <= NSMinY(aRect)) ? NO : YES;
+	return !NSIsEmptyRect(NSIntersectionRect(aRect, bRect));
 }
 
 	/** NSGeometry.m - geometry functions
@@ -256,7 +258,7 @@ BOOL NSIntersectsRect(NSRect aRect, NSRect bRect)
 	 $Date: 2008-06-09 05:05:01 +0100 (Mon, 09 Jun 2008) $ $Revision: 26607 $
 	 */
 
-static Class	NSStringClass = 0;
+static pthread_once_t setupCacheOnce = PTHREAD_ONCE_INIT;
 static Class	NSScannerClass = 0;
 static SEL	scanFloatSel;
 static SEL	scanStringSel;
@@ -265,30 +267,32 @@ static BOOL	(*scanFloatImp)(NSScanner*, SEL, CGFloat*);
 static BOOL	(*scanStringImp)(NSScanner*, SEL, NSString*, NSString**);
 static id 	(*scannerImp)(Class, SEL, NSString*);
 
+static void
+initCache(void)
+{
+  NSScannerClass = [NSScanner class];
+  if (sizeof(CGFloat) == sizeof(double))
+    {
+      scanFloatSel = @selector(scanDouble:);
+    }
+  else
+    {
+      scanFloatSel = @selector(scanFloat:);
+    }
+  scanStringSel = @selector(scanString:intoString:);
+  scannerSel = @selector(scannerWithString:);
+  scanFloatImp = (BOOL (*)(NSScanner*, SEL, CGFloat*))
+    [NSConcreteScanner instanceMethodForSelector: scanFloatSel];
+  scanStringImp = (BOOL (*)(NSScanner*, SEL, NSString*, NSString**))
+    [NSConcreteScanner instanceMethodForSelector: scanStringSel];
+  scannerImp = (id (*)(Class, SEL, NSString*))
+    [NSConcreteScanner methodForSelector: scannerSel];
+}
+
 static inline void
 setupCache(void)
 {
-  if (NSStringClass == 0)
-    {
-      NSStringClass = [NSString class];
-      NSScannerClass = [NSScanner class];
-      if (sizeof(CGFloat) == sizeof(double))
-        {
-          scanFloatSel = @selector(scanDouble:);
-        }
-      else
-        {
-          scanFloatSel = @selector(scanFloat:);
-        }
-      scanStringSel = @selector(scanString:intoString:);
-      scannerSel = @selector(scannerWithString:);
-      scanFloatImp = (BOOL (*)(NSScanner*, SEL, CGFloat*))
-	[NSConcreteScanner instanceMethodForSelector: scanFloatSel];
-      scanStringImp = (BOOL (*)(NSScanner*, SEL, NSString*, NSString**))
-	[NSConcreteScanner instanceMethodForSelector: scanStringSel];
-      scannerImp = (id (*)(Class, SEL, NSString*))
-	[NSConcreteScanner methodForSelector: scannerSel];
-    }
+  pthread_once(&setupCacheOnce, initCache);
 }
 
 NSRect NSIntegralRect(NSRect aRect)
@@ -480,33 +484,17 @@ void NSDivideRect(NSRect aRect, NSRect *slice, NSRect *remainder, CGFloat amount
 
 NSString* NSStringFromPoint(NSPoint aPoint)
 {
-	setupCache();
-	//if (GSMacOSXCompatibleGeometry() == YES)
-		return [NSString stringWithFormat: @"{%g, %g}", aPoint.x, aPoint.y];
-	//else
-	//	return [NSStringClass stringWithFormat:
-	//			@"{x = %g; y = %g}", aPoint.x, aPoint.y];
+	return [NSString stringWithFormat: @"{%g, %g}", aPoint.x, aPoint.y];
 }
 
 NSString* NSStringFromRect(NSRect aRect)
 {
-	setupCache();
-	//if (GSMacOSXCompatibleGeometry() == YES)
-		return [NSString stringWithFormat: @"{{%g, %g}, {%g, %g}}", aRect.origin.x, aRect.origin.y, aRect.size.width, aRect.size.height];
-	//else
-	//	return [NSStringClass stringWithFormat:
-	//			@"{x = %g; y = %g; width = %g; height = %g}",
-	//			aRect.origin.x, aRect.origin.y, aRect.size.width, aRect.size.height];
+	return [NSString stringWithFormat: @"{{%g, %g}, {%g, %g}}", aRect.origin.x, aRect.origin.y, aRect.size.width, aRect.size.height];
 }
 
 NSString* NSStringFromSize(NSSize aSize)
 {
-	setupCache();
-	//if (GSMacOSXCompatibleGeometry() == YES)
-		return [NSString stringWithFormat: @"{%g, %g}", aSize.width, aSize.height];
-	//else
-	//	return [NSStringClass stringWithFormat:
-	//			@"{width = %g; height = %g}", aSize.width, aSize.height];
+	return [NSString stringWithFormat: @"{%g, %g}", aSize.width, aSize.height];
 }
 
 NSPoint NSPointFromString(NSString* string)
@@ -514,8 +502,13 @@ NSPoint NSPointFromString(NSString* string)
 	NSScanner	*scanner;
 	NSPoint		point;
 
+	if (string == nil)
+		return NSZeroPoint;
+
 	setupCache();
 	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
+	if (scanner == nil)
+		return NSZeroPoint;
 	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
 		&& (*scanFloatImp)(scanner, scanFloatSel, &point.x)
 		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
@@ -550,8 +543,13 @@ NSSize NSSizeFromString(NSString* string)
 	NSScanner	*scanner;
 	NSSize		size;
 
+	if (string == nil)
+		return NSZeroSize;
+
 	setupCache();
 	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
+	if (scanner == nil)
+		return NSZeroSize;
 	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
 		&& (*scanFloatImp)(scanner, scanFloatSel, &size.width)
 		&& (*scanStringImp)(scanner, scanStringSel, @",", NULL)
@@ -585,8 +583,13 @@ NSRect NSRectFromString(NSString* string)
 	NSScanner	*scanner;
 	NSRect		rect;
 
+	if (string == nil)
+		return NSZeroRect;
+
 	setupCache();
 	scanner = (*scannerImp)(NSScannerClass, scannerSel, string);
+	if (scanner == nil)
+		return NSZeroRect;
 	if ((*scanStringImp)(scanner, scanStringSel, @"{", NULL)
 		&& (*scanStringImp)(scanner, scanStringSel, @"{", NULL)
 		&& (*scanFloatImp)(scanner, scanFloatSel, &rect.origin.x)
