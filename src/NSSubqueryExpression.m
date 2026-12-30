@@ -80,11 +80,11 @@ static NSString * const NSVariableKey = @"NSVariable";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSExpression *collection = [_collection copy];
-    NSExpression *variableExpression = [_variableExpression copy];
-    NSPredicate *subpredicate = [_subpredicate copy];
+    NSExpression *collection = [_collection copyWithZone:zone];
+    NSExpression *variableExpression = [_variableExpression copyWithZone:zone];
+    NSPredicate *subpredicate = [_subpredicate copyWithZone:zone];
 
-    NSSubqueryExpression *copy = [[[NSSubqueryExpression self] alloc] initWithExpression:collection usingIteratorExpression:variableExpression predicate:subpredicate];
+    NSSubqueryExpression *copy = [[[self class] allocWithZone:zone] initWithExpression:collection usingIteratorExpression:variableExpression predicate:subpredicate];
 
     [collection release];
     [variableExpression release];
@@ -95,46 +95,52 @@ static NSString * const NSVariableKey = @"NSVariable";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
-        NSSet *predicateAllowedPredicateClasses = [_NSPredicateUtilities _predicateClassesForSecureCoding];
-
-        NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
-        NSSet *allowedPredicateClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedPredicateClasses);
-
-        _collection = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSExpressionKey] retain];
-
-        NSString *variable = [decoder decodeObjectOfClass:[NSString self] forKey:NSVariableKey];
-        if (variable == nil)
+        @try
         {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Could not decode variable name"];
-            return nil;
+            NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
+            NSSet *predicateAllowedPredicateClasses = [_NSPredicateUtilities _predicateClassesForSecureCoding];
+
+            NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
+            NSSet *allowedPredicateClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedPredicateClasses);
+
+            _collection = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSExpressionKey] retain];
+
+            NSString *variable = [decoder decodeObjectOfClass:[NSString self] forKey:NSVariableKey];
+            if (![variable isKindOfClass:[NSString self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Could not decode variable name"];
+            }
+            _variableExpression = [[NSVariableExpression alloc] initWithObject:variable];
+            if ([decoder requiresSecureCoding])
+            {
+                _variableExpression->_expressionFlags |= NSPredicateEvaluationBlocked;
+            }
+
+            _subpredicate = [[decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSSubpredicateKey] retain];
+
+            if (![_collection isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _collection];
+            }
+            if (![_subpredicate isKindOfClass:[NSPredicate self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", _subpredicate];
+            }
         }
-        _variableExpression = [[NSVariableExpression alloc] initWithObject:variable];
-        _variableExpression->_expressionFlags |= NSPredicateVisitorVisitExpressions;
-
-        _subpredicate = [[decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSSubpredicateKey] retain];
-
-        if (![_collection isKindOfClass:[NSExpression self]])
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _collection];
-            return nil;
-        }
-        if (![_subpredicate isKindOfClass:[NSPredicate self]])
-        {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", _subpredicate];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -260,25 +266,31 @@ static NSString * const NSVariableKey = @"NSVariable";
     }
 
     NSString *variable = [self variable];
-    id originalContextBinding = [context valueForKey:variable];
+    id originalContextBinding = [[context objectForKey:variable] retain];
     NSMutableArray *selectedValues = [NSMutableArray array];
 
-    for (id value in collectionValue)
+    @try
     {
-        [context setObject:value forKey:variable];
-        if ([[self predicate] evaluateWithObject:object substitutionVariables:context])
+        for (id value in collectionValue)
         {
-            [selectedValues addObject:value];
+            [context setObject:value forKey:variable];
+            if ([[self predicate] evaluateWithObject:object substitutionVariables:context])
+            {
+                [selectedValues addObject:value];
+            }
         }
     }
-
-    if (originalContextBinding == nil)
+    @finally
     {
-        [context removeObjectForKey:variable];
-    }
-    else
-    {
-        [context setObject:originalContextBinding forKey:variable];
+        if (originalContextBinding == nil)
+        {
+            [context removeObjectForKey:variable];
+        }
+        else
+        {
+            [context setObject:originalContextBinding forKey:variable];
+        }
+        [originalContextBinding release];
     }
 
     return selectedValues;

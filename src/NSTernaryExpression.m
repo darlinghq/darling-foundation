@@ -45,11 +45,11 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSPredicate *predicate = [_predicate copy];
-    NSExpression *trueExpression = [_trueExpression copy];
-    NSExpression *falseExpression = [_falseExpression copy];
+    NSPredicate *predicate = [_predicate copyWithZone:zone];
+    NSExpression *trueExpression = [_trueExpression copyWithZone:zone];
+    NSExpression *falseExpression = [_falseExpression copyWithZone:zone];
 
-    NSTernaryExpression *copy = [[[self class] alloc] initWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression];
+    NSTernaryExpression *copy = [[[self class] allocWithZone:zone] initWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression];
 
     [predicate release];
     [trueExpression release];
@@ -60,42 +60,50 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
-        NSSet *predicateAllowedPredicateClasses = [_NSPredicateUtilities _predicateClassesForSecureCoding];
-
-        NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
-        NSSet *allowedPredicateClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedPredicateClasses);
-
-        _predicate = [[decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSPredicateKey] retain];
-        _trueExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSTrueExpressionKey] retain];
-        _falseExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSFalseExpressionKey] retain];
-
-        if (![_predicate isKindOfClass:[NSPredicate self]])
+        @try
         {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", _predicate];
-            return nil;
+            if ([self expressionType] != NSTernaryExpressionType)
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad ternary expression type %ld", (long)[self expressionType]];
+            }
+
+            NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
+            NSSet *predicateAllowedPredicateClasses = [_NSPredicateUtilities _predicateClassesForSecureCoding];
+
+            NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
+            NSSet *allowedPredicateClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedPredicateClasses);
+
+            _predicate = [[decoder decodeObjectOfClasses:allowedPredicateClasses forKey:NSPredicateKey] retain];
+            _trueExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSTrueExpressionKey] retain];
+            _falseExpression = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSFalseExpressionKey] retain];
+
+            if (![_predicate isKindOfClass:[NSPredicate self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", _predicate];
+            }
+            if (![_trueExpression isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _trueExpression];
+            }
+            if (![_falseExpression isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _falseExpression];
+            }
         }
-        if (![_trueExpression isKindOfClass:[NSExpression self]])
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _trueExpression];
-            return nil;
-        }
-        if (![_falseExpression isKindOfClass:[NSExpression self]])
-        {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _falseExpression];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -115,6 +123,11 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
     [coder encodeObject:_falseExpression forKey:NSFalseExpressionKey];
 }
 
+- (NSUInteger)hash
+{
+    return [_predicate hash] ^ [_trueExpression hash] ^ [_falseExpression hash];
+}
+
 - (BOOL)isEqual:(id)other
 {
     if (self == other)
@@ -129,15 +142,18 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
     {
         return NO;
     }
-    if (![_predicate isEqual:[other predicate]])
+    id otherPred = [other predicate];
+    if (_predicate != otherPred && ![_predicate isEqual:otherPred])
     {
         return NO;
     }
-    if (![_trueExpression isEqual:[other trueExpression]])
+    id otherTrue = [other trueExpression];
+    if (_trueExpression != otherTrue && ![_trueExpression isEqual:otherTrue])
     {
         return NO;
     }
-    if (![_falseExpression isEqual:[other falseExpression]])
+    id otherFalse = [other falseExpression];
+    if (_falseExpression != otherFalse && ![_falseExpression isEqual:otherFalse])
     {
         return NO;
     }
@@ -218,7 +234,7 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
 
 - (NSExpression *)_expressionWithSubstitutionVariables:(NSDictionary *)variables
 {
-    if (_NSPredicateSubstitutionCheck(variables))
+    if (!_NSPredicateSubstitutionCheck(variables))
     {
         return nil;
     }
@@ -227,7 +243,7 @@ static NSString * const NSFalseExpressionKey = @"NSFalseExpression";
     NSExpression *trueExpression = [_trueExpression _expressionWithSubstitutionVariables:variables];
     NSExpression *falseExpression = [_falseExpression _expressionWithSubstitutionVariables:variables];
 
-    return [[[NSTernaryExpression alloc] initWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression] autorelease];
+    return [[[[self class] alloc] initWithPredicate:predicate trueExpression:trueExpression falseExpression:falseExpression] autorelease];
 }
 
 @end
