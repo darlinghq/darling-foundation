@@ -11,7 +11,7 @@
  * - implicit groups from both registerUndoWithTarget:selector:object: and
  *   prepareWithInvocationTarget: close on the run loop, respect
  *   setRunLoopModes:, allow DidCloseUndoGroup observers to open a new
- *   implicit group, and do not leak if a Checkpoint observer throws.
+ *   implicit group, and do not leak if beginUndoGrouping throws.
  *
  * Prints PASS/FAIL lines; exit code is failure count. No ARC, no Blocks.
  */
@@ -79,14 +79,12 @@ static void spinDefaultMode(void)
 }
 @end
 
-@interface ThrowObserver : NSObject
-- (void) onCheckpoint: (NSNotification *) note;
+@interface ThrowingBeginUndoManager : TrackedUndoManager
 @end
 
-@implementation ThrowObserver
-- (void) onCheckpoint: (NSNotification *) note {
-    (void) note;
-    [NSException raise: @"DarlingUndoTestException" format: @"checkpoint throw"];
+@implementation ThrowingBeginUndoManager
+- (void) beginUndoGrouping {
+    [NSException raise: @"DarlingUndoTestException" format: @"begin throw"];
 }
 @end
 
@@ -250,29 +248,22 @@ int main(void)
     }
     expect(gDeallocCount == 1, "NSUndoManager deallocates after chained DidCloseUndoGroup");
 
-    /* 11. Exception thrown in Checkpoint notification during implicit group open does not leak perform. */
+    /* 11. Exception thrown in beginUndoGrouping during implicit group open does not leak perform. */
     gDeallocCount = 0;
     {
         NSAutoreleasePool *p = [[NSAutoreleasePool alloc] init];
-        TrackedUndoManager *um = [[TrackedUndoManager alloc] init];
-        ThrowObserver *obs = [[[ThrowObserver alloc] init] autorelease];
-        [[NSNotificationCenter defaultCenter]
-                addObserver: obs
-                   selector: @selector(onCheckpoint:)
-                       name: NSUndoManagerCheckpointNotification
-                     object: um];
+        ThrowingBeginUndoManager *um = [[ThrowingBeginUndoManager alloc] init];
         BOOL caught = NO;
         @try {
             [um registerUndoWithTarget: target selector: @selector(act:) object: nil];
         } @catch (NSException *ex) {
             caught = [[ex name] isEqualToString: @"DarlingUndoTestException"];
         }
-        [[NSNotificationCenter defaultCenter] removeObserver: obs];
-        expect(caught && [um groupingLevel] == 0, "checkpoint exception propagates without opening group");
+        expect(caught && [um groupingLevel] == 0, "beginUndoGrouping exception propagates without opening group");
         [um release];
         [p drain];
     }
-    expect(gDeallocCount == 1, "NSUndoManager deallocates immediately after checkpoint exception");
+    expect(gDeallocCount == 1, "NSUndoManager deallocates immediately after beginUndoGrouping exception");
 
     [outer drain];
     printf(failures ? "%d failure(s)\n" : "ALL PASSED\n", failures);
