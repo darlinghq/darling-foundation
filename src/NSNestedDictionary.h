@@ -7,6 +7,7 @@ CF_PRIVATE
     id _bindings;
 }
 
+- (id)initWithBindings:(id)bindings;
 - (void)removeObjectForKey:(id)key;
 - (void)setObject:(id)object forKey:(id<NSCopying>)key;
 - (NSEnumerator *)objectEnumerator;
