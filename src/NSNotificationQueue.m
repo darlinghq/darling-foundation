@@ -15,6 +15,184 @@
 
 static NSString *NSDefaultNotificationQueue = @"NSDefaultNotificationQueue";
 
+static NSString *copyNormalizedMode(NSString *mode)
+{
+    if (mode == (NSString *)kCFRunLoopCommonModes ||
+        [mode isEqualToString:(NSString *)kCFRunLoopCommonModes])
+    {
+        return [(NSString *)kCFRunLoopCommonModes retain];
+    }
+    if (mode == NSDefaultRunLoopMode ||
+        [mode isEqualToString:@"NSDefaultRunLoopMode"])
+    {
+        return [NSDefaultRunLoopMode retain];
+    }
+    return [mode copy];
+}
+
+static NSArray *copyNormalizedModes(NSArray *modes)
+{
+    if (modes == nil)
+    {
+        const id defaultMode = NSDefaultRunLoopMode;
+        return [[NSArray alloc] initWithObjects:&defaultMode count:1];
+    }
+
+    NSUInteger count = [modes count];
+    NSMutableArray *result = [[NSMutableArray alloc] initWithCapacity:count];
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        NSString *norm = copyNormalizedMode([modes objectAtIndex:i]);
+        if (norm != nil)
+        {
+            if (![result containsObject:norm])
+            {
+                [result addObject:norm];
+            }
+            [norm release];
+        }
+    }
+    NSArray *immutable = [[NSArray alloc] initWithArray:result];
+    [result release];
+    return immutable;
+}
+
+__attribute__((visibility("hidden")))
+@interface _NSNotificationQueueEntry : NSObject {
+@public
+    NSNotification *_notification;
+    NSArray *_modes;
+    CFRunLoopRef _runLoop;
+}
+- (id)initWithNotification:(NSNotification *)notification
+                     modes:(NSArray *)normalizedModes
+                   runLoop:(CFRunLoopRef)runLoop;
+@end
+
+@implementation _NSNotificationQueueEntry
+
+- (id)initWithNotification:(NSNotification *)notification
+                     modes:(NSArray *)normalizedModes
+                   runLoop:(CFRunLoopRef)runLoop
+{
+    self = [super init];
+    if (self != nil)
+    {
+        _notification = [notification retain];
+        _modes = [normalizedModes retain];
+        _runLoop = (CFRunLoopRef)CFRetain(runLoop);
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_notification release];
+    [_modes release];
+    if (_runLoop != NULL)
+    {
+        CFRelease(_runLoop);
+        _runLoop = NULL;
+    }
+    [super dealloc];
+}
+
+@end
+
+static BOOL notificationMatches(NSNotification *queued, NSNotification *target, NSUInteger coalesceMask)
+{
+    NSUInteger effectiveMask = coalesceMask & (NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender);
+    if (effectiveMask == 0)
+    {
+        return NO;
+    }
+
+    if (effectiveMask & NSNotificationCoalescingOnName)
+    {
+        NSString *qName = [queued name];
+        NSString *tName = [target name];
+        if (qName != tName && ![qName isEqualToString:tName])
+        {
+            return NO;
+        }
+    }
+
+    if (effectiveMask & NSNotificationCoalescingOnSender)
+    {
+        if ([queued object] != [target object])
+        {
+            return NO;
+        }
+    }
+
+    return YES;
+}
+
+static BOOL removeMatchingFromQueue(NSMutableArray *queue, NSNotification *target, NSUInteger coalesceMask)
+{
+    BOOL removed = NO;
+    NSUInteger i = [queue count];
+    while (i > 0)
+    {
+        i--;
+        _NSNotificationQueueEntry *entry = [queue objectAtIndex:i];
+        if (notificationMatches(entry->_notification, target, coalesceMask))
+        {
+            [queue removeObjectAtIndex:i];
+            removed = YES;
+        }
+    }
+    return removed;
+}
+
+static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *target, NSUInteger coalesceMask, BOOL *removedExtraOut)
+{
+    BOOL foundFirst = NO;
+    NSUInteger i = 0;
+    while (i < [queue count])
+    {
+        _NSNotificationQueueEntry *entry = [queue objectAtIndex:i];
+        if (notificationMatches(entry->_notification, target, coalesceMask))
+        {
+            if (!foundFirst)
+            {
+                foundFirst = YES;
+                i++;
+            }
+            else
+            {
+                [queue removeObjectAtIndex:i];
+                if (removedExtraOut != NULL)
+                {
+                    *removedExtraOut = YES;
+                }
+            }
+        }
+        else
+        {
+            i++;
+        }
+    }
+    return foundFirst;
+}
+
+static void postNotifications(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info)
+{
+    (void)observer;
+    (void)activity;
+    NSMutableArray *queue = (NSMutableArray *)info;
+    while ([queue count])
+    {
+        _NSNotificationQueueEntry *entry = [[queue objectAtIndex:0] retain];
+        [queue removeObjectAtIndex:0];
+        @try {
+            [[NSNotificationCenter defaultCenter] postNotification:entry->_notification];
+        } @finally {
+            [entry release];
+        }
+    }
+}
+
 @implementation NSNotificationQueue
 
 + (id)defaultQueue
@@ -38,13 +216,13 @@ static NSString *NSDefaultNotificationQueue = @"NSDefaultNotificationQueue";
 - (id)initWithNotificationCenter:(NSNotificationCenter *)notificationCenter
 {
     self = [super init];
-    if (self)
+    if (self != nil)
     {
         _notificationCenter = [notificationCenter retain];
         _asapQueue = [[NSMutableArray alloc] init];
-        _asapObs = nil;
+        _asapObs = [[NSMutableArray alloc] init];
         _idleQueue = [[NSMutableArray alloc] init];
-        _idleObs = nil;
+        _idleObs = [[NSMutableArray alloc] init];
     }
     return self;
 }
@@ -58,59 +236,22 @@ static NSString *NSDefaultNotificationQueue = @"NSDefaultNotificationQueue";
 
 - (void)enqueueNotification:(NSNotification *)notification postingStyle:(NSPostingStyle)postingStyle
 {
-    [self enqueueNotification:notification postingStyle:postingStyle coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender forModes:[NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1]];
+    const id defaultMode = NSDefaultRunLoopMode;
+    NSArray *defaultModes = [NSArray arrayWithObjects:&defaultMode count:1];
+    [self enqueueNotification:notification
+                 postingStyle:postingStyle
+                 coalesceMask:NSNotificationCoalescingOnName | NSNotificationCoalescingOnSender
+                     forModes:defaultModes];
 }
 
-static BOOL coalesceNotification(NSNotification *notification, NSUInteger coalesceMask, NSMutableArray *array, BOOL remove)
+- (void)enqueueNotification:(NSNotification *)notification
+               postingStyle:(NSPostingStyle)postingStyle
+               coalesceMask:(NSUInteger)coalesceMask
+                   forModes:(NSArray *)modes
 {
-    if (coalesceMask == NSNotificationNoCoalescing)
+    if (notification == nil)
     {
-        return NO;
-    }
-
-    NSString *name = notification.name;
-    id object = notification.object;
-    for (NSNotification *notif in array)
-    {
-        if ((coalesceMask & NSNotificationCoalescingOnName) &&
-            ![notif.name isEqualToString:name])
-        {
-            continue;
-        }
-        if ((coalesceMask & NSNotificationCoalescingOnSender) &&
-            notif.object != object) // not-a-bug: no isEqual is called here.
-        {
-            continue;
-        }
-
-        if (remove)
-        {
-            [array removeObject:notif];
-        }
-        return YES;
-    }
-
-    return NO;
-}
-
-static void postNotifications(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info)
-{
-    NSMutableArray *queue = (NSMutableArray *)info;
-    while ([queue count])
-    {
-        // Investigate: where is the _notificationCenter used?
-        // it does not seem to be referenced out side of init/dealloc...
-        // would have expected it to be used here
-        [[NSNotificationCenter defaultCenter] postNotification:[queue firstObject]];
-        [queue removeObjectAtIndex:0];
-    }
-}
-
-- (void)enqueueNotification:(NSNotification *)notification postingStyle:(NSPostingStyle)postingStyle coalesceMask:(NSUInteger)coalesceMask forModes:(NSArray *)modes
-{
-    if (modes == nil)
-    {
-        modes = [NSArray arrayWithObjects:(id[]){ NSDefaultRunLoopMode } count:1];
+        return;
     }
 
     if (_asapQueue == nil)
@@ -123,80 +264,115 @@ static void postNotifications(CFRunLoopObserverRef observer, CFRunLoopActivity a
         _idleQueue = [[NSMutableArray alloc] init];
     }
 
-    switch (postingStyle)
+    if (postingStyle == NSPostNow)
     {
-        case NSPostWhenIdle:
-            if (coalesceNotification(notification, coalesceMask, _asapQueue, NO) ||
-                coalesceNotification(notification, coalesceMask, _idleQueue, NO))
-            {
-                return;
-            }
-            break;
-        case NSPostASAP:
-            coalesceNotification(notification, coalesceMask, _idleQueue, YES);
-            if (coalesceNotification(notification, coalesceMask, _asapQueue, NO))
-            {
-                return;
-            }
-            break;
-        case NSPostNow:
-            coalesceNotification(notification, coalesceMask, _asapQueue, YES);
-            coalesceNotification(notification, coalesceMask, _idleQueue, YES);
-            break;
+        removeMatchingFromQueue(_asapQueue, notification, coalesceMask);
+        removeMatchingFromQueue(_idleQueue, notification, coalesceMask);
+
+        NSNotificationCenter *center = [_notificationCenter retain];
+        [notification retain];
+        @try {
+            [center postNotification:notification];
+        } @finally {
+            [notification release];
+            [center release];
+        }
+        return;
     }
 
-    CFRunLoopObserverRef observer = NULL;
+    if (postingStyle != NSPostWhenIdle && postingStyle != NSPostASAP)
+    {
+        return;
+    }
+
+    NSArray *normalizedModes = copyNormalizedModes(modes);
+    if ([normalizedModes count] == 0)
+    {
+        [normalizedModes release];
+        return;
+    }
+
+    if (postingStyle == NSPostWhenIdle)
+    {
+        if (keepFirstMatchingInQueue(_asapQueue, notification, coalesceMask, NULL))
+        {
+            removeMatchingFromQueue(_idleQueue, notification, coalesceMask);
+            [normalizedModes release];
+            return;
+        }
+        if (keepFirstMatchingInQueue(_idleQueue, notification, coalesceMask, NULL))
+        {
+            [normalizedModes release];
+            return;
+        }
+    }
+    else
+    {
+        removeMatchingFromQueue(_idleQueue, notification, coalesceMask);
+        if (keepFirstMatchingInQueue(_asapQueue, notification, coalesceMask, NULL))
+        {
+            [normalizedModes release];
+            return;
+        }
+    }
+
     CFRunLoopRef rl = CFRunLoopGetCurrent();
+    _NSNotificationQueueEntry *entry = [[_NSNotificationQueueEntry alloc] initWithNotification:notification
+                                                                                         modes:normalizedModes
+                                                                                       runLoop:rl];
+    CFRunLoopObserverRef observer = NULL;
     CFRunLoopObserverContext ctx = {
         .version = 0,
         .retain = &CFRetain,
         .release = &CFRelease,
         .copyDescription = &CFCopyDescription
     };
-    switch (postingStyle)
+    if (postingStyle == NSPostWhenIdle)
     {
-        case NSPostWhenIdle:
-            ctx.info = _idleQueue;
-            [_idleQueue addObject:notification];
-            observer = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopBeforeWaiting, false, 0, &postNotifications, &ctx);
-            for (NSString *mode in modes)
-            {
-                CFRunLoopAddObserver(rl, observer, (CFStringRef)mode);
-            }
-            break;
-        case NSPostASAP:
-            ctx.info = _asapQueue;
-            [_asapQueue addObject:notification];
-            observer = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAllActivities, false, 0, &postNotifications, &ctx);
-            for (NSString *mode in modes)
-            {
-                CFRunLoopAddObserver(rl, observer, (CFStringRef)mode);
-            }
-            break;
-        case NSPostNow:
-            postNotifications(NULL, 0, [NSMutableArray arrayWithObject:notification]);
-            break;
+        ctx.info = _idleQueue;
+        [_idleQueue addObject:entry];
+        observer = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopBeforeWaiting, false, 0, &postNotifications, &ctx);
     }
+    else
+    {
+        ctx.info = _asapQueue;
+        [_asapQueue addObject:entry];
+        observer = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAllActivities, false, 0, &postNotifications, &ctx);
+    }
+    [entry release];
     if (observer != NULL)
     {
+        NSUInteger modeCount = [normalizedModes count];
+        for (NSUInteger i = 0; i < modeCount; i++)
+        {
+            CFRunLoopAddObserver(rl, observer, (CFStringRef)[normalizedModes objectAtIndex:i]);
+        }
         CFRelease(observer);
     }
+    [normalizedModes release];
 }
 
 - (void)dequeueNotificationsMatching:(NSNotification *)notification coalesceMask:(NSUInteger)coalesceMask
 {
-    coalesceNotification(notification, coalesceMask, _asapQueue, YES);
-    coalesceNotification(notification, coalesceMask, _idleQueue, YES);
+    if (notification == nil)
+    {
+        return;
+    }
+    removeMatchingFromQueue(_asapQueue, notification, coalesceMask);
+    removeMatchingFromQueue(_idleQueue, notification, coalesceMask);
 }
-
 
 - (void)_flushNotificationQueue
 {
+    [_asapObs release];
+    [_idleObs release];
+    _asapObs = nil;
+    _idleObs = nil;
+
     [_asapQueue release];
     [_idleQueue release];
     _asapQueue = nil;
     _idleQueue = nil;
 }
-
 
 @end
