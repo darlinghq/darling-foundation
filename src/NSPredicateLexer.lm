@@ -133,7 +133,14 @@ SIZE               { return SIZE; }
 "#"                { BEGIN(ESCAPED_IDENT); }
 
 <INITIAL,ESCAPED_IDENT>{
-    [[:alpha:]_][[:alnum:]_]*:/[^=] { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return CUSTOM_SELECTOR; }
+    [[:alpha:]_][[:alnum:]_]*(:[[:alpha:]_][[:alnum:]_]*)*[[:space:]]*:/[^=] {
+        // a custom operator, or a function by its full name like count: or add:to:
+        NSString *selector = [NSString stringWithUTF8String:yytext];
+        NSCharacterSet *spaces = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+        yylval->string = [[selector componentsSeparatedByCharactersInSet:spaces] componentsJoinedByString:@""];
+        BEGIN(INITIAL);
+        return CUSTOM_SELECTOR;
+    }
     [[:alpha:]_][[:alnum:]_]*        { yylval->string = [NSString stringWithUTF8String:yytext]; BEGIN(INITIAL); return IDENTIFIER; }
 }
 
