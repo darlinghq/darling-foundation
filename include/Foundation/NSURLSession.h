@@ -210,7 +210,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
 
 @interface NSURLSessionConfiguration : NSObject <NSCopying>
 
-+ (NSURLSessionConfiguration *)ephemeralSessionConfiguration;
+@property(class, readonly, strong) NSURLSessionConfiguration *ephemeralSessionConfiguration;
 + (NSURLSessionConfiguration *)backgroundSessionConfigurationWithIdentifier:(NSString *)identifier;
 + (NSURLSessionConfiguration *)backgroundSessionConfiguration:(NSString *)identifier;
 
