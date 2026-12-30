@@ -470,8 +470,14 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
 - (void)postNotificationName:(NSString *)aName object:(id)anObject userInfo:(NSDictionary *)aUserInfo
 {
     NSConcreteNotification *notif = [NSConcreteNotification newTempNotificationWithName:aName object:anObject userInfo:aUserInfo];
-    [self postNotification:notif];
-    [notif recycle];
+    @try
+    {
+        [self postNotification:notif];
+    }
+    @finally
+    {
+        [notif recycle];
+    }
 }
 
 - (void)removeObserver:(id)observer

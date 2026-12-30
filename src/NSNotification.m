@@ -135,24 +135,41 @@ static NSMutableSet *notificationPool = nil;
 
 + (id)newTempNotificationWithName:(NSString *)name object:(id)anObject userInfo:(NSDictionary *)aUserInfo
 {
+    if (name == nil)
+    {
+        return nil;
+    }
     static __CFOnceToken once = 0L;
     CF_ONCE_BEGIN(once)
         notificationPool = [[NSMutableSet alloc] init];
     CF_ONCE_END(once);
     OSSpinLockLock(&notificationPoolLock);
     NSConcreteNotification *notif = [[notificationPool anyObject] retain];
-    if (notif == nil) 
-    {
-        notif = [[NSConcreteNotification alloc] initWithName:name object:anObject userInfo:aUserInfo];
-    }
-    else
+    if (notif != nil)
     {
         [notificationPool removeObject:notif];
+    }
+    OSSpinLockUnlock(&notificationPoolLock);
+
+    if (notif == nil)
+    {
+        return [[NSConcreteNotification alloc] initWithName:name object:anObject userInfo:aUserInfo];
+    }
+
+    // Copy/retain outside notificationPoolLock: custom -copyWithZone: or -retain
+    // can re-enter postNotificationName: or throw.
+    @try
+    {
         notif->name = [name copy];
         notif->object = [anObject retain];
         notif->userInfo = [aUserInfo retain];
     }
-    OSSpinLockUnlock(&notificationPoolLock);
+    @catch (id ex)
+    {
+        (void)ex;
+        [notif release];
+        @throw;
+    }
     return notif;
 }
 
@@ -205,16 +222,35 @@ static NSMutableSet *notificationPool = nil;
         [self release];
         return;
     }
+    // Release fields outside notificationPoolLock: releasing object/userInfo may
+    // run -dealloc and post another notification, which would deadlock the spinlock.
+    NSString *oldName = name;
+    id oldObject = object;
+    NSDictionary *oldUserInfo = userInfo;
+    name = nil;
+    object = nil;
+    userInfo = nil;
+
     OSSpinLockLock(&notificationPoolLock);
     [notificationPool addObject:self];
-    [name release];
-    name = nil;
-    [object release];
-    object = nil;
-    [userInfo release];
-    userInfo = nil;
     [self release];
     OSSpinLockUnlock(&notificationPoolLock);
+
+    @try
+    {
+        [oldName release];
+    }
+    @finally
+    {
+        @try
+        {
+            [oldObject release];
+        }
+        @finally
+        {
+            [oldUserInfo release];
+        }
+    }
 }
 
 - (NSString*)description
