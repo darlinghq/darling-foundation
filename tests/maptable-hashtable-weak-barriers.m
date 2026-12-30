@@ -1,0 +1,312 @@
+// Copyright (C) 2026 Darling Team
+//
+// Regression test for NSMapTable / NSHashTable weak zeroing, read barriers,
+// dictionaryRepresentation, fast enumeration, count/hash consistency, keyed
+// archiving after weak death, and NSHashTable element replacement ordering.
+// No ARC; ppc-GCC compatible.
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+
+static int failures = 0;
+static int liveTracked = 0;
+
+static void expect(const char *name, BOOL ok)
+{
+    printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
+    if (!ok) {
+        failures++;
+    }
+}
+
+@interface TrackedItem : NSObject {
+    NSUInteger _tag;
+}
+- (id)initWithTag:(NSUInteger)tag;
+- (NSUInteger)tag;
+@end
+
+@implementation TrackedItem
+- (id)initWithTag:(NSUInteger)tag
+{
+    self = [super init];
+    if (self != nil) {
+        _tag = tag;
+        liveTracked++;
+    }
+    return self;
+}
+- (NSUInteger)tag { return _tag; }
+- (void)dealloc
+{
+    liveTracked--;
+    [super dealloc];
+}
+@end
+
+@interface ChildHolder : NSObject {
+    NSUInteger _ident;
+    id _child;
+    BOOL *_deallocFlag;
+}
+- (id)initWithIdent:(NSUInteger)ident child:(id)child deallocFlag:(BOOL *)flag;
+- (id)child;
+@end
+
+@implementation ChildHolder
+- (id)initWithIdent:(NSUInteger)ident child:(id)child deallocFlag:(BOOL *)flag
+{
+    self = [super init];
+    if (self != nil) {
+        _ident = ident;
+        _child = [child retain];
+        _deallocFlag = flag;
+    }
+    return self;
+}
+- (id)child { return _child; }
+- (NSUInteger)hash { return _ident; }
+- (BOOL)isEqual:(id)other
+{
+    if (![other isKindOfClass:[ChildHolder class]]) {
+        return NO;
+    }
+    return _ident == ((ChildHolder *)other)->_ident;
+}
+- (void)dealloc
+{
+    if (_deallocFlag != NULL) {
+        *_deallocFlag = YES;
+    }
+    [_child release];
+    [super dealloc];
+}
+@end
+
+static void testWeakValuesAndZeroedOptions(void)
+{
+    liveTracked = 0;
+    NSMapTable *t = [[NSMapTable alloc] initWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality
+                                              valueOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPersonality
+                                                  capacity:0];
+    TrackedItem *k1 = [[TrackedItem alloc] initWithTag:1];
+    TrackedItem *v1 = [[TrackedItem alloc] initWithTag:10];
+    TrackedItem *v2 = [[TrackedItem alloc] initWithTag:20];
+    [t setObject:v1 forKey:k1];
+    [t setObject:v2 forKey:@"k2"];
+    [k1 release];
+    [v1 release];
+    expect("strong-to-weak map does not retain weak value", liveTracked == 2);
+
+    NSArray *vals = nil;
+    NSArray *keys = nil;
+    NSDictionary *dict = nil;
+    BOOL dictThrew = NO;
+    NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
+    vals = [[[t objectEnumerator] allObjects] retain];
+    keys = [[[t keyEnumerator] allObjects] retain];
+    @try {
+        dict = [[t dictionaryRepresentation] retain];
+    } @catch (NSException *ex) {
+        dictThrew = YES;
+    }
+    [inner drain];
+
+    expect("objectEnumerator skips dead weak value and yields live value",
+           [vals count] == 1 && [vals objectAtIndex:0] == v2);
+    expect("keyEnumerator skips dead weak value and yields live key",
+           [keys count] == 1 && [[keys objectAtIndex:0] isEqual:@"k2"]);
+    expect("dictionaryRepresentation does not throw on dead weak value and keeps live entry",
+           !dictThrew && dict != nil && [dict count] == 1 && [dict objectForKey:@"k2"] == v2);
+    [vals release];
+    [keys release];
+    [dict release];
+    expect("dead weak-value entry reaped strong key", liveTracked == 1);
+
+    TrackedItem *v3 = [[TrackedItem alloc] initWithTag:30];
+    TrackedItem *v4 = [[TrackedItem alloc] initWithTag:40];
+    [t setObject:v3 forKey:@"ephemeral"];
+    [v3 release];
+    expect("NSMapMember returns NO after weak value died",
+           !NSMapMember(t, @"ephemeral", NULL, NULL));
+    BOOL insertedAfterDeath = NO;
+    NSAutoreleasePool *p1 = [[NSAutoreleasePool alloc] init];
+    insertedAfterDeath = (NSMapInsertIfAbsent(t, @"ephemeral", v4) == NULL &&
+                          [t objectForKey:@"ephemeral"] == v4);
+    [p1 drain];
+    expect("NSMapInsertIfAbsent inserts after weak value died", insertedAfterDeath);
+    [v4 release];
+
+    BOOL knownAbsentThrew = NO;
+    BOOL insertedKnownAbsent = NO;
+    TrackedItem *v5 = [[TrackedItem alloc] initWithTag:50];
+    NSAutoreleasePool *p2 = [[NSAutoreleasePool alloc] init];
+    @try {
+        NSMapInsertKnownAbsent(t, @"ephemeral", v5);
+        insertedKnownAbsent = ([t objectForKey:@"ephemeral"] == v5);
+    } @catch (NSException *ex) {
+        knownAbsentThrew = YES;
+    }
+    [p2 drain];
+    expect("NSMapInsertKnownAbsent succeeds after weak value died",
+           !knownAbsentThrew && insertedKnownAbsent);
+    [v5 release];
+    [t release];
+    [v2 release];
+
+    liveTracked = 0;
+    NSMapTable *fe = [NSMapTable strongToWeakObjectsMapTable];
+    TrackedItem *feDead = [[TrackedItem alloc] initWithTag:60];
+    [fe setObject:feDead forKey:@"gone"];
+    [feDead release];
+    NSMapTable *emptyMap = [NSMapTable strongToWeakObjectsMapTable];
+    expect("NSCountMapTable and -hash reap dead weak entries consistently with isEqual:",
+           NSCountMapTable(fe) == 0 && [fe isEqual:emptyMap] && [fe hash] == [emptyMap hash]);
+    TrackedItem *feLive = [[TrackedItem alloc] initWithTag:61];
+    [fe setObject:feLive forKey:@"aliveKey"];
+    TrackedItem *feDead2 = [[TrackedItem alloc] initWithTag:62];
+    [fe setObject:feDead2 forKey:@"gone2"];
+    [feDead2 release];
+    NSMutableArray *feKeys = [NSMutableArray array];
+    NSAutoreleasePool *pFe = [[NSAutoreleasePool alloc] init];
+    for (id key in fe) {
+        [feKeys addObject:key];
+    }
+    [pFe drain];
+    expect("NSMapTable fast enumeration skips dead weak-value entries",
+           [feKeys count] == 1 && [[feKeys objectAtIndex:0] isEqual:@"aliveKey"]);
+    [feLive release];
+
+    liveTracked = 0;
+    NSMapTable *wk = [[NSMapTable alloc] initWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPersonality
+                                               valueOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsIntegerPersonality
+                                                   capacity:0];
+    TrackedItem *liveKey = [[TrackedItem alloc] initWithTag:99];
+    NSMapInsert(wk, liveKey, (const void *)0);
+    BOOL memberAlive = NO;
+    NSAutoreleasePool *pWk = [[NSAutoreleasePool alloc] init];
+    memberAlive = ([wk count] == 1 && NSMapMember(wk, liveKey, NULL, NULL));
+    [pWk drain];
+    expect("weak-key map keeps live key mapped to opaque 0 value", memberAlive);
+    [liveKey release];
+    expect("weak-key map reaps entry once weak key dies",
+           liveTracked == 0 && [wk count] == 0);
+    [wk release];
+
+    NSMapTable *mm = [[NSMapTable alloc] initWithKeyOptions:NSPointerFunctionsMallocMemory | NSPointerFunctionsCStringPersonality | NSPointerFunctionsCopyIn
+                                               valueOptions:NSPointerFunctionsOpaqueMemory | NSPointerFunctionsIntegerPersonality
+                                                   capacity:0];
+    NSMapInsert(mm, "alpha", (const void *)0);
+    expect("MallocMemory map is not treated as zeroing-weak and preserves NULL value",
+           [mm count] == 1 && NSMapMember(mm, "alpha", NULL, NULL));
+    [mm release];
+}
+
+static void testWeakReadBarriersAndArchiving(void)
+{
+    liveTracked = 0;
+    NSHashTable *ht = [NSHashTable weakObjectsHashTable];
+    TrackedItem *obj = [[TrackedItem alloc] initWithTag:7];
+    [ht addObject:obj];
+
+    NSAutoreleasePool *p = [[NSAutoreleasePool alloc] init];
+    id m1 = [ht member:obj];
+    id m2 = [ht anyObject];
+    void *m3 = NSHashGet(ht, obj);
+    id m4 = [[ht objectEnumerator] nextObject];
+    expect("NSHashTable weak read methods return live object",
+           m1 == obj && m2 == obj && m3 == obj && m4 == obj);
+    [obj release];
+    expect("NSHashTable weak reads retain object until pool drains", liveTracked == 1);
+    [p drain];
+    expect("NSHashTable weak object dies after pool drains",
+           liveTracked == 0 && [ht count] == 0);
+
+    NSHashTable *emptyHash = [NSHashTable weakObjectsHashTable];
+    TrackedItem *hashDead = [[TrackedItem alloc] initWithTag:9];
+    [ht addObject:hashDead];
+    [hashDead release];
+    expect("NSHashTable -hash reaps dead weak members consistently with isEqual:",
+           [ht hash] == [emptyHash hash] && [ht isEqual:emptyHash]);
+
+    NSMapTable *mt = [NSMapTable strongToWeakObjectsMapTable];
+    NSString *liveVal = [NSString stringWithFormat:@"%s", "alive"];
+    TrackedItem *deadVal = [[TrackedItem alloc] initWithTag:8];
+    [mt setObject:deadVal forKey:@"deadKey"];
+    [mt setObject:liveVal forKey:@"liveKey"];
+    [deadVal release];
+
+    NSHashTable *wht = [NSHashTable weakObjectsHashTable];
+    liveTracked = 0;
+    TrackedItem *deadElem = [[TrackedItem alloc] initWithTag:11];
+    NSAutoreleasePool *pArch = [[NSAutoreleasePool alloc] init];
+    [wht addObject:deadElem];
+    [wht addObject:liveVal];
+    [pArch drain];
+    [deadElem release];
+    expect("weakObjectsHashTable dead member deallocated before archiving", liveTracked == 0);
+
+    NSKeyedArchiver *arch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    NSArray *root = [NSArray arrayWithObjects:liveVal, mt, wht, nil];
+    [arch encodeObject:root forKey:NSKeyedArchiveRootObjectKey];
+    [arch finishEncoding];
+    NSData *data = [arch encodedData];
+    NSKeyedUnarchiver *unarch = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL];
+    [unarch setRequiresSecureCoding:NO];
+    NSArray *decoded = [unarch decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    NSMapTable *decodedMap = [decoded objectAtIndex:1];
+    NSHashTable *decodedHash = [decoded objectAtIndex:2];
+    expect("NSMapTable keyed archive skips dead weak entry and preserves live entry",
+           decodedMap != nil && [decodedMap count] == 1 &&
+           [[decodedMap objectForKey:@"liveKey"] isEqual:@"alive"]);
+    expect("NSHashTable keyed archive skips dead weak member and preserves live member",
+           decodedHash != nil && [decodedHash count] == 1 &&
+           [decodedHash containsObject:@"alive"]);
+    [unarch finishDecoding];
+    [unarch release];
+    [arch release];
+}
+
+static void testHashTableReplaceOrder(void)
+{
+    NSHashTable *ht = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality];
+    BOOL replacementDealloced = NO;
+    ChildHolder *replacement = [[ChildHolder alloc] initWithIdent:42 child:nil deallocFlag:&replacementDealloced];
+    ChildHolder *outer = [[ChildHolder alloc] initWithIdent:42 child:replacement deallocFlag:NULL];
+    [ht addObject:outer];
+    [outer release];
+    [replacement release];
+
+    [ht addObject:replacement];
+    expect("NSHashTable -addObject: retains new equal element before releasing old one",
+           !replacementDealloced && [ht count] == 1 && [ht member:replacement] == replacement);
+
+    NSHashTable *wht = [NSHashTable weakObjectsHashTable];
+    BOOL w1Dead = NO;
+    BOOL w2Dead = NO;
+    ChildHolder *w1 = [[ChildHolder alloc] initWithIdent:77 child:nil deallocFlag:&w1Dead];
+    ChildHolder *w2 = [[ChildHolder alloc] initWithIdent:77 child:nil deallocFlag:&w2Dead];
+    BOOL foundW2 = NO;
+    NSAutoreleasePool *pw = [[NSAutoreleasePool alloc] init];
+    [wht addObject:w1];
+    [wht addObject:w2];
+    foundW2 = ([wht member:w2] == w2);
+    [pw drain];
+    [w1 release];
+    expect("weak NSHashTable replacement preserves replacement after old equal object dies",
+           w1Dead && !w2Dead && foundW2 && [wht count] == 1);
+    [w2 release];
+    expect("weak NSHashTable replacement dies cleanly on release",
+           w2Dead && [wht count] == 0);
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    testWeakValuesAndZeroedOptions();
+    testWeakReadBarriersAndArchiving();
+    testHashTableReplaceOrder();
+    [pool drain];
+    printf("%s\n", failures ? "FAILED" : "ALL PASSED");
+    return failures != 0;
+}
