@@ -224,7 +224,7 @@ int main(void)
     NSArray *badDescs = [NSArray arrayWithObject:badKey];
     NSMutableArray *oneMut = [NSMutableArray arrayWithObject:@"only"];
     NSArray *oneCopy = [oneMut sortedArrayUsingDescriptors:badDescs];
-    EXPECT(oneCopy != oneMut && ![oneCopy isKindOfClass:[NSMutableArray class]] &&
+    EXPECT(oneCopy != oneMut && [oneCopy classForCoder] == [NSArray class] &&
            [oneCopy count] == 1 && [[oneCopy objectAtIndex:0] isEqualToString:@"only"],
         "single-element NSMutableArray sortedArrayUsingDescriptors: returns immutable copy without calling descriptor");
     [oneMut sortUsingDescriptors:badDescs];
@@ -236,7 +236,7 @@ int main(void)
 
     NSMutableArray *ma = [NSMutableArray arrayWithObjects:@"c", @"a", @"b", nil];
     NSArray *copyOnEmpty = [ma sortedArrayUsingDescriptors:[NSArray array]];
-    EXPECT(copyOnEmpty != ma && ![copyOnEmpty isKindOfClass:[NSMutableArray class]] && [copyOnEmpty isEqualToArray:ma],
+    EXPECT(copyOnEmpty != ma && [copyOnEmpty classForCoder] == [NSArray class] && [copyOnEmpty isEqualToArray:ma],
         "NSMutableArray sortedArrayUsingDescriptors:@[] returns immutable copy");
     NSArray *copyOnNil = [ma sortedArrayUsingDescriptors:nil];
     EXPECT(copyOnNil != ma && [copyOnNil isEqualToArray:ma], "sortedArrayUsingDescriptors:nil returns copy");
