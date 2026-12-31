@@ -273,21 +273,16 @@ OBJC_PROTOCOL_IMPL_POP
 
 - (NSString *)descriptionInStringsFileFormat
 {
-    NSMutableString *description = [[NSMutableString alloc] init];
-    NSEnumerator *enumerator = [self keyEnumerator];
-    id key = [enumerator nextObject];
-    while (key != nil)
+    // QUIRK: keys are sorted, values that aren't strings are shown as their description, and every entry has a line of its own.
+    // Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: tests/nsdictionary-strings-file-format.m
+    NSMutableString *description = [NSMutableString string];
+    for (id key in [[self allKeys] sortedArrayUsingSelector:@selector(compare:)])
     {
-        [description appendFormat:@"%@ = %@;", [key quotedStringRepresentation], [(NSString *)[self objectForKey:key] quotedStringRepresentation]];
-        key = [enumerator nextObject];
-        if (key == nil)
-        {
-            [description appendString:@"\n"];
-        }
+        id value = [self objectForKey:key];
+        NSString *text = [value isKindOfClass:[NSString class]] ? [value quotedStringRepresentation] : [value description];
+        [description appendFormat:@"%@ = %@;\n", [key quotedStringRepresentation], text];
     }
-    NSString *desc = [description copy];
-    [description release];
-    return [desc autorelease];
+    return [[description copy] autorelease];
 }
 
 // Subclasses, such as the class of dictionary literals, are archived as
