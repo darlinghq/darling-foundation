@@ -9,10 +9,13 @@
 
 #import "NSSubstringPredicateOperator.h"
 
+#import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSNull.h>
 #import <pthread.h>
 
 static NSString * NSFlagsKey = @"NSFlags";
+static const NSUInteger NSInPredicateOperatorOptionsMask = 0x1fUL;
+static const NSUInteger NSInPredicateOperatorMutexInitialized = (1UL << 31);
 
 @implementation NSInPredicateOperator
 
@@ -21,12 +24,26 @@ static NSString * NSFlagsKey = @"NSFlags";
     return YES;
 }
 
-- (id)initWithOperatorType:(NSPredicateOperatorType)type modifier:(NSComparisonPredicateModifier)modifier options:(NSComparisonPredicateOptions)options
+- (id)initWithOperatorType:(NSPredicateOperatorType)type modifier:(NSComparisonPredicateModifier)modifier
 {
     self = [super initWithOperatorType:type modifier:modifier];
     if (self != nil)
     {
-        pthread_mutex_init(&_mutex, NULL);
+        if (pthread_mutex_init(&_mutex, NULL) != 0)
+        {
+            [self release];
+            return nil;
+        }
+        _flags |= NSInPredicateOperatorMutexInitialized;
+    }
+    return self;
+}
+
+- (id)initWithOperatorType:(NSPredicateOperatorType)type modifier:(NSComparisonPredicateModifier)modifier options:(NSComparisonPredicateOptions)options
+{
+    self = [self initWithOperatorType:type modifier:modifier];
+    if (self != nil)
+    {
         [self _setOptions:options];
     }
     return self;
@@ -34,7 +51,10 @@ static NSString * NSFlagsKey = @"NSFlags";
 
 - (void)dealloc
 {
-    pthread_mutex_destroy(&_mutex);
+    if ((_flags & NSInPredicateOperatorMutexInitialized) != 0)
+    {
+        pthread_mutex_destroy(&_mutex);
+    }
     if (_stringVersion != nil)
     {
         [_stringVersion release];
@@ -44,12 +64,12 @@ static NSString * NSFlagsKey = @"NSFlags";
 
 - (NSComparisonPredicateOptions)options
 {
-    return _flags;
+    return _flags & NSInPredicateOperatorOptionsMask;
 }
 
 - (void)_setOptions:(NSComparisonPredicateOptions)options
 {
-    _flags = options & 0x1f;
+    _flags = (_flags & ~NSInPredicateOperatorOptionsMask) | (options & NSInPredicateOperatorOptionsMask);
 }
 
 - (BOOL)performPrimitiveOperationUsingObject:(id)lhs andObject:(id)rhs
@@ -109,7 +129,7 @@ static NSString * NSFlagsKey = @"NSFlags";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[self class] _newOperatorWithType:[self operatorType] modifier:[self modifier] options:_flags];
+    return [[self class] _newOperatorWithType:[self operatorType] modifier:[self modifier] options:[self flags]];
 }
 
 - (BOOL)isEqual:(id)other
@@ -135,7 +155,7 @@ static NSString * NSFlagsKey = @"NSFlags";
 
 - (NSComparisonPredicateOptions)flags
 {
-    return _flags;
+    return _flags & NSInPredicateOperatorOptionsMask;
 }
 
 - (NSString *)symbol
@@ -155,35 +175,66 @@ static NSString * NSFlagsKey = @"NSFlags";
             return nil;
     }
 
-    return [NSString stringWithFormat:@"%@%@", desc, comparisonPredicateOptionDescription(_flags)];
+    return [NSString stringWithFormat:@"%@%@", desc, comparisonPredicateOptionDescription([self flags])];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
+    if (![decoder allowsKeyedCoding])
+    {
+        [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
+        return nil;
+    }
+
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _flags = [decoder decodeIntegerForKey:NSFlagsKey];
+        @try
+        {
+            NSPredicateOperatorType type = [self operatorType];
+            if (type != NSInPredicateOperatorType && type != NSContainsPredicateOperatorType)
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad operator type %ld for in predicate operator", (long)type];
+            }
+            [self _setOptions:[decoder decodeIntegerForKey:NSFlagsKey]];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    if (!_NSPredicateKeyedArchiverCheck(coder))
+    {
+        return;
+    }
     [super encodeWithCoder:coder];
-    [coder encodeInteger:_flags forKey:NSFlagsKey];
+    [coder encodeInteger:[self flags] forKey:NSFlagsKey];
 }
 
 - (NSSubstringPredicateOperator *)stringVersion
 {
-    pthread_mutex_lock(&_mutex);
+    BOOL locked = (_flags & NSInPredicateOperatorMutexInitialized) != 0;
+    if (locked)
+    {
+        pthread_mutex_lock(&_mutex);
+    }
     if (_stringVersion == nil)
     {
         NSPredicateOperatorType type = [self operatorType];
         NSComparisonPredicateModifier modifier = [self modifier];
-        _stringVersion = [[NSSubstringPredicateOperator alloc] initWithOperatorType:type modifier:modifier variant:_flags position:NSSubstringContains];
-    };
-    pthread_mutex_unlock(&_mutex);
+        _stringVersion = [[NSSubstringPredicateOperator alloc] initWithOperatorType:type modifier:modifier variant:[self flags] position:NSSubstringContains];
+    }
+    if (locked)
+    {
+        pthread_mutex_unlock(&_mutex);
+    }
 
     return _stringVersion;
 }

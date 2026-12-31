@@ -9,6 +9,7 @@
 
 #import "_NSPredicateOperatorUtilities.h"
 
+#import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSLocale.h>
 
 @implementation NSSubstringPredicateOperator
@@ -41,7 +42,7 @@ static NSString * const NSSubstringContainsSymbol = @"CONTAINS";
         return NO;
     }
 
-    if (![lhs isNSString__] || ![lhs isNSString__])
+    if (![lhs isNSString__] || ![rhs isNSString__])
     {
         [NSException raise:NSInvalidArgumentException format:@"Cannot perform substring check on non-strings %@ and %@", lhs, rhs];
         return NO;
@@ -100,6 +101,9 @@ static NSString * const NSSubstringContainsSymbol = @"CONTAINS";
             return NSSubstringEndsWithSymbol;
         case NSSubstringContains:
             return NSSubstringContainsSymbol;
+        default:
+            [NSException raise:NSInternalInconsistencyException format:@"Bad substring predicate position %ld", (long)_position];
+            return nil;
     }
 }
 
@@ -139,16 +143,34 @@ static NSString * const NSSubstringContainsSymbol = @"CONTAINS";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _position = [decoder decodeIntegerForKey:NSPositionKey];
+        @try
+        {
+            _position = [decoder decodeIntegerForKey:NSPositionKey];
+            switch (_position)
+            {
+                case NSSubstringBeginsWith:
+                case NSSubstringEndsWith:
+                case NSSubstringContains:
+                    break;
+                default:
+                    [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad substring predicate position %ld", (long)_position];
+            }
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }

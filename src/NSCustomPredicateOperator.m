@@ -7,6 +7,7 @@
 
 #import "NSCustomPredicateOperator.h"
 
+#import <Foundation/NSKeyedArchiver.h>
 #import <objc/message.h>
 
 static NSString * const NSSelectorNameKey = @"NSSelectorName";
@@ -72,21 +73,39 @@ static NSString * const NSSelectorNameKey = @"NSSelectorName";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[NSCustomPredicateOperator alloc] initWithCustomSelector:[self selector] modifier:[self modifier]];
+    return [[[self class] allocWithZone:zone] initWithCustomSelector:[self selector] modifier:[self modifier]];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _selector = NSSelectorFromString([decoder decodeObjectForKey:NSSelectorNameKey]);
+        @try
+        {
+            NSString *selName = [decoder decodeObjectOfClass:[NSString self] forKey:NSSelectorNameKey];
+            if (![selName isKindOfClass:[NSString self]] || [selName length] == 0)
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad selector name %@", selName];
+            }
+            _selector = NSSelectorFromString(selName);
+            if (_selector == NULL)
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Invalid selector name %@", selName];
+            }
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }

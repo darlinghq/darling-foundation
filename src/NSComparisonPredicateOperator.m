@@ -160,22 +160,31 @@ static NSString * const NSVariantKey = @"NSVariant";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] alloc] initWithOperatorType:[self operatorType] modifier:[self modifier] variant:[self variant] options:[self options]];
+    return [[[self class] allocWithZone:zone] initWithOperatorType:[self operatorType] modifier:[self modifier] variant:[self variant] options:[self options]];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _variant = [decoder decodeIntegerForKey:NSVariantKey];
-        _options = [decoder decodeIntegerForKey:NSOptionsKey];
+        @try
+        {
+            _variant = [decoder decodeIntegerForKey:NSVariantKey];
+            _options = [decoder decodeIntegerForKey:NSOptionsKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
