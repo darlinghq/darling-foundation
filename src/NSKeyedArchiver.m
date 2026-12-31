@@ -358,7 +358,16 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
                 [archiver->_containers addObject:dict];
                 [dict release];
 
-                encodeFinalValue(archiver, codedClassName(archiver, class), @"$classname");
+                NSString *codedName = codedClassName(archiver, class);
+                encodeFinalValue(archiver, codedName, @"$classname");
+
+                // The names the class offers for a reader that does not have it. A class archived
+                // under another name gets none (observed on macOS 10.14.4 and 26.7.3).
+                NSArray *fallbacks = [class classFallbacksForKeyedArchiver];
+                if ([fallbacks count] != 0 && [codedName isEqualToString:NSStringFromClass(class)])
+                {
+                    encodeFinalValue(archiver, fallbacks, @"$classhints");
+                }
 
                 NSMutableArray *classes = [NSMutableArray new];
                 do
@@ -370,10 +379,6 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
 
                 encodeFinalValue(archiver, classes, @"$classes");
                 [classes release];
-            }
-            if ([NSObject classFallbacksForKeyedArchiver])
-            {
-                // TODO
             }
             int index = CFArrayGetCount((CFArrayRef)archiver->_containers);
             int objectsIndex = CFArrayGetCount((CFArrayRef)archiver->_objects) - 1;

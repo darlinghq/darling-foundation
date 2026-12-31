@@ -609,6 +609,68 @@ static id _strictScalarAllowed(NSKeyedUnarchiver *unarchiver, id value, NSString
     return nil;
 }
 
+static Class _mappedOrLoadedClass(NSKeyedUnarchiver *unarchiver, NSString *className)
+{
+    Class class = [unarchiver classForClassName:className];
+    if (class == nil)
+    {
+        class = [[unarchiver class] classForClassName:className];
+    }
+    if (class == nil)
+    {
+        class = NSClassFromString(className);
+    }
+    return class;
+}
+
+// The class for a name the program has neither mapped nor loaded: the first of the archive's
+// $classhints (written from +classFallbacksForKeyedArchiver) that names a loaded class, else
+// what the delegate offers. Hints are not looked up in the setClass:forClassName: maps, only an
+// array of strings counts, and the delegate is asked after the hints (observed on macOS 10.14.4
+// and 26.7.3; test: tests/keyed-unarchiver-class-hints.m).
+static Class _substituteClass(NSKeyedUnarchiver *unarchiver, NSString *className, id hints, NSArray *classNames)
+{
+    if ([hints isKindOfClass:[NSArray class]])
+    {
+        for (id hint in (NSArray *)hints)
+        {
+            if (![hint isKindOfClass:[NSString class]])
+            {
+                break;
+            }
+            Class class = NSClassFromString(hint);
+            if (class != nil)
+            {
+                return class;
+            }
+        }
+    }
+    id delegate = unarchiver->_delegate;
+    if ([delegate respondsToSelector:@selector(unarchiver:cannotDecodeObjectOfClassName:originalClasses:)])
+    {
+        return [delegate unarchiver:unarchiver cannotDecodeObjectOfClassName:className originalClasses:classNames];
+    }
+    return nil;
+}
+
+static NSException *_missingClassException(NSString *className, NSString *key)
+{
+    return [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"Cannot decode object of class %@ for key %@: no such class is loaded", className, key ?: @""] userInfo:nil];
+}
+
+// A property list value inside a binary archive's class entry, or nil if the entry has none.
+static id _copyClassEntryValue(NSKeyedUnarchiver *unarchiver, NSString *name, uint64_t classOffset) NS_RETURNS_RETAINED
+{
+    uint64_t offset;
+    CFPropertyListRef value = NULL;
+    if (!_getOffsetForNestedValueWrap(unarchiver, name, classOffset, &offset) ||
+        !__CFBinaryPlistCreateObject((const uint8_t *)unarchiver->_bytes, unarchiver->_len, offset, &unarchiver->_offsetData->trailer, NULL, 0, unarchiver->_reservedDictionary, &value))
+    {
+        return nil;
+    }
+    return (id)value;
+}
+
 static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NSString *key) NS_RETURNS_RETAINED
 {
     uint64_t voffset = unarchiver->_offsetData->valueOffset;
@@ -709,27 +771,24 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
             return nil;
         }
         uint64_t unused;
-        if (_getOffsetForNestedValueWrap(unarchiver, @"$classhints", classOffset, &unused))
-        {
-            #warning TODO Unimplemented $classhints https://code.google.com/p/apportable/issues/detail?id=153
-        }
         if (!_getOffsetForNestedValueWrap(unarchiver, @"$classes", classOffset, &unused))
         {
             return nil;
         }
-        Class class = [unarchiver classForClassName:className];
+        Class class = _mappedOrLoadedClass(unarchiver, className);
         if (class == nil)
         {
-            class = [[unarchiver class] classForClassName:className];
+            id hints = _copyClassEntryValue(unarchiver, @"$classhints", classOffset);
+            id classNames = _copyClassEntryValue(unarchiver, @"$classes", classOffset);
+            class = _substituteClass(unarchiver, (NSString *)className, hints, classNames);
+            [hints release];
+            [classNames release];
         }
         if (class == nil)
         {
-            class = NSClassFromString(className);
-        }
-        if (class == nil)
-        {
-            NSLog(@"Failed to decode an instance of class %@: class not found", className);
-            return nil;
+            NSException *missing = _missingClassException((NSString *)className, key);
+            CFRelease(className);
+            [missing raise];
         }
 #warning TODO implement classNameAllowed https://code.google.com/p/apportable/issues/detail?id=153
         // if (![helper classNameAllowed:class])
@@ -868,31 +927,14 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
         @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"Failed to find $classname"] userInfo:nil];
         return nil;
     }
-    CFStringRef classHints = CFDictionaryGetValue(dict, @"$classhints");
-    if (classHints != NULL)
+    Class class = _mappedOrLoadedClass(unarchiver, className);
+    if (class == nil)
     {
-#warning TODO implement $classhints https://code.google.com/p/apportable/issues/detail?id=153
-        RELEASE_LOG("Unimplemented classhints");
-    }
-
-    Class class = nil;
-    if ((class = [unarchiver classForClassName:className]))
-    {
-#warning TODO implement classForClassNames https://code.google.com/p/apportable/issues/detail?id=153
-        // TODO
-    } 
-    else if ((class = [[unarchiver class] classForClassName:className]))
-    {
-        // TODO
-    }
-    else
-    {
-        class = NSClassFromString(className);
+        class = _substituteClass(unarchiver, className, (id)CFDictionaryGetValue(dict, @"$classhints"), (NSArray *)CFDictionaryGetValue(dict, @"$classes"));
     }
     if (class == nil)
     {
-        @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"Failed to convert class %@ for %@", className, key] userInfo:nil];
-        return nil;
+        [_missingClassException(className, key) raise];
     }
 #warning TODO implement classNameAllowed https://code.google.com/p/apportable/issues/detail?id=153
     // if (![helper classNameAllowed:class])
