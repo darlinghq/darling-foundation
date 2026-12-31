@@ -672,6 +672,10 @@ out:
 
 - (id) decodeObjectForKey: (NSString *) key {
     id value = readValue(self, key);
+    // no value under the key: nil, as -[NSCoder decodeObjectForKey:] gives (this ends the list -[NSArray initWithCoder:] reads)
+    if (value == nil) {
+        return nil;
+    }
     // We encode some common property list types (but notably, not NSDictionary)
     // as themselves.
     if (
