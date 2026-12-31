@@ -629,6 +629,32 @@ static BOOL NSFileHandleRun(NSError **error, BOOL reading, void (^body)(void))
 
 @implementation NSConcreteFileHandle
 
+#if __BLOCKS__
+static char _NSConcreteFileHandleQueueKey;
+
+static dispatch_queue_t _NSFileHandleCreateQueue(NSConcreteFileHandle *handle)
+{
+    dispatch_queue_t q = dispatch_queue_create("NSFileHandle", NULL);
+    if (q != NULL)
+    {
+        dispatch_queue_set_specific(q, &_NSConcreteFileHandleQueueKey, handle, NULL);
+    }
+    return q;
+}
+
+- (void)_runOnFHQueue:(void (^)(void))block
+{
+    if (_fhQueue != nil && dispatch_get_specific(&_NSConcreteFileHandleQueueKey) != self)
+    {
+        dispatch_sync(_fhQueue, block);
+    }
+    else
+    {
+        block();
+    }
+}
+#endif /* __BLOCKS__ */
+
 #define FAIL() _NSFileHandleRaiseOperationException(self, _cmd)
 
 // An operation on a closed handle reports EBADF as the underlying POSIX error of the error-returning
@@ -709,7 +735,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     }
     _flags |= NSConcreteFileHandleOwnsFileDescriptor;
 #if __BLOCKS__
-    _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
+    _fhQueue = _NSFileHandleCreateQueue(self);
 #endif /* __BLOCKS__ */
     return self;
 }
@@ -735,7 +761,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     }
     _fd = fd;
 #if __BLOCKS__
-    _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
+    _fhQueue = _NSFileHandleCreateQueue(self);
 #endif /* __BLOCKS__ */
     if (cloDealloc) {
         _flags |= NSConcreteFileHandleOwnsFileDescriptor;
@@ -989,7 +1015,8 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         return;
     }
     __block BOOL closes = NO;
-    dispatch_sync(_fhQueue, ^{
+    __block int fdToClose = -1;
+    [self _runOnFHQueue:^{
         if ((_flags & NSConcreteFileHandleRunsHandler) != 0)
         {
             _flags |= NSConcreteFileHandleClosePending;
@@ -997,13 +1024,22 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         else if ((_flags & NSConcreteFileHandleClosed) == 0)
         {
             _flags |= NSConcreteFileHandleClosed;
+            fdToClose = _fd;
             closes = YES;
         }
-    });
-    [self _cancelDispatchSources];
-    if (closes)
+    }];
+    [self retain];
+    @try
     {
-        _NSCloseFileDescriptor(_fd);
+        [self _cancelDispatchSources];
+        if (closes && fdToClose >= 0)
+        {
+            _NSCloseFileDescriptor(fdToClose);
+        }
+    }
+    @finally
+    {
+        [self release];
     }
 }
 
@@ -1043,7 +1079,10 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 
     _flags |= NSConcreteFileHandleClosed;
     [self _cancelDispatchSources];
-    _NSCloseFileDescriptor(_fd);
+    if (_fd >= 0)
+    {
+        _NSCloseFileDescriptor(_fd);
+    }
 }
 #endif /* __BLOCKS__ */
 
@@ -1234,6 +1273,16 @@ static void NSConcreteFileHandlePerform(void *info)
                 if (fh->_error != 0)
                 {
                     userInfo = [NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithUnsignedInt:fh->_error], [NSData data] } forKeys:(id[]){ NSFileHandleError, NSFileHandleNotificationDataItem } count:2];
+#if __BLOCKS__
+                    if (fh->_resultData != nil)
+                    {
+                        dispatch_release(fh->_resultData);
+                        fh->_resultData = nil;
+                    }
+#else
+                    [fh->_resultNSData release];
+                    fh->_resultNSData = nil;
+#endif
                 }
                 else
                 {
@@ -1330,6 +1379,19 @@ static void NSConcreteFileHandlePerform(void *info)
         return;
     }
 
+    int originalFd = -1;
+    int dupFd = -1;
+    if (_activity == NSFileHandleNoActivity)
+    {
+        originalFd = [self fileDescriptor];
+        dupFd = dup(originalFd);
+        if (dupFd < 0)
+        {
+            FAIL();
+            return;
+        }
+    }
+
     if (modes == nil)
     {
         modes = [[NSArray alloc] initWithObjects:(id)kCFRunLoopDefaultMode, nil];
@@ -1341,8 +1403,6 @@ static void NSConcreteFileHandlePerform(void *info)
 
     if (_activity == NSFileHandleNoActivity)
     {
-        _activity = activityType;
-
         CFRunLoopRef currentRunLoop = CFRunLoopGetCurrent();
         CFRetain(currentRunLoop);
 
@@ -1351,16 +1411,22 @@ static void NSConcreteFileHandlePerform(void *info)
             .perform = NSConcreteFileHandlePerform,
         };
         CFRunLoopSourceRef runLoopSource = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &sourceContext);
-        _source = runLoopSource;
-
-        int originalFd = [self fileDescriptor];
-        int dupFd = dup(originalFd);
-        if (dupFd < 0)
+        if (runLoopSource == NULL)
         {
-            FAIL();
+            close(dupFd);
+            CFRelease(currentRunLoop);
+            [self release];
+            [modes release];
+            return;
         }
-
+        _activity = activityType;
+        _source = runLoopSource;
         _error = 0;
+
+        for (NSString *mode in modes)
+        {
+            CFRunLoopAddSource(currentRunLoop, runLoopSource, (CFStringRef)mode);
+        }
 
 #if __BLOCKS__
         switch (activityType)
@@ -1372,19 +1438,27 @@ static void NSConcreteFileHandlePerform(void *info)
             case NSFileHandleWaitForDataActivity:
             {
                 dispatch_source_t acceptSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, dupFd, 0, _fhQueue);
-                _dsrc = acceptSource;
-                
-#if __BLOCKS__
-dispatch_source_set_cancel_handler(_dsrc, ^{
+                if (acceptSource == NULL)
+                {
+                    _error = ENOMEM;
+                    close(dupFd);
+                    CFRunLoopSourceSignal(runLoopSource);
+                    CFRunLoopWakeUp(currentRunLoop);
+                    CFRelease(currentRunLoop);
+                    break;
+                }
+
+                dispatch_source_set_cancel_handler(acceptSource, ^{
                     CFRelease(currentRunLoop);
                     close(dupFd);
                     dispatch_release(acceptSource);
                 });
-#endif /* __BLOCKS__ */
 
-                
-#if __BLOCKS__
-dispatch_source_set_event_handler(_dsrc, ^{
+                dispatch_source_set_event_handler(acceptSource, ^{
+                    if (_dsrc != acceptSource)
+                    {
+                        return;
+                    }
                     _dsrc = nil;
                     dispatch_source_cancel(acceptSource);
                     if (_activity == NSFileHandleAcceptConnectionActivity)
@@ -1399,9 +1473,32 @@ dispatch_source_set_event_handler(_dsrc, ^{
                     CFRunLoopSourceSignal(runLoopSource);
                     CFRunLoopWakeUp(currentRunLoop);
                 });
-#endif /* __BLOCKS__ */
 
-                dispatch_resume(_dsrc);
+                __block BOOL closedDuringSetup = NO;
+                [self _runOnFHQueue:^{
+                    if ((_flags & NSConcreteFileHandleClosed) != 0)
+                    {
+                        closedDuringSetup = YES;
+                        if (_source == runLoopSource)
+                        {
+                            CFRunLoopSourceInvalidate(_source);
+                            CFRelease(_source);
+                            _source = NULL;
+                        }
+                        _activity = NSFileHandleNoActivity;
+                        dispatch_source_cancel(acceptSource);
+                        dispatch_resume(acceptSource);
+                    }
+                    else
+                    {
+                        _dsrc = acceptSource;
+                        dispatch_resume(acceptSource);
+                    }
+                }];
+                if (closedDuringSetup)
+                {
+                    [self release];
+                }
                 break;
             }
 
@@ -1409,14 +1506,16 @@ dispatch_source_set_event_handler(_dsrc, ^{
             {
                 const size_t readSize = 4096;
                 
-#if __BLOCKS__
-dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
+                dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
                     if (error != 0)
                     {
                         _error = error;
                     }
 
-                    dispatch_retain(data);
+                    if (data != NULL)
+                    {
+                        dispatch_retain(data);
+                    }
                     _resultData = data;
 
                     CFRunLoopSourceSignal(runLoopSource);
@@ -1425,28 +1524,29 @@ dispatch_read(dupFd, readSize, _fhQueue, ^(dispatch_data_t data, int error) {
                     close(dupFd);
                     CFRelease(currentRunLoop);
                 });
-#endif /* __BLOCKS__ */
 
                 break;
             }
 
             case NSFileHandleReadToEndOfFileActivity:
             {
-                
-#if __BLOCKS__
-dispatch_io_t channel = dispatch_io_create(DISPATCH_IO_STREAM, dupFd, _fhQueue, ^(int error) {
+                dispatch_io_t channel = dispatch_io_create(DISPATCH_IO_STREAM, dupFd, _fhQueue, ^(int error) {
                     close(dupFd);
                 });
 
-#if __BLOCKS__
-#endif /* __BLOCKS__ */
+                if (channel == NULL)
+                {
+                    _error = ENOMEM;
+                    close(dupFd);
+                    CFRunLoopSourceSignal(runLoopSource);
+                    CFRunLoopWakeUp(currentRunLoop);
+                    CFRelease(currentRunLoop);
+                    break;
+                }
 
                 dispatch_io_set_low_water(channel, SIZE_MAX);
-#endif /* __BLOCKS__ */
 
-                
-#if __BLOCKS__
-dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t data, int error) {
+                dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t data, int error) {
                     if (error != 0)
                     {
                         _error = error;
@@ -1475,7 +1575,6 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
                         CFRelease(currentRunLoop);
                     }
                 });
-#endif /* __BLOCKS__ */
 
                 break;
             }
@@ -1483,33 +1582,70 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
 #else
         // without libdispatch a thread does the work and then signals the run loop source
         struct NSFileHandleActivityWork *work = malloc(sizeof(*work));
-        work->handle = self;
-        work->activity = activityType;
-        work->descriptor = dupFd;
-        work->originalDescriptor = originalFd;
-        work->source = runLoopSource;
-        work->runLoop = currentRunLoop;
-        pthread_t thread;
-        pthread_attr_t attr;
-        pthread_attr_init(&attr);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&thread, &attr, NSFileHandleActivityMain, work) != 0)
+        if (work == NULL)
         {
-            _error = errno;
+            _error = ENOMEM;
             close(dupFd);
             CFRunLoopSourceSignal(runLoopSource);
             CFRunLoopWakeUp(currentRunLoop);
             CFRelease(currentRunLoop);
-            free(work);
         }
-        pthread_attr_destroy(&attr);
+        else
+        {
+            work->handle = self;
+            work->activity = activityType;
+            work->descriptor = dupFd;
+            work->originalDescriptor = originalFd;
+            work->source = runLoopSource;
+            work->runLoop = currentRunLoop;
+            pthread_t thread;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            int err = pthread_create(&thread, &attr, NSFileHandleActivityMain, work);
+            if (err != 0)
+            {
+                _error = err;
+                close(dupFd);
+                CFRunLoopSourceSignal(runLoopSource);
+                CFRunLoopWakeUp(currentRunLoop);
+                CFRelease(currentRunLoop);
+                free(work);
+            }
+            pthread_attr_destroy(&attr);
+        }
 #endif
 
     }
-
-    for (NSString *mode in modes)
+    else
     {
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), _source, (CFStringRef)mode);
+#if __BLOCKS__
+        __block CFRunLoopSourceRef existingSource = NULL;
+        [self _runOnFHQueue:^{
+            if (_source != NULL)
+            {
+                existingSource = (CFRunLoopSourceRef)CFRetain(_source);
+            }
+        }];
+        if (existingSource != NULL)
+        {
+            CFRunLoopRef rl = CFRunLoopGetCurrent();
+            for (NSString *mode in modes)
+            {
+                CFRunLoopAddSource(rl, existingSource, (CFStringRef)mode);
+            }
+            CFRelease(existingSource);
+        }
+#else
+        if (_source != NULL)
+        {
+            CFRunLoopRef rl = CFRunLoopGetCurrent();
+            for (NSString *mode in modes)
+            {
+                CFRunLoopAddSource(rl, _source, (CFStringRef)mode);
+            }
+        }
+#endif
     }
 
     [modes release];
@@ -1647,17 +1783,23 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
     }
 
 #if __BLOCKS__
+    if (_resultData != nil)
+    {
+        dispatch_release(_resultData);
+        _resultData = nil;
+    }
     if (_fhQueue != nil)
     {
+        dispatch_queue_set_specific(_fhQueue, &_NSConcreteFileHandleQueueKey, NULL, NULL);
         dispatch_release(_fhQueue);
     }
-#endif /* __BLOCKS__ */
-
-#if __BLOCKS__
     if (_monitoringQueue != nil)
     {
         dispatch_release(_monitoringQueue);
     }
+#else
+    [_resultNSData release];
+    _resultNSData = nil;
 #endif /* __BLOCKS__ */
 
     [super dealloc];
@@ -1675,30 +1817,29 @@ dispatch_io_read(channel, 0, SIZE_MAX, _fhQueue, ^(bool done, dispatch_data_t da
 #if __BLOCKS__
 - (void)_cancelDispatchSources
 {
-    
-#if __BLOCKS__
-void (^block)(void) = ^{
+    __block BOOL cancelledPending = NO;
+    [self _runOnFHQueue:^{
         if (_dsrc != nil)
         {
-            dispatch_source_cancel(_dsrc);
+            dispatch_source_t src = _dsrc;
+            _dsrc = nil;
+            dispatch_source_cancel(src);
+            if (_source != NULL)
+            {
+                CFRunLoopSourceInvalidate(_source);
+                CFRelease(_source);
+                _source = NULL;
+            }
+            _activity = NSFileHandleNoActivity;
+            cancelledPending = YES;
         }
         [self _locked_clearHandler:&_readabilityHandler forSource:&_readMonitoringSource];
         [self _locked_clearHandler:&_writeabilityHandler forSource:&_writeMonitoringSource];
-    };
-#endif /* __BLOCKS__ */
+    }];
 
-
-    if (_fhQueue != nil)
+    if (cancelledPending)
     {
-        
-#if __BLOCKS__
-dispatch_sync(_fhQueue, block);
-#endif /* __BLOCKS__ */
-
-    }
-    else
-    {
-        block();
+        [self release];
     }
 }
 #else
