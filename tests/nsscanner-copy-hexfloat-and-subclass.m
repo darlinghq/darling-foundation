@@ -70,8 +70,9 @@ static int gThrowCopyScannerDeallocs = 0;
 - (void)dealloc { gThrowCopyScannerDeallocs++; [super dealloc]; }
 @end
 
+// Inherit NSObject (not NSCharacterSet) because NSCharacterSet -init currently replaces subclasses with __NSCFCharacterSet.
 static int gTrackedSetDeallocs = 0;
-@interface TrackedCharSet : NSCharacterSet {
+@interface TrackedCharSet : NSObject {
     unichar _ch;
 }
 @end
@@ -88,7 +89,7 @@ static int gTrackedSetDeallocs = 0;
 - (BOOL)isEqual:(id)other { return other == self; }
 @end
 
-@interface ThrowingCharSet : NSCharacterSet
+@interface ThrowingCharSet : NSObject
 @end
 @implementation ThrowingCharSet
 - (id)copyWithZone:(NSZone *)zone
@@ -176,13 +177,13 @@ static void testCopyAndSubclasses(void)
     @autoreleasepool {
         NSScanner *ts = [NSScanner scannerWithString:@"##42"];
         TrackedCharSet *ownedSkip = [[TrackedCharSet alloc] initWithChar:'#'];
-        [ts setCharactersToBeSkipped:ownedSkip];
+        [ts setCharactersToBeSkipped:(NSCharacterSet *)ownedSkip];
         [ownedSkip release]; /* ts is now sole owner (RC == 1) */
         CHECK(gTrackedSetDeallocs == 0, "ownedSkip deallocated prematurely");
 
         ThrowingCharSet *bad = [[ThrowingCharSet alloc] init];
         threw = NO;
-        @try { [ts setCharactersToBeSkipped:bad]; }
+        @try { [ts setCharactersToBeSkipped:(NSCharacterSet *)bad]; }
         @catch (NSException *e) { threw = [[e name] isEqualToString:@"TestCopyBoom"]; }
         [bad release];
         CHECK(threw && gTrackedSetDeallocs == 0, "setCharactersToBeSkipped: freed prior set before throwing copy");
