@@ -6,6 +6,7 @@
 //  Copyright (c) 2018 Lubos Dolezel
 //
 
+#include <mach-o/loader.h>
 #import <Foundation/NSProcessInfo.h>
 #include "CFOnce.h"
 #import <Foundation/NSString.h>
@@ -52,6 +53,8 @@ static pthread_mutex_t _processNameLock = PTHREAD_MUTEX_INITIALIZER;
  TODO: this probably should be more thread safe since some of the underpinnings may not necessarily be
  guaranteed to be stable across all threads; ala setenv etc.
  */
+
+extern uint32_t dyld_get_active_platform(void);
 
 @implementation NSProcessInfo
 // Declared in the header; the accessors are the methods of this class.
@@ -528,8 +531,9 @@ static BOOL _automaticTerminationSupportEnabled;
 @end
 
 @implementation NSProcessInfo (NSProcessInfoPlatform)
+// YES for a program built for Mac Catalyst. Its other half, an iOS program that a Mac runs as it is, doesn't exist here.
 -(BOOL)isMacCatalystApp {
-    return NO;
+    return dyld_get_active_platform() == PLATFORM_MACCATALYST;
 }
 
 -(BOOL)isiOSAppOnMac {
