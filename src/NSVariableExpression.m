@@ -9,6 +9,7 @@
 
 #import "_NSPredicateUtilities.h"
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSString.h>
 
@@ -31,28 +32,61 @@ static NSString * const NSVariableKey = @"NSVariable";
     self = [super initWithExpressionType:NSVariableExpressionType];
     if (self != nil)
     {
-        _variable = [(NSString *)object retain];
+        @try
+        {
+            _variable = [(NSString *)object copy];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] alloc] initWithObject:_variable];
+    return [[[self class] allocWithZone:zone] initWithObject:_variable];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Predicates and expressions can only be coded by keyed archivers"];
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _variable = [[decoder decodeObjectForKey:NSVariableKey] retain];
+        if ([self expressionType] != NSVariableExpressionType)
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad expression type for NSVariableExpression"];
+            return nil;
+        }
+
+        id variable = nil;
+        @try
+        {
+            variable = [decoder decodeObjectOfClass:[NSString self] forKey:NSVariableKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
+
+        if (![variable isKindOfClass:[NSString self]])
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded variable %@", variable];
+            return nil;
+        }
+        _variable = [variable copy];
     }
     return self;
 }
@@ -83,7 +117,9 @@ static NSString * const NSVariableKey = @"NSVariable";
     {
         return NO;
     }
-    return [_variable isEqualToString:[other variable]];
+    NSString *myVariable = [self variable];
+    NSString *otherVariable = [(NSVariableExpression *)other variable];
+    return (myVariable == otherVariable) || [myVariable isEqual:otherVariable];
 }
 
 - (NSString *)variable
@@ -112,11 +148,12 @@ static NSString * const NSVariableKey = @"NSVariable";
         return nil;
     }
 
-    id value = [variables objectForKey:[self variable]];
+    NSString *var = [self variable];
+    id value = (var != nil) ? [variables objectForKey:var] : nil;
 
     if (value == nil)
     {
-        return nil;
+        return self;
     }
 
     if (![value isKindOfClass:[NSExpression class]])
@@ -134,7 +171,8 @@ static NSString * const NSVariableKey = @"NSVariable";
         return nil;
     }
 
-    id value = [context objectForKey:[self variable]];
+    NSString *var = [self variable];
+    id value = (var != nil) ? [context objectForKey:var] : nil;
 
     if (value == nil)
     {

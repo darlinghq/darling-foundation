@@ -7,6 +7,7 @@
 
 #import "NSExpressionInternal.h"
 
+#import <Foundation/NSKeyedArchiver.h>
 #import "_NSPredicateUtilities.h"
 
 @implementation NSKeyPathSpecifierExpression
@@ -23,7 +24,15 @@ static NSString * const NSKeyPathKey = @"NSKeyPath";
     self = [super initWithExpressionType:NSKeyPathSpecifierExpressionType];
     if (self != nil)
     {
-        _value = [keyPath retain];
+        @try
+        {
+            _value = [keyPath copy];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
@@ -49,26 +58,53 @@ static NSString * const NSKeyPathKey = @"NSKeyPath";
     {
         return NO;
     }
-    return [[self keyPath] isEqual:[other keyPath]];
+    NSString *myKeyPath = [self keyPath];
+    NSString *otherKeyPath = [(NSKeyPathSpecifierExpression *)other keyPath];
+    return (myKeyPath == otherKeyPath) || [myKeyPath isEqual:otherKeyPath];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[NSKeyPathSpecifierExpression alloc] initWithObject:_value];
+    return [[[self class] allocWithZone:zone] initWithObject:_value];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Predicates and expressions can only be coded by keyed archivers"];
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _value = [[decoder decodeObjectOfClass:[NSString self] forKey:NSKeyPathKey] retain];
+        if ([self expressionType] != NSKeyPathSpecifierExpressionType)
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad expression type for NSKeyPathSpecifierExpression"];
+            return nil;
+        }
+
+        id keyPath = nil;
+        @try
+        {
+            keyPath = [decoder decodeObjectOfClass:[NSString self] forKey:NSKeyPathKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
+
+        if (![keyPath isKindOfClass:[NSString self]])
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded key path %@", keyPath];
+            return nil;
+        }
+        _value = [keyPath copy];
     }
     return self;
 }
