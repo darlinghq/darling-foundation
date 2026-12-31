@@ -13,6 +13,8 @@
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSOrderedSet.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 static NSString * const NSArgumentsKey = @"NSArguments";
 static NSString * const NSOperandKey = @"NSOperand";
@@ -385,6 +387,25 @@ static NSString *operandFormat(NSExpression *operand)
     if (target == nil)
     {
         return nil;
+    }
+
+    // The built-in functions are class methods that take and return objects: they are called as they are. A signature
+    // and an invocation for each evaluation cost many times what the function does.
+    if (target == (id)[_NSPredicateUtilities self] && count <= 2 && class_getClassMethod(target, cmd) != NULL
+            && method_getNumberOfArguments(class_getClassMethod(target, cmd)) == count + 2)
+    {
+        id first = count > 0 ? [[args objectAtIndex:0] expressionValueWithObject:object context:context] : nil;
+        id second = count > 1 ? [[args objectAtIndex:1] expressionValueWithObject:object context:context] : nil;
+
+        if (count == 0)
+        {
+            return ((id (*)(id, SEL))objc_msgSend)(target, cmd);
+        }
+        if (count == 1)
+        {
+            return ((id (*)(id, SEL, id))objc_msgSend)(target, cmd, first);
+        }
+        return ((id (*)(id, SEL, id, id))objc_msgSend)(target, cmd, first, second);
     }
 
     id *argValues = malloc(sizeof(id) * count);
