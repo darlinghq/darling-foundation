@@ -353,7 +353,7 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
 
 - (id)initWithIndexSet:(NSIndexSet *)indexSet
 {
-    [self _init];
+    self = [self _init];
     if (self)
     {
         [self _setContentToContentFromIndexSet:indexSet];
@@ -363,7 +363,7 @@ static inline void addIndexesInRange(NSIndexSet *self, NSRange range)
 
 - (id)initWithIndexesInRange:(NSRange)range
 {
-    [self _init];
+    self = [self _init];
     if (self)
     {
         if (range.length > 0)
@@ -1198,6 +1198,7 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
     [super dealloc];
 }
 
+#if __BLOCKS__
 // A copy of the range list, so that a block that changes the set cannot free the
 // nodes a reverse enumeration still has to visit.
 static NSRange *_nsIndexSetCopyRanges(NSIndexSet *self, NSRange *stackRanges, NSUInteger stackCount, NSUInteger *count)
@@ -1221,7 +1222,6 @@ static NSRange *_nsIndexSetCopyRanges(NSIndexSet *self, NSRange *stackRanges, NS
     return ranges;
 }
 
-#if __BLOCKS__
 typedef void (^IndexCallback)(NSUInteger, BOOL *);
 
 static inline NSUInteger _nsIndexSetClippedRange(NSRange r, const NSRange *filter, NSRange *outRange)
@@ -1383,8 +1383,8 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
     
     if (HAS_SINGLE_RANGE(self))
     {
-        NSRange intersectRange = NSIntersectionRange(range, SINGLE_RANGE(self));
-        if (intersectRange.length == 0)
+        NSRange intersectRange;
+        if (_nsIndexSetClippedRange(SINGLE_RANGE(self), &range, &intersectRange) != 1)
         {
             return;
         }
@@ -1400,21 +1400,20 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
         
         for (RangeList *ptr = MULTIPLE_RANGE_DATA(self); ptr != NULL; ptr = ptr->next)
         {
-            if (range.location >= ptr->range.location + ptr->range.length)
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
+            if (cmp == 0)
             {
                 continue;
             }
-            
-            if (ptr->range.location >= range.location + range.length)
+            if (cmp == 2)
             {
                 break;
             }
             
-            NSRange iRange = NSIntersectionRange(range, ptr->range);
-            
-            for (NSUInteger i = iRange.location; i < iRange.location + iRange.length; i++)
+            for (NSUInteger i = 0; i < iRange.length; i++)
             {
-                block(i, &stop);
+                block(iRange.location + i, &stop);
                 
                 if (stop)
                 {
@@ -1581,8 +1580,8 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
     if (HAS_SINGLE_RANGE(self))
     {
         BOOL stop = NO;
-        NSRange intersectRange = NSIntersectionRange(range, SINGLE_RANGE(self));
-        if (intersectRange.length == 0)
+        NSRange intersectRange;
+        if (_nsIndexSetClippedRange(SINGLE_RANGE(self), &range, &intersectRange) != 1)
         {
             return;
         }
@@ -1599,15 +1598,16 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
         RangeList *tmp = NULL;
         DL_FOREACH_SAFE(MULTIPLE_RANGE_DATA(self), ptr, tmp)
         {
-            if (range.location >= ptr->range.location + ptr->range.length)
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
+            if (cmp == 0)
             {
                 continue;
             }
-            if (ptr->range.location >= range.location + range.length)
+            if (cmp == 2)
             {
                 break;
             }
-            NSRange iRange = NSIntersectionRange(range, ptr->range); // only really necessary on first and last iteration
             block(iRange, &stop);
             if (stop)
             {
@@ -1831,8 +1831,8 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
     }
     if (HAS_SINGLE_RANGE(self))
     {
-        NSRange intersectRange = NSIntersectionRange(range, SINGLE_RANGE(self));
-        if (intersectRange.length == 0)
+        NSRange intersectRange;
+        if (_nsIndexSetClippedRange(SINGLE_RANGE(self), &range, &intersectRange) != 1)
         {
             return NSNotFound;
         }
@@ -1848,24 +1848,26 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         RangeList *ptr = NULL;
         DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
         {
-            if (range.location >= ptr->range.location + ptr->range.length)
+            NSRange iRange;
+            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
+            if (cmp == 0)
             {
                 continue;
             }
-            if (ptr->range.location >= range.location + range.length)
+            if (cmp == 2)
             {
                 break;
             }
-            NSRange iRange = NSIntersectionRange(range, ptr->range);
-            for (NSUInteger i = iRange.location; i < iRange.location + iRange.length; i++)
+            for (NSUInteger i = 0; i < iRange.length; i++)
             {
-                if (predicate(i, &stop))
+                NSUInteger idx = iRange.location + i;
+                if (predicate(idx, &stop))
                 {
-                    return i;
+                    return idx;
                 }
                 if (stop)
                 {
-                    break;
+                    return NSNotFound;
                 }
             }
         }
@@ -1900,15 +1902,16 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
         RangeList *ptr = NULL;
         DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
         {
-            for (NSUInteger i = ptr->range.location; i < ptr->range.location + ptr->range.length; i++)
+            for (NSUInteger i = 0; i < ptr->range.length; i++)
             {
-                if (predicate(i, &stop))
+                NSUInteger idx = ptr->range.location + i;
+                if (predicate(idx, &stop))
                 {
-                    return i;
+                    return idx;
                 }
                 if (stop)
                 {
-                    break;
+                    return NSNotFound;
                 }
             }
         }
@@ -1995,12 +1998,14 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     if (!(options & NSEnumerationConcurrent))
     {
         NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
+        volatile BOOL finished = NO;
         BOOL stop = NO;
         NSRange stackRanges[64];
         NSUInteger rangeCount = 0;
-        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        NSRange * volatile ranges = NULL;
         @try
         {
+            ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
             for (NSUInteger r = rangeCount; r > 0 && !stop; r--)
             {
                 NSRange iRange;
@@ -2020,12 +2025,17 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
                     }
                 }
             }
+            finished = YES;
         }
         @finally
         {
-            if (ranges != stackRanges)
+            if (ranges != NULL && ranges != stackRanges)
             {
                 free(ranges);
+            }
+            if (!finished)
+            {
+                [indexSet release];
             }
         }
         return [indexSet autorelease];
@@ -2107,8 +2117,8 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     
     if (HAS_SINGLE_RANGE(self))
     {
-        NSRange intersectRange = NSIntersectionRange(range, SINGLE_RANGE(self));
-        if (intersectRange.length == 0)
+        NSRange intersectRange;
+        if (_nsIndexSetClippedRange(SINGLE_RANGE(self), &range, &intersectRange) != 1)
         {
             return [NSIndexSet indexSet];
         }
@@ -2121,29 +2131,47 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     else // multiple ranges, zero options
     {
         NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
+        volatile BOOL finished = NO;
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        @try
         {
-            if (range.location >= ptr->range.location + ptr->range.length)
+            RangeList *ptr = NULL;
+            DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
             {
-                continue;
-            }
-            if (ptr->range.location >= range.location + range.length)
-            {
-                break;
-            }
-            NSRange iRange = NSIntersectionRange(range, ptr->range);
-            for (NSUInteger i = iRange.location; i < iRange.location + iRange.length; i++)
-            {
-                if (predicate(i, &stop))
+                NSRange iRange;
+                NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
+                if (cmp == 0)
                 {
-                    [indexSet addIndex:i];
+                    continue;
+                }
+                if (cmp == 2)
+                {
+                    break;
+                }
+                for (NSUInteger i = 0; i < iRange.length; i++)
+                {
+                    NSUInteger idx = iRange.location + i;
+                    if (predicate(idx, &stop))
+                    {
+                        [indexSet addIndex:idx];
+                    }
+                    if (stop)
+                    {
+                        break;
+                    }
                 }
                 if (stop)
                 {
                     break;
                 }
+            }
+            finished = YES;
+        }
+        @finally
+        {
+            if (!finished)
+            {
+                [indexSet release];
             }
         }
         return [indexSet autorelease];
@@ -2175,20 +2203,37 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     else // multiple ranges, zero options
     {
         NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
+        volatile BOOL finished = NO;
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        @try
         {
-            for (NSUInteger i = ptr->range.location; i < ptr->range.location + ptr->range.length; i++)
+            RangeList *ptr = NULL;
+            DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
             {
-                if (predicate(i, &stop))
+                for (NSUInteger i = 0; i < ptr->range.length; i++)
                 {
-                    [indexSet addIndex:i];
+                    NSUInteger idx = ptr->range.location + i;
+                    if (predicate(idx, &stop))
+                    {
+                        [indexSet addIndex:idx];
+                    }
+                    if (stop)
+                    {
+                        break;
+                    }
                 }
                 if (stop)
                 {
                     break;
                 }
+            }
+            finished = YES;
+        }
+        @finally
+        {
+            if (!finished)
+            {
+                [indexSet release];
             }
         }
         return [indexSet autorelease];
@@ -2507,154 +2552,115 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
     }
 }
 
-// Shift a range, possibly truncating at 0
-static inline void _shiftRange(NSRange *range, NSInteger delta)
-{
-    if (delta < 0 && -delta > range->location)
-    {
-        if (-delta > NSMaxRange(*range))
-        {
-            range->length = 0;
-        }
-        else
-        {
-            range->length = NSMaxRange(*range) + delta;
-        }
-        range->location = 0;
-    }
-    else
-    {
-        range->location += delta;
-    }
-}
-
 - (void)shiftIndexesStartingAtIndex:(NSUInteger)index by:(NSInteger)delta
 {
-    if (IS_EMPTY(self))
+    if (IS_EMPTY(self) || delta == 0)
     {
         return;
     }
 
-    if (delta == 0)
+    if (delta > 0)
     {
-        return;
-    }
-
-    if (HAS_SINGLE_RANGE(self))
-    {
-        // Index past range results in no change
-        if(NSMaxRange(SINGLE_RANGE(self)) <= index)
+        NSUInteger udelta = (NSUInteger)delta;
+        NSUInteger last = [self lastIndex];
+        if (last < index)
         {
             return;
         }
-
-        // Overflow
-        if ((delta > 0) && (NSMaxRange(SINGLE_RANGE(self)) > (NSNotFound - delta - 1)))
+        if (last >= NSNotFound || udelta > (NSNotFound - 1) - last)
         {
             [NSException raise:NSRangeException format:@"shift would push range past NSNotFound - 1"];
             return;
         }
 
-        // Overlapping negative shift results in one range
-        if ((delta < 0) && -delta <= SINGLE_RANGE(self).length)
+        if (HAS_SINGLE_RANGE(self))
         {
-            _shiftRange(&SINGLE_RANGE(self), delta);
-            return;
-        }
-
-        // Index before single range results in one range (or zero if shifted left too far)
-        if (index <= SINGLE_RANGE(self).location)
-        {
-            _shiftRange(&SINGLE_RANGE(self), delta);
-            if (SINGLE_RANGE(self).length == 0)
+            NSRange cur = SINGLE_RANGE(self);
+            if (index <= cur.location)
             {
-                CLEAR_RANGES(self);
+                SET_SINGLE_RANGE(self, NSMakeRange(cur.location + udelta, cur.length));
+                return;
             }
+            RangeList *firstRange = (RangeList *)malloc(sizeof(RangeList));
+            RangeList *secondRange = (RangeList *)malloc(sizeof(RangeList));
+            if (firstRange == NULL || secondRange == NULL)
+            {
+                free(firstRange);
+                free(secondRange);
+                [NSException raise:NSMallocException format:@"Unable to allocate range node"];
+                return;
+            }
+            SET_HAS_SINGLE_RANGE(self, NO);
+            MULTIPLE_RANGE_DATA(self) = NULL;
+            RESET_CACHE(self);
+            firstRange->range = NSMakeRange(cur.location, index - cur.location);
+            secondRange->range = NSMakeRange(index + udelta, (cur.location + cur.length) - index);
+            DL_APPEND(MULTIPLE_RANGE_DATA(self), firstRange);
+            DL_APPEND(MULTIPLE_RANGE_DATA(self), secondRange);
             return;
         }
 
-        // Otherwise, index inside single range splits into two ranges
-        RangeList *firstRange = malloc(sizeof(RangeList));
-        RangeList *secondRange = malloc(sizeof(RangeList));
-
-        NSRange currentRange = SINGLE_RANGE(self);
-
         CLEAR_CACHE(self);
-        SET_HAS_SINGLE_RANGE(self, NO);
-        MULTIPLE_RANGE_DATA(self) = NULL;
-        RESET_CACHE(self);
-
-        firstRange->range = NSMakeRange(currentRange.location, index - currentRange.location);
-        secondRange->range = NSMakeRange(index, NSMaxRange(currentRange) - index);
-
-        if (delta > 0)
-        {
-            _shiftRange(&secondRange->range, delta);
-        }
-        else
-        {
-            _shiftRange(&firstRange->range, delta);
-        }
-
-        DL_APPEND(MULTIPLE_RANGE_DATA(self), firstRange);
-        DL_APPEND(MULTIPLE_RANGE_DATA(self), secondRange);
-        [self _normalizeRanges];
-
-        return;
-    }
-    else
-    {
-        CLEAR_CACHE(self);
-
         RangeList *ptr = [self _pointerToRangeBeforeOrContainingIndex:index];
         if (ptr == NULL)
         {
-            ptr = MULTIPLE_RANGE_DATA(self); // start at beginning
+            ptr = MULTIPLE_RANGE_DATA(self);
         }
-        if (NSLocationInRange(index, ptr->range) && ptr->range.location != index)
+        if (ptr != NULL && index > ptr->range.location && index - ptr->range.location < ptr->range.length)
         {
-            //Break the range up
             RangeList *second = (RangeList *)malloc(sizeof(RangeList));
-            second->range.location = index;
-            second->range.length = (ptr->range.location + ptr->range.length) - index;
+            if (second == NULL)
+            {
+                [NSException raise:NSMallocException format:@"Unable to allocate range node"];
+                return;
+            }
+            second->range = NSMakeRange(index, (ptr->range.location + ptr->range.length) - index);
             ptr->range.length = index - ptr->range.location;
-
             RangeList *following = ptr->next;
             DL_INSERT(MULTIPLE_RANGE_DATA(self), following, second);
-
             ptr = second;
         }
         for (; ptr != NULL; ptr = ptr->next)
         {
-            if(NSMaxRange(ptr->range) <= index)
+            if (ptr->range.location >= index)
             {
-                continue;
-            }
-            else if ((delta > 0) && ((ptr->range.location + ptr->range.length) > (NSNotFound - delta - 1)))
-            {
-                [NSException raise:NSRangeException format:@"shift would push range past NSNotFound - 1"];
-                return;
-            }
-            else if ((delta < 0) && (ptr->range.location < -delta))
-            {
-                if (ptr->range.location + ptr->range.length <= -delta)
-                {
-                    [self removeIndexesInRange: NSMakeRange(ptr->range.location, ptr->range.length)];
-                }
-                else
-                {
-                    NSUInteger oldLocation = ptr->range.location;
-                    ptr->range.location = 0;
-                    ptr->range.length += (oldLocation + delta);
-                }
-            }
-            else
-            {
-                ptr->range.location += delta;
+                ptr->range.location += udelta;
             }
         }
-        [self _normalizeRanges];
+        return;
     }
+
+    // Delete overwritten gap [max(0, index - |delta|), max(index, |delta|)) then shift surviving >= delEnd left.
+    NSUInteger negDelta = (NSUInteger)(-(delta + 1)) + (NSUInteger)1;
+    NSUInteger delStart = (index > negDelta) ? (index - negDelta) : 0;
+    NSUInteger delEnd = (negDelta > index) ? negDelta : index;
+    if (delEnd > delStart)
+    {
+        [self removeIndexesInRange:NSMakeRange(delStart, delEnd - delStart)];
+    }
+    if (IS_EMPTY(self))
+    {
+        return;
+    }
+    if (HAS_SINGLE_RANGE(self))
+    {
+        NSRange cur = SINGLE_RANGE(self);
+        if (cur.location >= delEnd)
+        {
+            SET_SINGLE_RANGE(self, NSMakeRange(cur.location - negDelta, cur.length));
+        }
+        return;
+    }
+
+    CLEAR_CACHE(self);
+    for (RangeList *ptr = MULTIPLE_RANGE_DATA(self); ptr != NULL; ptr = ptr->next)
+    {
+        if (ptr->range.location >= delEnd)
+        {
+            ptr->range.location -= negDelta;
+        }
+    }
+    [self _normalizeRanges];
 }
 
 @end
