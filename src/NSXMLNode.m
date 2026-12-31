@@ -880,11 +880,9 @@ static void ignoreXPathError(void *userData, xmlErrorPtr error)
         *(int *)userData = error->code;
 }
 
-#if __LP64__
 @interface NSObject (NSXMLNodeWeakLoad)
 - (BOOL) _tryRetain;
 @end
-#endif
 
 @implementation NSXMLNode
 
@@ -1098,16 +1096,13 @@ static NSXMLNode *noteRelease(NSXMLNode *object)
     return [super retain];
 }
 
-#if __LP64__
 // A load of a weak reference retains without -retain (objc_loadWeakRetained -> -retainWeakReference -> -_tryRetain).
-// The 32-bit runtime has no weak references.
 - (BOOL) _tryRetain {
     BOOL retained = [super _tryRetain];
     if (retained)
         noteRetain(self);
     return retained;
 }
-#endif
 
 - (oneway void) release {
     NSXMLNode *owner = noteRelease(self);
