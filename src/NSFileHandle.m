@@ -31,6 +31,7 @@
 #import <Foundation/NSError.h>
 #import <Foundation/FoundationErrors.h>
 #import <Foundation/NSProgress.h>
+#import "_NSFileErrors.h"
 
 NSString * const NSFileHandleConnectionAcceptedNotification = @"NSFileHandleConnectionAcceptedNotification";
 NSString * const NSFileHandleReadCompletionNotification = @"NSFileHandleReadCompletionNotification";
@@ -132,13 +133,19 @@ static void _NSFileHandleRaiseOperationException(id object, SEL selector)
 
 static int _NSOpenFileDescriptor(const char *path, int flags, NSInteger createMode)
 {
-    int fd = open(path, flags, createMode);
+    int fd = open(path, flags, (mode_t)createMode);
 
     if (fd != -1) {
         struct stat sbuf;
 
-        if (fstat(fd, &sbuf) < 0 || (sbuf.st_mode & S_IFMT) == S_IFDIR) {
+        if (fstat(fd, &sbuf) < 0) {
+            int savedErrno = errno;
             close(fd);
+            errno = savedErrno;
+            fd = -1;
+        } else if (S_ISDIR(sbuf.st_mode)) {
+            close(fd);
+            errno = EISDIR;
             fd = -1;
         }
     }
@@ -232,13 +239,6 @@ static ssize_t _NSReadFromFileDescriptorWithProgress(int fd, void *bytes, size_t
 static ssize_t _NSReadFromFileDescriptor(int fd, void *bytes, size_t nbytes)
 {
     return _NSReadFromFileDescriptorWithProgress(fd, bytes, nbytes, NO);
-}
-
-static NSError *_NSErrorWithFilePath(int code, id path)
-{
-    NSDictionary *userInfo = [path isKindOfClass:[NSURL class]] ? [NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ @"NSURL"/*NSURLErrorKey*/ } count:1] :
-                                                                  [NSDictionary dictionaryWithObjects:(id[]){ path } forKeys:(id[]){ @"NSFilePath"/*NSFilePathErrorKey*/ } count:1];
-    return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:userInfo];
 }
 
 @implementation NSFileHandle
@@ -649,7 +649,13 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 {
     if ([path length] == 0)
     {
-        [super dealloc];
+        if (error != NULL)
+        {
+            BOOL reading = ((flags & O_ACCMODE) == O_RDONLY);
+            *error = _NSErrorWithFilePathErrnoAndVariant(ENOENT, path, reading, nil);
+        }
+        _fd = -1;
+        [self release];
         return nil;
     }
 
@@ -658,24 +664,50 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 
 - (id)initWithURL:(NSURL *)url flags:(NSInteger)flags createMode:(NSInteger)createMode error:(NSError **)error
 {
-    char fsRep[PATH_MAX + 2];
-    _fd = -1;
-
-    if (![url getFileSystemRepresentation:fsRep maxLength:PATH_MAX + 2]) {
-        [self release];
+    self = [super init];
+    if (!self)
+    {
         return nil;
     }
 
-    _fd = _NSOpenFileDescriptor(fsRep, flags, createMode);
-    if (_fd < 0)
+    char fsRep[PATH_MAX + 2];
+    BOOL reading = ((flags & O_ACCMODE) == O_RDONLY);
+    _fd = -1;
+
+    if (url != nil && ![url isFileURL])
     {
-        if (error)
+        if (error != NULL)
         {
-            *error = _NSErrorWithFilePath(errno, [url path]);
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain
+                                         code:reading ? NSFileReadUnsupportedSchemeError : NSFileWriteUnsupportedSchemeError
+                                     userInfo:[NSDictionary dictionaryWithObjects:(id[]){ url } forKeys:(id[]){ NSURLErrorKey } count:1]];
         }
         [self release];
         return nil;
     }
+
+    if (url == nil || ![url getFileSystemRepresentation:fsRep maxLength:PATH_MAX + 2])
+    {
+        if (error != NULL)
+        {
+            *error = _NSErrorWithFilePathErrnoAndVariant(ENOENT, [url path], reading, nil);
+        }
+        [self release];
+        return nil;
+    }
+
+    _fd = _NSOpenFileDescriptor(fsRep, (int)flags, createMode);
+    if (_fd < 0)
+    {
+        int savedErrno = errno;
+        if (error != NULL)
+        {
+            *error = _NSErrorWithFilePathErrnoAndVariant(savedErrno, [url path], reading, nil);
+        }
+        [self release];
+        return nil;
+    }
+    _flags |= NSConcreteFileHandleOwnsFileDescriptor;
 #if __BLOCKS__
     _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
 #endif /* __BLOCKS__ */
@@ -685,7 +717,7 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 - (id)init
 {
     _fd = -1;
-    [super dealloc];
+    [self release];
     return nil;
 }
 
@@ -696,6 +728,11 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 
 - (id)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)cloDealloc
 {
+    self = [super init];
+    if (!self)
+    {
+        return nil;
+    }
     _fd = fd;
 #if __BLOCKS__
     _fhQueue = dispatch_queue_create("NSFileHandle", NULL);
@@ -728,11 +765,15 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         while (n < byteRange.length)
         {
             ssize_t r = _NSWriteToFileDescriptor(_fd, (uint8_t *)bytes + n, byteRange.length - n);
-            if (r < 0)
+            if (r <= 0)
             {
+                if (r == 0)
+                {
+                    errno = EIO;
+                }
                 FAIL();
             }
-            n += r;
+            n += (NSUInteger)r;
         }
     }];
 #else
@@ -743,11 +784,15 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
     while (n < length)
     {
         ssize_t r = _NSWriteToFileDescriptor(_fd, bytes + n, length - n);
-        if (r < 0)
+        if (r <= 0)
         {
+            if (r == 0)
+            {
+                errno = EIO;
+            }
             FAIL();
         }
-        n += r;
+        n += (NSUInteger)r;
     }
 #endif /* __BLOCKS__ */
 }
@@ -781,7 +826,8 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
         {
             return [NSData data];
         }
-        size_t dataSize = MIN(sbuf.st_size - offset, length);
+        uint64_t available = (uint64_t)(sbuf.st_size - offset);
+        size_t dataSize = available < (uint64_t)length ? (size_t)available : (size_t)length;
         if (dataSize == 0)
         {
             return [NSData data];
@@ -802,10 +848,19 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
                 FAIL();
                 return nil;
             }
-            totalReadSize += readSize;
-            remainingSize -= readSize;
+            if (readSize == 0)
+            {
+                break;
+            }
+            totalReadSize += (size_t)readSize;
+            remainingSize -= (size_t)readSize;
         } while (remainingSize > 0);
-        return [NSData dataWithBytesNoCopy:buf length:dataSize];
+        if (totalReadSize == 0)
+        {
+            free(buf);
+            return [NSData data];
+        }
+        return [NSData dataWithBytesNoCopy:buf length:totalReadSize];
     }
     else
     {
@@ -849,7 +904,12 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
             {
                 break;
             }
-            totalReadSize += readSize;
+            totalReadSize += (size_t)readSize;
+        }
+        if (totalReadSize == 0)
+        {
+            free(buf);
+            return [NSData data];
         }
         return [NSData dataWithBytesNoCopy:buf length:totalReadSize];
     }
@@ -895,11 +955,11 @@ if ((_flags & NSConcreteFileHandleClosed) != 0) \
 {
     FAIL_IF_CLOSED();
 
-    if (lseek(_fd, offset, SEEK_SET) < 0)
+    if (ftruncate(_fd, offset) < 0)
     {
         FAIL();
     }
-    if (ftruncate(_fd, offset) < 0)
+    if (lseek(_fd, offset, SEEK_SET) < 0)
     {
         FAIL();
     }
@@ -1668,18 +1728,29 @@ dispatch_sync(_fhQueue, block);
             FAIL();
             return 0ULL;
         }
-        if (sbuf.st_size <= offset)
+        if (sbuf.st_size <= offset || length == 0)
         {
             return 0ULL;
         }
-        size_t readSize = MIN(sbuf.st_size - offset, length);
-        ssize_t amountRead = _NSReadFromFileDescriptor(_fd, buffer, readSize);
-        if (amountRead < 0)
+        uint64_t available = (uint64_t)(sbuf.st_size - offset);
+        size_t remainingSize = available < (uint64_t)length ? (size_t)available : (size_t)length;
+        NSUInteger totalReadSize = 0;
+        while (remainingSize > 0)
         {
-            FAIL();
-            return -1;
+            ssize_t amountRead = _NSReadFromFileDescriptor(_fd, buffer + totalReadSize, remainingSize);
+            if (amountRead < 0)
+            {
+                FAIL();
+                return 0ULL;
+            }
+            if (amountRead == 0)
+            {
+                break;
+            }
+            totalReadSize += (NSUInteger)amountRead;
+            remainingSize -= (size_t)amountRead;
         }
-        return ret;
+        return totalReadSize;
     }
     else
     {
@@ -1694,14 +1765,14 @@ dispatch_sync(_fhQueue, block);
             if (amountRead < 0)
             {
                 FAIL();
-                return -1;
+                return 0ULL;
             }
-            if (ret == 0)
+            if (amountRead == 0)
             {
                 break;
             }
-            length -= amountRead;
-            totalReadSize += amountRead;
+            length -= (NSUInteger)amountRead;
+            totalReadSize += (NSUInteger)amountRead;
         } while (length > 0);
         return totalReadSize;
     }
@@ -1950,7 +2021,7 @@ CF_PRIVATE
 }
 
 + (NSPipe *)pipe {
-	return [[NSPipe alloc] init];
+	return [[[self alloc] init] autorelease];
 }
 
 - (NSFileHandle*)fileHandleForReading
