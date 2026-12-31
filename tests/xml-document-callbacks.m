@@ -23,12 +23,18 @@ static void expect(int ok, const char* what)
 }
 
 @interface DocDelegate : NSObject <NSXMLParserDelegate>
+{
+	int _starts;
+	int _ends;
+	int _errors;
+}
 @property (nonatomic, assign) int starts;
 @property (nonatomic, assign) int ends;
 @property (nonatomic, assign) int errors;
 @end
 
 @implementation DocDelegate
+@synthesize starts = _starts, ends = _ends, errors = _errors;
 - (void)parserDidStartDocument:(NSXMLParser*)parser { self.starts++; }
 - (void)parserDidEndDocument:(NSXMLParser*)parser { self.ends++; }
 - (void)parser:(NSXMLParser*)parser parseErrorOccurred:(NSError*)error { self.errors++; }

@@ -22,10 +22,14 @@ static void expect(int ok, const char* what)
 }
 
 @interface SaveCounter : NSObject <NSUserActivityDelegate>
+{
+	int _saves;
+}
 @property (nonatomic, assign) int saves;
 @end
 
 @implementation SaveCounter
+@synthesize saves = _saves;
 - (void)userActivityWillSave:(NSUserActivity*)activity
 {
 	self.saves++;
