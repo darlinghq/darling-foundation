@@ -701,13 +701,24 @@ static NSExpression *coerceObjectToExpression(argBlock args, NSString *formatTyp
     return nil;
 }
 
+// Unlike a nil among variable arguments, which stands for itself, an array that is too short is an error.
+static id nextArrayElement(NSEnumerator *elements)
+{
+    id object = [elements nextObject];
+    if (object == nil)
+    {
+        [NSException raise:NSInternalInconsistencyException format:@"The predicate format takes more arguments than the array has"];
+    }
+    return object;
+}
+
 #if __BLOCKS__
 NSPredicate *_parsePredicateArray(NSString *format, NSArray *args)
 {
     NSEnumerator *argEnumerator = [args objectEnumerator];
 
     return parsePredicate(format, ^NSExpression *(NSString *formatType) {
-        return [argEnumerator nextObject];
+        return nextArrayElement(argEnumerator);
     });
 }
 
@@ -715,19 +726,9 @@ NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
 {
     __block struct { va_list va_list; } args;
     va_copy(args.va_list, originalArgs);
-    __block BOOL done = NO;
 
     NSPredicate *res = parsePredicate(format, ^ id (NSString *formatType) {
-        if (done)
-        {
-            return nil;
-        }
-        id object = nextPredicateFormatArgument(&args.va_list, formatType);
-        if (object == nil)
-        {
-            done = YES;
-        }
-        return object;
+        return nextPredicateFormatArgument(&args.va_list, formatType);
     });
 
     va_end(args.va_list);
@@ -736,7 +737,7 @@ NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
 #else
 static id nextArrayArgument(void *context, NSString *formatType)
 {
-    return [(NSEnumerator *)context nextObject];
+    return nextArrayElement((NSEnumerator *)context);
 }
 
 NSPredicate *_parsePredicateArray(NSString *format, NSArray *argumentArray)
@@ -748,29 +749,17 @@ NSPredicate *_parsePredicateArray(NSString *format, NSArray *argumentArray)
 
 struct VarArgsContext {
     va_list va_list;
-    BOOL done;
 };
 
 static id nextVarArgument(void *context, NSString *formatType)
 {
-    struct VarArgsContext *args = (struct VarArgsContext *)context;
-    if (args->done)
-    {
-        return nil;
-    }
-    id object = nextPredicateFormatArgument(&args->va_list, formatType);
-    if (object == nil)
-    {
-        args->done = YES;
-    }
-    return object;
+    return nextPredicateFormatArgument(&((struct VarArgsContext *)context)->va_list, formatType);
 }
 
 NSPredicate *_parsePredicateVarArgs(NSString *format, va_list originalArgs)
 {
     struct VarArgsContext context;
     va_copy(context.va_list, originalArgs);
-    context.done = NO;
     struct _PredicateArguments arguments = { nextVarArgument, &context };
     NSPredicate *res = parsePredicate(format, &arguments);
     va_end(context.va_list);
