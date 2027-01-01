@@ -1200,7 +1200,7 @@ static BOOL readIndexSetVarint(const uint8_t *bytes, NSUInteger length, NSUInteg
 
 #if __BLOCKS__
 // A copy of the range list, so that a block that changes the set cannot free the
-// nodes a reverse enumeration still has to visit.
+// nodes an enumeration still has to visit.
 static NSRange *_nsIndexSetCopyRanges(NSIndexSet *self, NSRange *stackRanges, NSUInteger stackCount, NSUInteger *count)
 {
     NSUInteger rangeCount = 0;
@@ -1398,27 +1398,41 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
     {
         BOOL stop = NO;
         
-        for (RangeList *ptr = MULTIPLE_RANGE_DATA(self); ptr != NULL; ptr = ptr->next)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            NSRange iRange;
-            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
-            if (cmp == 0)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                continue;
-            }
-            if (cmp == 2)
-            {
-                break;
-            }
-            
-            for (NSUInteger i = 0; i < iRange.length; i++)
-            {
-                block(iRange.location + i, &stop);
-                
-                if (stop)
+                NSRange iRange;
+                NSUInteger cmp = _nsIndexSetClippedRange(ranges[r], &range, &iRange);
+                if (cmp == 0)
                 {
-                    return;
+                    continue;
                 }
+                if (cmp == 2)
+                {
+                    break;
+                }
+                
+                for (NSUInteger i = 0; i < iRange.length; i++)
+                {
+                    block(iRange.location + i, &stop);
+                    
+                    if (stop)
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
             }
         }
     }
@@ -1451,16 +1465,30 @@ static void __NSEnumerateMultipleIndexRangesWithNonZeroOptions(NSIndexSet *self,
     {
         BOOL stop = NO;
         
-        for (RangeList *ptr = MULTIPLE_RANGE_DATA(self); ptr != NULL; ptr = ptr->next)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            for (NSUInteger i = ptr->range.location; i < ptr->range.location + ptr->range.length; i++)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                block(i, &stop);
-                
-                if (stop)
+                for (NSUInteger i = ranges[r].location; i < ranges[r].location + ranges[r].length; i++)
                 {
-                    return;
+                    block(i, &stop);
+                    
+                    if (stop)
+                    {
+                        return;
+                    }
                 }
+            }
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
             }
         }
     }
@@ -1594,24 +1622,36 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
     else // multiple ranges, zero options
     {
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        RangeList *tmp = NULL;
-        DL_FOREACH_SAFE(MULTIPLE_RANGE_DATA(self), ptr, tmp)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            NSRange iRange;
-            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
-            if (cmp == 0)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                continue;
+                NSRange iRange;
+                NSUInteger cmp = _nsIndexSetClippedRange(ranges[r], &range, &iRange);
+                if (cmp == 0)
+                {
+                    continue;
+                }
+                if (cmp == 2)
+                {
+                    break;
+                }
+                block(iRange, &stop);
+                if (stop)
+                {
+                    return;
+                }
             }
-            if (cmp == 2)
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
             {
-                break;
-            }
-            block(iRange, &stop);
-            if (stop)
-            {
-                return;
+                free(ranges);
             }
         }
     }
@@ -1644,14 +1684,26 @@ static void __NSEnumerateMultipleRangesWithNonZeroOptions(NSIndexSet *self, NSRa
     else // multiple ranges, zero options
     {
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        RangeList *tmp = NULL;
-        DL_FOREACH_SAFE(MULTIPLE_RANGE_DATA(self), ptr, tmp)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            block(ptr->range, &stop);
-            if (stop)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                return;
+                block(ranges[r], &stop);
+                if (stop)
+                {
+                    return;
+                }
+            }
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
             }
         }
     }
@@ -1845,30 +1897,43 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
     else // multiple ranges, zero options
     {
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            NSRange iRange;
-            NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
-            if (cmp == 0)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                continue;
-            }
-            if (cmp == 2)
-            {
-                break;
-            }
-            for (NSUInteger i = 0; i < iRange.length; i++)
-            {
-                NSUInteger idx = iRange.location + i;
-                if (predicate(idx, &stop))
+                NSRange iRange;
+                NSUInteger cmp = _nsIndexSetClippedRange(ranges[r], &range, &iRange);
+                if (cmp == 0)
                 {
-                    return idx;
+                    continue;
                 }
-                if (stop)
+                if (cmp == 2)
                 {
-                    return NSNotFound;
+                    break;
                 }
+                for (NSUInteger i = 0; i < iRange.length; i++)
+                {
+                    NSUInteger idx = iRange.location + i;
+                    if (predicate(idx, &stop))
+                    {
+                        return idx;
+                    }
+                    if (stop)
+                    {
+                        return NSNotFound;
+                    }
+                }
+            }
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
             }
         }
         return NSNotFound;
@@ -2146,13 +2211,17 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
         volatile BOOL finished = NO;
         BOOL stop = NO;
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange * volatile ranges = stackRanges;
         @try
         {
-            RangeList *ptr = NULL;
-            DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+            ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
                 NSRange iRange;
-                NSUInteger cmp = _nsIndexSetClippedRange(ptr->range, &range, &iRange);
+                NSUInteger cmp = _nsIndexSetClippedRange(ranges[r], &range, &iRange);
                 if (cmp == 0)
                 {
                     continue;
@@ -2182,6 +2251,10 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         }
         @finally
         {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
+            }
             if (!finished)
             {
                 [indexSet release];
@@ -2221,9 +2294,10 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         // a copy: the block may change the set
         NSRange stackRanges[64];
         NSUInteger rangeCount = 0;
-        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        NSRange * volatile ranges = stackRanges;
         @try
         {
+            ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
             for (NSUInteger r = 0; r < rangeCount && !stop; r++)
             {
                 for (NSUInteger i = 0; i < ranges[r].length; i++)

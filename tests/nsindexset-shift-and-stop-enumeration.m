@@ -262,40 +262,65 @@ static void testStopAndOverflowEnumeration(void)
 static void testRemovingTheVisitedIndex(void)
 {
 #if __BLOCKS__
-    // {1}, {3,4}, {6}: removing the only index of a range frees its node
-    for (int pass = 0; pass < 2; pass++)
+    const NSRange all = NSMakeRange(0, 10);
+    for (int method = 0; method < 8; method++)
     {
+        // {1}, {3,4}, {6}: removing a whole range frees its node, and with one range left the list goes too
         NSMutableIndexSet *set = [NSMutableIndexSet indexSetWithIndex:1];
         [set addIndexesInRange:NSMakeRange(3, 2)];
         [set addIndex:6];
         NSIndexSet *before = [[set copy] autorelease];
         NSMutableIndexSet *seen = [NSMutableIndexSet indexSet];
-        BOOL (^removeVisited)(NSUInteger, BOOL *) = ^BOOL(NSUInteger idx, BOOL *stop) {
+        void (^remove)(NSUInteger, BOOL *) = ^(NSUInteger idx, BOOL *stop) {
             (void)stop;
             [seen addIndex:idx];
             [set removeIndex:idx];
-            return pass == 1;
         };
-        if (pass == 0)
+        BOOL (^removeAndPass)(NSUInteger, BOOL *) = ^BOOL(NSUInteger idx, BOOL *stop) {
+            remove(idx, stop);
+            return YES;
+        };
+        BOOL (^removeAndFail)(NSUInteger, BOOL *) = ^BOOL(NSUInteger idx, BOOL *stop) {
+            remove(idx, stop);
+            return NO;
+        };
+        void (^removeRange)(NSRange, BOOL *) = ^(NSRange range, BOOL *stop) {
+            (void)stop;
+            [seen addIndexesInRange:range];
+            [set removeIndexesInRange:range];
+        };
+        switch (method)
         {
-            CHECK([set indexWithOptions:0 passingTest:removeVisited] == NSNotFound, "indexWithOptions: found an index");
+            case 0:
+                CHECK([set indexWithOptions:0 passingTest:removeAndFail] == NSNotFound, "indexWithOptions: found one");
+                break;
+            case 1:
+                CHECK([set indexInRange:all options:0 passingTest:removeAndFail] == NSNotFound, "indexInRange: found one");
+                break;
+            case 2:
+                CHECK([[set indexesWithOptions:0 passingTest:removeAndPass] isEqualToIndexSet:before],
+                      "indexesWithOptions: wrong result");
+                break;
+            case 3:
+                CHECK([[set indexesInRange:all options:0 passingTest:removeAndPass] isEqualToIndexSet:before],
+                      "indexesInRange: wrong result");
+                break;
+            case 4:
+                [set enumerateIndexesUsingBlock:remove];
+                break;
+            case 5:
+                [set enumerateIndexesInRange:all options:0 usingBlock:remove];
+                break;
+            case 6:
+                [set enumerateRangesUsingBlock:removeRange];
+                break;
+            case 7:
+                [set enumerateRangesInRange:all options:0 usingBlock:removeRange];
+                break;
         }
-        else
-        {
-            NSMutableIndexSet *all = [NSMutableIndexSet indexSet];
-            for (NSUInteger idx = 1; idx <= 6; idx++)
-            {
-                if ([before containsIndex:idx]) [all addIndex:idx];
-            }
-            NSIndexSet *result = [set indexesWithOptions:0 passingTest:^BOOL(NSUInteger idx, BOOL *stop) {
-                removeVisited(idx, stop);
-                return YES;
-            }];
-            CHECK([result isEqualToIndexSet:all], "indexesWithOptions: skipped an index");
-        }
-        CHECK([seen isEqualToIndexSet:before], "pass %d visited %lu of %lu indexes", pass,
+        CHECK([seen isEqualToIndexSet:before], "method %d visited %lu of %lu indexes", method,
               (unsigned long)[seen count], (unsigned long)[before count]);
-        CHECK([set count] == 0, "pass %d left %lu indexes", pass, (unsigned long)[set count]);
+        CHECK([set count] == 0, "method %d left %lu indexes", method, (unsigned long)[set count]);
     }
 #endif
 }
