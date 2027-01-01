@@ -12,7 +12,7 @@
 
 typedef struct __CFDictionary* CFMutableDictionaryRef;
 
-@interface NSCache : NSObject {
+@interface NSCache<KeyType, ObjectType> : NSObject {
     id _delegate;
     NS_EXTRA_SLOT_FOR_SUBCLASS(NSCache)
     NS_LEGACY_IVAR_PAD(_NSCacheReserved1, 20)
@@ -34,10 +34,10 @@ typedef struct __CFDictionary* CFMutableDictionaryRef;
 
 @property (copy) NSString *name;
 @property (assign) id <NSCacheDelegate> delegate;
-- (id)objectForKey:(id)key;
-- (void)setObject:(id)obj forKey:(id)key;
-- (void)setObject:(id)obj forKey:(id)key cost:(NSUInteger)cost;
-- (void)removeObjectForKey:(id)key;
+- (ObjectType)objectForKey:(KeyType)key;
+- (void)setObject:(ObjectType)obj forKey:(KeyType)key;
+- (void)setObject:(ObjectType)obj forKey:(KeyType)key cost:(NSUInteger)cost;
+- (void)removeObjectForKey:(KeyType)key;
 - (void)removeAllObjects;
 @property NSUInteger totalCostLimit;
 @property NSUInteger countLimit;
