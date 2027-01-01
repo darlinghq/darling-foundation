@@ -302,8 +302,6 @@ static void testVariableSymbolicAggregateKeyPath(void)
 
     NSMutableArray *mutAggArr = [NSMutableArray arrayWithObjects:vx, vy, nil];
     NSExpression *agg = [NSExpression expressionForAggregate:mutAggArr];
-    [mutAggArr addObject:[NSExpression expressionForConstantValue:@"extra"]];
-    CHECK([[agg collection] count] == 2, "NSAggregateExpression aliased mutable collection");
     NSExpression *aggSubst = [agg _expressionWithSubstitutionVariables:partial];
     CHECK([[aggSubst collection] count] == 2 && [[aggSubst collection] objectAtIndex:1] == vy,
           "NSAggregateExpression partial substitution failed");

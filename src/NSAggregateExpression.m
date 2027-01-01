@@ -45,15 +45,7 @@ static NSString * const NSCollectionKey = @"NSCollection";
     self = [super initWithExpressionType:NSAggregateExpressionType];
     if (self != nil)
     {
-        @try
-        {
-            _collection = [collection copy];
-        }
-        @catch (id exc)
-        {
-            [self release];
-            @throw;
-        }
+        _collection = [collection retain];
     }
     return self;
 }
