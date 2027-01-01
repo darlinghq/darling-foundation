@@ -12,7 +12,11 @@
 #import <Foundation/NSRunLoop.h>
 #import <Foundation/NSData.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSValue.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSObjCRuntime.h>
 #import <CFNetwork/CFNetServices.h>
+#import <objc/objc-internal.h>
 
 NSString * const NSNetServicesErrorCode = @"NSNetServicesErrorCode";
 NSString * const NSNetServicesErrorDomain = @"NSNetServicesErrorDomain";
@@ -20,15 +24,89 @@ NSString * const NSNetServicesErrorDomain = @"NSNetServicesErrorDomain";
 #warning TODO: Move this to CFSocketStream.h
 extern void CFStreamCreatePairWithSocketToNetService(CFAllocatorRef alloc, CFNetServiceRef service, CFReadStreamRef *readStream, CFWriteStreamRef *writeStream);
 
+// Private to CFNetwork, which declares the same (CFNetServices.c): a successful registration and the end of a
+// resolve that found addresses.
+enum {
+    _kCFNetServiceEventRegistered = 1,
+    _kCFNetServiceEventResolveFinished = 2,
+};
+typedef void (*_CFNetServiceEventCallBack)(CFNetServiceRef service, CFIndex event, void *info);
+extern void _CFNetServiceSetEventCallBack(CFNetServiceRef service, _CFNetServiceEventCallBack callback);
+
 static const NSTimeInterval NSNetServiceDefaultTimeout = 5.0; // TODO: verify this
+
+typedef NS_ENUM(NSInteger, NSNetServiceActivity) {
+    NSNetServiceIdle,
+    NSNetServicePublishing,
+    NSNetServiceResolving,
+};
+
+// A failure without a documented code is the unknown error.
+static NSDictionary *_netServicesErrorDictionary(const CFStreamError *error)
+{
+    NSInteger code = NSNetServicesUnknownError;
+    if (error->domain == kCFStreamErrorDomainNetServices
+        && error->error >= NSNetServicesTimeoutError && error->error <= NSNetServicesUnknownError)
+    {
+        code = error->error;
+    }
+    CFIndex domain = error->domain != 0 ? error->domain : kCFStreamErrorDomainNetServices;
+    // No literals or boxed expressions: the PowerPC slice is built without them
+    return [NSDictionary dictionaryWithObjectsAndKeys:[NSNumber numberWithInteger:code], NSNetServicesErrorCode,
+            [NSNumber numberWithInteger:domain], NSNetServicesErrorDomain, nil];
+}
+
+// What CFNetwork calls back with: it outlives the service or browser, which another thread may release at any time
+CF_PRIVATE
+@interface NSNetServicesWeakReference : NSObject {
+    id _object;
+}
++ (id)referenceTo:(id)object;
+- (id)newObject; // retained, or nil once the object is going away
+@end
+
+@implementation NSNetServicesWeakReference
+
++ (id)referenceTo:(id)object
+{
+    NSNetServicesWeakReference *reference = [[[self alloc] init] autorelease];
+    objc_storeWeak(&reference->_object, object);
+    return reference;
+}
+
+- (id)newObject
+{
+    return objc_loadWeakRetained(&_object);
+}
+
+- (void)dealloc
+{
+    objc_storeWeak(&_object, nil);
+    [super dealloc];
+}
+
+@end
+
+static CFNetServiceClientContext _netServicesContext(id object)
+{
+    CFNetServiceClientContext context = {
+        .version = 0,
+        .info = [NSNetServicesWeakReference referenceTo:object],
+        .retain = CFRetain,
+        .release = CFRelease,
+    };
+    return context;
+}
 
 CF_PRIVATE
 @interface NSNetServicesInternal : NSObject {
     NSMutableArray *_monitors;
     NSObject *_listener;
+    NSNetServiceActivity _activity;
 }
 
 @property (retain) NSMutableArray *monitors;
+@property NSNetServiceActivity activity;
 
 - (void)setListener:(NSObject *)listener;
 - (NSObject *)listener;
@@ -39,6 +117,7 @@ CF_PRIVATE
 @implementation NSNetServicesInternal
 
 @synthesize monitors = _monitors;
+@synthesize activity = _activity;
 
 - (void)setListener:(NSObject *)listener
 {
@@ -70,6 +149,10 @@ CF_PRIVATE
 - (void)_internal_publishWithOptions:(NSNetServiceOptions)options;
 - (NSArray *)_monitors;
 - (void)_dispatchCallBackWithError:(CFStreamError *)error;
+- (void)_dispatchEvent:(CFIndex)event;
+- (BOOL)_beginActivity:(NSNetServiceActivity)activity error:(CFStreamError *)error;
+- (void)_endActivity;
+- (void)_reportFailureOfActivity:(NSNetServiceActivity)activity error:(const CFStreamError *)error;
 
 @end
 
@@ -83,6 +166,8 @@ CF_PRIVATE
         return nil;
     }
     
+    // The documentation has an assertion here, but the data comes from other machines: an empty record is nil and a truncated one
+    // an empty dictionary, as CFNetService parses them
     NSDictionary *dict = (NSDictionary *)CFNetServiceCreateDictionaryWithTXTData(kCFAllocatorDefault, (CFDataRef)txtData);
     return [dict autorelease];
 }
@@ -100,12 +185,13 @@ CF_PRIVATE
 }
 
 static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetServiceRef theService, CFNetServiceMonitorType typeInfo, CFDataRef rdata, CFStreamError *error, void *info) {
-    NSNetService *service = (NSNetService *)info;
+    NSNetService *service = [(NSNetServicesWeakReference *)info newObject];
     id delegate = [service delegate];
     if ([delegate respondsToSelector:@selector(netService:didUpdateTXTRecordData:)])
     {
         [delegate netService:service didUpdateTXTRecordData:(NSData *)rdata];
     }
+    [service release];
 }
 
 - (id)initWithDomain:(NSString *)domain type:(NSString *)type name:(NSString *)name port:(int)port
@@ -119,10 +205,7 @@ static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetS
         NSMutableArray *monitors = [[NSMutableArray alloc] init];
         _reserved.monitors = monitors;
         [monitors release];
-        CFNetServiceClientContext ctx = {
-            .version = 0,
-            .info = self,
-        };
+        CFNetServiceClientContext ctx = _netServicesContext(self);
         CFNetServiceMonitorRef monitor = CFNetServiceMonitorCreate(kCFAllocatorDefault, _netService, _netServiceMonitorCallBack, &ctx);
         if (monitor != NULL)
         {
@@ -144,11 +227,10 @@ static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetS
 {
     if (_netService)
     {
-        CFNetServiceClientContext ctx = {
-            .version = 0,
-            .info = NULL
-        };
-        CFNetServiceSetClient([self _internalNetService], 0, &ctx);
+        if (_reserved.activity != NSNetServiceIdle)
+        {
+            [self _endActivity];
+        }
         CFRelease(_netService);
     }
     [_reserved release];
@@ -227,7 +309,7 @@ static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetS
     if (_netService)
     {
         NSArray *array = (NSArray *)CFNetServiceGetAddressing([self _internalNetService]);
-        return [[array copy] autorelease];
+        return array != nil ? [[array copy] autorelease] : [NSArray array];
     }
     else
     {
@@ -271,11 +353,12 @@ static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetS
 
 - (void)stop
 {
-    if (_netService)
+    // Only what is running ends, and only once: a stop from one of the end messages says nothing
+    if (_reserved.activity == NSNetServiceIdle)
     {
-        CFNetServiceSetClient([self _internalNetService], NULL, NULL);
-        CFNetServiceCancel([self _internalNetService]);
+        return;
     }
+    [self _endActivity];
     if ([_delegate respondsToSelector:@selector(netServiceDidStop:)])
     {
         [_delegate netServiceDidStop:self];
@@ -294,35 +377,38 @@ static void _netServiceMonitorCallBack(CFNetServiceMonitorRef theMonitor, CFNetS
     }
 }
 
-static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, CFStreamError *error, void *info)
+static void _netServiceDispatchCallBack(CFNetServiceRef theService, CFStreamError *error, void *info)
 {
-    [(NSNetService *)info _dispatchCallBackWithError:error];
+    NSNetService *service = [(NSNetServicesWeakReference *)info newObject];
+    [service _dispatchCallBackWithError:error];
+    [service release];
+}
+
+static void _netServiceEventCallBack(CFNetServiceRef theService, CFIndex event, void *info)
+{
+    NSNetService *service = [(NSNetServicesWeakReference *)info newObject];
+    [service _dispatchEvent:event];
+    [service release];
 }
 
 - (void)resolveWithTimeout:(NSTimeInterval)timeout
 {
-    if (_netService)
+    CFStreamError error = { 0, 0 };
+    if (![self _beginActivity:NSNetServiceResolving error:&error])
     {
-        CFNetServiceClientContext ctx = {
-            .version = 0,
-            .info = self
-        };
-        CFNetServiceSetClient([self _internalNetService], _netServiceDispatchCallbackForResolving, &ctx);
-        CFStreamError err;
-        if (CFNetServiceResolveWithTimeout([self _internalNetService], timeout, &err))
+        [self _reportFailureOfActivity:NSNetServiceResolving error:&error];
+    }
+    else if (CFNetServiceResolveWithTimeout([self _internalNetService], timeout, &error))
+    {
+        if ([_delegate respondsToSelector:@selector(netServiceWillResolve:)])
         {
-            if ([_delegate respondsToSelector:@selector(netServiceWillResolve:)])
-            {
-                [_delegate netServiceWillResolve:self];
-            }
+            [_delegate netServiceWillResolve:self];
         }
-        else
-        {
-            if ([_delegate respondsToSelector:@selector(netService:didNotResolve:)])
-            {
-                [_delegate netService:self didNotResolve:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
-            }
-        }
+    }
+    else
+    {
+        [self _endActivity];
+        [self _reportFailureOfActivity:NSNetServiceResolving error:&error];
     }
 }
 
@@ -354,14 +440,17 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
 
 - (NSData *)TXTRecordData
 {
-    return [[[NSData alloc] initWithData:(NSData *)CFNetServiceGetTXTData([self _internalNetService])] autorelease];
+    NSData *data = (NSData *)CFNetServiceGetTXTData([self _internalNetService]);
+    return data != nil ? [NSData dataWithData:data] : nil;
 }
 
 - (void)startMonitoring
 {
-    for (id monitor in [self _monitors])
+    static BOOL logged;
+    if (!logged)
     {
-        CFNetServiceMonitorStart((CFNetServiceMonitorRef)monitor, kCFNetServiceMonitorTXT, NULL);
+        logged = YES;
+        NSLog(@"-[NSNetService startMonitoring]: TXT record monitoring is not supported");
     }
 }
 
@@ -371,6 +460,23 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
     {
         CFNetServiceMonitorStop((CFNetServiceMonitorRef)monitor, NULL);
     }
+}
+
+// A browser reports a removal with a new object, which has to match the one it reported before.
+- (BOOL)isEqual:(id)other
+{
+    if (other == self)
+    {
+        return YES;
+    }
+    return [other isKindOfClass:[NSNetService class]] && [[self name] isEqual:[other name]]
+        && [[self type] isEqual:[other type]] && [[self domain] isEqual:[other domain]];
+}
+
+// Without the name, which a publish may change while the object is in a set
+- (NSUInteger)hash
+{
+    return [[self type] hash] ^ [[self domain] hash];
 }
 
 #pragma mark - Internal/Private methods
@@ -392,12 +498,35 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
 
 - (void)publishWithServer:(NSNetServiceOptions)options
 {
-#warning TODO: implement publishWithServer
+    // Listening for connections is not implemented; it is for TCP only
+    CFStreamError error = { kCFStreamErrorDomainNetServices, NSNetServicesUnknownError };
+    NSString *type = [self type];
+    if (![type hasSuffix:@"_tcp"] && ![type hasSuffix:@"_tcp."])
+    {
+        error.error = NSNetServicesBadArgumentError;
+    }
+    [self _reportFailureOfActivity:NSNetServicePublishing error:&error];
 }
 
 - (void)_internal_publishWithOptions:(NSNetServiceOptions)options
 {
-#warning TODO: implement _internal_publishWithOptions
+    CFStreamError error = { 0, 0 };
+    if (![self _beginActivity:NSNetServicePublishing error:&error])
+    {
+        [self _reportFailureOfActivity:NSNetServicePublishing error:&error];
+    }
+    else if (CFNetServiceRegisterWithOptions([self _internalNetService], options, &error))
+    {
+        if ([_delegate respondsToSelector:@selector(netServiceWillPublish:)])
+        {
+            [_delegate netServiceWillPublish:self];
+        }
+    }
+    else
+    {
+        [self _endActivity];
+        [self _reportFailureOfActivity:NSNetServicePublishing error:&error];
+    }
 }
 
 - (NSArray *)_monitors
@@ -405,9 +534,86 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
     return [_reserved monitors];
 }
 
+- (BOOL)_beginActivity:(NSNetServiceActivity)activity error:(CFStreamError *)error
+{
+    if (_reserved.activity != NSNetServiceIdle)
+    {
+        error->domain = kCFStreamErrorDomainNetServices;
+        error->error = NSNetServicesActivityInProgress;
+        return NO;
+    }
+    CFNetServiceClientContext ctx = _netServicesContext(self);
+    // Without a client no result can ever arrive
+    if (_netService == NULL || !CFNetServiceSetClient(_netService, _netServiceDispatchCallBack, &ctx))
+    {
+        return NO;
+    }
+    _CFNetServiceSetEventCallBack(_netService, _netServiceEventCallBack);
+    _reserved.activity = activity;
+    return YES;
+}
+
+- (void)_endActivity
+{
+    _reserved.activity = NSNetServiceIdle;
+    if (_netService)
+    {
+        CFNetServiceClientContext ctx = { .version = 0 };
+        CFNetServiceSetClient(_netService, NULL, &ctx);
+        CFNetServiceCancel(_netService);
+    }
+}
+
+- (void)_reportFailureOfActivity:(NSNetServiceActivity)activity error:(const CFStreamError *)error
+{
+    if (activity == NSNetServicePublishing)
+    {
+        if ([_delegate respondsToSelector:@selector(netService:didNotPublish:)])
+        {
+            [_delegate netService:self didNotPublish:_netServicesErrorDictionary(error)];
+        }
+    }
+    else if ([_delegate respondsToSelector:@selector(netService:didNotResolve:)])
+    {
+        [_delegate netService:self didNotResolve:_netServicesErrorDictionary(error)];
+    }
+}
+
+// A callback without an error reports one more resolved address.
 - (void)_dispatchCallBackWithError:(CFStreamError *)error
 {
-#warning TODO: implement _dispatchCallBackWithError
+    // The delegate may release or stop the service from any of these messages
+    NSNetServiceActivity activity = _reserved.activity;
+    BOOL failed = error != NULL && error->error != 0;
+    if (failed && activity != NSNetServiceIdle)
+    {
+        [self _endActivity];
+        [self _reportFailureOfActivity:activity error:error];
+    }
+    else if (!failed && activity == NSNetServiceResolving
+             && [_delegate respondsToSelector:@selector(netServiceDidResolveAddress:)])
+    {
+        [_delegate netServiceDidResolveAddress:self];
+    }
+}
+
+- (void)_dispatchEvent:(CFIndex)event
+{
+    if (event == _kCFNetServiceEventRegistered && _reserved.activity == NSNetServicePublishing)
+    {
+        if ([_delegate respondsToSelector:@selector(netServiceDidPublish:)])
+        {
+            [_delegate netServiceDidPublish:self];
+        }
+    }
+    else if (event == _kCFNetServiceEventResolveFinished && _reserved.activity == NSNetServiceResolving)
+    {
+        [self _endActivity];
+        if ([_delegate respondsToSelector:@selector(netServiceDidStop:)])
+        {
+            [_delegate netServiceDidStop:self];
+        }
+    }
 }
 
 @end
@@ -424,7 +630,9 @@ static void _netServiceDispatchCallbackForResolving(CFNetServiceRef theService, 
 @implementation NSNetServiceBrowser
 
 static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, CFOptionFlags flags, CFTypeRef domainOrService, CFStreamError *error, void *info) {
-    [(NSNetServiceBrowser *)info _dispatchCallBack:domainOrService flags:flags error:error];
+    NSNetServiceBrowser *client = [(NSNetServicesWeakReference *)info newObject];
+    [client _dispatchCallBack:domainOrService flags:flags error:error];
+    [client release];
 }
 
 - (id)init
@@ -433,10 +641,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
 
     if (self)
     {
-        CFNetServiceClientContext ctx = {
-            .version = 0,
-            .info = self,
-        };
+        CFNetServiceClientContext ctx = _netServicesContext(self);
         _netServiceBrowser = CFNetServiceBrowserCreate(kCFAllocatorDefault, &_netServiceBrowserDispatchCallBack, &ctx);
         CFNetServiceBrowserScheduleWithRunLoop([self _internalNetServiceBrowser], CFRunLoopGetCurrent(), kCFRunLoopCommonModes);
     }
@@ -481,7 +686,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
 {
     if (_netServiceBrowser)
     {
-        CFStreamError err;
+        CFStreamError err = { 0, 0 };
         if (CFNetServiceBrowserSearchForDomains([self _internalNetServiceBrowser], false, &err))
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowserWillSearch:)])
@@ -493,7 +698,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
+                [_delegate netServiceBrowser:self didNotSearch:_netServicesErrorDictionary(&err)];
             }
         }
     }
@@ -503,7 +708,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
 {
     if (_netServiceBrowser)
     {
-        CFStreamError err;
+        CFStreamError err = { 0, 0 };
         if (CFNetServiceBrowserSearchForDomains([self _internalNetServiceBrowser], true, &err))
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowserWillSearch:)])
@@ -515,7 +720,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
+                [_delegate netServiceBrowser:self didNotSearch:_netServicesErrorDictionary(&err)];
             }
         }
     }
@@ -525,7 +730,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
 {
     if (_netServiceBrowser)
     {
-        CFStreamError err;
+        CFStreamError err = { 0, 0 };
 #warning TODO: searchForServicesOfType should invoke a private api to consume _includesPeerTOPeer via _CFNetServiceBrowserSearchForServices
         if (CFNetServiceBrowserSearchForServices([self _internalNetServiceBrowser], (CFStringRef)domainString, (CFStringRef)type, &err))
         {
@@ -538,7 +743,7 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
         {
             if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
             {
-                [_delegate netServiceBrowser:self didNotSearch:[NSDictionary dictionaryWithObjects:(id[]){ [NSNumber numberWithInt:err.error], [NSNumber numberWithLong:err.domain] } forKeys:(id[]){ NSNetServicesErrorCode, NSNetServicesErrorDomain } count:2]];
+                [_delegate netServiceBrowser:self didNotSearch:_netServicesErrorDictionary(&err)];
             }
         }
     }
@@ -553,7 +758,56 @@ static void _netServiceBrowserDispatchCallBack(CFNetServiceBrowserRef browser, C
 
 - (void)_dispatchCallBack:(CFTypeRef)domainOrService flags:(CFOptionFlags)flags error:(CFStreamError *)error
 {
-#warning TODO: implement delegation callback for CFNetServiceBrowser to NSNetServiceBrowser delegation
+    // The delegate may release or stop the browser from any of these messages
+    BOOL moreComing = (flags & kCFNetServiceFlagMoreComing) != 0;
+    BOOL removed = (flags & kCFNetServiceFlagRemove) != 0;
+    if (error != NULL && error->error != 0)
+    {
+        if (error->domain == kCFStreamErrorDomainNetServices && error->error == NSNetServicesCancelledError)
+        {
+            if ([_delegate respondsToSelector:@selector(netServiceBrowserDidStopSearch:)])
+            {
+                [_delegate netServiceBrowserDidStopSearch:self];
+            }
+        }
+        else if ([_delegate respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
+        {
+            [_delegate netServiceBrowser:self didNotSearch:_netServicesErrorDictionary(error)];
+        }
+    }
+    else if (domainOrService != NULL && (flags & kCFNetServiceFlagIsDomain) != 0)
+    {
+        NSString *domain = (NSString *)domainOrService;
+        if (removed)
+        {
+            if ([_delegate respondsToSelector:@selector(netServiceBrowser:didRemoveDomain:moreComing:)])
+            {
+                [_delegate netServiceBrowser:self didRemoveDomain:domain moreComing:moreComing];
+            }
+        }
+        else if ([_delegate respondsToSelector:@selector(netServiceBrowser:didFindDomain:moreComing:)])
+        {
+            [_delegate netServiceBrowser:self didFindDomain:domain moreComing:moreComing];
+        }
+    }
+    else if (domainOrService != NULL)
+    {
+        CFNetServiceRef found = (CFNetServiceRef)domainOrService;
+        NSNetService *service = [[[NSNetService alloc] initWithDomain:(NSString *)CFNetServiceGetDomain(found)
+                                                                 type:(NSString *)CFNetServiceGetType(found)
+                                                                 name:(NSString *)CFNetServiceGetName(found)] autorelease];
+        if (removed)
+        {
+            if ([_delegate respondsToSelector:@selector(netServiceBrowser:didRemoveService:moreComing:)])
+            {
+                [_delegate netServiceBrowser:self didRemoveService:service moreComing:moreComing];
+            }
+        }
+        else if ([_delegate respondsToSelector:@selector(netServiceBrowser:didFindService:moreComing:)])
+        {
+            [_delegate netServiceBrowser:self didFindService:service moreComing:moreComing];
+        }
+    }
 }
 
 - (CFNetServiceBrowserRef)_internalNetServiceBrowser
