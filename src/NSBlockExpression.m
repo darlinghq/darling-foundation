@@ -80,11 +80,7 @@
         newArguments = [NSMutableArray arrayWithCapacity:[_arguments count]];
         for (NSExpression *e in _arguments)
         {
-            NSExpression *sub = [e _expressionWithSubstitutionVariables:variables];
-            if (sub != nil)
-            {
-                [newArguments addObject:sub];
-            }
+            [newArguments addObject:[e _expressionWithSubstitutionVariables:variables]];
         }
     }
 

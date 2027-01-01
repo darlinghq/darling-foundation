@@ -253,11 +253,7 @@ static NSString * const NSCollectionKey = @"NSCollection";
 
     for (NSExpression *e in _collection)
     {
-        NSExpression *sub = [e _expressionWithSubstitutionVariables:variables];
-        if (sub != nil)
-        {
-            [newCollection addObject:sub];
-        }
+        [newCollection addObject:[e _expressionWithSubstitutionVariables:variables]];
     }
 
     return [[[[self class] alloc] initWithCollection:newCollection] autorelease];
