@@ -1,6 +1,6 @@
 #import <Foundation/NSObject.h>
 
-@class NSArray, NSDate, NSDictionary, NSError, NSString, NSURL;
+@class NSArray, NSDate, NSDictionary, NSError, NSPersonNameComponents, NSString, NSURL;
 
 typedef NS_OPTIONS(NSUInteger, NSFileVersionAddingOptions) {
     NSFileVersionAddingByMoving = 1 << 0
@@ -23,6 +23,9 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
 @property (readonly) NSString *localizedName;
 @property (readonly) NSString *localizedNameOfSavingComputer;
 @property (readonly) NSDate *modificationDate;
+@property (readonly) BOOL hasLocalContents API_AVAILABLE(macos(10.10));
+@property (readonly) BOOL hasThumbnail API_AVAILABLE(macos(10.10));
+@property (nullable, readonly, copy) NSPersonNameComponents *originatorNameComponents API_AVAILABLE(macos(10.11));
 @property (readonly) id<NSCoding> persistentIdentifier;
 @property (readonly, getter=isConflict) BOOL conflict;
 @property (getter=isResolved) BOOL resolved;
@@ -30,6 +33,9 @@ typedef NS_OPTIONS(NSUInteger, NSFileVersionReplacingOptions) {
 
 + (NSFileVersion *)currentVersionOfItemAtURL:(NSURL *)url;
 + (NSArray *)otherVersionsOfItemAtURL:(NSURL *)url;
+#if __BLOCKS__
++ (void)getNonlocalVersionsOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSArray * _Nullable nonlocalFileVersions, NSError * _Nullable error))completionHandler API_AVAILABLE(macos(10.10));
+#endif
 + (NSArray *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
 + (NSFileVersion *)versionOfItemAtURL:(NSURL *)url forPersistentIdentifier:(id)persistentIdentifier;
 + (NSFileVersion *)addVersionOfItemAtURL:(NSURL *)url withContentsOfURL:(NSURL *)contentsURL options:(NSFileVersionAddingOptions)options error:(NSError **)outError;

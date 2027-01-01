@@ -26,6 +26,8 @@ typedef NS_OPTIONS(NSUInteger, NSFileWrapperWritingOptions) {
 - (id)initRegularFileWithContents:(NSData *)contents;
 - (id)initSymbolicLinkWithDestinationURL:(NSURL *)url;
 - (id)initWithSerializedRepresentation:(NSData *)serializeRepresentation;
+- (instancetype)initWithCoder:(NSCoder *)coder;
+- (void)encodeWithCoder:(NSCoder *)coder;
 @property (readonly, getter=isDirectory) BOOL directory;
 @property (readonly, getter=isRegularFile) BOOL regularFile;
 @property (readonly, getter=isSymbolicLink) BOOL symbolicLink;
@@ -38,6 +40,8 @@ typedef NS_OPTIONS(NSUInteger, NSFileWrapperWritingOptions) {
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomicFlag updateFilenames:(BOOL)updateFilenamesFlag NS_DEPRECATED_MAC(10_0, 10_6, "Use -writeToURL:options:originalContentsURL:error: instead");
 @property (readonly, copy) NSData *serializedRepresentation;
 - (NSString *)addFileWrapper:(NSFileWrapper *)child;
+- (NSString *)addFileWithPath:(NSString *)path NS_DEPRECATED_MAC(10_0, 10_6, "Use -addFileWrapper: instead");
+- (NSString *)addSymbolicLinkWithDestination:(NSString *)path preferredFilename:(NSString *)filename NS_DEPRECATED_MAC(10_0, 10_6, "Use -addFileWrapper: instead");
 - (NSString *)addRegularFileWithContents:(NSData *)data preferredFilename:(NSString *)fileName;
 - (void)removeFileWrapper:(NSFileWrapper *)child;
 @property (nullable, readonly, copy) NSDictionary *fileWrappers;

@@ -18,6 +18,9 @@
 */
 
 #import <Foundation/Foundation.h>
+#if __BLOCKS__
+#import <dispatch/dispatch.h>
+#endif
 
 // Darling keeps no version store: the only version of a file is its current one. The calls that would need
 // stored versions find none, or fail with an error.
@@ -72,6 +75,27 @@ static NSError *versionError(NSInteger code, NSURL *url)
 {
     return itemAttributes(url) == nil ? nil : [NSArray array];
 }
+
+#if __BLOCKS__
++ (void)getNonlocalVersionsOfItemAtURL:(NSURL *)url completionHandler:(void (^)(NSArray *, NSError *))completionHandler
+{
+    if (completionHandler == nil)
+        return;
+
+    NSDictionary *attributes = nil;
+    NSError *error = nil;
+    if (![url isFileURL])
+        error = versionError(NSFileReadUnsupportedSchemeError, url);
+    else
+        attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:[url path] error:&error];
+
+    // The local version store has no remote entries.
+    NSArray *versions = attributes == nil ? nil : [NSArray array];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        completionHandler(versions, error);
+    });
+}
+#endif
 
 + (NSArray *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url
 {
@@ -137,6 +161,22 @@ static NSError *versionError(NSInteger code, NSURL *url)
 
 - (NSString *)localizedNameOfSavingComputer
 {
+    return nil;
+}
+
+- (BOOL)hasLocalContents
+{
+    return itemAttributes(_URL) != nil;
+}
+
+- (BOOL)hasThumbnail
+{
+    return NO;
+}
+
+- (NSPersonNameComponents *)originatorNameComponents
+{
+    // The file's attributes do not identify the author of the version.
     return nil;
 }
 

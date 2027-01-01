@@ -30,6 +30,12 @@
     return nil;
 }
 
+- (BOOL)isEnumeratingDirectoryPostOrder
+{
+    // Path enumerators return each directory before its descendants.
+    return NO;
+}
+
 - (void)skipDescendents
 {
     [self skipDescendants];
@@ -338,8 +344,14 @@ if (self.errorHandler != NULL)
 
 }
 
+- (BOOL)isEnumeratingDirectoryPostOrder
+{
+    return _enumeratingDirectoryPostOrder;
+}
+
 - (id)nextObject
 {
+    _enumeratingDirectoryPostOrder = NO;
     while (shouldContinue)
     {
         if (_pendingError != nil)
@@ -363,6 +375,7 @@ if (self.errorHandler != NULL)
         CFURLEnumeratorResult result = CFURLEnumeratorGetNextURL(_enumerator, &url, &error);
         if (result == kCFURLEnumeratorSuccess || result == kCFURLEnumeratorDirectoryPostOrderSuccess)
         {
+            _enumeratingDirectoryPostOrder = result == kCFURLEnumeratorDirectoryPostOrderSuccess;
             return [[(NSURL *)url retain] autorelease];
         }
         if (result == kCFURLEnumeratorError)

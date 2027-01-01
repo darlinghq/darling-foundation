@@ -10,6 +10,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #import <Foundation/NSFileWrapper.h>
 #import <Foundation/NSDebug.h>
+#import <Foundation/NSCoder.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSAutoreleasePool.h>
@@ -475,6 +476,28 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 }
 
 
+- (NSString*) addFileWithPath: (NSString*) path
+{
+    if (![self isDirectory])
+        [NSException raise: NSInternalInconsistencyException format: @"Cannot add a file to a non-directory wrapper"];
+    if ([path length] == 0)
+        return nil;
+    NSFileWrapper* child = [[[NSFileWrapper alloc] initWithURL: [NSURL fileURLWithPath: path]
+                                                     options: NSFileWrapperReadingImmediate error: NULL] autorelease];
+    return child == nil ? nil : [self addFileWrapper: child];
+}
+
+- (NSString*) addSymbolicLinkWithDestination: (NSString*) path preferredFilename: (NSString*) filename
+{
+    if (![self isDirectory])
+        [NSException raise: NSInternalInconsistencyException format: @"Cannot add a link to a non-directory wrapper"];
+    if ([path length] == 0)
+        return nil;
+    NSFileWrapper* child = [[[NSFileWrapper alloc] initSymbolicLinkWithDestination: path] autorelease];
+    [child setPreferredFilename: filename];
+    return [self addFileWrapper: child];
+}
+
 - (NSString*) addFileWrapper: (NSFileWrapper*) wrapper
 {
 	[NSException raise: NSInternalInconsistencyException format: @"-[NSFileWrapper %@] sent to a non directory file wrapper.", NSStringFromSelector(_cmd)];
@@ -517,6 +540,33 @@ static NSError* fileWrapperReadError(NSURL* url, NSString* path, NSError* cause)
 	return [changeDatePath compare: changeDateSelf] > 0;
 }
 
+
+// QUIRK: a keyed archive holds the serialized representation under the key NSFileWrapperData and nothing else, so the preferred
+// file name comes back and the file name does not. Evidence: archives made on macOS 10.14.4, 26.7.3 and 27.3 (tier 2).
+// Test: remaining-foundation-apis.m
+- (instancetype) initWithCoder: (NSCoder*) coder
+{
+    NSData* contents;
+    if ([coder allowsKeyedCoding])
+        contents = [coder decodeObjectOfClass: [NSData class] forKey: @"NSFileWrapperData"];
+    else
+        contents = [coder decodeObject];
+    if (![contents isKindOfClass: [NSData class]]) {
+        [self release];
+        return nil;
+    }
+
+    return [self initWithSerializedRepresentation: contents];
+}
+
+- (void) encodeWithCoder: (NSCoder*) coder
+{
+    NSData* contents = [self serializedRepresentation];
+    if ([coder allowsKeyedCoding])
+        [coder encodeObject: contents forKey: @"NSFileWrapperData"];
+    else
+        [coder encodeObject: contents];
+}
 
 - (void) dealloc
 {

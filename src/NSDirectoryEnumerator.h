@@ -37,6 +37,7 @@ CF_PRIVATE
     CFURLEnumeratorRef _enumerator;
     BOOL (^_errorHandler)(NSURL *url, NSError *error);
     BOOL shouldContinue;
+    BOOL _enumeratingDirectoryPostOrder;
     NSURL *_pendingErrorURL;
     NSError *_pendingError;
 }
