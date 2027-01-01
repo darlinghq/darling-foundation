@@ -321,6 +321,13 @@ static NSString *_copyCanonicalTransformerName(NSString *name)
     return [NSNumber numberWithBool:!val];
 }
 
+// NSIsNil and NSIsNotNil inherit this and do not raise, although they refuse reverse transformation
+// (observed on macOS 26.7.3).
+- (id)reverseTransformedValue:(id)value
+{
+    return [self transformedValue:value];
+}
+
 @end
 
 @implementation _NSIsNilTransformer

@@ -301,10 +301,10 @@ int main(void) {
         NSValueTransformer *isNotNil = [NSValueTransformer valueTransformerForName:NSIsNotNilTransformerName];
         EXPECT(![[isNil class] allowsReverseTransformation], "NSIsNil must not allow reverse");
         EXPECT(![[isNotNil class] allowsReverseTransformation], "NSIsNotNil must not allow reverse");
-        EXPECT(raisesInternalInconsistency(isNil, [NSNumber numberWithBool:YES]),
-               "NSIsNil reverseTransformedValue: must raise NSInternalInconsistencyException");
-        EXPECT(raisesInternalInconsistency(isNotNil, [NSNumber numberWithBool:YES]),
-               "NSIsNotNil reverseTransformedValue: must raise NSInternalInconsistencyException");
+        EXPECT(![[isNil reverseTransformedValue:[NSNumber numberWithBool:YES]] boolValue],
+               "NSIsNil reverseTransformedValue: must not raise");
+        EXPECT(![[isNotNil reverseTransformedValue:[NSNumber numberWithBool:YES]] boolValue],
+               "NSIsNotNil reverseTransformedValue: must not raise");
 
         NonReversibleTransformer *nr = [[NonReversibleTransformer alloc] init];
         EXPECT(raisesInternalInconsistency(nr, @"abc"),
