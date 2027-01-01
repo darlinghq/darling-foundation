@@ -81,15 +81,6 @@ static BOOL waitFor(BOOL (^done)(void)) {
     return done();
 }
 
-static BOOL raises(void (^block)(void)) {
-    @try {
-        block();
-    } @catch (NSException *exception) {
-        return YES;
-    }
-    return NO;
-}
-
 static NSString *const type = @"_darlingtest._tcp.";
 
 static NSData *bytes(const char *string, size_t length) { return [NSData dataWithBytes:string length:length]; }
@@ -98,15 +89,15 @@ static void checkTXTRecords(void) {
     // A boolean key, an empty value, "=" in a value, a key repeated in another case, a missing key, an empty string
     const char record[] = "\004flag\006empty=\005v=a=b\003V=c\002=x\000";
     NSDictionary *d = [NSNetService dictionaryFromTXTRecordData:bytes(record, sizeof(record) - 1)];
-    expect(d.count == 3 && [d[@"flag"] length] == 0 && [d[@"empty"] length] == 0, "txt: keys");
+    expect(d.count == 3 && d[@"flag"] == [NSNull null] && [d[@"empty"] length] == 0, "txt: keys");
     expect([d[@"v"] isEqual:bytes("a=b", 3)] && d[@"V"] == nil, "txt: first occurrence");
-    expect([NSNetService dictionaryFromTXTRecordData:bytes("\005ab", 3)] == nil, "txt: truncated record");
+    expect([[NSNetService dictionaryFromTXTRecordData:bytes("\005ab", 3)] isEqual:@{}], "txt: truncated record");
     NSData *made = [NSNetService dataFromTXTRecordDictionary:@{@"k" : bytes("\0\xff", 2)}];
     expect([made isEqual:bytes("\004k=\0\xff", 5)], "txt: encoding");
-    expect([[NSNetService dataFromTXTRecordDictionary:@{}] isEqual:bytes("", 1)], "txt: empty record");
-    expect(raises(^{ [NSNetService dataFromTXTRecordDictionary:@{@"a=b" : @"c"}]; }), "txt: bad key");
+    expect([NSNetService dataFromTXTRecordDictionary:@{}] == nil, "txt: empty record");
+    expect([NSNetService dataFromTXTRecordDictionary:@{@"a=b" : @"c"}] == nil, "txt: bad key");
     NSString *longValue = [@"" stringByPaddingToLength:254 withString:@"a" startingAtIndex:0];
-    expect(raises(^{ [NSNetService dataFromTXTRecordDictionary:@{@"k" : longValue}]; }), "txt: too long");
+    expect([NSNetService dataFromTXTRecordDictionary:@{@"k" : longValue}] == nil, "txt: too long");
 }
 
 static NSNetService *serviceNamed(Recorder *r, NSString *name, int port) {

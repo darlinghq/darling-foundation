@@ -166,7 +166,8 @@ CF_PRIVATE
         return nil;
     }
     
-    // The documentation has an assertion here, but the data comes from other machines: a bad record is nil
+    // The documentation has an assertion here, but the data comes from other machines: an empty record is nil and a truncated one
+    // an empty dictionary, as CFNetService parses them
     NSDictionary *dict = (NSDictionary *)CFNetServiceCreateDictionaryWithTXTData(kCFAllocatorDefault, (CFDataRef)txtData);
     return [dict autorelease];
 }
@@ -180,10 +181,6 @@ CF_PRIVATE
     }
     
     NSData *data = (NSData *)CFNetServiceCreateTXTDataWithDictionary(kCFAllocatorDefault, (CFDictionaryRef)txtDictionary);
-    if (data == nil)
-    {
-        [NSException raise:NSInternalInconsistencyException format:@"dictionary does not fit a TXT record"];
-    }
     return [data autorelease];
 }
 
