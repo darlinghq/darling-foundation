@@ -141,6 +141,7 @@
     }
     [coder encodeObject:[self startDate] forKey:@"NS.startDate"];
     [coder encodeObject:[self endDate] forKey:@"NS.endDate"];
+    [coder encodeDouble:[self duration] forKey:@"NS.duration"];
 }
 
 - (void)dealloc

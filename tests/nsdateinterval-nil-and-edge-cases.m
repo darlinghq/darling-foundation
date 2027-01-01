@@ -260,8 +260,8 @@ int main(void) {
         KeyRecorder *recorder = [[KeyRecorder alloc] init];
         recorder->_keys = [NSMutableArray array];
         [spanZero encodeWithCoder:recorder];
-        EXPECT([recorder->_keys isEqual:([NSArray arrayWithObjects:@"NS.startDate", @"NS.endDate", nil])],
-               "encodeWithCoder: must write NS.startDate and NS.endDate");
+        EXPECT([recorder->_keys isEqual:([NSArray arrayWithObjects:@"NS.startDate", @"NS.endDate", @"NS.duration", nil])],
+               "encodeWithCoder: must write NS.startDate, NS.endDate and NS.duration");
         [recorder release];
 
         NSDateInterval *infPoint = [[[NSDateInterval alloc] initWithStartDate:tInf duration:0.0] autorelease];
