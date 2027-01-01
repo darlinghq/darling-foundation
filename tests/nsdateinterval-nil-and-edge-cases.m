@@ -77,6 +77,19 @@ static int gFailures = 0;
 - (NSError *)recordedError { return _recordedError; }
 @end
 
+// Records the keys that -encodeWithCoder: writes.
+@interface KeyRecorder : NSCoder {
+@public
+    NSMutableArray *_keys;
+}
+@end
+
+@implementation KeyRecorder
+- (BOOL)allowsKeyedCoding { return YES; }
+- (void)encodeObject:(id)object forKey:(NSString *)key { (void)object; [_keys addObject:key]; }
+- (void)encodeDouble:(double)value forKey:(NSString *)key { (void)value; [_keys addObject:key]; }
+@end
+
 @interface CustomDateInterval : NSDateInterval {
     NSDate *_customStart;
     NSTimeInterval _customDuration;
@@ -243,6 +256,13 @@ int main(void) {
         NSDateInterval *decoded = [NSKeyedUnarchiver unarchiveObjectWithData:data];
         EXPECT(decoded != nil && [decoded isEqualToDateInterval:spanZero],
                "NSKeyedArchiver round-trip must preserve NSDateInterval");
+
+        KeyRecorder *recorder = [[KeyRecorder alloc] init];
+        recorder->_keys = [NSMutableArray array];
+        [spanZero encodeWithCoder:recorder];
+        EXPECT([recorder->_keys isEqual:([NSArray arrayWithObjects:@"NS.startDate", @"NS.endDate", nil])],
+               "encodeWithCoder: must write NS.startDate and NS.endDate");
+        [recorder release];
 
         NSDateInterval *infPoint = [[[NSDateInterval alloc] initWithStartDate:tInf duration:0.0] autorelease];
         NSData *infData = [NSKeyedArchiver archivedDataWithRootObject:infPoint];
