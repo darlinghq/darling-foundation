@@ -8,7 +8,11 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 #import <Foundation/NSScanner.h>
 #import "NSConcreteScanner.h"
 #import <Foundation/NSLocale.h>
@@ -197,6 +201,210 @@ static BOOL _scanHexCursor(NSScanner *self, unsigned long long limit,
     return found;
 }
 
+static BOOL _hexBufAppend(char **buf, size_t *cap, size_t *len, char *stackBuf, char c)
+{
+    if (*len + 1 >= *cap)
+    {
+        if (*cap > SIZE_MAX / 2)
+        {
+            return NO;
+        }
+        size_t newCap = (*cap) * 2;
+        char *next = (char *)malloc(newCap);
+        if (next == NULL)
+        {
+            return NO;
+        }
+        memcpy(next, *buf, *len);
+        if (*buf != stackBuf)
+        {
+            free(*buf);
+        }
+        *buf = next;
+        *cap = newCap;
+    }
+    (*buf)[(*len)++] = c;
+    return YES;
+}
+
+static BOOL _scanHexFloatCursor(NSScanner *self, BOOL isDouble, double *outDouble, float *outFloat)
+{
+    NSString *scanString = [self string];
+    NSUInteger strLen = [scanString length];
+    NSUInteger scanLocation = [self scanLocation];
+    _NSScannerCursor c;
+    _cursorInit(&c, scanString, scanLocation, strLen);
+    if (c.length == 0)
+    {
+        return NO;
+    }
+
+    NSUInteger offset = _cursorSkipLeading(&c, 0, [self charactersToBeSkipped]);
+    unichar ch = 0;
+    if (!_cursorPeek(&c, offset, &ch))
+    {
+        return NO;
+    }
+
+    char stackBuf[128];
+    char * volatile heapBuf = NULL;
+    char *buf = stackBuf;
+    size_t cap = sizeof(stackBuf);
+    size_t len = 0;
+    BOOL parsed = NO;
+    double dv = 0.0;
+    float fv = 0.0f;
+
+    @try
+    {
+        if (ch == '+' || ch == '-')
+        {
+            if (!_hexBufAppend(&buf, &cap, &len, stackBuf, (char)ch))
+            {
+                return NO;
+            }
+            heapBuf = (buf != stackBuf) ? buf : NULL;
+            offset++;
+            if (!_cursorPeek(&c, offset, &ch))
+            {
+                return NO;
+            }
+        }
+
+        unichar next = 0;
+        if (ch != '0' || !_cursorPeek(&c, offset + 1, &next) || (next != 'x' && next != 'X'))
+        {
+            return NO;
+        }
+        if (!_hexBufAppend(&buf, &cap, &len, stackBuf, '0') ||
+            !_hexBufAppend(&buf, &cap, &len, stackBuf, (char)next))
+        {
+            return NO;
+        }
+        heapBuf = (buf != stackBuf) ? buf : NULL;
+        offset += 2;
+
+        // Observed on macOS 26.7.3: at least one hex digit must immediately follow 0x/0X ("0x.8" is rejected).
+        if (!_cursorPeek(&c, offset, &ch) || _hexDigitValue(ch) < 0)
+        {
+            return NO;
+        }
+
+        BOOL sawDot = NO;
+        while (_cursorPeek(&c, offset, &ch))
+        {
+            if (_hexDigitValue(ch) >= 0)
+            {
+                if (!_hexBufAppend(&buf, &cap, &len, stackBuf, (char)ch))
+                {
+                    return NO;
+                }
+                heapBuf = (buf != stackBuf) ? buf : NULL;
+                offset++;
+            }
+            else if (ch == '.' && !sawDot)
+            {
+                sawDot = YES;
+                if (!_hexBufAppend(&buf, &cap, &len, stackBuf, '.'))
+                {
+                    return NO;
+                }
+                heapBuf = (buf != stackBuf) ? buf : NULL;
+                offset++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (_cursorPeek(&c, offset, &ch) && (ch == 'p' || ch == 'P'))
+        {
+            NSUInteger expStart = offset;
+            size_t expBufLen = len;
+            if (!_hexBufAppend(&buf, &cap, &len, stackBuf, (char)ch))
+            {
+                return NO;
+            }
+            heapBuf = (buf != stackBuf) ? buf : NULL;
+            offset++;
+            if (_cursorPeek(&c, offset, &ch) && (ch == '+' || ch == '-'))
+            {
+                if (!_hexBufAppend(&buf, &cap, &len, stackBuf, (char)ch))
+                {
+                    return NO;
+                }
+                heapBuf = (buf != stackBuf) ? buf : NULL;
+                offset++;
+            }
+            BOOL hasExpDigits = NO;
+            while (_cursorPeek(&c, offset, &ch) && ch >= '0' && ch <= '9')
+            {
+                hasExpDigits = YES;
+                if (!_hexBufAppend(&buf, &cap, &len, stackBuf, (char)ch))
+                {
+                    return NO;
+                }
+                heapBuf = (buf != stackBuf) ? buf : NULL;
+                offset++;
+            }
+            if (!hasExpDigits)
+            {
+                offset = expStart;
+                len = expBufLen;
+            }
+        }
+
+        buf[len] = '\0';
+        char *end = NULL;
+        if (isDouble)
+        {
+#if defined(__APPLE__)
+            dv = strtod_l(buf, &end, (locale_t)NULL);
+#else
+            dv = strtod(buf, &end);
+#endif
+        }
+        else
+        {
+#if defined(__APPLE__)
+            fv = strtof_l(buf, &end, (locale_t)NULL);
+#else
+            fv = strtof(buf, &end);
+#endif
+        }
+        parsed = (end == buf + len);
+    }
+    @finally
+    {
+        if (heapBuf != NULL)
+        {
+            free(heapBuf);
+        }
+    }
+
+    if (!parsed)
+    {
+        return NO;
+    }
+    [self setScanLocation:scanLocation + offset];
+    if (isDouble)
+    {
+        if (outDouble != NULL)
+        {
+            *outDouble = dv;
+        }
+    }
+    else
+    {
+        if (outFloat != NULL)
+        {
+            *outFloat = fv;
+        }
+    }
+    return YES;
+}
+
 + (id)allocWithZone:(NSZone *)zone
 {
     if (self == [NSScanner class]) {
@@ -212,9 +420,30 @@ static BOOL _scanHexCursor(NSScanner *self, unsigned long long limit,
 
 + (id)localizedScannerWithString:(NSString *)string
 {
-    NSScanner* scanner = [[NSScanner alloc] initWithString:string];
+    NSScanner *scanner = [[[NSConcreteScanner alloc] initWithString:string] autorelease];
     [scanner setLocale:[NSLocale currentLocale]];
-    return [scanner autorelease];
+    return scanner;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    NSScanner *copy = [[[self class] allocWithZone:zone] initWithString:[self string]];
+    if (copy != nil)
+    {
+        @try
+        {
+            [copy setScanLocation:[self scanLocation]];
+            [copy setCharactersToBeSkipped:[self charactersToBeSkipped]];
+            [copy setCaseSensitive:[self caseSensitive]];
+            [copy setLocale:[self locale]];
+        }
+        @catch (id exc)
+        {
+            [copy release];
+            @throw;
+        }
+    }
+    return copy;
 }
 
 - (id)initWithString:(NSString *)string
@@ -277,7 +506,18 @@ static BOOL _scanHexCursor(NSScanner *self, unsigned long long limit,
         return [self scanLongLong:(long long*)value];
     } else {
         DEBUG_BREAK(); // unimplemented
+        return NO;
     }
+}
+
+- (BOOL)scanHexDouble:(double *)result
+{
+    return _scanHexFloatCursor(self, YES, result, NULL);
+}
+
+- (BOOL)scanHexFloat:(float *)result
+{
+    return _scanHexFloatCursor(self, NO, NULL, result);
 }
 
 - (BOOL)scanHexInt:(unsigned *)value
@@ -847,8 +1087,9 @@ static BOOL _appendDecimalDigit(unsigned short mantissa[NSDecimalMaxSize], unsig
     }
     if (![skipSet isEqual:set])
     {
+        NSCharacterSet *newSet = [set copy];
         [skipSet release];
-        skipSet = [set copy];
+        skipSet = newSet;
         [invertedSkipSet release];
         invertedSkipSet = nil;
     }

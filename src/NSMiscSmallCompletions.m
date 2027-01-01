@@ -17,92 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Small public methods of NSScanner, NSIndexPath, NSMutableData, NSOrthography, NSRunLoop, NSProxy, NSFileManager, NSCoder and
+// Small public methods of NSIndexPath, NSMutableData, NSOrthography, NSRunLoop, NSProxy, NSFileManager, NSCoder and
 // NSStream that the headers declare and that were missing.
 
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
-#include <ctype.h>
-#include <stdlib.h>
-#include <xlocale.h>
 
-#pragma mark - NSScanner, NSIndexPath, NSMutableData, NSOrthography
-
-@implementation NSScanner (DarlingHexFloatCompletions)
-
-// Scans a hexadecimal floating-point number requiring the 0x or 0X prefix (with optional sign) followed by a hex digit,
-// after the characters to be skipped. Observed on macOS 26.7.3: "1.8p1", "0x" and "0x.8" are rejected, "0x1.8p1" is accepted.
-- (BOOL)_darlingScanHexDouble:(double *)result
-{
-    NSString *s = [self string];
-    NSUInteger len = [s length];
-    NSUInteger loc = [self scanLocation];
-    NSCharacterSet *skip = [self charactersToBeSkipped];
-    while (loc < len && [skip characterIsMember:[s characterAtIndex:loc]])
-        loc++;
-    NSUInteger endLoc = loc;
-    while (endLoc < len)
-    {
-        unichar ch = [s characterAtIndex:endLoc];
-        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F') ||
-              ch == 'x' || ch == 'X' || ch == 'p' || ch == 'P' || ch == '+' || ch == '-' || ch == '.'))
-            break;
-        endLoc++;
-    }
-    NSUInteger span = endLoc - loc;
-    if (span < 3)
-        return NO;
-    char stackBuf[256];
-    char *buf = (span < sizeof(stackBuf)) ? stackBuf : malloc(span + 1);
-    if (!buf)
-        return NO;
-    for (NSUInteger i = 0; i < span; i++)
-        buf[i] = (char)[s characterAtIndex:loc + i];
-    buf[span] = '\0';
-    size_t signLength = (buf[0] == '+' || buf[0] == '-') ? 1 : 0;
-    BOOL ok = (span >= signLength + 3 && buf[signLength] == '0' && (buf[signLength + 1] == 'x' || buf[signLength + 1] == 'X'));
-    if (ok)
-    {
-        size_t digitsStart = signLength + 2;
-        if (!isxdigit((unsigned char)buf[digitsStart]))
-            ok = NO;
-    }
-    double v = 0;
-    size_t used = 0;
-    if (ok)
-    {
-        char *end = NULL;
-        v = strtod_l(buf, &end, (locale_t)NULL);
-        used = (size_t)(end - buf);
-        if (end == buf || used <= signLength + 2)
-            ok = NO;
-    }
-    if (buf != stackBuf)
-        free(buf);
-    if (!ok)
-        return NO;
-    if (result)
-        *result = v;
-    [self setScanLocation:loc + used];
-    return YES;
-}
-
-- (BOOL)scanHexDouble:(double *)result
-{
-    return [self _darlingScanHexDouble:result];
-}
-
-- (BOOL)scanHexFloat:(float *)result
-{
-    double d;
-    if (![self _darlingScanHexDouble:&d])
-        return NO;
-    if (result)
-        *result = (float)d;
-    return YES;
-}
-
-@end
+#pragma mark - NSIndexPath, NSMutableData, NSOrthography
 
 @implementation NSIndexPath (DarlingPublicCompletions)
 
