@@ -32,6 +32,9 @@
 
 @interface NSXPCConnection (NSXPCPrivateStuff)
 
+// Not a declared property on macOS (26.7.3), which has only the two methods; not retained.
+@property(assign) id delegate;
+
 @property(readonly) audit_token_t auditToken;
 
 - (id)valueForEntitlement: (NSString*)entitlement;
