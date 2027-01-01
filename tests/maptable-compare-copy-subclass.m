@@ -117,6 +117,8 @@ static void testCompareMapTables(void)
     [m2 setObject:[NSString stringWithFormat:@"%s", "one"] forKey:@"k"];
     expect("NSCompareMapTables returns YES for equal keys and values",
            NSCompareMapTables(m1, m2) && [m1 isEqual:m2]);
+    // measured on macOS 26.7.3: strong tables compare by content
+    expect("equal strong map tables have equal hashes", [m1 hash] == [m2 hash]);
 
     NSMapTable *nullA = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality
                                               valueOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality];

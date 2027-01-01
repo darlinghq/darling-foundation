@@ -159,8 +159,12 @@ static void testWeakValuesAndZeroedOptions(void)
     [fe setObject:feDead forKey:@"gone"];
     [feDead release];
     NSMapTable *emptyMap = [NSMapTable strongToWeakObjectsMapTable];
-    expect("NSCountMapTable and -hash reap dead weak entries consistently with isEqual:",
-           NSCountMapTable(fe) == 0 && [fe isEqual:emptyMap] && [fe hash] == [emptyMap hash]);
+    // measured on macOS 26.7.3: a dead entry counts, and tables compare and hash by identity
+    expect("NSCountMapTable counts a dead weak entry", NSCountMapTable(fe) == 1 && [fe count] == 1);
+    NSMapTable *otherEmpty = [NSMapTable strongToWeakObjectsMapTable];
+    expect("map tables with weak values are equal and hash by identity",
+           [fe isEqual:fe] && ![fe isEqual:emptyMap] && [fe hash] != [emptyMap hash]
+           && ![emptyMap isEqual:otherEmpty] && !NSCompareMapTables(emptyMap, otherEmpty));
     TrackedItem *feLive = [[TrackedItem alloc] initWithTag:61];
     [fe setObject:feLive forKey:@"aliveKey"];
     TrackedItem *feDead2 = [[TrackedItem alloc] initWithTag:62];
@@ -188,8 +192,9 @@ static void testWeakValuesAndZeroedOptions(void)
     [pWk drain];
     expect("weak-key map keeps live key mapped to opaque 0 value", memberAlive);
     [liveKey release];
-    expect("weak-key map reaps entry once weak key dies",
-           liveTracked == 0 && [wk count] == 0);
+    // measured on macOS 26.7.3: the entry counts until it is reaped
+    expect("weak-key map counts the entry of a dead key",
+           liveTracked == 0 && [wk count] == 1 && [[[wk keyEnumerator] allObjects] count] == 0);
     [wk release];
 
     NSMapTable *mm = [[NSMapTable alloc] initWithKeyOptions:NSPointerFunctionsMallocMemory | NSPointerFunctionsCStringPersonality | NSPointerFunctionsCopyIn
@@ -218,15 +223,19 @@ static void testWeakReadBarriersAndArchiving(void)
     [obj release];
     expect("NSHashTable weak reads retain object until pool drains", liveTracked == 1);
     [p drain];
+    // measured on macOS 26.7.3: the dead member counts until it is reaped
     expect("NSHashTable weak object dies after pool drains",
-           liveTracked == 0 && [ht count] == 0);
+           liveTracked == 0 && [ht count] == 1 && [[ht allObjects] count] == 0 && [ht anyObject] == nil);
 
     NSHashTable *emptyHash = [NSHashTable weakObjectsHashTable];
     TrackedItem *hashDead = [[TrackedItem alloc] initWithTag:9];
     [ht addObject:hashDead];
     [hashDead release];
-    expect("NSHashTable -hash reaps dead weak members consistently with isEqual:",
-           [ht hash] == [emptyHash hash] && [ht isEqual:emptyHash]);
+    // measured on macOS 26.7.3
+    NSHashTable *otherHash = [NSHashTable weakObjectsHashTable];
+    expect("weak hash tables are equal and hash by identity",
+           [ht isEqual:ht] && ![ht isEqual:emptyHash] && [ht hash] != [emptyHash hash]
+           && ![emptyHash isEqual:otherHash] && !NSCompareHashTables(emptyHash, otherHash));
 
     NSMapTable *mt = [NSMapTable strongToWeakObjectsMapTable];
     NSString *liveVal = [NSString stringWithFormat:@"%s", "alive"];
@@ -278,7 +287,7 @@ static void testHashTableReplaceOrder(void)
 
     [ht addObject:replacement];
     expect("NSHashTable -addObject: retains new equal element before releasing old one",
-           !replacementDealloced && [ht count] == 1 && [ht member:replacement] == replacement);
+           !replacementDealloced && [[ht allObjects] count] == 1 && [ht member:replacement] == replacement);
 
     NSHashTable *wht = [NSHashTable weakObjectsHashTable];
     BOOL w1Dead = NO;
@@ -293,10 +302,10 @@ static void testHashTableReplaceOrder(void)
     [pw drain];
     [w1 release];
     expect("weak NSHashTable replacement preserves replacement after old equal object dies",
-           w1Dead && !w2Dead && foundW2 && [wht count] == 1);
+           w1Dead && !w2Dead && foundW2 && [[wht allObjects] count] == 1);
     [w2 release];
     expect("weak NSHashTable replacement dies cleanly on release",
-           w2Dead && [wht count] == 0);
+           w2Dead && [[wht allObjects] count] == 0);
 }
 
 enum { LookupDead, EnumerateAgain, CountEntries, ReadCaseCount };
@@ -345,7 +354,8 @@ static void testMapReadsDuringEnumeration(int readCase)
         }
         ok = (seen == 1);
     } else {
-        ok = ([t count] == 1 && NSCountMapTable(t) == 1 && [t hash] == 1);
+        // measured on macOS 26.7.3: dead entries count, and reading reaps none
+        ok = ([t count] == 8 && NSCountMapTable(t) == 8);
     }
     while (NSNextMapEnumeratorPair(&e, &k, &v)) {
         visited++;
@@ -359,9 +369,9 @@ static void testMapReadsDuringEnumeration(int readCase)
     TrackedItem *fresh = [[TrackedItem alloc] initWithTag:i];
     [t setObject:fresh forKey:keys[i]];
     snprintf(name, sizeof(name), "map reinsert dead key after %s", names[readCase]);
-    expect(name, [t objectForKey:keys[i]] == fresh && [t count] == 2);
+    expect(name, [t objectForKey:keys[i]] == fresh && [[[t keyEnumerator] allObjects] count] == 2);
     [t removeObjectForKey:keys[(kept + 2) % 8]];
-    expect("map remove of a dead entry", [t count] == 2);
+    expect("map remove of a dead entry", [[[t keyEnumerator] allObjects] count] == 2);
 
     [fresh release];
     if (kept < 8) {
@@ -411,7 +421,8 @@ static void testHashTableReadsDuringEnumeration(int readCase)
         }
         ok = (seen == 1 && [t anyObject] != nil);
     } else {
-        ok = ([t count] == 1 && NSCountHashTable(t) == 1 && [t hash] == 1);
+        // measured on macOS 26.7.3: dead members count, and reading reaps none
+        ok = ([t count] == 8 && NSCountHashTable(t) == 8);
     }
     while (NSNextHashEnumeratorItem(&e) != NULL) {
         visited++;

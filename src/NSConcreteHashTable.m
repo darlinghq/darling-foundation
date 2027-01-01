@@ -174,6 +174,15 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
       NSWarnFLog(@"Nul second argument supplied");
       return NO;
     }
+  /* macOS finds two tables with weak members unequal, whatever they hold. */
+  if ((object_getClass(table1) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteHashTable*)table1)))
+    || (object_getClass(table2) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteHashTable*)table2))))
+    {
+      return NO;
+    }
+
   if ([table1 count] != [table2 count])
     {
       return NO;
@@ -989,9 +998,10 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
   return NSCopyHashTableWithZone(self, aZone);
 }
 
+// Entries whose weak object died count until they are reaped, as on macOS.
 - (NSUInteger) count
 {
-  return GSIMapLiveCount(self);
+  return nodeCount;
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
@@ -1044,7 +1054,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSUInteger) hash
 {
-  return GSIMapLiveCount(self);
+  return GSI_MAP_ZEROED(self) ? (NSUInteger)self : nodeCount;
 }
 
 - (id) init

@@ -304,6 +304,15 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
       return NO;
     }
 
+  /* macOS finds two tables with weak members unequal, whatever they hold. */
+  if ((object_getClass(table1) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteMapTable*)table1)))
+    || (object_getClass(table2) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteMapTable*)table2))))
+    {
+      return NO;
+    }
+
   if ([table1 count] != [table2 count])
     {
       return NO;
@@ -553,7 +562,7 @@ NSCountMapTable(NSMapTable *table)
     }
   if (object_getClass(table) == concreteClass)
     {
-      return GSIMapLiveCount((GSIMapTable)table);
+      return ((GSIMapTable)table)->nodeCount;
     }
   return [table count];
 }
@@ -1356,9 +1365,10 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
   return NSCopyMapTableWithZone(self, aZone);
 }
 
+// Entries whose weak object died count until they are reaped, as on macOS.
 - (NSUInteger) count
 {
-  return GSIMapLiveCount(self);
+  return nodeCount;
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
@@ -1426,7 +1436,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (NSUInteger) hash
 {
-  return GSIMapLiveCount(self);
+  return GSI_MAP_ZEROED(self) ? (NSUInteger)self : nodeCount;
 }
 
 - (id) init

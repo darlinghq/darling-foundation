@@ -491,31 +491,6 @@ GSIMapFreeNode(GSIMapTable map, GSIMapNode node)
 /* Reading never frees a node: an enumerator that is still running may hold
  * any of them.  Insertion, resizing and removal reap the dead ones.
  */
-GS_STATIC_INLINE NSUInteger
-GSIMapLiveCount(GSIMapTable map)
-{
-  NSUInteger	live = 0;
-  uintptr_t	i;
-
-  if (!GSI_MAP_ZEROED(map))
-    {
-      return map->nodeCount;
-    }
-  for (i = 0; i < map->bucketCount; i++)
-    {
-      GSIMapNode	node;
-
-      for (node = map->buckets[i].firstNode; node != 0; node = node->nextInBucket)
-	{
-	  if (!(GSI_MAP_NODE_IS_EMPTY(map, node)))
-	    {
-	      live++;
-	    }
-	}
-    }
-  return live;
-}
-
 GS_STATIC_INLINE GSIMapNode
 GSIMapSkipEmpty(GSIMapTable map, uintptr_t *bucket, GSIMapNode node)
 {
