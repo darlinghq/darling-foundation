@@ -12,8 +12,10 @@
 #import <Foundation/NSString.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSNotification.h>
+#import <Foundation/NSSet.h>
 
 static NSString *NSDefaultNotificationQueue = @"NSDefaultNotificationQueue";
+static NSString *NSPendingNotificationQueues = @"NSPendingNotificationQueues";
 
 static NSString *copyNormalizedMode(NSString *mode)
 {
@@ -103,6 +105,20 @@ __attribute__((visibility("hidden")))
 
 @end
 
+static BOOL hasEntryAfter(NSMutableArray *queue, CFRunLoopRef rl, NSUInteger sequence)
+{
+    NSUInteger count = [queue count];
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        _NSNotificationQueueEntry *entry = [queue objectAtIndex:i];
+        if (entry->_runLoop == rl && entry->_sequence > sequence)
+        {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 @class _NSNotificationQueueObserver;
 
 @interface NSNotificationQueue (Internal)
@@ -162,8 +178,7 @@ static void notificationQueueObserverCallback(CFRunLoopObserverRef observer, CFR
     self = [super init];
     if (self != nil)
     {
-        // Pending notifications are still posted after the caller has released the queue.
-        _queue = [queue retain];
+        _queue = queue;
         _runLoop = (CFRunLoopRef)CFRetain(runLoop);
         _mode = [normalizedMode retain];
         _isIdle = isIdle;
@@ -193,9 +208,7 @@ static void notificationQueueObserverCallback(CFRunLoopObserverRef observer, CFR
 
 - (void)invalidate
 {
-    NSNotificationQueue *queue = _queue;
     _queue = nil;
-    [queue release];
     if (_observer != NULL)
     {
         CFRunLoopObserverRef obs = _observer;
@@ -384,6 +397,26 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
     }
 }
 
+// A thread holds each queue that has notifications waiting for it, so that they are posted after the caller has
+// released the queue and freed when the thread exits. The observers cannot do that: only their run loop frees them.
+- (void)_holdWhilePending
+{
+    CFRunLoopRef rl = CFRunLoopGetCurrent();
+    NSMutableDictionary *tls = [[NSThread currentThread] threadDictionary];
+    NSMutableSet *held = [tls objectForKey:NSPendingNotificationQueues];
+    if (!hasEntryAfter(_idleQueue, rl, 0) && !hasEntryAfter(_asapQueue, rl, 0))
+    {
+        [held removeObject:self];
+        return;
+    }
+    if (held == nil)
+    {
+        held = [[[NSMutableSet alloc] init] autorelease];
+        [tls setObject:held forKey:NSPendingNotificationQueues];
+    }
+    [held addObject:self];
+}
+
 - (void)_syncObserversForIdle:(BOOL)isIdle
 {
     NSMutableArray *obsList = isIdle ? _idleObs : _asapObs;
@@ -426,6 +459,9 @@ static BOOL keepFirstMatchingInQueue(NSMutableArray *queue, NSNotification *targ
                                      isIdle:isIdle];
         }
     }
+
+    // Last: this can release the final reference to the queue.
+    [self _holdWhilePending];
 }
 
 static BOOL runLoopModeIsCommon(CFRunLoopRef rl,
@@ -475,20 +511,6 @@ static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
     if (isCommonMode && [entry->_modes containsObject:(NSString *)kCFRunLoopCommonModes])
     {
         return YES;
-    }
-    return NO;
-}
-
-static BOOL hasEntryAfter(NSMutableArray *queue, CFRunLoopRef rl, NSUInteger sequence)
-{
-    NSUInteger count = [queue count];
-    for (NSUInteger i = 0; i < count; i++)
-    {
-        _NSNotificationQueueEntry *entry = [queue objectAtIndex:i];
-        if (entry->_runLoop == rl && entry->_sequence > sequence)
-        {
-            return YES;
-        }
     }
     return NO;
 }

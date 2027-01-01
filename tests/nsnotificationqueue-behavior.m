@@ -4,11 +4,13 @@
 // - removes entry and detaches one-shot observer before posting (reentrancy & throw-unwind safe)
 // - respects per-notification run-loop modes and NSRunLoopCommonModes FIFO ordering
 // - still posts what is pending after the queue is released
+// - frees what is pending when its thread exits
 // - posts what a handler enqueues in a later run-loop callout, not in the one that is running
 // Compiled with -fno-objc-arc and without Blocks.
 
 #import <Foundation/Foundation.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -176,6 +178,27 @@ static NSNotification *makeNote(NSString *name, id sender, NSString *tag)
     return [NSNotification notificationWithName:name
                                          object:sender
                                        userInfo:[NSDictionary dictionaryWithObject:tag forKey:@"tag"]];
+}
+
+struct pendingThread {
+    int *deallocCount;
+    BOOL useDefaultQueue;
+};
+
+// Enqueues and returns without ever running its run loop.
+static void *enqueueAndExit(void *context)
+{
+    const struct pendingThread *args = context;
+    @autoreleasepool {
+        NSNotificationQueue *queue = args->useDefaultQueue
+            ? [[NSNotificationQueue defaultQueue] retain]
+            : [[NSNotificationQueue alloc] init];
+        DeallocTrackedSender *sender = [[DeallocTrackedSender alloc] initWithDeallocCount:args->deallocCount];
+        [queue enqueueNotification:makeNote(@"TestThreadExit", sender, @"never") postingStyle:NSPostWhenIdle];
+        [sender release];
+        [queue release];
+    }
+    return NULL;
 }
 
 int main(void)
@@ -401,6 +424,20 @@ int main(void)
         CFRelease(farTimer);
         CFRunLoopObserverInvalidate(calloutCounter);
         CFRelease(calloutCounter);
+
+        // 11. A thread that exits with a notification pending frees it, with the default queue and with a
+        // queue its caller has already released.
+        for (int i = 0; i < 2; i++)
+        {
+            int exitDeallocs = 0;
+            struct pendingThread args = { &exitDeallocs, i == 0 };
+            pthread_t thread;
+            BOOL started = pthread_create(&thread, NULL, &enqueueAndExit, &args) == 0;
+            expect(started && pthread_join(thread, NULL) == 0, "the enqueuing thread ran");
+            expect(exitDeallocs == 1, i == 0
+                   ? "thread exit frees what is pending on the default queue"
+                   : "thread exit frees what is pending on a released queue");
+        }
 
         [senderA release];
         [senderB release];
