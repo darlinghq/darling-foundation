@@ -9,6 +9,9 @@
 #import <Foundation/NSCoder.h>
 #import "NSPointerFunctionsArchiving.h"
 #import "NSPointerFunctionsInternal.h"
+#include <stdint.h>
+
+extern id objc_loadWeakRetained(id *location);
 
 CF_PRIVATE
 @interface NSConcretePointerArray : NSPointerArray
@@ -189,36 +192,57 @@ static inline BOOL NSPointerArrayRangeCheck(NSUInteger index, NSUInteger count, 
 
 static inline void *acquire(void *ptr, struct NSSlice *slice)
 {
-    if (slice->acquireFunction != NULL)
+    if (ptr != NULL && slice->acquireFunction != NULL)
     {
         return slice->acquireFunction(ptr, slice->sizeFunction, slice->shouldCopyIn);
     }
-    else
+    return ptr;
+}
+
+static inline void *readSlotInternal(struct NSSlice *slice, void **slot, BOOL *retainedOut)
+{
+    if (slice->usesWeak)
     {
-        return ptr;
+        if (*slot == NULL)
+        {
+            *retainedOut = NO;
+            return NULL;
+        }
+        id obj = objc_loadWeakRetained((id *)slot);
+        *retainedOut = (obj != nil);
+        return (void *)obj;
+    }
+    *retainedOut = NO;
+    return slice->readAt(slot, NULL);
+}
+
+static inline void releaseSlotInternal(void *item, BOOL retained)
+{
+    if (retained)
+    {
+        [(id)item release];
     }
 }
 
 static inline void emptyAtIndex(struct NSSlice *slice, NSUInteger index)
 {
     void **ptr = slice->items + index;
-    void *item = slice->readAt(ptr, NULL);
+    void *item = (slice->relinquishFunction != NULL) ? slice->readAt(ptr, NULL) : NULL;
+    slice->clearAt(ptr);
     if (item != NULL && slice->relinquishFunction != NULL)
     {
         slice->relinquishFunction(item, slice->sizeFunction);
     }
-    slice->clearAt(ptr);
 }
 
 static inline BOOL allocate(struct NSSlice *slice, size_t count)
 {
-    slice->items = slice->allocateFunction(count);
-    if (slice->items == NULL)
+    if (count > SIZE_MAX / sizeof(void *))
     {
-        [NSException raise:NSMallocException format:@"Could not allocate buffer in NSPointerArray"];
         return NO;
     }
-    return YES;
+    slice->items = slice->allocateFunction(count);
+    return slice->items != NULL;
 }
 
 static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArray *pa)
@@ -232,6 +256,7 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     if (!allocate(&pa->slice, pa->capacity))
     {
         [pa release];
+        [NSException raise:NSMallocException format:@"Could not allocate buffer in NSPointerArray"];
         return nil;
     }
 
@@ -254,9 +279,9 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 
     if (![NSConcretePointerFunctions initializeSlice:&slice withOptions:options])
     {
-        [NSException raise:NSInternalInconsistencyException
-                    format:@"Invalid set of options to initialize an NSPointerArray: %lx", (unsigned long)options];
         [self release];
+        [NSException raise:NSInternalInconsistencyException
+                    format:@"Invalid set of options to initialize an NSPointerArray: %lx", (unsigned long)opts];
         return nil;
     }
 
@@ -274,11 +299,18 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 
 - (void)dealloc
 {
-    for (NSUInteger index = 0; index < count; index++)
+    if (slice.items != NULL)
     {
-        emptyAtIndex(&slice, index);
+        for (NSUInteger index = 0; index < count; index++)
+        {
+            emptyAtIndex(&slice, index);
+        }
+        if (slice.freeFunction != NULL)
+        {
+            slice.freeFunction(slice.items, capacity);
+        }
+        slice.items = NULL;
     }
-    slice.freeFunction(slice.items, capacity);
     [super dealloc];
 }
 
@@ -402,9 +434,22 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     return count;
 }
 
+static inline NSUInteger nextGrowthCapacity(NSUInteger current)
+{
+    if (current < 16)
+    {
+        return 16;
+    }
+    if (current >= NSUIntegerMax / 2)
+    {
+        return NSUIntegerMax;
+    }
+    return current * 2;
+}
+
 - (void)compact
 {
-    if (!needsCompaction)
+    if (!needsCompaction && !slice.usesWeak)
     {
         return;
     }
@@ -412,15 +457,29 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     NSUInteger storeIdx = 0;
     for (NSUInteger readIdx = 0; readIdx < count; readIdx++)
     {
-        void *item = slice.readAt(slice.items + readIdx, NULL);
-        slice.clearAt(slice.items + readIdx);
+        BOOL retained = NO;
+        void *item = readSlotInternal(&slice, slice.items + readIdx, &retained);
         if (item != NULL)
         {
-            slice.storeAt(slice.items, item, storeIdx);
+            if (storeIdx != readIdx)
+            {
+                slice.storeAt(slice.items, item, storeIdx);
+                slice.clearAt(slice.items + readIdx);
+            }
             storeIdx++;
         }
+        else
+        {
+            slice.clearAt(slice.items + readIdx);
+        }
+        releaseSlotInternal(item, retained);
     }
-    count = storeIdx;
+    needsCompaction = NO;
+    if (storeIdx != count)
+    {
+        count = storeIdx;
+        mutations++;
+    }
 }
 
 - (void)replacePointerAtIndex:(NSUInteger)index withPointer:(void *)ptr
@@ -429,15 +488,24 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     {
         return;
     }
-    emptyAtIndex(&slice, index);
-    slice.storeAt(slice.items, acquire(ptr, &slice), index);
 
-    if (ptr == NULL)
+    void *acquired = acquire(ptr, &slice);
+    void **slot = slice.items + index;
+    void *oldItem = (slice.relinquishFunction != NULL) ? slice.readAt(slot, NULL) : NULL;
+    slice.clearAt(slot);
+    slice.storeAt(slice.items, acquired, index);
+
+    if (acquired == NULL)
     {
         needsCompaction = YES;
     }
 
     mutations++;
+
+    if (oldItem != NULL && slice.relinquishFunction != NULL)
+    {
+        slice.relinquishFunction(oldItem, slice.sizeFunction);
+    }
 }
 
 - (void)insertPointer:(void *)ptr atIndex:(NSUInteger)index
@@ -448,18 +516,22 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
     }
     if (count + 1 > capacity)
     {
-        [self arrayGrow:capacity + 1];
+        [self arrayGrow:nextGrowthCapacity(capacity)];
     }
+
+    void *acquired = acquire(ptr, &slice);
 
     for (NSUInteger idx = count; idx > index; idx--)
     {
-        void *item = slice.readAt(slice.items + idx - 1, NULL);
-        slice.clearAt(slice.items + idx - 1);
+        BOOL retained = NO;
+        void *item = readSlotInternal(&slice, slice.items + idx - 1, &retained);
         slice.storeAt(slice.items, item, idx);
+        slice.clearAt(slice.items + idx - 1);
+        releaseSlotInternal(item, retained);
     }
-    slice.storeAt(slice.items, acquire(ptr, &slice), index);
+    slice.storeAt(slice.items, acquired, index);
 
-    if (ptr == NULL)
+    if (acquired == NULL)
     {
         needsCompaction = YES;
     }
@@ -475,28 +547,38 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
         return;
     }
 
-    emptyAtIndex(&slice, index);
+    void **slot = slice.items + index;
+    void *oldItem = (slice.relinquishFunction != NULL) ? slice.readAt(slot, NULL) : NULL;
+    slice.clearAt(slot);
 
     for (NSUInteger idx = index; idx + 1 < count; idx++)
     {
-        void *item = slice.readAt(slice.items + idx + 1, NULL);
-        slice.clearAt(slice.items + idx + 1);
+        BOOL retained = NO;
+        void *item = readSlotInternal(&slice, slice.items + idx + 1, &retained);
         slice.storeAt(slice.items, item, idx);
+        slice.clearAt(slice.items + idx + 1);
+        releaseSlotInternal(item, retained);
     }
 
     count--;
     mutations++;
+
+    if (oldItem != NULL && slice.relinquishFunction != NULL)
+    {
+        slice.relinquishFunction(oldItem, slice.sizeFunction);
+    }
 }
 
 - (void)addPointer:(void *)ptr
 {
     if (count + 1 > capacity)
     {
-        [self arrayGrow:capacity + 1];
+        [self arrayGrow:nextGrowthCapacity(capacity)];
     }
-    slice.storeAt(slice.items, acquire(ptr, &slice), count);
+    void *acquired = acquire(ptr, &slice);
+    slice.storeAt(slice.items, acquired, count);
 
-    if (ptr == NULL)
+    if (acquired == NULL)
     {
         needsCompaction = YES;
     }
@@ -516,18 +598,32 @@ static inline NSConcretePointerArray *sharedInitialization(NSConcretePointerArra
 
 - (void)arrayGrow:(NSUInteger)newCapacity
 {
-    void **oldItems = slice.items;
-    allocate(&slice, newCapacity);
-
-    for (NSUInteger idx = 0; idx < count; idx++)
+    if (newCapacity > SIZE_MAX / sizeof(void *))
     {
-        void *item = slice.readAt(oldItems + idx, NULL);
-        slice.storeAt(slice.items, item, idx);
+        [NSException raise:NSMallocException format:@"Could not allocate buffer in NSPointerArray"];
+        return;
     }
 
-    slice.freeFunction(oldItems, capacity);
+    void **newItems = slice.allocateFunction(newCapacity);
+    if (newItems == NULL)
+    {
+        [NSException raise:NSMallocException format:@"Could not allocate buffer in NSPointerArray"];
+        return;
+    }
 
+    void **oldItems = slice.items;
+    for (NSUInteger idx = 0; idx < count; idx++)
+    {
+        BOOL retained = NO;
+        void *item = readSlotInternal(&slice, oldItems + idx, &retained);
+        slice.storeAt(newItems, item, idx);
+        releaseSlotInternal(item, retained);
+    }
+
+    slice.items = newItems;
+    NSUInteger oldCapacity = capacity;
     capacity = newCapacity;
+    slice.freeFunction(oldItems, oldCapacity);
 }
 
 - (NSPointerFunctions *)pointerFunctions
