@@ -381,10 +381,13 @@ static void testHashTableReadsDuringEnumeration(int readCase)
     BOOL ok = YES;
     char name[96];
 
+    // the resize reads the weak keys, which autoreleases them: drain that before the items are released
+    NSAutoreleasePool *adding = [[NSAutoreleasePool alloc] init];
     for (i = 0; i < 8; i++) {
         items[i] = [[TrackedItem alloc] initWithTag:i];
         [t addObject:items[i]];
     }
+    [adding drain];
     NSHashEnumerator e = NSEnumerateHashTable(t);
     TrackedItem *first = (TrackedItem *)NSNextHashEnumeratorItem(&e);
     if (first != nil) {
