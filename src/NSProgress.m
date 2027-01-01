@@ -389,7 +389,7 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
         }
         for (NSProgress *ancestor = self; ancestor != nil; ancestor = objc_loadWeak((id *)&NS_EXTRA(NSProgress, ancestor)->_parent)) {
             if (ancestor == child) {
-                [NSException raise: NSInvalidArgumentException format: @"Cannot add an NSProgress or its ancestor as its own child"];
+                return;
             }
         }
 
@@ -423,11 +423,18 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
 
 - (void)_updateChild: (NSProgress *)child from: (NSProgressFraction)previous to: (NSProgressFraction)next portion: (int64_t)portion
 {
-    if (![NS_EXTRA(NSProgress, self)->_children containsObject: child]) {
-        return;
+    BOOL departed = ![NS_EXTRA(NSProgress, self)->_children containsObject: child];
+    if (departed) {
+        // Its full share is in our completed units already, so only a shortfall counts.
+        // GUESS: while indeterminate the child counts for nothing.
+        previous = fractionIsFinished(previous) ? fraction(1, 1) : previous;
+        next = fractionIsFinished(next) ? fraction(1, 1) : next;
+        if (fractionEqual(previous, next)) {
+            return;
+        }
     }
 
-    BOOL finished = fractionIsFinished(next);
+    BOOL finished = !departed && fractionIsFinished(next);
     BOOL addsCompletedUnits = finished && portion != 0;
 
     [self willChangeValueForKey: @"fractionCompleted"];

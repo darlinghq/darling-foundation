@@ -1,10 +1,10 @@
 // Regression test for NSProgress bugs:
 // 1. Finished child updating completedUnitCount again must not double-count portion
-//    into parent.completedUnitCount or corrupt parent.fractionCompleted.
+//    into parent.completedUnitCount; lowering it lowers parent.fractionCompleted.
 // 2. Self-assigning cancellationHandler / pausingHandler / resumingHandler must not UAF.
 // 3. greatestCommonDivisor / fractionSimplified / fractionAddOrSubtract with INT64_MIN
 //    and -1 must not SIGFPE or turn indeterminate fractions into finished 1/1.
-// 4. addChild:nil and cycles (self / ancestor) must raise NSInvalidArgumentException.
+// 4. addChild:nil raises NSInvalidArgumentException; cycles (self / ancestor) are ignored.
 // 5. resignCurrent must pop currentProgress before KVO without freeing sole-owned self.
 // 6. Uninitialized alloc+release must not crash in dealloc.
 
@@ -14,6 +14,22 @@
 #include <stdio.h>
 
 static int gFailures = 0;
+
+@interface FractionObserver : NSObject {
+@public
+    int _changes;
+}
+@end
+
+@implementation FractionObserver
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    (void)keyPath;
+    (void)object;
+    (void)change;
+    (void)context;
+    _changes++;
+}
+@end
 
 #define EXPECT(cond, msg) do { \
     if (!(cond)) { \
@@ -79,9 +95,13 @@ int main(void)
         EXPECTF(parent.completedUnitCount == 40,
                 "post-finish child updates must keep parent completed=40 (got %lld)",
                 (long long)parent.completedUnitCount);
-        EXPECTF(fabs(parent.fractionCompleted - 0.4) < 1e-9,
-                "post-finish child updates must keep parent fraction=0.4 (got %f)",
+        EXPECTF(fabs(parent.fractionCompleted - 0.2) < 1e-9,
+                "a lowered finished child must give parent fraction 0.2 (got %f)",
                 parent.fractionCompleted);
+        child.completedUnitCount = 10;
+        EXPECTF(parent.completedUnitCount == 40 && fabs(parent.fractionCompleted - 0.4) < 1e-9,
+                "finishing again must restore 40 and 0.4 (got %lld, %f)",
+                (long long)parent.completedUnitCount, parent.fractionCompleted);
 
         // Finished child still cannot be attached to a second parent.
         NSProgress *parent2 = [NSProgress discreteProgressWithTotalUnitCount:100];
@@ -92,6 +112,35 @@ int main(void)
             caught = [[ex name] isEqualToString:NSInvalidArgumentException];
         }
         EXPECT(caught, "finished child must still reject attachment to another parent");
+    }
+
+    // A finished child that turns indeterminate counts for nothing until it is determinate again.
+    for (int lowered = 0; lowered < 2; lowered++) {
+        NSProgress *parent = [NSProgress discreteProgressWithTotalUnitCount:100];
+        NSProgress *child = [NSProgress discreteProgressWithTotalUnitCount:10];
+        [parent addChild:child withPendingUnitCount:40];
+        child.completedUnitCount = 10;
+
+        FractionObserver *observer = [[FractionObserver alloc] init];
+        [parent addObserver:observer forKeyPath:@"fractionCompleted" options:0 context:NULL];
+        child.completedUnitCount = 12;
+        EXPECT(observer->_changes == 0, "no fractionCompleted KVO when nothing changes");
+        [parent removeObserver:observer forKeyPath:@"fractionCompleted"];
+        [observer release];
+
+        if (lowered) {
+            child.completedUnitCount = 5;
+            child.completedUnitCount = -1;
+            child.completedUnitCount = 10;
+        } else {
+            child.completedUnitCount = 10;
+            child.totalUnitCount = -1;
+            child.totalUnitCount = 20;
+            child.completedUnitCount = 20;
+        }
+        EXPECTF(parent.completedUnitCount == 40 && fabs(parent.fractionCompleted - 0.4) < 1e-9,
+                "indeterminate round trip %d must end at 40 and 0.4 (got %lld, %f)", lowered,
+                (long long)parent.completedUnitCount, parent.fractionCompleted);
     }
 
     // 2. Handler self-assignment must not release before copying (UAF on rc=1 heap blocks).
@@ -165,7 +214,7 @@ int main(void)
         EXPECT(isfinite(bigP.fractionCompleted), "large fractionCompleted must remain finite");
     }
 
-    // 4. addChild:nil, self-cycle, and ancestor-cycle must raise NSInvalidArgumentException.
+    // 4. addChild:nil raises; a self-cycle or ancestor-cycle does not.
     {
         NSProgress *a = [NSProgress discreteProgressWithTotalUnitCount:10];
         NSProgress *b = [NSProgress discreteProgressWithTotalUnitCount:10];
@@ -176,13 +225,14 @@ int main(void)
         @try { [a addChild:nilChild withPendingUnitCount:1]; }
         @catch (NSException *ex) { caughtNil = [[ex name] isEqualToString:NSInvalidArgumentException]; }
         @try { [a addChild:a withPendingUnitCount:1]; }
-        @catch (NSException *ex) { caughtSelf = [[ex name] isEqualToString:NSInvalidArgumentException]; }
+        @catch (NSException *ex) { caughtSelf = YES; }
         @try { [b addChild:a withPendingUnitCount:1]; }
-        @catch (NSException *ex) { caughtCycle = [[ex name] isEqualToString:NSInvalidArgumentException]; }
+        @catch (NSException *ex) { caughtCycle = YES; }
 
         EXPECT(caughtNil, "addChild:nil must raise NSInvalidArgumentException");
-        EXPECT(caughtSelf, "addChild:self must raise NSInvalidArgumentException");
-        EXPECT(caughtCycle, "addChild:ancestor cycle must raise NSInvalidArgumentException");
+        EXPECT(!caughtSelf, "addChild:self must not raise");
+        EXPECT(!caughtCycle, "addChild:ancestor cycle must not raise");
+        EXPECT(a.fractionCompleted == 0.0 && b.fractionCompleted == 0.0, "ignored cycles must not move progress");
     }
 
     // 5. resignCurrent must pop currentProgress BEFORE KVO and survive when entry is sole owner of self.
