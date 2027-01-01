@@ -63,7 +63,7 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 // The strings table is that of the localization which +preferredLocalizationsFromArray:forPreferences: puts first when the
 // given localizations are the preferences; with no list the user's preferred languages are, whatever the main bundle is
 // localized in. The key is looked up only in that table: a key missing there gives the value (or the key when the value is
-// empty), without trying another localization. An empty list gets the fallback that method gives for no preference.
+// empty), without trying another localization. An empty list, and one that matches nothing, gets the development localization when the bundle has it.
 // QUIRK: the documentation of this method is brief; this is what macOS 26 does (black-box probe, evidence tier 2;
 // the method does not exist in Mac OS X 10.14.4). Tests: tests/nsbundle-completions.m,
 // tests/nsbundle-localizations-matching.m, tests/nsbundle-localization-lookups.m
@@ -80,7 +80,17 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
             [preferences addObject:localization];
     }
 
-    NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
+    // The class method falls back to the first entry, and -localizations is in directory order: the development
+    // localization goes first, so that it is the fallback.
+    NSMutableArray *available = [NSMutableArray arrayWithArray:[self localizations]];
+    NSString *development = [self developmentLocalization];
+    if ([available containsObject:development])
+    {
+        [available removeObject:development];
+        [available insertObject:development atIndex:0];
+    }
+
+    NSString *match = [[NSBundle preferredLocalizationsFromArray:available forPreferences:preferences] firstObject];
     if (match)
         return [self localizedStringForKey:key value:value table:tableName localization:match];
     return [self localizedStringForKey:key value:value table:tableName];
