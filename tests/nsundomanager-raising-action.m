@@ -22,6 +22,7 @@ static void expect(BOOL condition, const char *what) {
     BOOL undoesInside;
     BOOL clearsInside;
     BOOL spinsInside;
+    BOOL reopensInside;
     NSInteger levelAfterSpin;
     BOOL refused;
 }
@@ -53,6 +54,11 @@ static NSString *raisedBy(NSUndoManager *manager, BOOL redo) {
         refused = [raisedBy(manager, NO) isEqualToString:NSInternalInconsistencyException];
     if (clearsInside)
         [manager removeAllActions];
+    if (reopensInside) {
+        [manager endUndoGrouping];
+        [manager beginUndoGrouping];
+        turn();
+    }
     if (spinsInside) {
         turn();
         levelAfterSpin = [manager groupingLevel];
@@ -108,6 +114,8 @@ static void raising(BOOL redo, BOOL groupsByEvent) {
     expect(![manager isUndoing] && ![manager isRedoing] && [manager groupingLevel] == 0,
         "removeAllActions ends the unfinished undo");
     expect(![manager canUndo] && ![manager canRedo], "and leaves nothing");
+    if (groupsByEvent)
+        expect(eventGroupCloses(actor), "a run loop turn closes an event group opened then");
     group(actor);
     expect(raisedBy(manager, NO) == nil && actor->runs == 1, "the manager works again");
     if (groupsByEvent)
@@ -158,6 +166,11 @@ int main(void) {
         expect(raisedBy(actor->manager, NO) == nil && actor->levelAfterSpin == 1, "the turn leaves the undo's group open");
         actor->spinsInside = NO;
         expect(eventGroupCloses(actor), "and a later turn closes the next event group");
+
+        printf("step: a run loop turn after an action replaced the group\n");
+        actor = actorWithTwoGroups(YES);
+        actor->reopensInside = YES;
+        expect(raisedBy(actor->manager, NO) == nil && ![actor->manager isUndoing], "the undo finishes");
 
         printf("step: removeAllActions while a group closes\n");
         actor = actorWithTwoGroups(NO);

@@ -283,10 +283,13 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
 
     // Not the group of an undo or redo, running or left open by an exception: it is not the
-    // event's to close. A group opened after that one was closed is.
+    // event's to close, nor is one that a running action opened in its place. A group opened
+    // after an unfinished one was closed is.
     if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES &&
         NS_EXTRA(NSUndoManager, self)->_currentGroup != nil &&
-        NS_EXTRA(NSUndoManager, self)->_actionGroup == nil)
+        NS_EXTRA(NSUndoManager, self)->_actionGroup == nil &&
+        (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal ||
+         NS_EXTRA(NSUndoManager, self)->_running == 0))
         [self endUndoGrouping];
 }
 
