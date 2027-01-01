@@ -33,12 +33,15 @@
 #import "common.h"
 #include <math.h>
 #include <libkern/OSByteOrder.h>
+#include <objc/runtime.h>
 
 #define	EXPOSE_NSAffineTransform_IVARS	1
 
 #import <Foundation/NSArray.h>
 #import <Foundation/NSData.h>
+#import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
+#import <Foundation/FoundationErrors.h>
 #import <Foundation/NSAffineTransform.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSSerialization.h>
@@ -134,25 +137,7 @@ static NSAffineTransformStruct identityTransform = {
  */
 + (NSAffineTransform*) transform
 {
-  NSAffineTransform	*t;
-
-  t = (NSAffineTransform*)NSAllocateObject(self, 0, NSDefaultMallocZone());
-  t->_matrix = identityTransform;
-  SET_IDENTITY(t, YES);
-  return AUTORELEASE(t);
-}
-
-/**
- * Return an autoreleased instance of this class.
- */
-+ (id) new
-{
-  NSAffineTransform	*t;
-
-  t = (NSAffineTransform*)NSAllocateObject(self, 0, NSDefaultMallocZone());
-  t->_matrix = identityTransform;
-  SET_IDENTITY(t, YES);
-  return t;
+  return AUTORELEASE([[self alloc] init]);
 }
 
 /**
@@ -163,6 +148,21 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (void) appendTransform: (NSAffineTransform*)aTransform
 {
+  if (aTransform == nil)
+    {
+      /* nil counts as the zero matrix: macOS leaves all zeros here. */
+      NSAffineTransformStruct zero = { 0 };
+      [self setTransformStruct: matrix_multiply([self transformStruct], zero)];
+      return;
+    }
+  if (object_getClass(self) != [NSAffineTransform class]
+      || object_getClass(aTransform) != [NSAffineTransform class])
+    {
+      [self setTransformStruct: matrix_multiply([self transformStruct],
+                                                [aTransform transformStruct])];
+      return;
+    }
+
   valid(aTransform);
 
   if (IS_IDENTITY(aTransform))
@@ -235,8 +235,11 @@ static NSAffineTransformStruct identityTransform = {
 
 - (NSString*) description
 {
+  NSAffineTransformStruct m = [self transformStruct];
+
   return [NSString stringWithFormat:
-    @"NSAffineTransform ((%f, %f) (%f, %f) (%f, %f))", A, B, C, D, TX, TY];
+    @"NSAffineTransform ((%f, %f) (%f, %f) (%f, %f))",
+    m.m11, m.m12, m.m21, m.m22, m.tX, m.tY];
 }
 
 /**
@@ -245,8 +248,13 @@ static NSAffineTransformStruct identityTransform = {
  */ 
 - (id) init
 {
-  _matrix = identityTransform;
-  SET_IDENTITY(self, YES);
+  self = [super init];
+  if (self != nil)
+    {
+      _matrix = identityTransform;
+      SET_IDENTITY(self, YES);
+      SET_FLIP_Y(self, NO);
+    }
   return self;
 }
 
@@ -256,9 +264,16 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (id) initWithTransform: (NSAffineTransform*)aTransform
 {
-  _matrix = aTransform->_matrix;
-  SET_IDENTITY(self, IS_IDENTITY(aTransform));
-  SET_FLIP_Y(self, IS_FLIP_Y(aTransform));
+  self = [self init];
+  if (self != nil)
+    {
+      NSAffineTransformStruct m = { 0 };
+      if (aTransform != nil)
+        {
+          m = [aTransform transformStruct];
+        }
+      [self setTransformStruct: m];
+    }
   return self;
 }
 
@@ -317,6 +332,21 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (void) prependTransform: (NSAffineTransform*)aTransform
 {
+  if (aTransform == nil)
+    {
+      /* nil counts as the zero matrix. Inferred: macOS changes the receiver but does not zero it. */
+      NSAffineTransformStruct zero = { 0 };
+      [self setTransformStruct: matrix_multiply(zero, [self transformStruct])];
+      return;
+    }
+  if (object_getClass(self) != [NSAffineTransform class]
+      || object_getClass(aTransform) != [NSAffineTransform class])
+    {
+      [self setTransformStruct: matrix_multiply([aTransform transformStruct],
+                                                [self transformStruct])];
+      return;
+    }
+
   valid(aTransform);
 
   if (IS_IDENTITY(aTransform))
@@ -604,9 +634,10 @@ static NSAffineTransformStruct identityTransform = {
   check();
 }
 
+/* The copy sends -init, through -initWithTransform:, as on macOS. GUESS: a subclass's instance variables are not copied. */
 - (id) copyWithZone: (NSZone*)zone
 {
-  return NSCopyObject(self, 0, zone);
+  return [[[self class] allocWithZone: zone] initWithTransform: self];
 }
 
 - (BOOL) isEqual: (id)anObject
@@ -617,20 +648,22 @@ static NSAffineTransformStruct identityTransform = {
     }
   if (YES == [anObject isKindOfClass: [NSAffineTransform class]])
     {
+      NSAffineTransformStruct	m = [self transformStruct];
       NSAffineTransformStruct	o = [anObject transformStruct];
 
       // Field-wise comparison, so that 0 and -0 are equal and NaN is not.
-      return (o.m11 == A && o.m12 == B && o.m21 == C && o.m22 == D
-        && o.tX == TX && o.tY == TY);
+      return (o.m11 == m.m11 && o.m12 == m.m12 && o.m21 == m.m21 && o.m22 == m.m22
+        && o.tX == m.tX && o.tY == m.tY);
     }
   return NO;
 }
 
 - (NSUInteger) hash
 {
+  NSAffineTransformStruct m = [self transformStruct];
   // Equal transforms must hash equally, so hash the values at float
   // precision and map -0 to 0 (adding 0 does that).
-  float f[6] = { A + 0.0, B + 0.0, C + 0.0, D + 0.0, TX + 0.0, TY + 0.0 };
+  float f[6] = { m.m11 + 0.0, m.m12 + 0.0, m.m21 + 0.0, m.m22 + 0.0, m.tX + 0.0, m.tY + 0.0 };
   NSUInteger h = 0;
   int i;
 
@@ -690,82 +723,117 @@ encodeBigFloat(uint8_t *bytes, float f)
 
 - (id) initWithCoder: (NSCoder*)aCoder
 {
-  NSAffineTransformStruct replace = identityTransform;
-    
-  if ([aCoder allowsKeyedCoding])
+  self = [super init];
+  if (self == nil)
     {
-      if ([aCoder containsValueForKey: @"NSTransformStruct"])
+      return nil;
+    }
+  if (aCoder == nil)
+    {
+      [self release];
+      return nil;
+    }
+
+  volatile BOOL valid = YES;
+
+  @try
+    {
+      NSAffineTransformStruct replace = identityTransform;
+
+      if ([aCoder allowsKeyedCoding])
         {
-	  NSUInteger length;
-	  const uint8_t *data;
-
-          data = [aCoder decodeBytesForKey: @"NSTransformStruct"
-                              returnedLength: &length];
-          if (data == NULL)
+          if ([aCoder containsValueForKey: @"NSTransformStruct"])
             {
-              return nil;
-            }
+              NSUInteger length = 0;
+              const uint8_t *data;
 
-          if (length == 9)
-            {
-              float f = decodeBigFloat(data + 1);
-              float g = decodeBigFloat(data + 5);
-
-              if (data[0] == KindTranslation)
+              data = [aCoder decodeBytesForKey: @"NSTransformStruct"
+                                  returnedLength: &length];
+              if (data == NULL)
                 {
-                  replace.tX = f;
-                  replace.tY = g;
+                  valid = NO;
+                  [aCoder failWithError: [NSError errorWithDomain: NSCocoaErrorDomain
+                                                             code: NSCoderReadCorruptError
+                                                         userInfo: nil]];
                 }
-              else if (data[0] == KindScale)
+              else if (length == 9)
                 {
-                  replace.m11 = f;
-                  replace.m22 = g;
+                  float f = decodeBigFloat(data + 1);
+                  float g = decodeBigFloat(data + 5);
+
+                  if (data[0] == KindTranslation)
+                    {
+                      replace.tX = f;
+                      replace.tY = g;
+                    }
+                  else if (data[0] == KindScale)
+                    {
+                      replace.m11 = f;
+                      replace.m22 = g;
+                    }
+                  else
+                    {
+                      valid = NO;
+                      [aCoder failWithError: [NSError errorWithDomain: NSCocoaErrorDomain
+                                                                 code: NSCoderReadCorruptError
+                                                             userInfo: nil]];
+                    }
+                }
+              else if (16 == length)
+                {
+                  replace.m11 = decodeBigFloat(data);
+                  replace.m22 = decodeBigFloat(data + 4);
+                  replace.tX = decodeBigFloat(data + 8);
+                  replace.tY = decodeBigFloat(data + 12);
+                }
+              else if (24 == length)
+                {
+                  replace.m11 = decodeBigFloat(data);
+                  replace.m12 = decodeBigFloat(data + 4);
+                  replace.m21 = decodeBigFloat(data + 8);
+                  replace.m22 = decodeBigFloat(data + 12);
+                  replace.tX = decodeBigFloat(data + 16);
+                  replace.tY = decodeBigFloat(data + 20);
                 }
               else
                 {
-                  return nil;
+                  valid = NO;
+                  [aCoder failWithError: [NSError errorWithDomain: NSCocoaErrorDomain
+                                                             code: NSCoderReadCorruptError
+                                                         userInfo: nil]];
                 }
-            }
-          else if (16 == length)
-            {
-              replace.m11 = decodeBigFloat(data);
-              replace.m22 = decodeBigFloat(data + 4);
-              replace.tX = decodeBigFloat(data + 8);
-              replace.tY = decodeBigFloat(data + 12);
-            }
-          else if (24 == length)
-            {
-              replace.m11 = decodeBigFloat(data);
-              replace.m12 = decodeBigFloat(data + 4);
-              replace.m21 = decodeBigFloat(data + 8);
-              replace.m22 = decodeBigFloat(data + 12);
-              replace.tX = decodeBigFloat(data + 16);
-              replace.tY = decodeBigFloat(data + 20);
-            }
-          else
-            {
-              return nil;
             }
         }
       else
         {
-          replace = identityTransform;
+          // Sequential archives hold six floats: m11 m12 m21 m22 tX tY.
+          float s[6] = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+
+          [aCoder decodeArrayOfObjCType: @encode(float) count: 6 at: s];
+          replace.m11 = s[0];
+          replace.m12 = s[1];
+          replace.m21 = s[2];
+          replace.m22 = s[3];
+          replace.tX = s[4];
+          replace.tY = s[5];
+        }
+
+      if (valid)
+        {
+          [self setTransformStruct: replace];
         }
     }
-  else
+  @catch (id exc)
     {
-      // Sequential archives hold six floats: m11 m12 m21 m22 tX tY.
-      float s[6];
-
-      [aCoder decodeArrayOfObjCType: @encode(float) count: 6 at: s];
-      replace.m11 = s[0];
-      replace.m12 = s[1];
-      replace.m21 = s[2];
-      replace.m22 = s[3];
-      replace.tX = s[4];
-      replace.tY = s[5];
+      [self release];
+      @throw;
     }
-  [self setTransformStruct: replace];
+
+  if (!valid)
+    {
+      [self release];
+      return nil;
+    }
   return self;
 }
 
