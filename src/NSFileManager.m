@@ -117,6 +117,56 @@ static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
     return err;
 }
 
+// A backup that is kept replaces whatever has its name, so the name must not reach anything the call needs.
+// macOS does delete the data for such a name (measured); refusing is deliberately safer.
+static BOOL _NSBackupNameIsSafe(NSString *name, NSString *original, NSString *replacement)
+{
+    // These name the original's directory, its parent, or something outside it.
+    if ([name length] == 0 || [name isEqualToString:@"."] || [name isEqualToString:@".."] ||
+        [name rangeOfString:@"/"].location != NSNotFound)
+    {
+        return NO;
+    }
+    // The file system path ends at a NUL, so "..\0" would be "..".
+    unichar nul = 0;
+    if ([name rangeOfString:[NSString stringWithCharacters:&nul length:1] options:NSLiteralSearch].location != NSNotFound)
+    {
+        return NO;
+    }
+    NSString *backup = [[original stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
+    struct stat taken, st;
+    if (lstat([backup fileSystemRepresentation], &taken) != 0)
+    {
+        return YES;
+    }
+    // Removing what has the name must not remove the original, the new item, or a directory that holds the new item
+    // (found through its real path: a symbolic link may lead there).
+    NSMutableArray *needed = [NSMutableArray arrayWithObjects:original, replacement, nil];
+    char resolved[PATH_MAX];
+    if (realpath([[replacement stringByDeletingLastPathComponent] fileSystemRepresentation], resolved) != NULL)
+    {
+        for (NSString *directory = [NSString stringWithUTF8String:resolved]; [directory length] > 1;
+             directory = [directory stringByDeletingLastPathComponent])
+        {
+            [needed addObject:directory];
+        }
+    }
+    for (NSString *item in needed)
+    {
+        // The same file under a really different name, with other links, is an ordinary stale backup (a hard link).
+        // Darling finds a name whatever its ASCII case or normalization, so those spellings are the same name; a
+        // file system may also have other spellings (short names), which only show as a single link.
+        if (lstat([item fileSystemRepresentation], &st) == 0 && st.st_dev == taken.st_dev && st.st_ino == taken.st_ino &&
+            (S_ISDIR(taken.st_mode) || taken.st_nlink == 1 ||
+             [[[item lastPathComponent] decomposedStringWithCanonicalMapping]
+                 caseInsensitiveCompare:[name decomposedStringWithCanonicalMapping]] == NSOrderedSame))
+        {
+            return NO;
+        }
+    }
+    return YES;
+}
+
 @implementation NSFileManager
 // Declared in the header; the accessors are the methods of this class.
 @dynamic currentDirectoryPath, ubiquityIdentityToken;
@@ -2217,14 +2267,28 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
         return YES;
     }
 
+    // A backup that would not be kept is not made: the name is then neither used nor touched, so that no name can
+    // make the call remove anything. On macOS too an empty name or the original's own works without the option.
+    if (!(options & NSFileManagerItemReplacementWithoutDeletingBackupItem))
+    {
+        backupItemName = nil;
+    }
+
     // The original is first moved aside (to the backup name, or a unique temporary one next to it),
-    // then the new item takes its place; the moved-aside item is deleted unless the caller asked
-    // to keep the backup.
+    // then the new item takes its place; the moved-aside item is deleted unless it is a backup.
     NSString *directory = [original stringByDeletingLastPathComponent];
-    BOOL keepAside = backupItemName != nil && (options & NSFileManagerItemReplacementWithoutDeletingBackupItem);
+    BOOL keepAside = backupItemName != nil;
     NSString *aside;
     if (backupItemName != nil)
     {
+        if (!_NSBackupNameIsSafe(backupItemName, original, replacement))
+        {
+            if (error)
+            {
+                *error = _NSCocoaErrorForErrno(EINVAL, original, NO);
+            }
+            return NO;
+        }
         aside = [directory stringByAppendingPathComponent:backupItemName];
         // A stale backup with this name is replaced.
         if (lstat([aside fileSystemRepresentation], &st) == 0)
