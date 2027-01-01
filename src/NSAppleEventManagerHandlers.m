@@ -24,6 +24,7 @@
 #include "CFOnce.h"
 #import <Foundation/NSAppleEventDescriptor.h>
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSNotification.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSThread.h>
 #import <Foundation/NSLock.h>
@@ -86,6 +87,19 @@ static NSString *handlerKey(AEEventClass eventClass, AEEventID eventID) {
 static NSString *const kCurrentEventKey = @"NSAppleEventManager.currentEvent";
 static NSString *const kCurrentReplyKey = @"NSAppleEventManager.currentReply";
 
+NSNotificationName const NSAppleEventManagerWillProcessFirstEventNotification = @"NSAppleEventManagerWillProcessFirstEvent";
+
+// Posts the notification ahead of the first event the manager dispatches. A flag, as an observer may dispatch an
+// event itself.
+static void willProcessEvent(void) {
+    static int posted;
+
+    if (__atomic_exchange_n(&posted, 1, __ATOMIC_ACQ_REL) == 0)
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName: NSAppleEventManagerWillProcessFirstEventNotification
+                          object: [NSAppleEventManager sharedAppleEventManager]];
+}
+
 // The AE handler for every registered class and ID.
 static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCon refcon) {
     OSErr err = noErr;
@@ -96,6 +110,9 @@ static OSErr handleAppleEvent(const AppleEvent *event, AppleEvent *reply, SRefCo
         AEEventID eventID = 0;
         ae.getAttributePtr(event, keyEventClassAttr, typeType, &type, &eventClass, sizeof(eventClass), &size);
         ae.getAttributePtr(event, keyEventIDAttr, typeType, &type, &eventID, sizeof(eventID), &size);
+
+        // before the handler is looked up, so that an observer can still install one for this event
+        willProcessEvent();
 
         NSAppleEventHandlerRecord *record;
         [handlerLock lock];

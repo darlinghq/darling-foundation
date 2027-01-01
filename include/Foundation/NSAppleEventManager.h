@@ -4,11 +4,15 @@
 // Apple Events are macOS-only: iOS has no AE framework and no NSAppleEvent* classes.
 #if TARGET_OS_OSX
 #include "NSAppleEventDescriptor.h"
+#include "NSNotification.h"
 
 // CoreServices.h can lead back here before the descriptor class is declared.
 @class NSAppleEventDescriptor;
 
 typedef const struct __NSAppleEventManagerSuspension *NSAppleEventManagerSuspensionID;
+
+// posted by the shared manager before it dispatches its first Apple event
+FOUNDATION_EXPORT NSNotificationName const NSAppleEventManagerWillProcessFirstEventNotification;
 
 @interface NSAppleEventManager : NSObject
 
