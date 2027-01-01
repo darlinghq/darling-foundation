@@ -61,12 +61,13 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 }
 
 // The strings table is that of the localization which +preferredLocalizationsFromArray:forPreferences: puts first when the
-// given localizations are the preferences; the system's preferences do not count. The key is looked up only in that table:
-// a key missing there gives the value (or the key when the value is empty), without trying another localization. With no
-// localizations given, the ordinary lookup through the bundle's own preferred localizations is used.
-// QUIRK: the documentation of this method is brief; this is what macOS 26.7.3 does (black-box probe, evidence tier 2;
+// given localizations are the preferences; with no list the user's preferred languages are, whatever the main bundle is
+// localized in. The key is looked up only in that table: a key missing there gives the value (or the key when the value is
+// empty), without trying another localization. An empty list, and one that matches nothing, gets English if the bundle
+// has it, otherwise the development localization. A bundle with English and another development region was not measured.
+// QUIRK: the documentation of this method is brief; this is what macOS 26 does (black-box probe, evidence tier 2;
 // the method does not exist in Mac OS X 10.14.4). Tests: tests/nsbundle-completions.m,
-// tests/nsbundle-localizations-matching.m
+// tests/nsbundle-localizations-matching.m, tests/nsbundle-localization-lookups.m
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName localizations:(NSArray<NSString *> *)localizations
 {
     if (!key)
@@ -74,24 +75,43 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 
     // An entry that is not a string is skipped, as it names no localization.
     NSMutableArray *preferences = [NSMutableArray arrayWithCapacity:[localizations count]];
-    for (id localization in localizations)
+    for (id localization in localizations ?: [NSLocale preferredLanguages])
     {
         if ([localization isKindOfClass:[NSString class]])
             [preferences addObject:localization];
     }
 
-    if ([preferences count] > 0)
+    // The class method falls back to the first entry, and -localizations is in directory order: the development
+    // localization goes first, so that it is the fallback.
+    NSMutableArray *available = [NSMutableArray arrayWithArray:[self localizations]];
+    NSString *development = [self developmentLocalization];
+    if ([available containsObject:development])
     {
-        NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
-        if (match)
-        {
-            id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
-            if ([found isKindOfClass:[NSString class]])
-                return found;
-            return [value length] ? value : key;
-        }
+        [available removeObject:development];
+        [available insertObject:development atIndex:0];
     }
+
+    NSString *match = [[NSBundle preferredLocalizationsFromArray:available forPreferences:preferences] firstObject];
+    if (match)
+        return [self localizedStringForKey:key value:value table:tableName localization:match];
     return [self localizedStringForKey:key value:value table:tableName];
+}
+
+// One localization by its exact name, with no matching of regions or scripts and no fallback: a localization or a key that
+// is not there gives the value, or the key when the value is empty. Without a localization this is the ordinary lookup.
+// QUIRK: private on macOS, and apps call it at run time. Black-box probe of macOS 26 by name, results only (evidence
+// tier 2). Test: tests/nsbundle-localization-lookups.m
+- (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName localization:(NSString *)localizationName
+{
+    if (!localizationName)
+        return [self localizedStringForKey:key value:value table:tableName];
+    if (!key)
+        return value ?: @"";
+
+    id found = [[self localizedStringsForTable:tableName localization:localizationName] objectForKey:key];
+    if ([found isKindOfClass:[NSString class]])
+        return found;
+    return [value length] ? value : key;
 }
 
 @end
