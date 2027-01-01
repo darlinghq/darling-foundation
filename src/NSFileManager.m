@@ -157,6 +157,7 @@ static int _NSKeepMetadata(const char *original, const struct stat *old, const c
     ssize_t length = listxattr(original, NULL, 0, XATTR_NOFOLLOW);
     char *names = length > 0 ? malloc((size_t)length) : NULL;
     length = names != NULL ? listxattr(original, names, (size_t)length, XATTR_NOFOLLOW) : 0;
+    int lost = 0; // the errno of an attribute that could not be carried over
     for (char *name = names; name < names + length; name += strlen(name) + 1)
     {
         // These describe the old content, not the item: the new content would be read wrongly with them.
@@ -169,11 +170,23 @@ static int _NSKeepMetadata(const char *original, const struct stat *old, const c
         void *value = size >= 0 ? malloc((size_t)size + 1) : NULL;
         if (value != NULL && getxattr(original, name, value, (size_t)size, 0, XATTR_NOFOLLOW) == size)
         {
-            setxattr(replacement, name, value, (size_t)size, 0, XATTR_NOFOLLOW | XATTR_CREATE);
+            // An attribute the new item has keeps its value, and one that may not be set, or that the file system
+            // cannot hold at all, is left out. Any other failure, such as a full disk, must not end in a replacement
+            // that has silently lost it.
+            if (setxattr(replacement, name, value, (size_t)size, 0, XATTR_NOFOLLOW | XATTR_CREATE) != 0 &&
+                errno != EEXIST && errno != EPERM && errno != ENOTSUP)
+            {
+                lost = errno;
+            }
         }
         free(value);
     }
     free(names);
+    if (lost != 0)
+    {
+        errno = lost;
+        return -1;
+    }
 
     if (lchown(replacement, old->st_uid, old->st_gid) != 0)
     {
