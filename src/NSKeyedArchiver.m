@@ -230,10 +230,17 @@ static id replacementForObject(NSKeyedArchiver *archiver, id object)
         return replacement;
     }
 
+    // QUIRK: the delegate does not hear of the object's own replacement, and a
+    // delegate that then replaces that is reported for the original object. Not
+    // documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: tests/nskeyedarchiver-delegate-encode.m.
     replacement = [object replacementObjectForKeyedArchiver:archiver];
     if (replacement)
     {
+        id delegate = archiver->_delegate;
+        archiver->_delegate = nil;
         [archiver replaceObject:object withObject:replacement];
+        archiver->_delegate = delegate;
     }
     else
     {
@@ -256,12 +263,20 @@ static id replacementForObject(NSKeyedArchiver *archiver, id object)
         answer = [archiver->_delegate archiver:archiver willEncodeObject:replacement];
         if (answer == replacement)
         {
-            // A delegate that keeps the object may have called -replaceObject:withObject: for it; that stands.
-            CFDictionaryGetValueIfPresent(archiver->_replacementMap, replacement, (const void **)&answer);
+            // QUIRK: a delegate that calls -replaceObject:withObject: and keeps
+            // the object has it written this once; later references get the
+            // replacement. Not documented. Evidence: black-box observation on
+            // macOS 26.7.3 (tier 2). Test: tests/nskeyedarchiver-replacements.m.
+            id recorded = nil;
+            if (CFDictionaryGetValueIfPresent(archiver->_replacementMap, replacement, (const void **)&recorded) &&
+                recorded != replacement)
+            {
+                return replacement;
+            }
         }
         else
         {
-            [archiver replaceObject:replacement withObject:answer];
+            [archiver replaceObject:object withObject:answer];
         }
         CFDictionarySetValue(archiver->_replacementMap, replacement, answer);
     }
@@ -427,8 +442,10 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
         }
     }
 
-    // Reached once per written object and for each nil; later references have returned above.
-    if ([archiver->_delegate respondsToSelector:@selector(archiver:didEncodeObject:)])
+    // Reached once per written object; later references have returned above.
+    // QUIRK: not sent for nil. Not documented. Evidence: black-box observation
+    // on macOS 26.7.3 (tier 2). Test: tests/nskeyedarchiver-delegate-encode.m.
+    if (object != nil && [archiver->_delegate respondsToSelector:@selector(archiver:didEncodeObject:)])
     {
         [archiver->_delegate archiver:archiver didEncodeObject:object];
     }

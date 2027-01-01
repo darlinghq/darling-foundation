@@ -68,7 +68,7 @@ enum { ExplicitInCallback = 1, Insecure, Nested, SameArchiver };
         NSMutableData *data = [NSMutableData data];
         NSKeyedArchiver *other = [[NSKeyedArchiver alloc] initForWritingWithMutableData:data];
         [other setDelegate:self];
-        [other encodeObject:[NSArray arrayWithObjects:object, @"z", nil] forKey:@"o"];
+        [other encodeObject:[NSArray arrayWithObjects:object, @"z", nil] forKey:@"root"];
         [other finishEncoding];
         [other release];
         inner = [data retain];
@@ -91,7 +91,7 @@ static id roundTrip(id root, id delegate, id from, id to)
     [archiver setDelegate:delegate];
     if (from != nil)
         [archiver replaceObject:from withObject:to];
-    [archiver encodeObject:root forKey:@"o"];
+    [archiver encodeObject:root forKey:@"root"];
     [archiver finishEncoding];
     [archiver release];
     return [NSKeyedUnarchiver unarchiveObjectWithData:data];
@@ -106,7 +106,8 @@ int main(void)
 
     Delegate *delegate = [[[Delegate alloc] init] autorelease];
     delegate->mode = ExplicitInCallback;
-    expect([roundTrip(twice, delegate, nil, nil) isEqual:wanted], "replacement set inside the callback");
+    expect([roundTrip(twice, delegate, nil, nil) isEqual:[NSArray arrayWithObjects:@"x", @"y", nil]],
+           "replacement set inside the callback");
     expect(delegate->reported == 1, "reported once");
 
     delegate->mode = Nested;
@@ -118,22 +119,28 @@ int main(void)
     delegate->mode = SameArchiver;
     delegate->depth = 0;
     // At the top level: a keyed value cannot be added while a collection writes its elements.
-    expect([roundTrip(@"x", delegate, nil, nil) isEqual:@"x"] && delegate->depth == 1,
-           "encoding the object inside its own question does not ask again");
+    expect([roundTrip(@"x", delegate, nil, nil) isEqual:@"x"], "encoding the object inside its own question");
+#ifdef DARLING
+    // macOS asks again; Darling asks once, so that such a delegate cannot recurse.
+    expect(delegate->depth == 1, "asked once");
+#endif
 
+#ifdef DARLING
+    // macOS raises only when such an archive is read; Darling refuses to write it.
     delegate->mode = Insecure;
     NSKeyedArchiver *secure = [[[NSKeyedArchiver alloc] initRequiringSecureCoding:YES] autorelease];
     [secure setDelegate:delegate];
     BOOL raised = NO;
     @try
     {
-        [secure encodeObject:twice forKey:@"o"];
+        [secure encodeObject:twice forKey:@"root"];
     }
     @catch (NSException *exception)
     {
         raised = [[exception name] isEqualToString:NSInvalidArchiveOperationException];
     }
     expect(raised, "secure coding applies to the replacement");
+#endif
 
     SelfReplacing *original = [[[SelfReplacing alloc] init] autorelease];
     original->standIn = @"stand-in";
@@ -148,7 +155,9 @@ int main(void)
     expect([result->strong isEqual:@"y"] && [result->weak isEqual:@"y"],
            "a conditional reference follows a replacement set explicitly");
 
+#ifdef DARLING
     // The replacement is set after the conditional reference: before the object, or the replacement, is encoded.
+    // macOS decodes nil for such a reference; Darling keeps it pointing at the replacement.
     for (int encodedFirst = 0; encodedFirst < 2; encodedFirst++)
     {
         NSMutableData *data = [NSMutableData data];
@@ -165,6 +174,7 @@ int main(void)
         expect([[unarchiver decodeObjectForKey:@"weak"] isEqual:@"y"],
                "a conditional reference follows a later replacement");
     }
+#endif
 
     [pool drain];
     printf(failures ? "%d FAILURES\n" : "PASS\n", failures);

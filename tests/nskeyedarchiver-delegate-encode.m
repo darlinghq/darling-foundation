@@ -121,7 +121,7 @@ static NSData *archive(id root, id delegate)
     NSMutableData *data = [NSMutableData data];
     NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initForWritingWithMutableData:data];
     [archiver setDelegate:delegate];
-    [archiver encodeObject:root forKey:@"o"];
+    [archiver encodeObject:root forKey:@"root"];
     [archiver finishEncoding];
     [archiver release];
     return data;
@@ -173,7 +173,7 @@ static void testSubstitution(void)
     expect(countOf(delegate->done, swap) == 0 && countOf(delegate->done, loose) == 0, "nothing reported for unwritten objects");
     expect(countOf(delegate->done, root) == 1 && [delegate->done lastObject] == root, "the root is reported last, once");
     expect(countOf(delegate->done, kept) == 1, "written object reported once");
-    expect(delegate->nils > 0, "nil reported");
+    expect(delegate->nils == 0, "nil not reported");
 
     expect(countOf(delegate->replaced, swap) == 1 && countOf(delegate->replaced, drop) == 1 &&
            countOf(delegate->replaced, secret) == 1, "substitutions reported");
@@ -204,8 +204,8 @@ static void testOwnReplacement(void)
     }
     expect(countOf(delegate->asked, original) == 0 && countOf(delegate->asked, standIn) == 1,
            "asked after the object's own replacement");
-    expect(countOf(delegate->replaced, original) == 1 && countOf(delegate->replaced, standIn) == 1,
-           "both substitutions reported");
+    expect(countOf(delegate->replaced, original) == 1 && countOf(delegate->replaced, standIn) == 0,
+           "the delegate's substitution is reported for the original");
 }
 
 // The archive of a delegate without the methods, against its expected content.
@@ -216,7 +216,7 @@ static void testPassiveDelegate(void)
     NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initForWritingWithMutableData:data];
     [archiver setOutputFormat:NSPropertyListXMLFormat_v1_0];
     [archiver setDelegate:(id)[[[NSObject alloc] init] autorelease]];
-    [archiver encodeObject:root forKey:@"o"];
+    [archiver encodeObject:root forKey:@"root"];
     [archiver finishEncoding];
     [archiver release];
 
@@ -235,7 +235,7 @@ static void testPassiveDelegate(void)
         @"<string>a</string><integer>7</integer>"
         @"<dict><key>$classes</key><array><string>NSArray</string><string>NSObject</string></array>"
         @"<key>$classname</key><string>NSArray</string></dict></array>"
-        @"<key>$top</key><dict><key>o</key>" UID("1") @"</dict>"
+        @"<key>$top</key><dict><key>root</key>" UID("1") @"</dict>"
         @"<key>$version</key><integer>100000</integer></dict>"
         stringByAppendingString:@"</plist>"];
     expect([[lines componentsJoinedByString:@""] isEqualToString:wanted], "a delegate without the methods changes nothing");

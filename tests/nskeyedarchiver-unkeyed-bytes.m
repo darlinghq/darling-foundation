@@ -68,7 +68,7 @@ static NSData *archive(id object, const void *bytes, NSUInteger length, NSProper
     NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initForWritingWithMutableData:data];
     [archiver setOutputFormat:format];
     if (object != nil)
-        [archiver encodeObject:object forKey:@"o"];
+        [archiver encodeObject:object forKey:@"root"];
     else
         [archiver encodeBytes:bytes length:length];
     [archiver finishEncoding];
@@ -143,7 +143,10 @@ static void testLength(void)
     {
         raised = [[exception name] isEqualToString:NSInvalidUnarchiveOperationException];
     }
+#ifdef DARLING
+    // macOS does not raise here; Darling checks every length against the archive.
     expect(raised, "a length past the end raises");
+#endif
     [unarchiver release];
 
     all[at + 2] = 20;
