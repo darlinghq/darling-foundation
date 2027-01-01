@@ -4,8 +4,6 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSFileHandle.h>
 #import <Foundation/NSFileManager.h>
-#import <Foundation/NSInvocation.h>
-#import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSString.h>
 #import <Foundation/NSTask.h>
 #import <Foundation/NSURL.h>
@@ -21,10 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-// Only Unix scripts are run. NSUserAppleScriptTask and NSUserAutomatorTask are not implemented (NSAppleScript executes
-// nothing here and there is no workflow runner): the methods of their own are forwarded to a stub, which hands the
-// caller nil/0/NO through an object-sized, zero-filled return slot. That only fits methods returning an object, an
-// integer or a pointer; a void signature would leave the caller's return register undefined.
+// The user-script runner executes Unix scripts. Other task kinds report an unsupported feature.
 //
 // App Sandbox: macOS requires the script of a sandboxed application to be in its Application Scripts folder. Darling
 // records that a process applied a sandbox profile but confines nothing, and has no App Sandbox: that limit is not
@@ -35,6 +30,7 @@ struct _NSUserScriptTaskState
 {
     NSURL *scriptURL;
     BOOL executed;
+    NSDictionary *variables;
     NSFileHandle *standardInput, *standardOutput, *standardError;
 };
 
@@ -150,6 +146,7 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
     if (_state != NULL)
     {
         [_state->scriptURL release];
+        [_state->variables release];
         [_state->standardInput release];
         [_state->standardOutput release];
         [_state->standardError release];
@@ -175,15 +172,15 @@ static NSUserScriptTask *_NSScriptTaskWithState(NSUserScriptTask *task, NSURL *u
 
 @implementation NSUserAppleScriptTask
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+#if __BLOCKS__
+- (void)executeWithAppleEvent:(NSAppleEventDescriptor *)event completionHandler:(NSUserAppleScriptTaskCompletionHandler)handler
 {
-    return [NSMethodSignature signatureWithObjCTypes: "@@:"];
+    // There is no user-script service to execute this Apple event.
+    if (handler != nil)
+        _NSScriptReport(^(NSError *error) { handler(nil, error); },
+            _NSScriptError(NSCocoaErrorDomain, NSFeatureUnsupportedError, [self scriptURL]));
 }
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
-}
+#endif
 
 @end
 
@@ -329,14 +326,34 @@ static void _NSScriptSetStream(id task, NSFileHandle **slot, NSFileHandle *handl
 
 @implementation NSUserAutomatorTask
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSDictionary *)variables
 {
-    return [NSMethodSignature signatureWithObjCTypes: "@@:"];
+    NSDictionary *variables;
+    @synchronized(self)
+    {
+        variables = [_state->variables retain];
+    }
+    return [variables autorelease];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)setVariables:(NSDictionary *)variables
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    NSDictionary *copy = [variables copy];
+    @synchronized(self)
+    {
+        [_state->variables release];
+        _state->variables = copy;
+    }
 }
+
+#if __BLOCKS__
+- (void)executeWithInput:(id)input completionHandler:(NSUserAutomatorTaskCompletionHandler)handler
+{
+    // There is no workflow runner to execute the task.
+    if (handler != nil)
+        _NSScriptReport(^(NSError *error) { handler(nil, error); },
+            _NSScriptError(NSCocoaErrorDomain, NSFeatureUnsupportedError, [self scriptURL]));
+}
+#endif
 
 @end

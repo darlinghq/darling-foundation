@@ -1,10 +1,12 @@
 #import <Foundation/NSObject.h>
 
-@class NSArray, NSError, NSFileHandle, NSURL;
+@class NSArray, NSDictionary, NSError, NSAppleEventDescriptor, NSFileHandle, NSURL;
 
 #if __BLOCKS__
 typedef void (^NSUserScriptTaskCompletionHandler)(NSError *error);
 typedef void (^NSUserUnixTaskCompletionHandler)(NSError *error);
+typedef void (^NSUserAppleScriptTaskCompletionHandler)(NSAppleEventDescriptor * _Nullable result, NSError * _Nullable error);
+typedef void (^NSUserAutomatorTaskCompletionHandler)(id _Nullable result, NSError * _Nullable error);
 #endif /* __BLOCKS__ */
 
 @interface NSUserScriptTask : NSObject {
@@ -21,6 +23,9 @@ typedef void (^NSUserUnixTaskCompletionHandler)(NSError *error);
 @end
 
 @interface NSUserAppleScriptTask : NSUserScriptTask {}
+#if __BLOCKS__
+- (void)executeWithAppleEvent:(nullable NSAppleEventDescriptor *)event completionHandler:(nullable NSUserAppleScriptTaskCompletionHandler)handler API_AVAILABLE(macos(10.8));
+#endif
 @end
 
 @interface NSUserUnixTask : NSUserScriptTask {}
@@ -35,4 +40,8 @@ typedef void (^NSUserUnixTaskCompletionHandler)(NSError *error);
 @end
 
 @interface NSUserAutomatorTask : NSUserScriptTask {}
+@property (nullable, copy) NSDictionary *variables;
+#if __BLOCKS__
+- (void)executeWithInput:(nullable id)input completionHandler:(nullable NSUserAutomatorTaskCompletionHandler)handler API_AVAILABLE(macos(10.8));
+#endif
 @end
