@@ -63,7 +63,8 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 // The strings table is that of the localization which +preferredLocalizationsFromArray:forPreferences: puts first when the
 // given localizations are the preferences; with no list the user's preferred languages are, whatever the main bundle is
 // localized in. The key is looked up only in that table: a key missing there gives the value (or the key when the value is
-// empty), without trying another localization. An empty list, and one that matches nothing, gets the development localization when the bundle has it.
+// empty), without trying another localization. An empty list, and one that matches nothing, gets English if the bundle
+// has it, otherwise the development localization. A bundle with English and another development region was not measured.
 // QUIRK: the documentation of this method is brief; this is what macOS 26 does (black-box probe, evidence tier 2;
 // the method does not exist in Mac OS X 10.14.4). Tests: tests/nsbundle-completions.m,
 // tests/nsbundle-localizations-matching.m, tests/nsbundle-localization-lookups.m
