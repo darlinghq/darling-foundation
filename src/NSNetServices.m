@@ -100,6 +100,7 @@ static CFNetServiceClientContext _netServicesContext(id object)
 
 CF_PRIVATE
 @interface NSNetServicesInternal : NSObject {
+    BOOL _includesPeerToPeer;
     NSMutableArray *_monitors;
     NSObject *_listener;
     NSNetServiceActivity _activity;
@@ -107,6 +108,8 @@ CF_PRIVATE
 
 @property (retain) NSMutableArray *monitors;
 @property NSNetServiceActivity activity;
+
+@property BOOL includesPeerToPeer;
 
 - (void)setListener:(NSObject *)listener;
 - (NSObject *)listener;
@@ -117,6 +120,7 @@ CF_PRIVATE
 @implementation NSNetServicesInternal
 
 @synthesize monitors = _monitors;
+@synthesize includesPeerToPeer = _includesPeerToPeer;
 @synthesize activity = _activity;
 
 - (void)setListener:(NSObject *)listener
@@ -157,6 +161,17 @@ CF_PRIVATE
 @end
 
 @implementation NSNetService
+
+- (BOOL)includesPeerToPeer
+{
+    return [_reserved includesPeerToPeer];
+}
+
+- (void)setIncludesPeerToPeer:(BOOL)includesPeerToPeer
+{
+    // The DNS-SD backend offers ordinary interface discovery only.
+    [_reserved setIncludesPeerToPeer:includesPeerToPeer];
+}
 
 + (NSDictionary *)dictionaryFromTXTRecordData:(NSData *)txtData
 {

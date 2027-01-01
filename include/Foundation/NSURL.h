@@ -307,3 +307,21 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithString:(NSString *)URLString encodingInvalidCharacters:(BOOL)encodingInvalidCharacters;
 @end
 NS_ASSUME_NONNULL_END
+
+@class NSURLHandle;
+
+@interface NSURL (NSURLLoading)
+- (nullable NSURLHandle *)URLHandleUsingCache:(BOOL)shouldUseCache NS_DEPRECATED_MAC(10_0, 10_4, "Use NSURLConnection instead");
+- (void)loadResourceDataNotifyingClient:(id)client usingCache:(BOOL)shouldUseCache NS_DEPRECATED_MAC(10_0, 10_4, "Use NSURLConnection instead");
+- (nullable id)propertyForKey:(NSString *)propertyKey NS_DEPRECATED_MAC(10_0, 10_4, "Use -getResourceValue:forKey:error: instead");
+- (nullable NSData *)resourceDataUsingCache:(BOOL)shouldUseCache NS_DEPRECATED_MAC(10_0, 10_4, "Use NSURLConnection instead");
+- (BOOL)setProperty:(id)propertyValue forKey:(NSString *)propertyKey NS_DEPRECATED_MAC(10_0, 10_4, "Use -setResourceValue:forKey:error: instead");
+- (BOOL)setResourceData:(NSData *)data NS_DEPRECATED_MAC(10_0, 10_4, "Use -[NSData writeToURL:atomically:] instead");
+@end
+
+@interface NSObject (NSURLClient)
+- (void)URL:(NSURL *)sender resourceDataDidBecomeAvailable:(NSData *)newBytes;
+- (void)URL:(NSURL *)sender resourceDidFailLoadingWithReason:(NSString *)reason;
+- (void)URLResourceDidCancelLoading:(NSURL *)sender;
+- (void)URLResourceDidFinishLoading:(NSURL *)sender;
+@end
