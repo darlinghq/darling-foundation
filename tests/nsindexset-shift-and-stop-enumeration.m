@@ -259,11 +259,53 @@ static void testStopAndOverflowEnumeration(void)
 #endif
 }
 
+static void testRemovingTheVisitedIndex(void)
+{
+#if __BLOCKS__
+    // {1}, {3,4}, {6}: removing the only index of a range frees its node
+    for (int pass = 0; pass < 2; pass++)
+    {
+        NSMutableIndexSet *set = [NSMutableIndexSet indexSetWithIndex:1];
+        [set addIndexesInRange:NSMakeRange(3, 2)];
+        [set addIndex:6];
+        NSIndexSet *before = [[set copy] autorelease];
+        NSMutableIndexSet *seen = [NSMutableIndexSet indexSet];
+        BOOL (^removeVisited)(NSUInteger, BOOL *) = ^BOOL(NSUInteger idx, BOOL *stop) {
+            (void)stop;
+            [seen addIndex:idx];
+            [set removeIndex:idx];
+            return pass == 1;
+        };
+        if (pass == 0)
+        {
+            CHECK([set indexWithOptions:0 passingTest:removeVisited] == NSNotFound, "indexWithOptions: found an index");
+        }
+        else
+        {
+            NSMutableIndexSet *all = [NSMutableIndexSet indexSet];
+            for (NSUInteger idx = 1; idx <= 6; idx++)
+            {
+                if ([before containsIndex:idx]) [all addIndex:idx];
+            }
+            NSIndexSet *result = [set indexesWithOptions:0 passingTest:^BOOL(NSUInteger idx, BOOL *stop) {
+                removeVisited(idx, stop);
+                return YES;
+            }];
+            CHECK([result isEqualToIndexSet:all], "indexesWithOptions: skipped an index");
+        }
+        CHECK([seen isEqualToIndexSet:before], "pass %d visited %lu of %lu indexes", pass,
+              (unsigned long)[seen count], (unsigned long)[before count]);
+        CHECK([set count] == 0, "pass %d left %lu indexes", pass, (unsigned long)[set count]);
+    }
+#endif
+}
+
 int main(void)
 {
     @autoreleasepool {
         testShiftIndexes();
         testStopAndOverflowEnumeration();
+        testRemovingTheVisitedIndex();
     }
     if (gFailures != 0)
     {

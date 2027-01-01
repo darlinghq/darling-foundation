@@ -1899,20 +1899,33 @@ static NSUInteger __NSEnumerateIndexMultipleIndexRangesWithNonZeroOptions(NSInde
     else // multiple ranges, zero options
     {
         BOOL stop = NO;
-        RangeList *ptr = NULL;
-        DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
+        @try
         {
-            for (NSUInteger i = 0; i < ptr->range.length; i++)
+            for (NSUInteger r = 0; r < rangeCount; r++)
             {
-                NSUInteger idx = ptr->range.location + i;
-                if (predicate(idx, &stop))
+                for (NSUInteger i = 0; i < ranges[r].length; i++)
                 {
-                    return idx;
+                    NSUInteger idx = ranges[r].location + i;
+                    if (predicate(idx, &stop))
+                    {
+                        return idx;
+                    }
+                    if (stop)
+                    {
+                        return NSNotFound;
+                    }
                 }
-                if (stop)
-                {
-                    return NSNotFound;
-                }
+            }
+        }
+        @finally
+        {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
             }
         }
         return NSNotFound;
@@ -2205,14 +2218,17 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
         NSMutableIndexSet *indexSet = [[NSIndexSet indexSet] mutableCopy];
         volatile BOOL finished = NO;
         BOOL stop = NO;
+        // a copy: the block may change the set
+        NSRange stackRanges[64];
+        NSUInteger rangeCount = 0;
+        NSRange *ranges = _nsIndexSetCopyRanges(self, stackRanges, 64, &rangeCount);
         @try
         {
-            RangeList *ptr = NULL;
-            DL_FOREACH(MULTIPLE_RANGE_DATA(self), ptr)
+            for (NSUInteger r = 0; r < rangeCount && !stop; r++)
             {
-                for (NSUInteger i = 0; i < ptr->range.length; i++)
+                for (NSUInteger i = 0; i < ranges[r].length; i++)
                 {
-                    NSUInteger idx = ptr->range.location + i;
+                    NSUInteger idx = ranges[r].location + i;
                     if (predicate(idx, &stop))
                     {
                         [indexSet addIndex:idx];
@@ -2222,15 +2238,15 @@ static NSIndexSet *__NSEnumerateIndexesMultipleIndexRangesWithNonZeroOptions(NSI
                         break;
                     }
                 }
-                if (stop)
-                {
-                    break;
-                }
             }
             finished = YES;
         }
         @finally
         {
+            if (ranges != stackRanges)
+            {
+                free(ranges);
+            }
             if (!finished)
             {
                 [indexSet release];
