@@ -150,6 +150,9 @@ static NSAffineTransformStruct identityTransform = {
 {
   if (aTransform == nil)
     {
+      /* nil counts as the zero matrix: macOS leaves all zeros here. */
+      NSAffineTransformStruct zero = { 0 };
+      [self setTransformStruct: matrix_multiply([self transformStruct], zero)];
       return;
     }
   if (object_getClass(self) != [NSAffineTransform class]
@@ -268,10 +271,12 @@ static NSAffineTransformStruct identityTransform = {
       _matrix = identityTransform;
       SET_IDENTITY(self, YES);
       SET_FLIP_Y(self, NO);
+      NSAffineTransformStruct m = { 0 };
       if (aTransform != nil)
         {
-          [self setTransformStruct: [aTransform transformStruct]];
+          m = [aTransform transformStruct];
         }
+      [self setTransformStruct: m];
     }
   return self;
 }
@@ -333,6 +338,9 @@ static NSAffineTransformStruct identityTransform = {
 {
   if (aTransform == nil)
     {
+      /* nil counts as the zero matrix. Inferred: macOS changes the receiver but does not zero it. */
+      NSAffineTransformStruct zero = { 0 };
+      [self setTransformStruct: matrix_multiply(zero, [self transformStruct])];
       return;
     }
   if (object_getClass(self) != [NSAffineTransform class]

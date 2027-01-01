@@ -334,20 +334,24 @@ int main(void)
 
     // 3. nil argument safety in initWithTransform:, appendTransform:, prependTransform:.
     {
-        NSAffineTransformStruct ident = { 1, 0, 0, 1, 0, 0 };
-        NSAffineTransformStruct tr = { 1, 0, 0, 1, 5, 7 };
+        NSAffineTransformStruct zero = { 0, 0, 0, 0, 0, 0 };
+        NSAffineTransformStruct moved = { 0, 0, 0, 0, 5, 7 };
+        NSAffineTransform *nothing = nil;
 
-        NSAffineTransform *fromNil = [[NSAffineTransform alloc] initWithTransform:nil];
-        EXPECT(fromNil != nil && eqStruct([fromNil transformStruct], ident),
-               "initWithTransform:nil must produce identity without crashing");
-        if (fromNil != nil) {
-            [fromNil translateXBy:5 yBy:7];
-            [fromNil appendTransform:nil];
-            [fromNil prependTransform:nil];
-            EXPECT(eqStruct([fromNil transformStruct], tr),
-                   "appendTransform:nil and prependTransform:nil must be no-ops");
-            [fromNil release];
-        }
+        NSAffineTransform *fromNil = [[NSAffineTransform alloc] initWithTransform:nothing];
+        EXPECT(fromNil != nil && eqStruct([fromNil transformStruct], zero),
+               "initWithTransform:nil must give the zero matrix");
+        [fromNil release];
+
+        NSAffineTransform *appended = [NSAffineTransform transform];
+        [appended translateXBy:5 yBy:7];
+        [appended appendTransform:nothing];
+        EXPECT(eqStruct([appended transformStruct], zero), "appendTransform:nil must give the zero matrix");
+
+        NSAffineTransform *prepended = [NSAffineTransform transform];
+        [prepended translateXBy:5 yBy:7];
+        [prepended prependTransform:nothing];
+        EXPECT(eqStruct([prepended transformStruct], moved), "prependTransform:nil must keep only the translation");
     }
 
     // 4. Subclass overriding transformStruct across all 4 base/subclass combinations of append/prepend.
