@@ -264,13 +264,9 @@ static NSAffineTransformStruct identityTransform = {
  */
 - (id) initWithTransform: (NSAffineTransform*)aTransform
 {
-  /* Not [self init]: a subclass -init that calls this method would recurse. */
-  self = [super init];
+  self = [self init];
   if (self != nil)
     {
-      _matrix = identityTransform;
-      SET_IDENTITY(self, YES);
-      SET_FLIP_Y(self, NO);
       NSAffineTransformStruct m = { 0 };
       if (aTransform != nil)
         {
@@ -638,7 +634,7 @@ static NSAffineTransformStruct identityTransform = {
   check();
 }
 
-/* GUESS: the copy takes the matrix only. A subclass's instance variables are neither copied nor set up by its -init. */
+/* The copy sends -init, through -initWithTransform:, as on macOS. GUESS: a subclass's instance variables are not copied. */
 - (id) copyWithZone: (NSZone*)zone
 {
   return [[[self class] allocWithZone: zone] initWithTransform: self];
