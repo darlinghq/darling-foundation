@@ -18,6 +18,9 @@
 #include <objc/runtime.h>
 #import "ForFoundationOnly.h"
 #import <CoreGraphics/CGAffineTransform.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 static NSValue *_NSNewValue(void *value, const char *type);
 
@@ -91,16 +94,18 @@ static NSValue *_NSNewValue(void *value, const char *type);
     return YES;
 }
 
-- (id)initWithCoder:(NSCoder *)aDecoder
+static NSValue *_NSValueDecodeUnkeyed(NSCoder *aDecoder)
 {
-    [self release]; // we are going to create a new value no matter what
-
     uint8_t stack_val[MAX_STACK];
     uint8_t *val = &stack_val[0];
 
     char *type = NULL;
     NSUInteger size = 0;
     [aDecoder decodeValueOfObjCType:@encode(char *) at:&type];
+    if (type == NULL)
+    {
+        return nil;
+    }
     NSGetSizeAndAlignment(type, &size, NULL);
     if (size == 0)
     {
@@ -109,52 +114,90 @@ static NSValue *_NSNewValue(void *value, const char *type);
 
     if (size > MAX_STACK)
     {
-        val = malloc(size);
+        val = calloc(1, size);
         if (val == NULL)
         {
             return nil;
         }
     }
-
-    [aDecoder decodeValueOfObjCType:type at:val];
-    
-    NSValue *value = _NSNewValue(val, type);
-
-    if (val != NULL && val != &stack_val[0])
+    else
     {
-        free(val);
+        memset(stack_val, 0, size);
+    }
+
+    NSValue *value = nil;
+    @try
+    {
+        [aDecoder decodeValueOfObjCType:type at:val];
+        value = _NSNewValue(val, type);
+    }
+    @finally
+    {
+        if (val != &stack_val[0])
+        {
+            free(val);
+        }
     }
 
     return value;
 }
 
+- (id)initWithCoder:(NSCoder *)aDecoder
+{
+    [self release]; // we are going to create a new value no matter what
+    return _NSValueDecodeUnkeyed(aDecoder);
+}
+
 - (void)encodeWithCoder:(NSCoder *)aCoder
 {
-    uint8_t stack_val[MAX_STACK];
-    uint8_t *val = &stack_val[0];
-
     const char *type = [self objCType];
-    NSUInteger size = 0;
-    NSGetSizeAndAlignment(type, &size, NULL);
-    if (size > MAX_STACK)
+    if (type == NULL)
     {
-        val = malloc(size);
-        if (val == NULL)
-        {
-            return;
-        }
+        [NSException raise:NSInvalidArgumentException format:@"unable to encode NSValue with NULL objCType"];
+        return;
     }
     if (type[0] == '^' && type[1] == 'v')
     {
         [NSException raise:NSInvalidArgumentException format:@"unable to encode void * type value"];
         return;
     }
-    [self getValue:val];
-    [aCoder encodeValueOfObjCType:@encode(char *) at:&type];
-    [aCoder encodeValueOfObjCType:type at:val];
-    if (val != NULL && val != &stack_val[0])
+
+    NSUInteger size = 0;
+    NSGetSizeAndAlignment(type, &size, NULL);
+    if (size == 0)
     {
-        free(val);
+        [NSException raise:NSInvalidArgumentException format:@"unable to encode zero-size NSValue type %s", type];
+        return;
+    }
+
+    uint8_t stack_val[MAX_STACK];
+    uint8_t *val = &stack_val[0];
+    if (size > MAX_STACK)
+    {
+        val = calloc(1, size);
+        if (val == NULL)
+        {
+            [NSException raise:NSMallocException format:@"unable to allocate %lu bytes to encode NSValue", (unsigned long)size];
+            return;
+        }
+    }
+    else
+    {
+        memset(stack_val, 0, size);
+    }
+
+    @try
+    {
+        [self getValue:val];
+        [aCoder encodeValueOfObjCType:@encode(char *) at:&type];
+        [aCoder encodeValueOfObjCType:type at:val];
+    }
+    @finally
+    {
+        if (val != &stack_val[0])
+        {
+            free(val);
+        }
     }
 }
 
@@ -198,6 +241,10 @@ SINGLETON_RR()
 static inline NSValue *createValue(void *value, const char *type, NSUInteger size, NSConcreteValueSpecialType flags)
 {
     NSConcreteValue *obj = NSAllocateObject([NSConcreteValue class], size, NULL);
+    if (obj == nil)
+    {
+        return nil;
+    }
     obj->_specialFlags = flags;
     static __CFOnceToken once = 0L;
     static CFMutableSetRef typeInfoCache = NULL;
@@ -223,6 +270,7 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
         if (obj->typeInfo == NULL)
         {
             OSSpinLockUnlock(&lock);
+            NSDeallocateObject(obj);
             return nil;
         }
         obj->typeInfo->size = size;
@@ -232,15 +280,28 @@ static inline NSValue *createValue(void *value, const char *type, NSUInteger siz
     }
     OSSpinLockUnlock(&lock);
 
-    memcpy(object_getIndexedIvars(obj), value, size);
+    if (size > 0)
+    {
+        memcpy(object_getIndexedIvars(obj), value, size);
+    }
 
     return obj;
 }
 
 static NSValue *_NSNewValue(void *value, const char *type)
 {
+    if (type == NULL)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"NSValue objCType must not be NULL"];
+        return nil;
+    }
     NSUInteger size = 0;
     NSGetSizeAndAlignment(type, &size, NULL);
+    if (size > 0 && value == NULL)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"NSValue bytes must not be NULL"];
+        return nil;
+    }
     NSConcreteValueSpecialType flags = NSNotSpecialType;
     if (strcmp(type, NSRANGE_32) == 0)
     {
@@ -450,28 +511,7 @@ static id newDecodedValue(NSCoder *aCoder)
     }
     else
     {
-        char *type;
-        uint8_t stack_val[MAX_STACK];
-        uint8_t *val = &stack_val[0];
-        [aCoder decodeValueOfObjCType:@encode(char *) at:&type];
-
-        NSUInteger size;
-        NSGetSizeAndAlignment(type, &size, NULL);
-        if (size > MAX_STACK)
-        {
-            val = (uint8_t *)malloc(size);
-            if (val == NULL)
-            {
-                return nil;
-            }
-        }
-        [aCoder decodeValueOfObjCType:type at:val];
-        id value = _NSNewValue(val, type);
-        if (val != NULL && val != &stack_val[0])
-        {
-            free(val);
-        }
-        return value;
+        return _NSValueDecodeUnkeyed(aCoder);
     }
 }
 
@@ -597,12 +637,44 @@ static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
 
 - (NSUInteger)hash
 {
+    const char *type = [self objCType];
+    if (type == NULL)
+    {
+        return 0;
+    }
     NSUInteger size = 0;
-    NSGetSizeAndAlignment([self objCType], &size, NULL);
-    void *buffer = calloc(1, size);
-    [self getValue:buffer];
-    NSUInteger ret = _NSValueHashBytes(buffer, size);
-    free(buffer);
+    NSGetSizeAndAlignment(type, &size, NULL);
+    if (size == 0)
+    {
+        return 0;
+    }
+    uint8_t stackBuf[MAX_STACK];
+    uint8_t *buffer = stackBuf;
+    if (size > MAX_STACK)
+    {
+        buffer = calloc(1, size);
+        if (buffer == NULL)
+        {
+            return 0;
+        }
+    }
+    else
+    {
+        memset(stackBuf, 0, size);
+    }
+    NSUInteger ret = 0;
+    @try
+    {
+        [self getValue:buffer];
+        ret = _NSValueHashBytes((const char *)buffer, size);
+    }
+    @finally
+    {
+        if (buffer != stackBuf)
+        {
+            free(buffer);
+        }
+    }
     return ret;
 }
 
@@ -616,7 +688,9 @@ static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
     {
         return NO;
     }
-    else if (strcmp([self objCType], [value objCType]) != 0)
+    const char *t1 = [self objCType];
+    const char *t2 = [value objCType];
+    if (t1 == NULL || t2 == NULL || strcmp(t1, t2) != 0)
     {
         return NO;
     }
@@ -625,23 +699,63 @@ static NSUInteger _NSValueHashBytes(const char *bytes, NSUInteger size)
 
 - (BOOL)isEqualToValue:(NSValue *)value
 {
-    BOOL equal = YES;
-    if (self != value)
+    if (self == value)
     {
-        const char *type = [self objCType];
-        if (value == nil || strcmp(type, [value objCType]) != 0)
+        return YES;
+    }
+    if (value == nil)
+    {
+        return NO;
+    }
+    const char *type = [self objCType];
+    const char *otherType = [value objCType];
+    if (type == NULL || otherType == NULL || strcmp(type, otherType) != 0)
+    {
+        return NO;
+    }
+    NSUInteger sz = 0;
+    NSGetSizeAndAlignment(type, &sz, NULL);
+    if (sz == 0)
+    {
+        return YES;
+    }
+    uint8_t stack1[MAX_STACK];
+    uint8_t stack2[MAX_STACK];
+    uint8_t *v1 = stack1;
+    uint8_t *v2 = stack2;
+    if (sz > MAX_STACK)
+    {
+        v1 = calloc(1, sz);
+        v2 = calloc(1, sz);
+        if (v1 == NULL || v2 == NULL)
         {
+            free(v1);
+            free(v2);
             return NO;
         }
-        NSUInteger sz = 0;
-        NSGetSizeAndAlignment(type, &sz, NULL);
-        void *v1 = calloc(1, sz);
-        void *v2 = calloc(1, sz);
+    }
+    else
+    {
+        memset(stack1, 0, sz);
+        memset(stack2, 0, sz);
+    }
+    BOOL equal = NO;
+    @try
+    {
         [self getValue:v1];
         [value getValue:v2];
         equal = memcmp(v1, v2, sz) == 0;
-        free(v1);
-        free(v2);
+    }
+    @finally
+    {
+        if (v1 != stack1)
+        {
+            free(v1);
+        }
+        if (v2 != stack2)
+        {
+            free(v2);
+        }
     }
     return equal;
 }
@@ -816,11 +930,29 @@ static uint8_t charHalfToAscii(uint8_t in)
 
 - (NSString *)description
 {
-    NSInteger size = typeInfo->size;
-    char buf[size * 3];
+    NSUInteger size = typeInfo->size;
+    if (size == 0)
+    {
+        return @"<>";
+    }
+    char stackBuf[769];
+    char *buf = stackBuf;
+    if (size > 256)
+    {
+        NSUInteger spaces = (size - 1) / 4;
+        if (size > (SIZE_MAX - spaces - 1) / 2)
+        {
+            return @"<>";
+        }
+        buf = malloc(size * 2 + spaces + 1);
+        if (buf == NULL)
+        {
+            return @"<>";
+        }
+    }
     char *bufPtr = buf;
     const uint8_t *data = (const uint8_t *)[self _value];
-    for (unsigned i = 0; i < size; i++)
+    for (NSUInteger i = 0; i < size; i++)
     {
         if (i > 0 && (i % 4) == 0)
         {
@@ -830,7 +962,19 @@ static uint8_t charHalfToAscii(uint8_t in)
         *bufPtr++ = charHalfToAscii(data[i] & 0xf);
     }
     *bufPtr = '\0';
-    return [NSString stringWithFormat:@"<%s>", buf];
+    NSString *result = nil;
+    @try
+    {
+        result = [NSString stringWithFormat:@"<%s>", buf];
+    }
+    @finally
+    {
+        if (buf != stackBuf)
+        {
+            free(buf);
+        }
+    }
+    return result;
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -845,14 +989,52 @@ static uint8_t charHalfToAscii(uint8_t in)
 
 - (BOOL)isEqualToValue:(NSValue *)other
 {
-    if (other == nil || strcmp([self objCType], [other objCType]) != 0)
+    if (other == self)
+    {
+        return YES;
+    }
+    if (other == nil)
     {
         return NO;
     }
-    int size = typeInfo->size;
-    char otherVal[size];
-    [other getValue:&otherVal];
-    return memcmp([self _value], &otherVal, typeInfo->size) == 0;
+    const char *otherType = [other objCType];
+    if (otherType == NULL || strcmp([self objCType], otherType) != 0)
+    {
+        return NO;
+    }
+    NSUInteger size = typeInfo->size;
+    if (size == 0)
+    {
+        return YES;
+    }
+    uint8_t stackBuf[MAX_STACK];
+    uint8_t *otherVal = stackBuf;
+    if (size > MAX_STACK)
+    {
+        otherVal = calloc(1, size);
+        if (otherVal == NULL)
+        {
+            return NO;
+        }
+    }
+    else
+    {
+        memset(stackBuf, 0, size);
+    }
+    BOOL equal = NO;
+    @try
+    {
+        [other getValue:otherVal];
+        equal = memcmp([self _value], otherVal, size) == 0;
+    }
+    @finally
+    {
+        if (otherVal != stackBuf)
+        {
+            free(otherVal);
+        }
+    }
+    return equal;
 }
 
 - (const void *)_value
@@ -867,7 +1049,10 @@ static uint8_t charHalfToAscii(uint8_t in)
 
 - (void)getValue:(void *)value
 {
-    memcpy(value, [self _value], typeInfo->size);
+    if (typeInfo->size > 0)
+    {
+        memcpy(value, [self _value], typeInfo->size);
+    }
 }
 
 @end

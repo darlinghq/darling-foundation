@@ -18,7 +18,7 @@ CF_PRIVATE
 @end
 
 typedef struct {
-    int size;
+    NSUInteger size;
     const char *name;
     char type[0];
 } NSValueTypeInfo;
