@@ -29,6 +29,17 @@ FOUNDATION_EXPORT NSString * const NSExtensionPointUIServices;
 
 /* Theres more constants but they are only for iOS */
 
+@class NSArray, NSError, NSURL;
+
 @interface NSExtensionContext : NSObject
+
+@property (readonly, copy) NSArray *inputItems API_AVAILABLE(macos(10.10));
+- (void)cancelRequestWithError:(NSError *)error API_AVAILABLE(macos(10.10));
+#if __BLOCKS__
+- (void)completeRequestReturningItems:(nullable NSArray *)items
+                    completionHandler:(void (^ _Nullable)(BOOL expired))completionHandler API_AVAILABLE(macos(10.10));
+- (void)openURL:(NSURL *)URL
+completionHandler:(void (^ _Nullable)(BOOL success))completionHandler API_AVAILABLE(macos(10.10));
+#endif
 
 @end

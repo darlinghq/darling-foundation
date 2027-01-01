@@ -39,6 +39,22 @@ static NSUserActivity *currentActivity = nil;
 
 @implementation NSUserActivity
 
+#if __BLOCKS__
++ (void)deleteSavedUserActivitiesWithPersistentIdentifiers:(NSArray *)persistentIdentifiers
+                                       completionHandler:(void (^)(void))handler
+{
+    // Activities are kept in process, with no persisted activity records.
+    if (handler != nil)
+        dispatch_async(dispatch_get_main_queue(), handler);
+}
+
++ (void)deleteAllSavedUserActivitiesWithCompletionHandler:(void (^)(void))handler
+{
+    if (handler != nil)
+        dispatch_async(dispatch_get_main_queue(), handler);
+}
+#endif
+
 @synthesize activityType = _activityType;
 @synthesize title = _title;
 @synthesize userInfo = _userInfo;

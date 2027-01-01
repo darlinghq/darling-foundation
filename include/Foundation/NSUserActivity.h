@@ -19,7 +19,7 @@
 
 #import <Foundation/NSObject.h>
 
-@class NSString, NSDictionary, NSSet<ObjectType>, NSURL, NSDate, NSError, NSInputStream, NSOutputStream;
+@class NSString, NSDictionary, NSArray<ObjectType>, NSSet<ObjectType>, NSURL, NSDate, NSError, NSInputStream, NSOutputStream;
 @protocol NSUserActivityDelegate;
 
 NS_ASSUME_NONNULL_BEGIN
@@ -79,6 +79,9 @@ FOUNDATION_EXPORT NSString * const NSUserActivityTypeBrowsingWeb;
 - (void)invalidate;
 
 #if __BLOCKS__
++ (void)deleteSavedUserActivitiesWithPersistentIdentifiers:(NSArray<NSUserActivityPersistentIdentifier> *)persistentIdentifiers
+                                       completionHandler:(void (^)(void))handler API_AVAILABLE(macos(10.14));
++ (void)deleteAllSavedUserActivitiesWithCompletionHandler:(void (^)(void))handler API_AVAILABLE(macos(10.14));
 - (void)getContinuationStreamsWithCompletionHandler:(void (^)(NSInputStream * _Nullable inputStream, NSOutputStream * _Nullable outputStream, NSError * _Nullable error))completionHandler;
 #endif /* __BLOCKS__ */
 

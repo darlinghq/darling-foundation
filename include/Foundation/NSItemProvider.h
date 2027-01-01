@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <Foundation/NSGeometry.h>
 
 #if __OBJC2__
 
@@ -50,6 +51,9 @@ typedef void (^NSItemProviderLoadHandler)(__null_unspecified NSItemProviderCompl
 
 NS_CLASS_AVAILABLE(10_10, 8_0)
 @interface NSItemProvider : NSObject <NSCopying>
+@property (readonly) NSRect sourceFrame API_AVAILABLE(macos(10.13));
+@property (readonly) NSRect containerFrame API_AVAILABLE(macos(10.13));
+@property (readonly) NSSize preferredPresentationSize API_AVAILABLE(macos(10.13));
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
 

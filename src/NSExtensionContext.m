@@ -18,6 +18,7 @@
 */
 
 #import <Foundation/NSExtensionContext.h>
+#import <Foundation/NSArray.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSAutoreleasePool.h>
@@ -33,6 +34,32 @@ NSString * const NSExtensionPointUIServices = @"com.apple.ui-services"; // measu
 /* End undocumented */
 
 @implementation NSExtensionContext
+
+- (NSArray *)inputItems
+{
+    // There is no extension host to supply input items.
+    return [NSArray array];
+}
+
+- (void)cancelRequestWithError:(NSError *)error
+{
+    // There is no pending host request to cancel.
+}
+
+#if __BLOCKS__
+- (void)completeRequestReturningItems:(NSArray *)items completionHandler:(void (^)(BOOL))completionHandler
+{
+    // Without a host, there is no request in which to return these items, and nobody who ends the extension's time early.
+    if (completionHandler != nil)
+        completionHandler(NO);
+}
+
+- (void)openURL:(NSURL *)URL completionHandler:(void (^)(BOOL))completionHandler
+{
+    if (completionHandler != nil)
+        completionHandler(NO);
+}
+#endif
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return _NSStubSignature([super methodSignatureForSelector:aSelector], aSelector);
