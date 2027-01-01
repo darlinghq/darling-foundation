@@ -1,5 +1,5 @@
 // Regression tests for NSSortDescriptor:
-// - NSNull ordered like nil for selectors it lacks; passed on to comparator blocks
+// - NSNull treated like nil in compareObject:toObject: and sorting (selector & block)
 // - isEqual: and hash (selector, nil key, and block comparator)
 // - Non-normalized comparison return values (e.g. -5 / +3) when descending
 // - initWithKey:ascending:comparator:nil raises NSInvalidArgumentException
@@ -23,17 +23,6 @@ static void expect(int cond, const char *name, int line)
 #define EXPECT(cond, name) expect((cond), (name), __LINE__)
 
 static int gBoxDeallocs = 0;
-
-@interface NSNull (SortDescriptorTest)
-- (NSComparisonResult)testCompareFromNull:(id)other;
-@end
-
-@implementation NSNull (SortDescriptorTest)
-- (NSComparisonResult)testCompareFromNull:(id)other
-{
-    return NSOrderedDescending;
-}
-@end
 
 @interface WideCompareBox : NSObject
 {
@@ -124,6 +113,22 @@ int main(void)
            [sortedDesc objectAtIndex:2] == dNull,
         "descending sort puts NSNull last");
 
+#if __BLOCKS__
+    __block int sawNullOrNil = 0, blockCalls = 0;
+    NSSortDescriptor *byBlock = [NSSortDescriptor sortDescriptorWithKey:nil ascending:YES comparator:^NSComparisonResult(id a, id b) {
+        blockCalls++;
+        if (a == nil || b == nil || a == nullVal || b == nullVal)
+        {
+            sawNullOrNil++;
+            return NSOrderedSame;
+        }
+        return [a compare:b];
+    }];
+    NSArray *withNull = [NSArray arrayWithObjects:@"b", nullVal, @"a", nil];
+    [withNull sortedArrayUsingDescriptors:[NSArray arrayWithObject:byBlock]];
+    EXPECT(blockCalls > 0 && sawNullOrNil == 0, "a comparator block never sees NSNull or nil");
+#endif
+
     // 2. isEqual: and hash.
     NSSortDescriptor *k1 = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES];
     NSSortDescriptor *k2 = [NSSortDescriptor sortDescriptorWithKey:[NSString stringWithFormat:@"%s", "name"] ascending:YES selector:@selector(compare:)];
@@ -203,25 +208,18 @@ int main(void)
     EXPECT(![b1 isEqual:k1] && ![k1 isEqual:b1], "comparator descriptor != selector descriptor");
 
     __block int blkCalledOnNull = 0;
-    NSSortDescriptor *blkNullDesc = [NSSortDescriptor sortDescriptorWithKey:nil ascending:YES comparator:^NSComparisonResult(id a, id b) {
+    NSSortDescriptor *blkNullAsc = [NSSortDescriptor sortDescriptorWithKey:nil ascending:YES comparator:^NSComparisonResult(id a, id b) {
         if (a == nullVal || b == nullVal)
         {
             blkCalledOnNull++;
-            // NSNull last, unlike the nil ordering.
-            return a == nullVal ? NSOrderedDescending : NSOrderedAscending;
         }
         return [a compare:b];
     }];
-    EXPECT([blkNullDesc compareObject:nullVal toObject:@"a"] == NSOrderedDescending &&
-           [blkNullDesc compareObject:@"a" toObject:nullVal] == NSOrderedAscending &&
-           blkCalledOnNull == 2,
-        "comparator block is called with NSNull and its order is used");
-    EXPECT([blkNullDesc compareObject:nullVal toObject:nil] == NSOrderedDescending && blkCalledOnNull == 2,
-        "nil is ordered before NSNull without calling the block");
-
-    NSSortDescriptor *nullAware = [NSSortDescriptor sortDescriptorWithKey:nil ascending:YES selector:@selector(testCompareFromNull:)];
-    EXPECT([nullAware compareObject:nullVal toObject:@"a"] == NSOrderedDescending,
-        "a selector NSNull responds to is sent to it");
+    EXPECT([blkNullAsc compareObject:nullVal toObject:@"a"] == NSOrderedAscending &&
+           [blkNullAsc compareObject:@"a" toObject:nullVal] == NSOrderedDescending &&
+           [blkNullAsc compareObject:nullVal toObject:nil] == NSOrderedSame &&
+           blkCalledOnNull == 0,
+        "block comparator descriptor handles NSNull without invoking block on NSNull");
 
     SubSortDescriptor *subBlk = [[[SubSortDescriptor alloc] initWithKey:@"name" ascending:YES comparator:cmp] autorelease];
     id subBlkRev = [subBlk reversedSortDescriptor];

@@ -270,18 +270,14 @@ enum {
         val2 = [obj2 valueForKeyPath:key];
     }
 
-    // A comparator block gets NSNull as is; a selector NSNull cannot answer orders it like nil.
     id nullVal = [NSNull null];
-    if (selector != NULL && (val1 == nullVal || val2 == nullVal) && ![nullVal respondsToSelector:selector])
+    if (val1 == nullVal)
     {
-        if (val1 == nullVal)
-        {
-            val1 = nil;
-        }
-        if (val2 == nullVal)
-        {
-            val2 = nil;
-        }
+        val1 = nil;
+    }
+    if (val2 == nullVal)
+    {
+        val2 = nil;
     }
 
     BOOL ascending = [self ascending];
