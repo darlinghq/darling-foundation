@@ -39,8 +39,7 @@ static int gTagDeallocs = 0;
 }
 @end
 
-// Intentionally overrides ONLY -init (not -initWithTransform:), so -copy and
-// -initWithTransform: only initialize _tag if -initWithTransform: calls [self init].
+// Overrides ONLY -init: -initWithTransform: and -copy do not send it, so they leave _tag nil.
 @interface TrackedTransform : NSAffineTransform {
     TagObj *_tag;
 }
@@ -72,6 +71,17 @@ static int gTagDeallocs = 0;
     [super dealloc];
 }
 
+@end
+
+// An -init built on the superclass's -initWithTransform:, which therefore must not send -init.
+@interface InitViaTransform : NSAffineTransform
+@end
+
+@implementation InitViaTransform
+- (id)init
+{
+    return [super initWithTransform:nil];
+}
 @end
 
 @interface ThrowingSetterTransform : TrackedTransform
@@ -288,7 +298,7 @@ int main(void)
         }
     }
 
-    // 2. +transform, +new, -initWithTransform:, and -copy must invoke subclass -init without NSCopyObject hazard.
+    // 2. +transform and +new invoke subclass -init; -initWithTransform: and -copy do not.
     {
         gSubInitCalls = 0;
         gTagDeallocs = 0;
@@ -303,9 +313,9 @@ int main(void)
         [t2 translateXBy:3 yBy:4];
         TrackedTransform *c2 = [t2 copy];
         EXPECT(c2 != nil && [c2 isKindOfClass:[TrackedTransform class]], "copy must preserve subclass");
-        EXPECT([c2 tag] != nil && [c2 tag] != [t2 tag], "copy must invoke subclass -init with distinct ivar");
+        EXPECT([c2 tag] == nil, "copy must not invoke subclass -init");
         EXPECT([c2 isEqual:t2], "copied transform must equal original");
-        EXPECTF(gSubInitCalls == 3, "expected 3 subclass -init calls (+transform, +new, -copy) got %d",
+        EXPECTF(gSubInitCalls == 2, "expected 2 subclass -init calls (+transform, +new) got %d",
                 gSubInitCalls);
 
         [c2 release];
@@ -313,7 +323,13 @@ int main(void)
         [inner drain];
 
         EXPECTF(gTrackedDeallocs == 3, "all 3 TrackedTransform instances must dealloc (got %d)", gTrackedDeallocs);
-        EXPECTF(gTagDeallocs == 3, "all 3 TagObj ivars must dealloc cleanly without double-free (got %d)", gTagDeallocs);
+        EXPECTF(gTagDeallocs == 2, "both TagObj ivars must dealloc once (got %d)", gTagDeallocs);
+
+        NSAffineTransform *viaTransform = [[InitViaTransform alloc] init];
+        NSAffineTransform *viaCopy = [viaTransform copy];
+        EXPECT(viaTransform != nil && [viaCopy isEqual:viaTransform], "-init through -initWithTransform: must not recurse");
+        [viaCopy release];
+        [viaTransform release];
     }
 
     // 3. nil argument safety in initWithTransform:, appendTransform:, prependTransform:.
