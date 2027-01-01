@@ -171,6 +171,17 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) beginUndoGrouping {
+    // -removeAllActions from an observer must not take the groups away while one is opened:
+    // the caller is about to register in it.
+    NS_EXTRA(NSUndoManager, self)->_running++;
+    @try {
+        [self _openGroup];
+    } @finally {
+        NS_EXTRA(NSUndoManager, self)->_running--;
+    }
+}
+
+- (void) _openGroup {
     NSUndoGroup *undoGroup =
             [NSUndoGroup undoGroupWithParentGroup: NS_EXTRA(NSUndoManager, self)->_currentGroup];
 
@@ -245,6 +256,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
         [parentGroup addInvocationsFromArray: [NS_EXTRA(NSUndoManager, self)->_currentGroup invocations]];
     }
 
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == NS_EXTRA(NSUndoManager, self)->_actionGroup)
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = nil;
     [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
     NS_EXTRA(NSUndoManager, self)->_currentGroup = parentGroup;
 
@@ -266,13 +279,15 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) runLoopUndo: (id) dummy {
-    // Not the group of an undo or redo, which is not the event's to close.
+    // The perform has fired, whatever happens to the group: the next one has to be registered anew.
+    NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
+
+    // Not the group of an undo or redo, running or left open by an exception: it is not the
+    // event's to close. A group opened after that one was closed is.
     if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES &&
-        NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal) {
-        if (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
-            [self endUndoGrouping];
-        NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
-    }
+        NS_EXTRA(NSUndoManager, self)->_currentGroup != nil &&
+        NS_EXTRA(NSUndoManager, self)->_actionGroup == nil)
+        [self endUndoGrouping];
 }
 
 - (BOOL) canUndo {
@@ -307,6 +322,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NS_EXTRA(NSUndoManager, self)->_running++;
     @try {
         [self beginUndoGrouping];
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = NS_EXTRA(NSUndoManager, self)->_currentGroup;
         [undoGroup invokeInvocations];
         [self endUndoGrouping];
     } @finally {
@@ -372,6 +388,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NS_EXTRA(NSUndoManager, self)->_running++;
     @try {
         [self beginUndoGrouping];
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = NS_EXTRA(NSUndoManager, self)->_currentGroup;
         [undoGroup invokeInvocations];
         [self endUndoGrouping];
     } @finally {
@@ -454,6 +471,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     if (NS_EXTRA(NSUndoManager, self)->_running == 0) {
         [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
         NS_EXTRA(NSUndoManager, self)->_currentGroup = nil;
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = nil;
         NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
     }
 }
