@@ -211,36 +211,44 @@ static int _NSKeepMetadata(const char *original, const struct stat *old, const c
 
 // A backup that is kept replaces whatever has its name, so the name must not reach anything the call needs.
 // macOS does delete the data for such a name (measured); refusing is deliberately safer.
-static BOOL _NSBackupNameIsSafe(NSString *name, NSString *original, NSString *replacement)
+// Returns 0, or the errno to fail with.
+static int _NSCheckBackupName(NSString *name, NSString *original, NSString *replacement)
 {
     // These name the original's directory, its parent, or something outside it.
     if ([name length] == 0 || [name isEqualToString:@"."] || [name isEqualToString:@".."] ||
         [name rangeOfString:@"/"].location != NSNotFound)
     {
-        return NO;
+        return EINVAL;
     }
     // The file system path ends at a NUL, so "..\0" would be "..".
     unichar nul = 0;
     if ([name rangeOfString:[NSString stringWithCharacters:&nul length:1] options:NSLiteralSearch].location != NSNotFound)
     {
-        return NO;
+        return EINVAL;
     }
     NSString *backup = [[original stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
     struct stat taken, st;
     if (lstat([backup fileSystemRepresentation], &taken) != 0)
     {
-        return YES;
+        // Any other failure, such as a name that is too long, would only show when the backup gets the name.
+        return errno == ENOENT ? 0 : errno;
     }
-    // Removing what has the name must not remove the original, the new item, or a directory that holds the new item
-    // (found through its real path: a symbolic link may lead there).
-    NSMutableArray *needed = [NSMutableArray arrayWithObjects:original, replacement, nil];
+    // Removing what has the name must not remove the original, the new item, or a directory that holds the new
+    // item, on the path as given or on its real one (a symbolic link may lead there).
     char resolved[PATH_MAX];
-    if (realpath([[replacement stringByDeletingLastPathComponent] fileSystemRepresentation], resolved) != NULL)
+    NSString *real = realpath([[replacement stringByDeletingLastPathComponent] fileSystemRepresentation], resolved) != NULL
+        ? [NSString stringWithUTF8String:resolved] : nil;
+    if (real == nil)
     {
-        for (NSString *directory = [NSString stringWithUTF8String:resolved]; [directory length] > 1;
-             directory = [directory stringByDeletingLastPathComponent])
+        return EINVAL;
+    }
+    NSMutableArray *needed = [NSMutableArray arrayWithObject:original];
+    NSString *paths[] = { replacement, real };
+    for (int i = 0; i < 2; i++)
+    {
+        for (NSString *path = paths[i]; [path length] > 1; path = [path stringByDeletingLastPathComponent])
         {
-            [needed addObject:directory];
+            [needed addObject:path];
         }
     }
     for (NSString *item in needed)
@@ -253,10 +261,10 @@ static BOOL _NSBackupNameIsSafe(NSString *name, NSString *original, NSString *re
              [[[item lastPathComponent] decomposedStringWithCanonicalMapping]
                  caseInsensitiveCompare:[name decomposedStringWithCanonicalMapping]] == NSOrderedSame))
         {
-            return NO;
+            return EINVAL;
         }
     }
-    return YES;
+    return 0;
 }
 
 // Gives the replaced item, now at `from`, the backup name `to`. What has that name goes only now, when the
@@ -2379,11 +2387,12 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
     NSString *backup = nil, *old = nil; // the backup's path, and where the original goes until it gets that name
     if (originalExists && backupItemName != nil && (options & NSFileManagerItemReplacementWithoutDeletingBackupItem))
     {
-        if (!_NSBackupNameIsSafe(backupItemName, original, replacement))
+        int refused = _NSCheckBackupName(backupItemName, original, replacement);
+        if (refused != 0)
         {
             if (error)
             {
-                *error = _NSCocoaErrorForErrno(EINVAL, original, NO);
+                *error = _NSCocoaErrorForErrno(refused, original, NO);
             }
             return NO;
         }
