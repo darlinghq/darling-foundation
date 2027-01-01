@@ -304,7 +304,8 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
       return NO;
     }
 
-  /* macOS finds two tables with weak members unequal, whatever they hold. */
+  /* macOS finds two tables with one weak side unequal.  Weak-to-weak, or only one
+     weak table, is not measured: NO follows from hashing by identity. */
   if ((object_getClass(table1) == concreteClass
        && GSI_MAP_ZEROED(((NSConcreteMapTable*)table1)))
     || (object_getClass(table2) == concreteClass
@@ -346,12 +347,6 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
 	      GSIMapVal		v1 = GSI_MAP_READ_VALUE(t1, &n1->value);
 	      GSIMapNode	n2;
 
-	      if ((GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
-		|| (GSI_MAP_VAL_ZEROED(t1) && v1.addr == 0))
-		{
-		  result = NO;
-		  break;
-		}
 	      n2 = GSIMapNodeForKey(t2, k1);
 	      if (n2 == 0)
 		{
@@ -361,11 +356,7 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
 		{
 		  GSIMapVal	v2 = GSI_MAP_READ_VALUE(t2, &n2->value);
 
-		  if (GSI_MAP_VAL_ZEROED(t2) && v2.addr == 0)
-		    {
-		      result = NO;
-		    }
-		  else if (c1->legacy)
+		  if (c1->legacy)
 		    {
 		      result = compareLegacyMapValues(c1, v1.ptr, v2.ptr);
 		    }
@@ -392,12 +383,6 @@ NSCompareMapTables(NSMapTable *table1, NSMapTable *table2)
 	      GSIMapVal	v1 = GSI_MAP_READ_VALUE(t1, &n1->value);
 	      void	*v2 = 0;
 
-	      if ((GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
-		|| (GSI_MAP_VAL_ZEROED(t1) && v1.addr == 0))
-		{
-		  result = NO;
-		  break;
-		}
 	      if (NSMapMember(table2, k1.ptr, 0, &v2) == NO)
 		{
 		  result = NO;

@@ -119,6 +119,12 @@ static void testCompareMapTables(void)
            NSCompareMapTables(m1, m2) && [m1 isEqual:m2]);
     // measured on macOS 26.7.3: strong tables compare by content
     expect("equal strong map tables have equal hashes", [m1 hash] == [m2 hash]);
+    NSHashTable *h1 = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory];
+    NSHashTable *h2 = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory];
+    [h1 addObject:@"one"];
+    [h2 addObject:[NSString stringWithFormat:@"%s", "one"]];
+    expect("equal strong hash tables are equal with equal hashes",
+           [h1 isEqual:h2] && NSCompareHashTables(h1, h2) && [h1 hash] == [h2 hash]);
 
     NSMapTable *nullA = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality
                                               valueOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPersonality];

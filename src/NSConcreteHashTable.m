@@ -174,7 +174,8 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
       NSWarnFLog(@"Nul second argument supplied");
       return NO;
     }
-  /* macOS finds two tables with weak members unequal, whatever they hold. */
+  /* macOS finds two weak hash tables unequal.  With only one weak, NO is not
+     measured: it follows from that one hashing by identity. */
   if ((object_getClass(table1) == concreteClass
        && GSI_MAP_ZEROED(((NSConcreteHashTable*)table1)))
     || (object_getClass(table2) == concreteClass
@@ -211,8 +212,7 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
 	    {
 	      GSIMapKey	k1 = GSI_MAP_READ_KEY(t1, &n1->key);
 
-	      if ((GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
-		|| GSIMapNodeForKey(t2, k1) == 0)
+	      if (GSIMapNodeForKey(t2, k1) == 0)
 		{
 		  result = NO;
 		  break;
@@ -227,11 +227,6 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
 	      void	*v1 = k1.ptr;
 	      void	*v2;
 
-	      if (GSI_MAP_KEY_ZEROED(t1) && k1.addr == 0)
-		{
-		  result = NO;
-		  break;
-		}
 	      v2 = NSHashGet(table2, v1);
 	      if (v2 == 0 && v2 != v1)
 		{

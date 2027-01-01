@@ -192,7 +192,7 @@ static void testWeakValuesAndZeroedOptions(void)
     [pWk drain];
     expect("weak-key map keeps live key mapped to opaque 0 value", memberAlive);
     [liveKey release];
-    // measured on macOS 26.7.3: the entry counts until it is reaped
+    // measured on macOS 26.7.3 with object values only; assumed for opaque integer values
     expect("weak-key map counts the entry of a dead key",
            liveTracked == 0 && [wk count] == 1 && [[[wk keyEnumerator] allObjects] count] == 0);
     [wk release];
@@ -287,7 +287,7 @@ static void testHashTableReplaceOrder(void)
 
     [ht addObject:replacement];
     expect("NSHashTable -addObject: retains new equal element before releasing old one",
-           !replacementDealloced && [[ht allObjects] count] == 1 && [ht member:replacement] == replacement);
+           !replacementDealloced && [ht count] == 1 && [ht member:replacement] == replacement);
 
     NSHashTable *wht = [NSHashTable weakObjectsHashTable];
     BOOL w1Dead = NO;
@@ -364,14 +364,17 @@ static void testMapReadsDuringEnumeration(int readCase)
     snprintf(name, sizeof(name), "map %s inside enumeration", names[readCase]);
     expect(name, ok && visited == 1 && kept < 8);
 
+    /* Removal reaps the dead entry it names, and no other. */
+    NSUInteger before = [t count];
+    [t removeObjectForKey:keys[(kept + 2) % 8]];
+    expect("map remove of a dead entry", before == 8 && [t count] == 7);
+
     /* Insertion reaps a dead entry and takes its key again. */
     i = (kept + 1) % 8;
     TrackedItem *fresh = [[TrackedItem alloc] initWithTag:i];
     [t setObject:fresh forKey:keys[i]];
     snprintf(name, sizeof(name), "map reinsert dead key after %s", names[readCase]);
     expect(name, [t objectForKey:keys[i]] == fresh && [[[t keyEnumerator] allObjects] count] == 2);
-    [t removeObjectForKey:keys[(kept + 2) % 8]];
-    expect("map remove of a dead entry", [[[t keyEnumerator] allObjects] count] == 2);
 
     [fresh release];
     if (kept < 8) {
