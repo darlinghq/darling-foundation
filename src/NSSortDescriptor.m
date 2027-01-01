@@ -10,11 +10,13 @@
 #import <Foundation/NSException.h>
 #import <Foundation/NSIndexSet.h>
 #import <Foundation/NSKeyValueCoding.h>
+#import <Foundation/NSNull.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSCoder.h>
 #import <Foundation/NSString.h>
 #import <objc/runtime.h>
+#import <stdint.h>
 #import <stdlib.h>
 
 @interface NSSet (Internal)
@@ -81,7 +83,6 @@ enum {
 /*!
  Replicated behavior:
  @note  When key is nil, it will specify that it should compare the objects and not the keys
- @bug   If comparator is nil, it will cause crashes
  */
 #if __BLOCKS__
 - (id)initWithKey:(NSString *)key ascending:(BOOL)ascending comparator:(NSComparator)comparator
@@ -168,6 +169,57 @@ enum {
     return [self retain];
 }
 
+- (BOOL)isEqual:(id)other
+{
+    if (other == self)
+    {
+        return YES;
+    }
+    if (![other isKindOfClass:[NSSortDescriptor class]])
+    {
+        return NO;
+    }
+    NSSortDescriptor *otherDesc = (NSSortDescriptor *)other;
+    if ((![self ascending]) != (![otherDesc ascending]))
+    {
+        return NO;
+    }
+    NSString *k1 = [self key];
+    NSString *k2 = [otherDesc key];
+    if (k1 != k2 && (k1 == nil || k2 == nil || ![k1 isEqualToString:k2]))
+    {
+        return NO;
+    }
+    SEL s1 = [self selector];
+    SEL s2 = [otherDesc selector];
+    if (s1 != NULL || s2 != NULL)
+    {
+        return s1 != NULL && s2 != NULL && sel_isEqual(s1, s2);
+    }
+#if __BLOCKS__
+    return [self comparator] == [otherDesc comparator];
+#else
+    return YES;
+#endif
+}
+
+- (NSUInteger)hash
+{
+    NSUInteger h = [[self key] hash] ^ ([self ascending] ? 1UL : 0UL);
+    SEL sel = [self selector];
+    if (sel != NULL)
+    {
+        h ^= [NSStringFromSelector(sel) hash];
+    }
+#if __BLOCKS__
+    else
+    {
+        h ^= (NSUInteger)[self comparator];
+    }
+#endif
+    return h;
+}
+
 - (NSString *)key
 {
     return _key;
@@ -198,17 +250,28 @@ enum {
 - (NSComparisonResult)compareObject:(id)obj1 toObject:(id)obj2
 {
     SEL selector = [self selector];
+    NSString *key = [self key];
     NSComparisonResult result = NSOrderedSame;
     id val1 = obj1;
-    if (_key != nil)
+    if (key != nil)
     {
-        val1 = [obj1 valueForKeyPath:_key];
+        val1 = [obj1 valueForKeyPath:key];
     }
 
     id val2 = obj2;
-    if (_key != nil)
+    if (key != nil)
     {
-        val2 = [obj2 valueForKeyPath:_key];
+        val2 = [obj2 valueForKeyPath:key];
+    }
+
+    id nullVal = [NSNull null];
+    if (val1 == nullVal)
+    {
+        val1 = nil;
+    }
+    if (val2 == nullVal)
+    {
+        val2 = nil;
     }
 
     BOOL ascending = [self ascending];
@@ -238,36 +301,31 @@ enum {
         NSComparisonResult (*imp)(id, SEL, id) = (NSComparisonResult (*)(id, SEL, id))class_getMethodImplementation(cls, selector);
         result = imp(val1, selector, val2);
     }
-    if (!ascending)
+    if (result < 0)
     {
-        switch (result)
-        {
-            case NSOrderedDescending:
-                return NSOrderedAscending;
-            case NSOrderedSame:
-                return NSOrderedSame;
-            case NSOrderedAscending:
-                return NSOrderedDescending;
-        }
+        return ascending ? NSOrderedAscending : NSOrderedDescending;
     }
-    else
+    if (result > 0)
     {
-        return result;
+        return ascending ? NSOrderedDescending : NSOrderedAscending;
     }
+    return NSOrderedSame;
 }
 
 - (id)reversedSortDescriptor
 {
+    NSString *key = [self key];
     BOOL ascending = [self ascending];
     SEL selector = [self selector];
-    if (selector)
+    if (selector != NULL)
     {
-        return [[[NSSortDescriptor alloc] initWithKey:_key ascending:!ascending selector:selector] autorelease];
+        return [[[[self class] alloc] initWithKey:key ascending:!ascending selector:selector] autorelease];
     }
-    else
-    {
-        return [[[NSSortDescriptor alloc] initWithKey:_key ascending:!ascending comparator:[self comparator]] autorelease];
-    }
+#if __BLOCKS__
+    return [[[[self class] alloc] initWithKey:key ascending:!ascending comparator:[self comparator]] autorelease];
+#else
+    return [[[[self class] alloc] initWithKey:key ascending:!ascending selector:NULL] autorelease];
+#endif
 }
 
 @end
@@ -295,19 +353,37 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     {
         return [NSArray array];
     }
-
-    id *objects = malloc(count * sizeof(id));
-    if (objects == NULL)
+    if ([sortDescriptors count] == 0)
+    {
+        return [self allObjects];
+    }
+    if (count > SIZE_MAX / sizeof(id))
     {
         [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
         return nil;
     }
 
-    [self getObjects:objects count:count];
+    NSArray *descriptors = [sortDescriptors copy];
+    id *objects = malloc(count * sizeof(id));
+    if (objects == NULL)
+    {
+        [descriptors release];
+        [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
+        return nil;
+    }
 
-    CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, sortDescriptors);
-    NSArray *sorted = [[NSArray alloc] initWithObjects:objects count:count];
-    free(objects);
+    NSArray *sorted = nil;
+    @try
+    {
+        [self getObjects:objects count:count];
+        CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, descriptors);
+        sorted = [[NSArray alloc] initWithObjects:objects count:count];
+    }
+    @finally
+    {
+        free(objects);
+        [descriptors release];
+    }
     return [sorted autorelease];
 }
 
@@ -322,18 +398,37 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     {
         return [NSArray array];
     }
-
-    id *objects = malloc(count * sizeof(id));
-    if (objects == NULL)
+    if (count == 1 || [sortDescriptors count] == 0)
+    {
+        return [[self copy] autorelease];
+    }
+    if (count > SIZE_MAX / sizeof(id))
     {
         [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
         return nil;
     }
-    [self getObjects:objects range:NSMakeRange(0, count)];
 
-    CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, sortDescriptors);
-    NSArray *sorted = [[NSArray alloc] initWithObjects:objects count:count];
-    free(objects);
+    NSArray *descriptors = [sortDescriptors copy];
+    id *objects = malloc(count * sizeof(id));
+    if (objects == NULL)
+    {
+        [descriptors release];
+        [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
+        return nil;
+    }
+
+    NSArray *sorted = nil;
+    @try
+    {
+        [self getObjects:objects range:NSMakeRange(0, count)];
+        CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, descriptors);
+        sorted = [[NSArray alloc] initWithObjects:objects count:count];
+    }
+    @finally
+    {
+        free(objects);
+        [descriptors release];
+    }
     return [sorted autorelease];
 }
 
@@ -344,25 +439,46 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
 - (void)sortUsingDescriptors:(NSArray *)sortDescriptors
 {
     NSUInteger count = [self count];
-    if (count == 0)
+    if (count <= 1 || [sortDescriptors count] == 0)
     {
         return;
     }
-
-    id *objects = malloc(count * sizeof(id));
-    if (objects == NULL)
+    if (count > SIZE_MAX / sizeof(id))
     {
         [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
         return;
     }
-    
-    [self getObjects:objects range:NSMakeRange(0, count)];
 
-    CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, sortDescriptors);
-    NSArray *sorted = [[NSArray alloc] initWithObjects:objects count:count];
-    free(objects);
-    [self setArray:sorted];
-    [sorted release];
+    NSArray *descriptors = [sortDescriptors copy];
+    id *objects = malloc(count * sizeof(id));
+    if (objects == NULL)
+    {
+        [descriptors release];
+        [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
+        return;
+    }
+
+    NSArray *sorted = nil;
+    @try
+    {
+        [self getObjects:objects range:NSMakeRange(0, count)];
+        CFMergeSortArray(objects, count, sizeof(id), (CFComparatorFunction)&NSSortDescriptorSortComparator, descriptors);
+        sorted = [[NSArray alloc] initWithObjects:objects count:count];
+    }
+    @finally
+    {
+        free(objects);
+        [descriptors release];
+    }
+
+    @try
+    {
+        [self setArray:sorted];
+    }
+    @finally
+    {
+        [sorted release];
+    }
 }
 
 @end
@@ -383,6 +499,11 @@ static NSComparisonResult NSSortDescriptorSortComparator(id *obj1, id *obj2, NSA
     NSUInteger count = [self count];
     if (count <= 1 || [sortDescriptors count] == 0)
     {
+        return;
+    }
+    if (count > SIZE_MAX / sizeof(id))
+    {
+        [NSException raise:NSMallocException format:@"Unable to allocate buffer for sorting"];
         return;
     }
 
