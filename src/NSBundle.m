@@ -392,7 +392,8 @@ static NSString* frameworkPathForPath(NSString *filePath) {
 
 - (id)initWithPath:(NSString *)path
 {
-    if (path == nil)
+    // nil and the empty string name no directory: there is no file URL to make of them.
+    if ([path length] == 0)
     {
         [self release];
         return nil;
@@ -413,12 +414,12 @@ static NSString* frameworkPathForPath(NSString *filePath) {
     if (url == nil)
     {
         [self release];
-        [NSException raise:NSInvalidArgumentException format:@"-[NSBundle initWithURL:]: nil URL argument"];
+        [NSException raise:NSInvalidArgumentException format:@"*** -[NSBundle initWithURL:]: nil URL argument"];
     }
     if (![url isFileURL])
     {
         [self release];
-        return nil;
+        [NSException raise:NSInvalidArgumentException format:@"*** -[NSBundle initWithURL:]: non-file URL argument"];
     }
 
     NSString *urlPath = [url path];
