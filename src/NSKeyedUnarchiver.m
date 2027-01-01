@@ -821,6 +821,21 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         @try
         {
             instance = initObjectWithCoder(allocated, unarchiver);
+            if (instance != nil)
+            {
+                instance = [instance awakeAfterUsingCoder:unarchiver];
+
+                NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
+
+                if (unarchiver->_delegate != nil && [unarchiver->_delegate respondsToSelector:@selector(unarchiver:didDecodeObject:)])
+                {
+                    id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
+                    if (delegateRes != nil)
+                    {
+                        instance = delegateRes;
+                    }
+                }
+            }
         }
         @catch (id exception)
         {
@@ -832,19 +847,6 @@ static id _decodeObjectBinary(NSKeyedUnarchiver *unarchiver, NSUInteger uid1, NS
         }
         if (instance != nil)
         {
-            instance = [instance awakeAfterUsingCoder:unarchiver];
-
-            NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
-
-            if (unarchiver->_delegate != nil && [unarchiver->_delegate respondsToSelector:@selector(unarchiver:didDecodeObject:)])
-            {
-                id delegateRes = [unarchiver->_delegate unarchiver: unarchiver didDecodeObject: instance];
-                if (delegateRes != nil)
-                {
-                    instance = delegateRes;
-                }
-            }
-
             // now that we have the actual instance, retain it by putting it into the proper map
             CFDictionarySetValue(unarchiver->_objRefMap, (const void *)instance, (const void *)uid1);
             CFDictionarySetValue(unarchiver->_refObjMap, (const void *)uid1, instance);
@@ -964,6 +966,12 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
     @try
     {
         instance = initObjectWithCoder(allocated, unarchiver);
+        if (instance != nil)
+        {
+            instance = [instance awakeAfterUsingCoder:unarchiver];
+
+            NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
+        }
     }
     @catch (id exception)
     {
@@ -973,16 +981,9 @@ static id _decodeObjectXML(NSKeyedUnarchiver *unarchiver, NSString *key)
         CFDictionaryRemoveValue(unarchiver->_objRefMap, (const void *)allocated);
         @throw;
     }
-    if (instance == nil)
+    deleteLastContainer(unarchiver->_containers);
+    if (instance != nil)
     {
-        deleteLastContainer(unarchiver->_containers);
-    }
-    else
-    {
-        instance = [instance awakeAfterUsingCoder:unarchiver];
-        NSCAssert(instance != nil, @"object was replaced as nil from awakeAfterUsingCoder:");
-        deleteLastContainer(unarchiver->_containers);
-
     #warning TODO flag update for arrays?   https://code.google.com/p/apportable/issues/detail?id=153
         // if (CFArrayCount(_containers) > 0)
         // {
@@ -1969,11 +1970,18 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
         CFArrayAppendValue(_containers, array);
 
 #warning TODO _flags management
-        for (int i = 0; i < len; i++)
+        // An element that raises must not leave the caller, who may catch that, reading from this array.
+        @try
         {
-            elements[i] = _decodeObjectXML(self, nil);
+            for (int i = 0; i < len; i++)
+            {
+                elements[i] = _decodeObjectXML(self, nil);
+            }
         }
-        deleteLastContainer(_containers);
+        @finally
+        {
+            deleteLastContainer(_containers);
+        }
 
 #warning TODO _flags management
         // CFTypeRef tbd = CFArrayGetValueAtIndex(_containers, index - 1);
