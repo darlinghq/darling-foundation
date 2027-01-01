@@ -46,6 +46,7 @@ typedef NS_ENUM(unsigned int, NSDistantObjectType) {
     // For local proxies, the object they represent.
     id _localObject;
     NSConnection *_connection;
+    id _registryProxy;
     // "Wire retain count" -- how many times the represented object is strongly
     // referenced through this connection.
     // For local proxies, this is the wire retain count the remote holds on us.

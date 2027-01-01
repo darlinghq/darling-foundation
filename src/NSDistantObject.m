@@ -37,6 +37,8 @@
 #include <stdatomic.h>
 #endif
 
+extern id objc_loadWeakRetained(id *location);
+
 @interface NSObject (NSDOAdditions)
 + (struct objc_method_description *) methodDescriptionForSelector: (SEL) selector;
 - (struct objc_method_description *) methodDescriptionForSelector: (SEL) selector;
@@ -86,6 +88,32 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protoco
     allProxies = (NSMutableArray *) CFArrayCreateMutable(NULL, 0, NULL);
 }
 
++ (NSArray *)_objectsForConnection:(NSConnection *)connection local:(BOOL)local
+{
+    NSMutableArray *objects = [NSMutableArray array];
+    NSDistantObjectType type = local ? NSDistantObjectTypeLocalProxy : NSDistantObjectTypeRemoteProxy;
+    @synchronized(allProxies) {
+        for (NSDistantObject *proxy in allProxies) {
+            // Deallocation removes the proxy under this lock before freeing it.
+            // A proxy that has started deallocating cannot enter the snapshot.
+            if (NS_EXTRA(NSDistantObject, proxy)->_type != type ||
+                NS_EXTRA(NSDistantObject, proxy)->_id == 0 ||
+                NS_EXTRA(NSDistantObject, proxy)->_connection != connection)
+                continue;
+            NSDistantObject *liveProxy = objc_loadWeakRetained(&NS_EXTRA(NSDistantObject, proxy)->_registryProxy);
+            if (liveProxy != nil) {
+                id object = liveProxy;
+                if (local)
+                    object = NS_EXTRA(NSDistantObject, liveProxy)->_localObject;
+                if (object != nil)
+                    [objects addObject:object];
+                [liveProxy autorelease];
+            }
+        }
+    }
+    return [[objects copy] autorelease];
+}
+
 - (void) dealloc {
     NSDOLog(@"%s proxy with id %d", typeString(NS_EXTRA(NSDistantObject, self)->_type), NS_EXTRA(NSDistantObject, self)->_id);
 
@@ -107,6 +135,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protoco
 
     @synchronized (allProxies) {
         [allProxies removeObjectIdenticalTo: self];
+        objc_storeWeak(&NS_EXTRA(NSDistantObject, self)->_registryProxy, nil);
     }
     [NS_EXTRA(NSDistantObject, self)->_localObject release];
     [NS_EXTRA(NSDistantObject, self)->_connection release];
@@ -337,6 +366,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protoco
         NS_EXTRA(NSDistantObject, proxy)->_type = NSDistantObjectTypeLocalProxy;
         NS_EXTRA(NSDistantObject, proxy)->_localObject = [localObject retain];
         NS_EXTRA(NSDistantObject, proxy)->_connection = [connection retain];
+        objc_storeWeak(&NS_EXTRA(NSDistantObject, proxy)->_registryProxy, proxy);
         [allProxies addObject: proxy];
         NSDOLog(@"created new proxy with id %d for local object %@", NS_EXTRA(NSDistantObject, proxy)->_id, localObject);
         return [proxy autorelease];
@@ -385,6 +415,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protoco
             }
         }
 
+        objc_storeWeak(&NS_EXTRA(NSDistantObject, proxy)->_registryProxy, proxy);
         [allProxies addObject: proxy];
         return [proxy autorelease];
     }
@@ -439,6 +470,7 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSDistantObject, protocolForProxy, _protocol, Protoco
         NS_EXTRA(NSDistantObject, newProxy)->_type = NSDistantObjectTypeLocalProxy;
         NS_EXTRA(NSDistantObject, newProxy)->_connection = [newConnection retain];
         NS_EXTRA(NSDistantObject, newProxy)->_localObject = [NS_EXTRA(NSDistantObject, oldProxy)->_localObject retain];
+        objc_storeWeak(&NS_EXTRA(NSDistantObject, newProxy)->_registryProxy, newProxy);
         [allProxies addObject: newProxy];
         _proxy_atomic_wireRetainCount(newProxy) = 1;
     }
