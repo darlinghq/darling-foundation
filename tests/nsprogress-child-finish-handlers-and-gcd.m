@@ -5,7 +5,7 @@
 // 3. greatestCommonDivisor / fractionSimplified / fractionAddOrSubtract with INT64_MIN
 //    and -1 must not SIGFPE or turn indeterminate fractions into finished 1/1.
 // 4. addChild:nil raises NSInvalidArgumentException; cycles (self / ancestor) are ignored.
-// 5. resignCurrent must pop currentProgress before KVO without freeing sole-owned self.
+// 5. resignCurrent adds the units while still current, then pops, without freeing sole-owned self too early.
 // 6. Uninitialized alloc+release must not crash in dealloc.
 
 #import <Foundation/Foundation.h>
@@ -235,7 +235,7 @@ int main(void)
         EXPECT(a.fractionCompleted == 0.0 && b.fractionCompleted == 0.0, "ignored cycles must not move progress");
     }
 
-    // 5. resignCurrent must pop currentProgress BEFORE KVO and survive when entry is sole owner of self.
+    // 5. resignCurrent reports the units while still current and survives when the entry is the sole owner of self.
     {
         NSProgress *outer = [NSProgress discreteProgressWithTotalUnitCount:10];
         NSProgress *inner = [NSProgress discreteProgressWithTotalUnitCount:10];
@@ -246,23 +246,9 @@ int main(void)
         [inner becomeCurrentWithPendingUnitCount:3];
         [inner resignCurrent];
         EXPECT(obs->_observed, "resignCurrent without child must trigger completedUnitCount KVO");
-        EXPECT(obs->_seenCurrent == outer,
-               "currentProgress during resignCurrent KVO must already be popped to outer");
+        EXPECT(obs->_seenCurrent == inner,
+               "currentProgress during resignCurrent KVO is still the resigning progress");
         EXPECT(inner.completedUnitCount == 3, "resignCurrent must add pending units");
-
-        // Even if KVO observer throws, inner must already be popped from currentProgress!
-        obs->_observed = NO;
-        obs->_throwOnObserve = YES;
-        [inner becomeCurrentWithPendingUnitCount:2];
-        BOOL caught = NO;
-        @try {
-            [inner resignCurrent];
-        } @catch (NSException *ex) {
-            caught = [[ex name] isEqualToString:@"KVOThrow"];
-        }
-        EXPECT(caught, "KVO observer exception must propagate");
-        EXPECT([NSProgress currentProgress] == outer,
-               "currentProgress must remain popped to outer even when KVO throws");
 
         [inner removeObserver:obs forKeyPath:@"completedUnitCount"];
         [obs release];

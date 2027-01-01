@@ -357,24 +357,14 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
         [NSException raise: NSInternalInconsistencyException format: @"This NSProgress is not the current progress on this thread"];
     }
 
-    BOOL childAttached = entry->_childAttached;
-    int64_t pendingUnitCount = entry->_pendingUnitCount;
-    _NSProgressCurrentEntry *next = [entry->_next retain];
+    if (!entry->_childAttached) {
+        [self _addCompletedUnitCount: entry->_pendingUnitCount];
+    }
 
-    [self retain];
-    @try {
-        if (next) {
-            [threadDictionary setObject: next forKey: NSProgressCurrentKey];
-        } else {
-            [threadDictionary removeObjectForKey: NSProgressCurrentKey];
-        }
-
-        if (!childAttached) {
-            [self _addCompletedUnitCount: pendingUnitCount];
-        }
-    } @finally {
-        [next release];
-        [self release];
+    if (entry->_next) {
+        [threadDictionary setObject: entry->_next forKey: NSProgressCurrentKey];
+    } else {
+        [threadDictionary removeObjectForKey: NSProgressCurrentKey];
     }
 }
 
