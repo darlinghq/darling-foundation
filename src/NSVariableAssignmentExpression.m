@@ -49,10 +49,10 @@ static NSString * const NSSubexpressionKey = @"NSSubexpression";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSVariableExpression *assignmentVariable = [_assignmentVariable copy];
-    NSExpression *subexpression = [_subexpression copy];
+    NSVariableExpression *assignmentVariable = [_assignmentVariable copyWithZone:zone];
+    NSExpression *subexpression = [_subexpression copyWithZone:zone];
 
-    NSVariableAssignmentExpression *copy = [[[self class] alloc] initWithAssignmentExpression:assignmentVariable expression:subexpression];
+    NSVariableAssignmentExpression *copy = [[[self class] allocWithZone:zone] initWithAssignmentExpression:assignmentVariable expression:subexpression];
 
     [assignmentVariable release];
     [subexpression release];
@@ -62,35 +62,43 @@ static NSString * const NSSubexpressionKey = @"NSSubexpression";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
-        NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
-
-        NSString *variable = [decoder decodeObjectOfClass:[NSString self] forKey:NSAssignmentVariableKey];
-        if (variable == nil)
+        @try
         {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Could not decode variable name"];
-            return nil;
+            NSSet *predicateAllowedClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
+            NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
+
+            NSString *variable = [decoder decodeObjectOfClass:[NSString self] forKey:NSAssignmentVariableKey];
+            if (![variable isKindOfClass:[NSString self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Could not decode variable name"];
+            }
+            _assignmentVariable = [[NSVariableExpression alloc] initWithObject:variable];
+            if ([decoder requiresSecureCoding])
+            {
+                _assignmentVariable->_expressionFlags |= NSPredicateEvaluationBlocked;
+            }
+
+            _subexpression = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSSubexpressionKey] retain];
+
+            if (![_subexpression isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _subexpression];
+            }
         }
-        _assignmentVariable = [[NSVariableExpression alloc] initWithObject:variable];
-        _assignmentVariable->_expressionFlags |= NSPredicateVisitorVisitExpressions;
-
-        _subexpression = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSSubexpressionKey] retain];
-
-        if (![_subexpression isKindOfClass:[NSExpression self]])
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _subexpression];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -123,15 +131,17 @@ static NSString * const NSSubexpressionKey = @"NSSubexpression";
     {
         return YES;
     }
-    if (![other isKindOfClass:[NSVariableExpression self]])
+    if (![other isKindOfClass:[NSVariableAssignmentExpression self]])
     {
         return NO;
     }
-    if (![_assignmentVariable isEqual:[other variable]])
+    id otherVar = [other assignmentVariable];
+    if (_assignmentVariable != otherVar && ![_assignmentVariable isEqual:otherVar])
     {
         return NO;
     }
-    if (![_subexpression isEqual:[other subexpression]])
+    id otherSub = [other subexpression];
+    if (_subexpression != otherSub && ![_subexpression isEqual:otherSub])
     {
         return NO;
     }

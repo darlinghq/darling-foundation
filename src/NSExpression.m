@@ -308,15 +308,28 @@ static NSString * const NSExpressionTypeKey = @"NSExpressionType";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
-    NSExpressionType type = [decoder decodeIntegerForKey:NSExpressionTypeKey];
+    NSExpressionType type = 0;
+    BOOL requiresSecureCoding = NO;
+    @try
+    {
+        type = [decoder decodeIntegerForKey:NSExpressionTypeKey];
+        requiresSecureCoding = [decoder requiresSecureCoding];
+    }
+    @catch (id exc)
+    {
+        [self release];
+        @throw;
+    }
+
     self = [self initWithExpressionType:type];
-    if (self != nil && [decoder requiresSecureCoding])
+    if (self != nil && requiresSecureCoding)
     {
         _expressionFlags |= NSPredicateEvaluationBlocked;
     }

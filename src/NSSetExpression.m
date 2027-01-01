@@ -30,11 +30,11 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSExpression *left = [_left copy];
-    NSExpression *right = [_right copy];
+    NSExpression *left = [_left copyWithZone:zone];
+    NSExpression *right = [_right copyWithZone:zone];
     NSExpressionType type = [self expressionType];
 
-    NSSetExpression *copy = [[[self class] alloc] initWithType:type leftExpression:left rightExpression:right];
+    NSSetExpression *copy = [[[self class] allocWithZone:zone] initWithType:type leftExpression:left rightExpression:right];
 
     [left release];
     [right release];
@@ -44,32 +44,47 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
-        NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
-
-        _left = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSLeftExpressionKey] retain];
-        _right = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSRightExpressionKey] retain];
-
-        if (![_left isKindOfClass:[NSExpression self]])
+        @try
         {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _left];
-            return nil;
+            switch ([self expressionType])
+            {
+                case NSUnionSetExpressionType:
+                case NSIntersectSetExpressionType:
+                case NSMinusSetExpressionType:
+                    break;
+                default:
+                    [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad set expression type %ld", (long)[self expressionType]];
+            }
+
+            NSSet *predicateAllowedClasses = [_NSPredicateUtilities _expressionClassesForSecureCoding];
+            NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
+
+            _left = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSLeftExpressionKey] retain];
+            _right = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSRightExpressionKey] retain];
+
+            if (![_left isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _left];
+            }
+            if (![_right isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _right];
+            }
         }
-        if (![_right isKindOfClass:[NSExpression self]])
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _right];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -88,21 +103,32 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
     [coder encodeObject:[self rightExpression] forKey:NSRightExpressionKey];
 }
 
+- (NSUInteger)hash
+{
+    return (NSUInteger)[self expressionType] ^ [_left hash] ^ [_right hash];
+}
+
 - (BOOL)isEqual:(id)other
 {
     if (self == other)
     {
         return YES;
     }
+    if (![other isKindOfClass:[NSSetExpression self]])
+    {
+        return NO;
+    }
     if ([self expressionType] != [other expressionType])
     {
         return NO;
     }
-    if (![_left isEqual:[other leftExpression]])
+    id otherLeft = [other leftExpression];
+    if (_left != otherLeft && ![_left isEqual:otherLeft])
     {
         return NO;
     }
-    if (![_right isEqual:[other rightExpression]])
+    id otherRight = [other rightExpression];
+    if (_right != otherRight && ![_right isEqual:otherRight])
     {
         return NO;
     }
@@ -161,7 +187,7 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
 
 - (void)acceptVisitor:(id)visitor flags:(NSPredicateVisitorFlags)flags
 {
-    if ((flags & NSPredicateVisitorVisitExpressions) != 0)
+    if ((flags & NSPredicateVisitorVisitExpressions) == 0)
     {
         return;
     }
@@ -174,7 +200,8 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
     [_left acceptVisitor:visitor flags:flags];
     [_right acceptVisitor:visitor flags:flags];
 
-    if ((flags & NSPredicateVisitorVisitInternalNodes) != 0)
+    // The set expression is visited once: before its operands with InternalNodes, after them without.
+    if ((flags & NSPredicateVisitorVisitInternalNodes) == 0)
     {
         [visitor visitPredicateExpression:self];
     }
@@ -197,11 +224,11 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
         }
         else if ([leftContainer isNSArray__])
         {
-            leftSet = [NSSet setWithArray:leftContainer];
+            leftSet = [NSMutableSet setWithArray:leftContainer];
         }
         else if ([leftContainer isNSOrderedSet__])
         {
-            leftSet = [NSSet setWithArray:[leftContainer array]];
+            leftSet = [NSMutableSet setWithArray:[leftContainer array]];
         }
         else
         {
@@ -267,7 +294,7 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
     NSExpression *left = [[self leftExpression] _expressionWithSubstitutionVariables:variables];
     NSExpression *right = [[self rightExpression] _expressionWithSubstitutionVariables:variables];
 
-    return [[[NSSetExpression alloc] initWithType:type leftExpression:left rightExpression:right] autorelease];
+    return [[[[self class] alloc] initWithType:type leftExpression:left rightExpression:right] autorelease];
 }
 
 @end
