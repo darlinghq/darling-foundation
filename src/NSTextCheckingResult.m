@@ -104,6 +104,11 @@ NSRange NSTextCheckingResultAdjustRange(NSTextCheckingResult *result, SEL select
     return [[[NSCorrectionCheckingResult alloc] initWithRange:range replacementString:replacementString] autorelease];
 }
 
++ (NSTextCheckingResult *)correctionCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString alternativeStrings:(NSArray *)alternativeStrings
+{
+    return [[[NSCorrectionCheckingResult alloc] initWithRange:range replacementString:replacementString alternativeStrings:alternativeStrings] autorelease];
+}
+
 + (NSTextCheckingResult *)replacementCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString
 {
     return [[[NSReplacementCheckingResult alloc] initWithRange:range replacementString:replacementString] autorelease];
@@ -215,6 +220,11 @@ NSRange NSTextCheckingResultAdjustRange(NSTextCheckingResult *result, SEL select
 }
 
 - (NSString *)replacementString
+{
+    return nil;
+}
+
+- (NSArray *)alternativeStrings
 {
     return nil;
 }

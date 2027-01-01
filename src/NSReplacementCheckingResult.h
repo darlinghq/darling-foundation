@@ -1,6 +1,6 @@
 #import <Foundation/NSTextCheckingResult.h>
 
-@class NSString;
+@class NSArray, NSString;
 
 @interface NSReplacementCheckingResult : NSTextCheckingResult {
     NSRange _range;
@@ -20,7 +20,11 @@
 @end
 
 
-@interface NSCorrectionCheckingResult : NSReplacementCheckingResult
+@interface NSCorrectionCheckingResult : NSReplacementCheckingResult {
+    NSArray *_alternativeStrings;
+}
+
+- (id)initWithRange:(NSRange)range replacementString:(NSString *)replacementString alternativeStrings:(NSArray *)alternatives;
 
 - (NSTextCheckingType)resultType;
 
