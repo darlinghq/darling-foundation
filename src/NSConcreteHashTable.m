@@ -664,7 +664,7 @@ NSHashRemove(NSHashTable *table, const void *element)
       GSIMapNode	node;
 
       bucket = GSIMapBucketForKey(map, (GSIMapKey)element);
-      node = GSIMapNodeForKeyInBucket(map, bucket, (GSIMapKey)element);
+      node = GSIMapStoredNodeForKeyInBucket(map, bucket, (GSIMapKey)element);
       if (node != 0)
 	{
 	  GSIMapRemoveNodeFromMap(map, bucket, node);
@@ -991,8 +991,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSUInteger) count
 {
-  GSIMapRemoveWeak(self);
-  return (NSUInteger)nodeCount;
+  return GSIMapLiveCount(self);
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
@@ -1045,8 +1044,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSUInteger) hash
 {
-  GSIMapRemoveWeak(self);
-  return (NSUInteger)nodeCount;
+  return GSIMapLiveCount(self);
 }
 
 - (id) init
@@ -1221,7 +1219,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
       GSIMapNode	node;
 
       bucket = GSIMapBucketForKey(map, (GSIMapKey)anObject);
-      node = GSIMapNodeForKeyInBucket(map, bucket, (GSIMapKey)anObject);
+      node = GSIMapStoredNodeForKeyInBucket(map, bucket, (GSIMapKey)anObject);
       if (node != 0)
 	{
 	  GSIMapRemoveNodeFromMap(map, bucket, node);

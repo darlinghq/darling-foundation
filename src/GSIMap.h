@@ -488,40 +488,83 @@ GSIMapFreeNode(GSIMapTable map, GSIMapNode node)
   map->freeNodes = node;
 }
 
-GS_STATIC_INLINE GSIMapNode
-GSIMapRemoveAndFreeNode(GSIMapTable map, uintptr_t bkt, GSIMapNode node)
+/* Reading never frees a node: an enumerator that is still running may hold
+ * any of them.  Insertion, resizing and removal reap the dead ones.
+ */
+GS_STATIC_INLINE NSUInteger
+GSIMapLiveCount(GSIMapTable map)
 {
-  GSIMapNode	next = node->nextInBucket;
-  GSIMapRemoveNodeFromMap(map, &(map->buckets[bkt]), node);
-  GSIMapFreeNode(map, node);
-  return next;
+  NSUInteger	live = 0;
+  uintptr_t	i;
+
+  if (!GSI_MAP_ZEROED(map))
+    {
+      return map->nodeCount;
+    }
+  for (i = 0; i < map->bucketCount; i++)
+    {
+      GSIMapNode	node;
+
+      for (node = map->buckets[i].firstNode; node != 0; node = node->nextInBucket)
+	{
+	  if (!(GSI_MAP_NODE_IS_EMPTY(map, node)))
+	    {
+	      live++;
+	    }
+	}
+    }
+  return live;
 }
 
-GS_STATIC_INLINE void
-GSIMapRemoveWeak(GSIMapTable map)
+GS_STATIC_INLINE GSIMapNode
+GSIMapSkipEmpty(GSIMapTable map, uintptr_t *bucket, GSIMapNode node)
 {
-  if (GSI_MAP_ZEROED(map))
+  while (*bucket < map->bucketCount)
     {
-      uintptr_t bucketCount = map->bucketCount;
-      GSIMapBucket bucket = map->buckets;
+      if (node == 0)
+	{
+	  if (++(*bucket) < map->bucketCount)
+	    {
+	      node = map->buckets[*bucket].firstNode;
+	    }
+	}
+      else if (GSI_MAP_ZEROED(map) && (GSI_MAP_NODE_IS_EMPTY(map, node)))
+	{
+	  node = node->nextInBucket;
+	}
+      else
+	{
+	  return node;
+	}
+    }
+  return 0;
+}
 
-      while (bucketCount-- > 0)
-        {
-          GSIMapNode node = bucket->firstNode;
+/* Restarts after each node: releasing its contents may reenter the map. */
+GS_STATIC_INLINE void
+GSIMapReapBucket(GSIMapTable map, GSIMapKey key)
+{
+  GSIMapNode	node;
 
-          while (node != 0)
-            {
-              GSIMapNode next = node->nextInBucket;
-              if (GSI_MAP_NODE_IS_EMPTY(map, node))
-                {
-                  GSIMapRemoveNodeFromMap(map, bucket, node);
-                  GSIMapFreeNode(map, node);
-                }
-              node = next;
-            }
-          bucket++;
-        }
+  if (!GSI_MAP_ZEROED(map) || map->nodeCount == 0)
+    {
       return;
+    }
+  node = GSIMapBucketForKey(map, key)->firstNode;
+  while (node != 0)
+    {
+      if (GSI_MAP_NODE_IS_EMPTY(map, node))
+	{
+	  GSIMapBucket	bucket = GSIMapBucketForKey(map, key);
+
+	  GSIMapRemoveNodeFromMap(map, bucket, node);
+	  GSIMapFreeNode(map, node);
+	  node = GSIMapBucketForKey(map, key)->firstNode;
+	}
+      else
+	{
+	  node = node->nextInBucket;
+	}
     }
 }
 
@@ -638,8 +681,10 @@ GSIMapMoreNodes(GSIMapTable map, unsigned required)
     }
 }
 
-GS_STATIC_INLINE GSIMapNode 
-GSIMapNodeForKeyInBucket(GSIMapTable map, GSIMapBucket bucket, GSIMapKey key)
+/* Finds the node for a key even if its value has died, for removal. */
+GS_STATIC_INLINE GSIMapNode
+GSIMapStoredNodeForKeyInBucket(GSIMapTable map, GSIMapBucket bucket,
+  GSIMapKey key)
 {
   GSIMapNode	node = bucket->firstNode;
 
@@ -647,33 +692,36 @@ GSIMapNodeForKeyInBucket(GSIMapTable map, GSIMapBucket bucket, GSIMapKey key)
     {
       while (node != 0)
 	{
-	  GSIMapNode	tmp = node->nextInBucket;
 	  GSIMapKey	nodeKey = GSI_MAP_READ_KEY(map, &node->key);
 
-	  if ((GSI_MAP_KEY_ZEROED(map) && nodeKey.addr == 0)
-#if	GSI_MAP_HAS_VALUE
-	    || GSI_MAP_VAL_IS_EMPTY(map, node)
-#endif
-	    )
+	  if (!(GSI_MAP_KEY_ZEROED(map) && nodeKey.addr == 0)
+	    && GSI_MAP_EQUAL(map, nodeKey, key))
 	    {
-	      GSIMapRemoveNodeFromMap(map, bucket, node);
-	      GSIMapFreeNode(map, node);
-	      node = tmp;
-	      continue;
+	      break;
 	    }
-	  if (GSI_MAP_EQUAL(map, nodeKey, key))
-	    {
-	      return node;
-	    }
-	  node = tmp;
+	  node = node->nextInBucket;
 	}
-      return 0;
+      return node;
     }
   while ((node != 0)
     && GSI_MAP_EQUAL(map, GSI_MAP_READ_KEY(map, &node->key), key) == NO)
     {
       node = node->nextInBucket;
     }
+  return node;
+}
+
+GS_STATIC_INLINE GSIMapNode 
+GSIMapNodeForKeyInBucket(GSIMapTable map, GSIMapBucket bucket, GSIMapKey key)
+{
+  GSIMapNode	node = GSIMapStoredNodeForKeyInBucket(map, bucket, key);
+
+#if	GSI_MAP_HAS_VALUE
+  if (node != 0 && GSI_MAP_ZEROED(map) && (GSI_MAP_VAL_IS_EMPTY(map, node)))
+    {
+      return 0;
+    }
+#endif
   return node;
 }
 
@@ -695,44 +743,13 @@ GSIMapNodeForKey(GSIMapTable map, GSIMapKey key)
 GS_STATIC_INLINE GSIMapNode 
 GSIMapFirstNode(GSIMapTable map)
 {
-  if (map->nodeCount > 0)
-    {
-      uintptr_t		count = map->bucketCount;
-      uintptr_t		bucket = 0;
-      GSIMapNode	node = 0;
+  uintptr_t	bucket = 0;
 
-      if (GSI_MAP_ZEROED(map))
-	{
-	  while (bucket < count)
-	    {
-	      node = map->buckets[bucket].firstNode;
-	      while (node != 0 && GSI_MAP_NODE_IS_EMPTY(map, node))
-		{
-		  node = GSIMapRemoveAndFreeNode(map, bucket, node);
-		}
-	      if (node != 0)
-		{
-		  break;
-		}
-	      bucket++;
-	    }
-	  return node;
-	}
-      while (bucket < count)
-	{
-	  node = map->buckets[bucket].firstNode;
-	  if (node != 0)
-	    {
-	      break;
-	    }
-	  bucket++;
-	}
-      return node;
-    }
-  else
+  if (map->nodeCount == 0)
     {
       return 0;
     }
+  return GSIMapSkipEmpty(map, &bucket, map->buckets[0].firstNode);
 }
 
 #if     (GSI_MAP_KTYPES & GSUNION_INT)
@@ -757,15 +774,14 @@ GSIMapNodeForSimpleKey(GSIMapTable map, GSIMapKey key)
     {
       while ((node != 0) && GSI_MAP_READ_KEY(map, &node->key).addr != key.addr)
 	{
-	  GSIMapNode	tmp = node->nextInBucket;
-
-	  if (GSI_MAP_NODE_IS_EMPTY(map, node))
-	    {
-	      GSIMapRemoveNodeFromMap(map, bucket, node);
-	      GSIMapFreeNode(map, node);
-	    }
-	  node = tmp;
+	  node = node->nextInBucket;
 	}
+#if	GSI_MAP_HAS_VALUE
+      if (node != 0 && (GSI_MAP_VAL_IS_EMPTY(map, node)))
+	{
+	  return 0;
+	}
+#endif
       return node;
     }
   while ((node != 0) && GSI_MAP_READ_KEY(map, &node->key).addr != key.addr)
@@ -866,31 +882,13 @@ GSIMapEnumeratorForMap(GSIMapTable map)
   /*
    * Locate next bucket and node to be returned.
    */
-  if (GSI_MAP_ZEROED(map))
+  if (map->bucketCount > 0)
     {
-      while (enumerator.bucket < map->bucketCount)
-	{
-	  GSIMapNode	node = map->buckets[enumerator.bucket].firstNode;
+      uintptr_t	bucket = 0;
 
-	  while (node != 0 && GSI_MAP_NODE_IS_EMPTY(map, node))
-	    {
-	      node = GSIMapRemoveAndFreeNode(map, enumerator.bucket, node);
-	    }
-	  if ((enumerator.node = node) != 0)
-	    {
-	      return enumerator;
-	    }
-	  enumerator.bucket++;
-	}
-    }
-  while (enumerator.bucket < map->bucketCount)
-    {
-      enumerator.node = map->buckets[enumerator.bucket].firstNode;
-      if (enumerator.node != 0)
-	{
-	  return enumerator;	// Got first node, and recorded its bucket.
-	}
-      enumerator.bucket++;
+      enumerator.node
+	= GSIMapSkipEmpty(map, &bucket, map->buckets[0].firstNode);
+      enumerator.bucket = bucket;
     }
 
   return enumerator;
@@ -934,70 +932,15 @@ GSIMapEnumeratorNextNode(GSIMapEnumerator enumerator)
   GSIMapNode	node = ((_GSIE)enumerator)->node;
   GSIMapTable	map = ((_GSIE)enumerator)->map;
 
-  /* Find the frst available non-zeroed node.
-   */
-  if (node != 0 && GSI_MAP_ZEROED(map)
-    && GSI_MAP_NODE_IS_EMPTY(map, node))
-    {
-      uintptr_t		bucketCount = map->bucketCount;
-      uintptr_t		bucket = ((_GSIE)enumerator)->bucket;
-
-      while (node != 0 && GSI_MAP_NODE_IS_EMPTY(map, node))
-	{
-	  node = GSIMapRemoveAndFreeNode(map, bucket, node);
-	  while (node == 0 && ++bucket < bucketCount)
-	    {
-	      node = (map->buckets[bucket]).firstNode;
-	      while (node != 0 && GSI_MAP_NODE_IS_EMPTY(map, node))
-		{
-		  node = GSIMapRemoveAndFreeNode(map, bucket, node);
-		}
-	    }
-	  ((_GSIE)enumerator)->bucket = bucket;
-	  ((_GSIE)enumerator)->node = node;
-	}
-    }
-
   if (node != 0)
     {
-      GSIMapNode	next = node->nextInBucket;
+      uintptr_t	bucket = ((_GSIE)enumerator)->bucket;
 
-      if (GSI_MAP_ZEROED(map))
-	{
-	  uintptr_t	bucket = ((_GSIE)enumerator)->bucket;
-
-	  while (next != 0 && GSI_MAP_NODE_IS_EMPTY(map, next))
-	    {
-	      next = GSIMapRemoveAndFreeNode(map, bucket, next);
-	    }
-	}
-
-      if (next == 0)
-	{
-	  uintptr_t	bucketCount = map->bucketCount;
-	  uintptr_t	bucket = ((_GSIE)enumerator)->bucket;
-
-	  if (GSI_MAP_ZEROED(map))
-	    {
-	      while (next == 0 && ++bucket < bucketCount)
-		{
-		  next = (map->buckets[bucket]).firstNode;
-		  while (next != 0 && GSI_MAP_NODE_IS_EMPTY(map, next))
-		    {
-		      next = GSIMapRemoveAndFreeNode(map, bucket, next);
-		    }
-		}
-	      ((_GSIE)enumerator)->bucket = bucket;
-	      ((_GSIE)enumerator)->node = next;
-	      return node;
-	    }
-	  while (next == 0 && ++bucket < bucketCount)
-	    {
-	      next = (map->buckets[bucket]).firstNode;
-	    }
-	  ((_GSIE)enumerator)->bucket = bucket;
-	}
-      ((_GSIE)enumerator)->node = next;
+      /* The saved node may have died since the last step. */
+      node = GSIMapSkipEmpty(map, &bucket, node);
+      ((_GSIE)enumerator)->node = (node == 0)
+	? 0 : GSIMapSkipEmpty(map, &bucket, node->nextInBucket);
+      ((_GSIE)enumerator)->bucket = bucket;
     }
   return node;
 }
@@ -1086,6 +1029,7 @@ GSIMapAddPairNoRetain(GSIMapTable map, GSIMapKey key, GSIMapVal value)
   GSI_MAP_WRITE_KEY(map, &node->key, key);
   GSI_MAP_WRITE_VAL(map, &node->value, value);
   node->nextInBucket = 0;
+  GSIMapReapBucket(map, key);
   GSIMapRightSizeMap(map, map->nodeCount);
   GSIMapAddNodeToMap(map, node);
   return node;
@@ -1107,6 +1051,7 @@ GSIMapAddPair(GSIMapTable map, GSIMapKey key, GSIMapVal value)
   GSI_MAP_WRITE_VAL(map, &node->value, value);
   GSI_MAP_RETAIN_VAL(map, node->value);
   node->nextInBucket = 0;
+  GSIMapReapBucket(map, key);
   GSIMapRightSizeMap(map, map->nodeCount);
   GSIMapAddNodeToMap(map, node);
   return node;
@@ -1125,6 +1070,7 @@ GSIMapAddKeyNoRetain(GSIMapTable map, GSIMapKey key)
   map->freeNodes = node->nextInBucket;
   GSI_MAP_WRITE_KEY(map, &node->key, key);
   node->nextInBucket = 0;
+  GSIMapReapBucket(map, key);
   GSIMapRightSizeMap(map, map->nodeCount);
   GSIMapAddNodeToMap(map, node);
   return node;
@@ -1144,6 +1090,7 @@ GSIMapAddKey(GSIMapTable map, GSIMapKey key)
   GSI_MAP_WRITE_KEY(map, &node->key, key);
   GSI_MAP_RETAIN_KEY(map, node->key);
   node->nextInBucket = 0;
+  GSIMapReapBucket(map, key);
   GSIMapRightSizeMap(map, map->nodeCount);
   GSIMapAddNodeToMap(map, node);
   return node;
@@ -1160,7 +1107,7 @@ GSIMapRemoveKey(GSIMapTable map, GSIMapKey key)
   GSIMapBucket	bucket = GSIMapBucketForKey(map, key);
   GSIMapNode	node;
   
-  node = GSIMapNodeForKeyInBucket(map, bucket, key);
+  node = GSIMapStoredNodeForKeyInBucket(map, bucket, key);
   if (node != 0)
     {
       GSIMapRemoveNodeFromMap(map, bucket, node);

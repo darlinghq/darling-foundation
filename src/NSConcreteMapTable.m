@@ -261,6 +261,8 @@ equalPointers(const void *item1, const void *item2,
   return (item1 == item2) ? YES : NO;
 }
 
+/* A guess: nothing says whether legacy values are objects, so this infers it
+ * from the callbacks. */
 static BOOL
 compareLegacyMapValues(NSConcreteMapTable *c1, void *v1, void *v2)
 {
@@ -551,8 +553,7 @@ NSCountMapTable(NSMapTable *table)
     }
   if (object_getClass(table) == concreteClass)
     {
-      GSIMapRemoveWeak((GSIMapTable)table);
-      return ((GSIMapTable)table)->nodeCount;
+      return GSIMapLiveCount((GSIMapTable)table);
     }
   return [table count];
 }
@@ -1357,8 +1358,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (NSUInteger) count
 {
-  GSIMapRemoveWeak(self);
-  return (NSUInteger)nodeCount;
+  return GSIMapLiveCount(self);
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
@@ -1426,8 +1426,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
 
 - (NSUInteger) hash
 {
-  GSIMapRemoveWeak(self);
-  return (NSUInteger)nodeCount;
+  return GSIMapLiveCount(self);
 }
 
 - (id) init
@@ -1624,7 +1623,7 @@ const NSMapTableValueCallBacks NSOwnedPointerMapValueCallBacks =
       GSIMapNode	node;
 
       bucket = GSIMapBucketForKey(map, (GSIMapKey)aKey);
-      node = GSIMapNodeForKeyInBucket(map, bucket, (GSIMapKey)aKey);
+      node = GSIMapStoredNodeForKeyInBucket(map, bucket, (GSIMapKey)aKey);
       if (node != 0)
 	{
 	  GSIMapRemoveNodeFromMap(map, bucket, node);
