@@ -18,6 +18,23 @@ static void expect(BOOL ok, const char *what) {
 }
 
 @interface Recorder : NSObject <NSNetServiceDelegate, NSNetServiceBrowserDelegate>
+{
+    BOOL _published;
+    BOOL _resolved;
+    BOOL _searchStopped;
+    int _stops;
+    BOOL _stopInside;
+    BOOL _releaseInside;
+    NSNumber *_publishError;
+    NSNumber *_resolveError;
+    NSNumber *_searchError;
+    NSString *_wanted;
+    NSNetService *_found;
+    NSNetService *_removed;
+    NSNetService *_held;
+    NSNetServiceBrowser *_heldBrowser;
+    NSMutableString *_log;
+}
 @property BOOL published, resolved, searchStopped;
 @property int stops;
 @property BOOL stopInside, releaseInside;
@@ -29,6 +46,7 @@ static void expect(BOOL ok, const char *what) {
 @end
 
 @implementation Recorder
+@synthesize published = _published, resolved = _resolved, searchStopped = _searchStopped, stops = _stops, stopInside = _stopInside, releaseInside = _releaseInside, publishError = _publishError, resolveError = _resolveError, searchError = _searchError, wanted = _wanted, found = _found, removed = _removed, held = _held, heldBrowser = _heldBrowser, log = _log;   // i386 has no automatic synthesis
 - (void)note:(NSString *)letter { if (![self.log hasSuffix:letter]) [self.log appendString:letter]; }
 // What a delegate may do from any message about a service
 - (void)endingOf:(NSNetService *)sender {
