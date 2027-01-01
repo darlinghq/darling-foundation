@@ -98,6 +98,11 @@ static void check(const char *what, BOOL oneAttribute)
     EXPECT_RUNS("equal neighbours of a deleted range stay apart",
                 visit(text, NSMakeRange(0, 9), 0, oneAttribute, deleteB), @"0,3;3,3;3,3;", text, @"aaaccc");
 
+    text = runs("aba");
+    EXPECT_RUNS("equal neighbours stay apart in reverse",
+                visit(text, NSMakeRange(0, 9), NSAttributedStringEnumerationReverse, oneAttribute, deleteB),
+                @"6,3;3,3;0,3;", text, @"aaaccc");
+
     text = runs("abc");
     EXPECT_RUNS("inserting after every range",
                 visit(text, NSMakeRange(0, 9), 0, oneAttribute, grow), @"0,3;4,3;8,3;", text, @"aaa+bbb+ccc+");
