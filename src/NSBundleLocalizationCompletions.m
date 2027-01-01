@@ -82,13 +82,25 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 
     NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
     if (match)
-    {
-        id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
-        if ([found isKindOfClass:[NSString class]])
-            return found;
-        return [value length] ? value : key;
-    }
+        return [self localizedStringForKey:key value:value table:tableName localization:match];
     return [self localizedStringForKey:key value:value table:tableName];
+}
+
+// One localization by its exact name, with no matching of regions or scripts and no fallback: a localization or a key that
+// is not there gives the value, or the key when the value is empty. Without a localization this is the ordinary lookup.
+// QUIRK: private on macOS, and apps call it at run time. Black-box probe of macOS 26 by name, results only (evidence
+// tier 2). Test: tests/nsbundle-localization-lookups.m
+- (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName localization:(NSString *)localizationName
+{
+    if (!localizationName)
+        return [self localizedStringForKey:key value:value table:tableName];
+    if (!key)
+        return value ?: @"";
+
+    id found = [[self localizedStringsForTable:tableName localization:localizationName] objectForKey:key];
+    if ([found isKindOfClass:[NSString class]])
+        return found;
+    return [value length] ? value : key;
 }
 
 @end
