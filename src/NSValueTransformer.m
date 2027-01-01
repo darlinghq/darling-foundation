@@ -75,9 +75,20 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [transformerRegistry setObject:[_NSIsNotNilTransformer new] forKey:NSIsNotNilTransformerName];
         [transformerRegistry setObject:[_NSUnarchiveFromDataTransformer new] forKey:NSUnarchiveFromDataTransformerName];
         [transformerRegistry setObject:[_NSKeyedUnarchiveFromDataTransformer new] forKey:NSKeyedUnarchiveFromDataTransformerName];
-        [transformerRegistry setObject:[NSSecureUnarchiveFromDataTransformer new] forKey:NSSecureUnarchiveFromDataTransformerName];
+        NSSecureUnarchiveFromDataTransformer *secure = [[NSSecureUnarchiveFromDataTransformer alloc] init];
+        [transformerRegistry setObject:secure forKey:NSSecureUnarchiveFromDataTransformerName];
+        [secure release];
     CF_ONCE_END(once);
     return transformerRegistry;
+}
+
+static NSString *_copyCanonicalTransformerName(NSString *name)
+{
+    if ([name isKindOfClass:[NSString class]])
+    {
+        return [[NSString alloc] initWithString:name];
+    }
+    return [name copy];
 }
 
 + (void)setValueTransformer:(NSValueTransformer *)transformer forName:(NSString *)name
@@ -87,9 +98,39 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         [NSException raise:NSInvalidArgumentException format:@"transformer name cannot be nil"];
         return;
     }
-    OSSpinLockLock(&registryLock);
-    [[self _transformerRegistry] setObject:transformer forKey:name];
-    OSSpinLockUnlock(&registryLock);
+    NSString *nameCopy = _copyCanonicalTransformerName(name);
+    if (nameCopy == nil)
+    {
+        [NSException raise:NSInvalidArgumentException format:@"transformer name copy cannot be nil"];
+        return;
+    }
+    NSMutableDictionary *registry = [self _transformerRegistry];
+    NSValueTransformer * volatile old = nil;
+    @try
+    {
+        OSSpinLockLock(&registryLock);
+        @try
+        {
+            old = [[registry objectForKey:nameCopy] retain];
+            if (transformer == nil)
+            {
+                [registry removeObjectForKey:nameCopy];
+            }
+            else
+            {
+                [registry setObject:transformer forKey:nameCopy];
+            }
+        }
+        @finally
+        {
+            OSSpinLockUnlock(&registryLock);
+        }
+    }
+    @finally
+    {
+        [old release];
+        [nameCopy release];
+    }
 }
 
 + (NSValueTransformer *)valueTransformerForName:(NSString *)name
@@ -99,39 +140,87 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
         return nil;
     }
 
-    OSSpinLockLock(&registryLock);
-    NSValueTransformer *transformer = [[[self _transformerRegistry] objectForKey:name] retain];
-    OSSpinLockUnlock(&registryLock);
-    if (transformer != nil)
-    {
-        return [transformer autorelease];
-    }
-
-    // An unregistered name of an NSValueTransformer subclass gets an instance of that class, registered under the
-    // name. The class is sent its first message without the lock held: its +initialize may register transformers,
-    // and then a transformer it registered under this name is replaced by the new instance, as on macOS.
-    Class cls = NSClassFromString(name);
-    if (cls == Nil || ![cls isSubclassOfClass:[NSValueTransformer class]])
+    NSString *nameCopy = _copyCanonicalTransformerName(name);
+    if (nameCopy == nil)
     {
         return nil;
     }
-    transformer = [[cls alloc] init];
-    if (transformer != nil)
+
+    NSMutableDictionary *registry = [self _transformerRegistry];
+    NSValueTransformer * volatile transformer = nil;
+    @try
     {
         OSSpinLockLock(&registryLock);
-        [[self _transformerRegistry] setObject:transformer forKey:name];
-        OSSpinLockUnlock(&registryLock);
+        @try
+        {
+            transformer = [[registry objectForKey:nameCopy] retain];
+        }
+        @finally
+        {
+            OSSpinLockUnlock(&registryLock);
+        }
+        if (transformer != nil)
+        {
+            return [transformer autorelease];
+        }
+
+        // An unregistered name of an NSValueTransformer subclass gets an instance of that class, registered under the
+        // name. The class is sent its first message without the lock held: its +initialize may register transformers,
+        // and then a transformer it registered under this name is replaced by the new instance, as on macOS.
+        Class cls = NSClassFromString(nameCopy);
+        if (cls == Nil || ![cls isSubclassOfClass:[NSValueTransformer class]])
+        {
+            return nil;
+        }
+        transformer = [[cls alloc] init];
+        if (transformer != nil)
+        {
+            NSValueTransformer * volatile old = nil;
+            @try
+            {
+                OSSpinLockLock(&registryLock);
+                @try
+                {
+                    old = [[registry objectForKey:nameCopy] retain];
+                    [registry setObject:transformer forKey:nameCopy];
+                }
+                @finally
+                {
+                    OSSpinLockUnlock(&registryLock);
+                }
+            }
+            @catch (id exc)
+            {
+                [transformer release];
+                @throw;
+            }
+            @finally
+            {
+                [old release];
+            }
+        }
+        return [transformer autorelease];
     }
-    return [transformer autorelease];
+    @finally
+    {
+        [nameCopy release];
+    }
 }
 
 + (NSArray *)valueTransformerNames
 {
-    NSArray *keys = nil;
+    NSMutableDictionary *registry = [self _transformerRegistry];
+    NSArray * volatile keys = nil;
     OSSpinLockLock(&registryLock);
-    keys = [[[self _transformerRegistry] allKeys] retain];
-    OSSpinLockUnlock(&registryLock);
-    return [keys autorelease];
+    @try
+    {
+        keys = [registry allKeys];
+    }
+    @finally
+    {
+        OSSpinLockUnlock(&registryLock);
+    }
+    return keys;
 }
 
 + (Class)transformedValueClass
@@ -151,7 +240,13 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
 
 - (id)reverseTransformedValue:(id)value
 {
-    return value;
+    if (![[self class] allowsReverseTransformation])
+    {
+        [NSException raise:NSInternalInconsistencyException
+                    format:@"%@ does not allow reverse transformation", NSStringFromClass([self class])];
+        return nil;
+    }
+    return [self transformedValue:value];
 }
 
 @end
@@ -226,8 +321,8 @@ static OSSpinLock registryLock = OS_SPINLOCK_INIT;
     return [NSNumber numberWithBool:!val];
 }
 
-// Negation is its own inverse; without this a binding writing back through
-// NSNegateBoolean stored the un-negated value.
+// NSIsNil and NSIsNotNil inherit this and do not raise, although they refuse reverse transformation
+// (observed on macOS 26.7.3).
 - (id)reverseTransformedValue:(id)value
 {
     return [self transformedValue:value];
