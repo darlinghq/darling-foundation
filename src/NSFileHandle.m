@@ -1384,7 +1384,22 @@ static void NSConcreteFileHandlePerform(void *info)
     if (_activity == NSFileHandleNoActivity)
     {
         originalFd = [self fileDescriptor];
+#if __BLOCKS__
+        // on the queue, so that closeFile cannot close the number and have it reused before the dup
+        __block int copy = -1;
+        __block int copyError = EBADF;
+        [self _runOnFHQueue:^{
+            if ((_flags & NSConcreteFileHandleClosed) == 0)
+            {
+                copy = dup(originalFd);
+                copyError = errno;
+            }
+        }];
+        dupFd = copy;
+        errno = copyError;
+#else
         dupFd = dup(originalFd);
+#endif
         if (dupFd < 0)
         {
             FAIL();
@@ -1441,6 +1456,7 @@ static void NSConcreteFileHandlePerform(void *info)
                 if (acceptSource == NULL)
                 {
                     _error = ENOMEM;
+                    _resultSocket = -1;
                     close(dupFd);
                     CFRunLoopSourceSignal(runLoopSource);
                     CFRunLoopWakeUp(currentRunLoop);
@@ -1585,6 +1601,7 @@ static void NSConcreteFileHandlePerform(void *info)
         if (work == NULL)
         {
             _error = ENOMEM;
+            _resultSocket = -1;
             close(dupFd);
             CFRunLoopSourceSignal(runLoopSource);
             CFRunLoopWakeUp(currentRunLoop);
@@ -1606,6 +1623,7 @@ static void NSConcreteFileHandlePerform(void *info)
             if (err != 0)
             {
                 _error = err;
+                _resultSocket = -1;
                 close(dupFd);
                 CFRunLoopSourceSignal(runLoopSource);
                 CFRunLoopWakeUp(currentRunLoop);
