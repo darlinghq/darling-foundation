@@ -232,13 +232,24 @@ static void testMatchingLikeAndBetweenOperators(void)
     CHECK([op performPrimitiveOperationUsingObject:@"abc" andObject:@"a.c"] == YES,
           "NSMatchingPredicateOperator unusable after exception");
 
-    /* 3. NSBetweenPredicateOperator: NSNull bound returns NO instead of crashing on -[NSNull compare:] */
-    NSPredicate *betweenNull = [NSPredicate predicateWithFormat:@"SELF BETWEEN %@",
-                                [NSArray arrayWithObjects:[NSNull null], [NSNumber numberWithInt:10], nil]];
-    CHECK([betweenNull evaluateWithObject:[NSNumber numberWithInt:5]] == NO, "BETWEEN with NSNull lower bound failed");
-    NSPredicate *betweenNull2 = [NSPredicate predicateWithFormat:@"SELF BETWEEN %@",
-                                 [NSArray arrayWithObjects:[NSNumber numberWithInt:1], [NSNull null], nil]];
-    CHECK([betweenNull2 evaluateWithObject:[NSNumber numberWithInt:5]] == NO, "BETWEEN with NSNull upper bound failed");
+    /* 3. NSBetweenPredicateOperator: an NSNull bound raises */
+    for (int side = 0; side < 2; side++)
+    {
+        NSNumber *ten = [NSNumber numberWithInt:10];
+        NSPredicate *betweenNull = [NSPredicate predicateWithFormat:@"SELF BETWEEN %@",
+                                    [NSArray arrayWithObjects:side ? (id)ten : (id)[NSNull null],
+                                                              side ? (id)[NSNull null] : (id)ten, nil]];
+        BOOL raised = NO;
+        @try
+        {
+            [betweenNull evaluateWithObject:[NSNumber numberWithInt:5]];
+        }
+        @catch (NSException *exception)
+        {
+            raised = [[exception name] isEqualToString:NSInvalidArgumentException];
+        }
+        CHECK(raised, "BETWEEN with an NSNull bound did not raise (side %d)", side);
+    }
 }
 
 static void testOperatorCodersAndCopy(void)
