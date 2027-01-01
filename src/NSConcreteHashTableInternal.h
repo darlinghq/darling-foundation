@@ -32,6 +32,7 @@
 #if 1
 #    include <objc/runtime.h>
 #    include <objc/objc-internal.h>
+extern id objc_loadWeakRetained(id *location);
 #    define ARC_WEAK_READ(x) objc_loadWeak((id*)x)
 #    define ARC_WEAK_WRITE(addr, x) objc_storeWeak((id*)addr, (id)x)
 #    define WEAK_READ(x) (*x)
@@ -98,6 +99,25 @@ static inline void *pointerFunctionsRead(PFInfo *PF, void **addr)
       return WEAK_READ((id*)addr);
     }
   return *addr;
+}
+
+static inline BOOL pointerFunctionsWeakSlotIsEmpty(PFInfo *PF, void **addr)
+{
+  if (!memoryType(PF->options, NSPointerFunctionsWeakMemory))
+    {
+      return NO;
+    }
+#if 1
+  id obj = objc_loadWeakRetained((id*)addr);
+  if (obj == nil)
+    {
+      return YES;
+    }
+  [obj release];
+  return NO;
+#else
+  return (*addr == 0) ? YES : NO;
+#endif
 }
 
 /**

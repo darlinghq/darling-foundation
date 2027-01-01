@@ -95,10 +95,6 @@ typedef GSIMapNode_t *GSIMapNode;
 #define GSI_MAP_RETAIN_KEY(M, X)\
  (M->legacy ? M->cb.old.retain(M, X.ptr) \
  : pointerFunctionsAcquire(&M->cb.pf, &X.ptr, X.ptr))
-#define GSI_MAP_ZEROED(M)\
- (M->legacy ? 0 \
- : ((M->cb.pf.options & NSPointerFunctionsZeroingWeakMemory) ? YES : NO))
-
 /* Plain store: the acquire and relinquish functions register and
  * unregister weak members.  Registering here as well would leave a second,
  * stale registration of the node's slot behind. */
@@ -110,13 +106,36 @@ typedef GSIMapNode_t *GSIMapNode;
 #define GSI_MAP_READ_KEY(M,addr) \
 	(M->legacy ? *(addr) :\
 	 (typeof(*addr))pointerFunctionsRead(&M->cb.pf, (void**)addr))
-#define GSI_MAP_ZEROED(M)\
- (M->legacy ? 0 \
- : ((M->cb.pf.options & NSPointerFunctionsZeroingWeakMemory) ? YES : NO))
+#define GSI_MAP_KEY_IS_EMPTY(M, node) \
+	(M->legacy ? NO \
+	 : pointerFunctionsWeakSlotIsEmpty(&M->cb.pf, &(node)->key.ptr))
+#define GSI_MAP_KEY_ZEROED(M) \
+	(M->legacy ? NO \
+	 : memoryType(M->cb.pf.options, NSPointerFunctionsWeakMemory))
+#define GSI_MAP_ZEROED(M) GSI_MAP_KEY_ZEROED(M)
 
 #define	GSI_MAP_ENUMERATOR	NSHashEnumerator
 
 #include "GSIMap.h"
+
+static void
+replaceNodeKey(GSIMapTable t, GSIMapNode n, GSIMapKey key)
+{
+  if (t->legacy == NO && memoryType(t->cb.pf.options, NSPointerFunctionsWeakMemory))
+    {
+      GSI_MAP_RELEASE_KEY(t, n->key);
+      n->key = key;
+      GSI_MAP_RETAIN_KEY(t, n->key);
+    }
+  else
+    {
+      GSIMapKey	tmp = n->key;
+
+      GSI_MAP_RETAIN_KEY(t, key);
+      n->key = key;
+      GSI_MAP_RELEASE_KEY(t, tmp);
+    }
+}
 
 /**** Function Implementations ****/
 
@@ -155,6 +174,16 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
       NSWarnFLog(@"Nul second argument supplied");
       return NO;
     }
+  /* macOS finds two weak hash tables unequal.  With only one weak, NO is not
+     measured: it follows from that one hashing by identity. */
+  if ((object_getClass(table1) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteHashTable*)table1)))
+    || (object_getClass(table2) == concreteClass
+       && GSI_MAP_ZEROED(((NSConcreteHashTable*)table2))))
+    {
+      return NO;
+    }
+
   if ([table1 count] != [table2 count])
     {
       return NO;
@@ -169,6 +198,7 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
     }
   if (object_getClass(table1) == concreteClass)
     {
+      GSIMapTable	t1 = (GSIMapTable)table1;
       BOOL		result = YES;
       NSHashEnumerator	enumerator;
       GSIMapNode	n1;
@@ -180,7 +210,9 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
 
 	  while ((n1 = GSIMapEnumeratorNextNode(&enumerator)) != 0)
 	    {
-	      if (GSIMapNodeForKey(t2, n1->key) == 0)
+	      GSIMapKey	k1 = GSI_MAP_READ_KEY(t1, &n1->key);
+
+	      if (GSIMapNodeForKey(t2, k1) == 0)
 		{
 		  result = NO;
 		  break;
@@ -191,7 +223,8 @@ NSCompareHashTables(NSHashTable *table1, NSHashTable *table2)
 	{
 	  while ((n1 = GSIMapEnumeratorNextNode(&enumerator)) != 0)
 	    {
-	      void	*v1 = n1->key.ptr;
+	      GSIMapKey	k1 = GSI_MAP_READ_KEY(t1, &n1->key);
+	      void	*v1 = k1.ptr;
 	      void	*v2;
 
 	      v2 = NSHashGet(table2, v1);
@@ -247,24 +280,51 @@ NSCopyHashTableWithZone(NSHashTable *table, NSZone *zone)
       NSWarnFLog(@"Null table argument supplied");
       return 0;
     }
-  t = (GSIMapTable)[concreteClass allocWithZone: zone];
-  t->legacy = o->legacy;
-  if (t->legacy == YES)
+  if (concreteClass == Nil)
     {
-      t->cb.old = o->cb.old;
+      [NSConcreteHashTable class];
+    }
+  if (object_getClass(table) == concreteClass)
+    {
+      t = (GSIMapTable)[concreteClass allocWithZone: zone];
+      t->legacy = o->legacy;
+      if (t->legacy == YES)
+	{
+	  t->cb.old = o->cb.old;
+	}
+      else
+	{
+	  t->cb.pf = o->cb.pf;
+	}
+      GSIMapInitWithZoneAndCapacity(t, zone, o->nodeCount);
+
+      enumerator = GSIMapEnumeratorForMap(o);
+      while ((n = GSIMapEnumeratorNextNode(&enumerator)) != 0)
+	{
+	  GSIMapKey	k = GSI_MAP_READ_KEY(o, &n->key);
+
+	  if (GSI_MAP_KEY_ZEROED(o) && k.addr == 0)
+	    {
+	      continue;
+	    }
+	  GSIMapAddKey(t, k);
+	}
+      GSIMapEndEnumerator((GSIMapEnumerator)&enumerator);
     }
   else
     {
-      t->cb.pf = o->cb.pf;
-    }
-  GSIMapInitWithZoneAndCapacity(t, zone, ((GSIMapTable)table)->nodeCount);
+      NSEnumerator	*e;
+      id		obj;
 
-  enumerator = GSIMapEnumeratorForMap((GSIMapTable)table);
-  while ((n = GSIMapEnumeratorNextNode(&enumerator)) != 0)
-    {
-      GSIMapAddKey(t, n->key);
+      t = (GSIMapTable)[[concreteClass allocWithZone: zone]
+	initWithPointerFunctions: [table pointerFunctions]
+			capacity: [table count]];
+      e = [table objectEnumerator];
+      while ((obj = [e nextObject]) != nil)
+	{
+	  GSIMapAddKey(t, (GSIMapKey)obj);
+	}
     }
-  GSIMapEndEnumerator((GSIMapEnumerator)&enumerator);
 
   return (NSHashTable*)t;
 }
@@ -417,18 +477,23 @@ NSHashGet(NSHashTable *table, const void *element)
       NSWarnFLog(@"Null table argument supplied");
       return 0;
     }
+  if (concreteClass == Nil)
+    {
+      [NSConcreteHashTable class];
+    }
   if (object_getClass(table) == concreteClass)
     {
+      GSIMapTable	t = (GSIMapTable)table;
       GSIMapNode	n;
 
-      n = GSIMapNodeForKey((GSIMapTable)table, (GSIMapKey)element);
+      n = GSIMapNodeForKey(t, (GSIMapKey)element);
       if (n == 0)
 	{
 	  return 0;
 	}
       else
 	{
-	  return n->key.ptr;
+	  return GSI_MAP_READ_KEY(t, &n->key).ptr;
 	}
     }
   return [table member: (id)element];
@@ -465,9 +530,7 @@ NSHashInsert(NSHashTable *table, const void *element)
 	}
       else if (element != n->key.ptr)
 	{
-	  GSI_MAP_RELEASE_KEY(t, n->key);
-	  n->key = (GSIMapKey)element;
-	  GSI_MAP_RETAIN_KEY(t, n->key);
+	  replaceNodeKey(t, n, (GSIMapKey)element);
 	  ((NSConcreteHashTable*)table)->version++;
 	}
     }
@@ -502,16 +565,23 @@ NSHashInsertIfAbsent(NSHashTable *table, const void *element)
       GSIMapNode    n;
 
       n = GSIMapNodeForKey(t, (GSIMapKey)element);
-      if (n == 0)
+      if (n != 0)
 	{
-	  GSIMapAddKey(t, (GSIMapKey)element);
-	  ((NSConcreteHashTable*)table)->version++;
-	  return 0;
+	  void	*foundKey = GSI_MAP_READ_KEY(t, &n->key).ptr;
+
+	  if (GSI_MAP_KEY_ZEROED(t) && foundKey == 0)
+	    {
+	      GSIMapRemoveKey(t, (GSIMapKey)element);
+	      n = 0;
+	    }
+	  else
+	    {
+	      return foundKey;
+	    }
 	}
-      else
-	{
-	  return n->key.ptr;
-	}
+      GSIMapAddKey(t, (GSIMapKey)element);
+      ((NSConcreteHashTable*)table)->version++;
+      return 0;
     }
   else
     {
@@ -598,7 +668,7 @@ NSHashRemove(NSHashTable *table, const void *element)
       GSIMapNode	node;
 
       bucket = GSIMapBucketForKey(map, (GSIMapKey)element);
-      node = GSIMapNodeForKeyInBucket(map, bucket, (GSIMapKey)element);
+      node = GSIMapStoredNodeForKeyInBucket(map, bucket, (GSIMapKey)element);
       if (node != 0)
 	{
 	  GSIMapRemoveNodeFromMap(map, bucket, node);
@@ -626,20 +696,23 @@ NSNextHashEnumeratorItem(NSHashEnumerator *enumerator)
     }
   if (enumerator->map != 0)		// Got a GSIMapTable enumerator
     {
-      GSIMapNode    n;
+      GSIMapTable	t = (GSIMapTable)enumerator->map;
+      GSIMapNode	n;
 
       /* The 'map' field is non-null, so this NSHashEnumerator is actually
        * a GSIMapEnumerator.
        */
-      n = GSIMapEnumeratorNextNode((GSIMapEnumerator)enumerator);
-      if (n == 0)
+      while ((n = GSIMapEnumeratorNextNode((GSIMapEnumerator)enumerator)) != 0)
 	{
-	  return 0;
+	  GSIMapKey	k = GSI_MAP_READ_KEY(t, &n->key);
+
+	  if (GSI_MAP_KEY_ZEROED(t) && k.addr == 0)
+	    {
+	      continue;
+	    }
+	  return k.ptr;
 	}
-      else
-	{
-	  return n->key.ptr;
-	}
+      return 0;
     }
   else if (enumerator->node != 0)	// Got an enumerator object
     {
@@ -865,9 +938,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
     }
   else if (n->key.obj != anObject)
     {
-      GSI_MAP_RELEASE_KEY(t, n->key);
-      n->key = (GSIMapKey)anObject;
-      GSI_MAP_RETAIN_KEY(t, n->key);
+      replaceNodeKey(t, n, (GSIMapKey)anObject);
       version++;
     }
 }
@@ -900,7 +971,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
     {
       return nil;
     }
-  return node->key.obj;
+  return GSI_MAP_READ_KEY(self, &node->key).obj;
 }
 
 - (BOOL) containsObject: (id)anObject
@@ -922,10 +993,10 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
   return NSCopyHashTableWithZone(self, aZone);
 }
 
+// Entries whose weak object died count until they are reaped, as on macOS.
 - (NSUInteger) count
 {
-  GSIMapRemoveWeak(self);
-  return (NSUInteger)nodeCount;
+  return nodeCount;
 }
 
 - (NSUInteger) countByEnumeratingWithState: (NSFastEnumerationState*)state 	
@@ -947,7 +1018,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 {
   NSPointerFunctionsOptions	options = legacy ? 0 : self->cb.pf.options;
   int				archivedOptions = (int)options;
-  int				archivedCount = (int)nodeCount;
+  int				archivedCount = 0;
   BOOL				weak = NSPointerFunctionsOptionsAreWeak(options);
   NSEnumerator			*enumerator;
   id				member;
@@ -962,6 +1033,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
   while ((member = [enumerator nextObject]) != nil)
     {
       NSPointerFunctionsEncodeMember(aCoder, member, weak);
+      archivedCount++;
     }
   [aCoder encodeObject: nil];
   if ([aCoder allowsKeyedCoding])
@@ -977,7 +1049,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (NSUInteger) hash
 {
-  return (NSUInteger)nodeCount;
+  return GSI_MAP_ZEROED(self) ? (NSUInteger)self : nodeCount;
 }
 
 - (id) init
@@ -1106,7 +1178,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
       if (node)
 	{
-	  return node->key.obj;
+	  return GSI_MAP_READ_KEY(self, &node->key).obj;
 	}
     }
   return nil;
@@ -1152,7 +1224,7 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
       GSIMapNode	node;
 
       bucket = GSIMapBucketForKey(map, (GSIMapKey)anObject);
-      node = GSIMapNodeForKeyInBucket(map, bucket, (GSIMapKey)anObject);
+      node = GSIMapStoredNodeForKeyInBucket(map, bucket, (GSIMapKey)anObject);
       if (node != 0)
 	{
 	  GSIMapRemoveNodeFromMap(map, bucket, node);
@@ -1197,13 +1269,18 @@ const NSHashTableCallBacks NSOwnedObjectIdentityHashCallBacks =
 
 - (id) nextObject
 {
-  GSIMapNode	node = GSIMapEnumeratorNextNode(&enumerator);
+  GSIMapNode	node;
 
-  if (node == 0)
+  while ((node = GSIMapEnumeratorNextNode(&enumerator)) != 0)
     {
-      return nil;
+      id	key = GSI_MAP_READ_KEY(table, &node->key).obj;
+
+      if (key != nil)
+	{
+	  return key;
+	}
     }
-  return node->key.obj;
+  return nil;
 }
 
 - (void) dealloc
