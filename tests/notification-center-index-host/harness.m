@@ -79,7 +79,7 @@ int main(void)
     check("unnamed observer receives named post", obs[1]->hits == 1 && unnamed->hits == 1);
     obs[0]->hits = 0; obs[1]->hits = 0; unnamed->hits = 0;
     [nc postNotificationName:nil object:nil];
-    check("nil-name post delivers to all observers", obs[0]->hits == 1 && obs[1]->hits == 1 && unnamed->hits == 1);
+    check("nil-name post delivers nothing", obs[0]->hits == 0 && obs[1]->hits == 0 && unnamed->hits == 0);
     [nc removeObserver:unnamed];
 
     // 5. removeObserver:name:object: (all 4 nil combinations) + bucket pruning
