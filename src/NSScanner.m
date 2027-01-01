@@ -415,12 +415,12 @@ static BOOL _scanHexFloatCursor(NSScanner *self, BOOL isDouble, double *outDoubl
 
 + (id)scannerWithString:(NSString *)string
 {
-    return [[[self alloc] initWithString:string] autorelease];
+    return [[[NSConcreteScanner alloc] initWithString:string] autorelease];
 }
 
 + (id)localizedScannerWithString:(NSString *)string
 {
-    NSScanner *scanner = [[[self alloc] initWithString:string] autorelease];
+    NSScanner *scanner = [[[NSConcreteScanner alloc] initWithString:string] autorelease];
     [scanner setLocale:[NSLocale currentLocale]];
     return scanner;
 }

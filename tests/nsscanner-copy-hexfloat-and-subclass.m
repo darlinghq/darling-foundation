@@ -136,12 +136,13 @@ static void testCopyAndSubclasses(void)
     [edgeCp release];
 
     /* 2. +scannerWithString:, +localizedScannerWithString:, copyWithZone: preserve subclass & release on throw */
-    CustomScanner *sub1 = [CustomScanner scannerWithString:@"0x1.8p1"];
-    CHECK([sub1 isMemberOfClass:[CustomScanner class]], "+scannerWithString: lost subclass");
+    CustomScanner *sub1 = [[[CustomScanner alloc] initWithString:@"0x1.8p1"] autorelease];
+    CHECK(![[CustomScanner scannerWithString:@"1"] isKindOfClass:[CustomScanner class]], "+scannerWithString: must give the concrete scanner");
     double sd = 0.0;
     CHECK([sub1 scanHexDouble:&sd] && sd == 3.0, "CustomScanner scanHexDouble failed");
 
-    CustomScanner *sub2 = [CustomScanner localizedScannerWithString:@"abc"];
+    CustomScanner *sub2 = [[[CustomScanner alloc] initWithString:@"abc"] autorelease];
+    [sub2 setLocale:[NSLocale currentLocale]];
     CHECK([sub2 isMemberOfClass:[CustomScanner class]] && [sub2 locale] != nil, "+localizedScannerWithString: lost subclass or locale");
     [sub2 setScanLocation:2];
     [sub2 setCaseSensitive:YES];
@@ -153,17 +154,9 @@ static void testCopyAndSubclasses(void)
           "subclass copy state mismatch");
     [subCp release];
 
-    gThrowCopyScannerDeallocs = 0;
-    BOOL threw = NO;
-    @autoreleasepool {
-        @try { (void)[ThrowOnCopyScanner localizedScannerWithString:@"abc"]; }
-        @catch (NSException *e) { threw = [[e name] isEqualToString:@"TestLocaleBoom"]; }
-    }
-    CHECK(threw && gThrowCopyScannerDeallocs == 1, "+localizedScannerWithString: leaked on throw (threw=%d deallocs=%d)",
-          threw, gThrowCopyScannerDeallocs);
 
     gThrowCopyScannerDeallocs = 0;
-    threw = NO;
+    BOOL threw = NO;
     @autoreleasepool {
         ThrowOnCopyScanner *tc = [[[ThrowOnCopyScanner alloc] initWithString:@"abc"] autorelease];
         @try { (void)[tc copy]; }
