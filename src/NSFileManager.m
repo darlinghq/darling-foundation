@@ -22,6 +22,8 @@
 #import <sys/param.h>
 #import <sys/mount.h>
 #import <sys/stat.h>
+#import <sys/stdio.h> // renamex_np
+#import <sys/xattr.h>
 #import <fcntl.h>
 #import <copyfile.h>
 #import <CoreFoundation/CFURL.h>
@@ -74,6 +76,7 @@ NSString *const NSFileOwnerAccountID = @"NSFileOwnerAccountID";
 NSString *const NSFileGroupOwnerAccountID = @"NSFileGroupOwnerAccountID";
 NSString *const NSFileBusy = @"NSFileBusy";
 NSString *const NSFileProtectionKey = @"NSFileProtectionKey";
+NSString *const NSFileOriginalItemLocationKey = @"NSFileOriginalItemLocationKey";
 NSString *const NSFileProtectionNone = @"NSFileProtectionNone";
 NSString *const NSFileProtectionComplete = @"NSFileProtectionComplete";
 NSString *const NSFileProtectionCompleteUnlessOpen = @"NSFileProtectionCompleteUnlessOpen";
@@ -115,6 +118,95 @@ static int _NSFileManagerStat(NSString *path, struct stat *s, BOOL followLinks)
         }
     }
     return err;
+}
+
+// Writes a new file's data to disk, so that a crash after it has taken the old file's place cannot leave it empty.
+// Only the file itself is synced, not the items inside a directory.
+static int _NSSyncFile(const char *path)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+    {
+        fd = open(path, O_WRONLY);
+    }
+    if (fd < 0)
+    {
+        return -1;
+    }
+    int result = fsync(fd);
+    int savedErrno = errno;
+    close(fd);
+    errno = savedErrno;
+    return result;
+}
+
+// Gives the new item the metadata of the one it replaces. The public page of
+// replaceItemAtURL:withItemAtURL:backupItemName:options:resultingItemURL:error: names creation date, permissions,
+// Finder label and Spotlight comments; the last two are extended attributes. Measured on macOS (hosted run
+// 53085100681): permissions and an attribute only the original has are kept, an attribute both have keeps the new
+// item's value, the modification date is the new item's and the creation date the original's. Darling cannot set a
+// creation date (setattrlist accepts it and drops it) and stores no ACLs. Owner and group are kept where allowed.
+// GUESS: only permissions that would stay wider than the original's are an error.
+static int _NSKeepMetadata(const char *original, const struct stat *old, const char *replacement, const struct stat *new)
+{
+    // A read-only item would refuse the attributes.
+    if (!(new->st_mode & S_IWUSR))
+    {
+        chmod(replacement, (new->st_mode & 07777) | S_IWUSR);
+    }
+    ssize_t length = listxattr(original, NULL, 0, XATTR_NOFOLLOW);
+    char *names = length > 0 ? malloc((size_t)length) : NULL;
+    length = names != NULL ? listxattr(original, names, (size_t)length, XATTR_NOFOLLOW) : 0;
+    for (char *name = names; name < names + length; name += strlen(name) + 1)
+    {
+        // These describe the old content, not the item: the new content would be read wrongly with them.
+        if (strcmp(name, "com.apple.ResourceFork") == 0 || strcmp(name, "com.apple.TextEncoding") == 0 ||
+            strcmp(name, "com.apple.decmpfs") == 0)
+        {
+            continue;
+        }
+        ssize_t size = getxattr(original, name, NULL, 0, 0, XATTR_NOFOLLOW);
+        void *value = size >= 0 ? malloc((size_t)size + 1) : NULL;
+        if (value != NULL && getxattr(original, name, value, (size_t)size, 0, XATTR_NOFOLLOW) == size)
+        {
+            setxattr(replacement, name, value, (size_t)size, 0, XATTR_NOFOLLOW | XATTR_CREATE);
+        }
+        free(value);
+    }
+    free(names);
+
+    if (lchown(replacement, old->st_uid, old->st_gid) != 0)
+    {
+        lchown(replacement, (uid_t)-1, old->st_gid);
+    }
+    struct stat now;
+    if (lstat(replacement, &now) != 0)
+    {
+        return -1;
+    }
+    mode_t mode = old->st_mode & 07777;
+    // A set-ID bit must not pass to another owner or group, and another group gets no more than everyone does.
+    if (now.st_uid != old->st_uid)
+    {
+        mode &= ~S_ISUID;
+    }
+    if (now.st_gid != old->st_gid)
+    {
+        mode = (mode & ~(S_ISGID | 070)) | ((mode & 07) << 3);
+    }
+    // GUESS: between a file and a directory the read and write bits carry over; a directory can be searched by
+    // whoever can read it.
+    if (S_ISDIR(old->st_mode) != S_ISDIR(new->st_mode))
+    {
+        mode = S_ISDIR(new->st_mode) ? mode | ((mode & 0444) >> 2) : mode & 0666;
+    }
+    // Some mounts refuse every chmod(): that only matters if the item would stay more open than the original.
+    mode_t current = now.st_mode & 07777;
+    if (current == mode || chmod(replacement, mode) == 0)
+    {
+        return 0;
+    }
+    return (current & ~mode) != 0 ? -1 : 0;
 }
 
 // A backup that is kept replaces whatever has its name, so the name must not reach anything the call needs.
@@ -165,6 +257,29 @@ static BOOL _NSBackupNameIsSafe(NSString *name, NSString *original, NSString *re
         }
     }
     return YES;
+}
+
+// Gives the replaced item, now at `from`, the backup name `to`. What has that name goes only now, when the
+// replacement has worked.
+static void _NSMoveToBackupName(NSFileManager *manager, NSString *from, NSString *to)
+{
+    if (rename([from fileSystemRepresentation], [to fileSystemRepresentation]) == 0)
+    {
+        // rename() does nothing between two names of one file: the temporary name has to go then.
+        unlink([from fileSystemRepresentation]);
+    }
+    else if (renamex_np([from fileSystemRepresentation], [to fileSystemRepresentation], RENAME_SWAP) == 0)
+    {
+        // A directory, or another kind of item, had the name.
+        if (![manager removeItemAtPath:from error:NULL])
+        {
+            NSLog(@"replaceItemAtURL: could not remove the old backup, now at %@", from);
+        }
+    }
+    else
+    {
+        NSLog(@"replaceItemAtURL: the replaced item is kept at %@, it could not be named %@", from, to);
+    }
 }
 
 @implementation NSFileManager
@@ -2226,11 +2341,11 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
     }
     NSString *original = originalItemURL.path;
     NSString *replacement = newItemURL.path;
-    struct stat st;
+    struct stat st, newStat;
     BOOL originalExists = YES;
     if (lstat([original fileSystemRepresentation], &st) != 0)
     {
-        // Without an original there is nothing to move aside: the new item is moved into place.
+        // Without an original there is nothing to replace: the new item is moved into place.
         if (errno != ENOENT)
         {
             if (error)
@@ -2241,7 +2356,7 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
         }
         originalExists = NO;
     }
-    if (lstat([replacement fileSystemRepresentation], &st) != 0)
+    if (lstat([replacement fileSystemRepresentation], &newStat) != 0)
     {
         // A missing new item is reported as a generic write error rather than as "no such file".
         if (error)
@@ -2250,36 +2365,19 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
         }
         return NO;
     }
-    if (!originalExists)
+    if (S_ISREG(newStat.st_mode) && _NSSyncFile([replacement fileSystemRepresentation]) != 0)
     {
-        if (rename([replacement fileSystemRepresentation], [original fileSystemRepresentation]) != 0)
+        if (error)
         {
-            if (error)
-            {
-                *error = _NSCocoaErrorForErrno(errno, original, NO);
-            }
-            return NO;
+            *error = _NSCocoaErrorForErrno(errno, replacement, NO);
         }
-        if (resultingURL)
-        {
-            *resultingURL = originalItemURL;
-        }
-        return YES;
+        return NO;
     }
 
     // A backup that would not be kept is not made: the name is then neither used nor touched, so that no name can
     // make the call remove anything. On macOS too an empty name or the original's own works without the option.
-    if (!(options & NSFileManagerItemReplacementWithoutDeletingBackupItem))
-    {
-        backupItemName = nil;
-    }
-
-    // The original is first moved aside (to the backup name, or a unique temporary one next to it),
-    // then the new item takes its place; the moved-aside item is deleted unless it is a backup.
-    NSString *directory = [original stringByDeletingLastPathComponent];
-    BOOL keepAside = backupItemName != nil;
-    NSString *aside;
-    if (backupItemName != nil)
+    NSString *backup = nil, *old = nil; // the backup's path, and where the original goes until it gets that name
+    if (originalExists && backupItemName != nil && (options & NSFileManagerItemReplacementWithoutDeletingBackupItem))
     {
         if (!_NSBackupNameIsSafe(backupItemName, original, replacement))
         {
@@ -2289,60 +2387,94 @@ static BOOL _NSFileContentsEqual(const char *a, const char *b)
             }
             return NO;
         }
-        aside = [directory stringByAppendingPathComponent:backupItemName];
-        // A stale backup with this name is replaced.
-        if (lstat([aside fileSystemRepresentation], &st) == 0)
+        NSString *directory = [original stringByDeletingLastPathComponent];
+        backup = [directory stringByAppendingPathComponent:backupItemName];
+        old = [directory stringByAppendingPathComponent:
+               [NSString stringWithFormat:@".replaceItem.%@", [[NSProcessInfo processInfo] globallyUniqueString]]];
+    }
+
+    // A symbolic link on either side keeps its own metadata: the link itself is replaced, never what it points at.
+    // macOS instead refuses a link as the original (measured); replacing it loses nothing.
+    if (originalExists && !(options & NSFileManagerItemReplacementUsingNewMetadataOnly) &&
+        !S_ISLNK(st.st_mode) && !S_ISLNK(newStat.st_mode) &&
+        _NSKeepMetadata([original fileSystemRepresentation], &st, [replacement fileSystemRepresentation], &newStat) != 0)
+    {
+        if (error)
         {
-            NSError *removeError = nil;
-            if (![self removeItemAtPath:aside error:&removeError])
+            *error = _NSCocoaErrorForErrno(errno, replacement, NO);
+        }
+        return NO;
+    }
+
+    // rename() cannot put an item over a directory that has contents, or change the kind of an item.
+    BOOL swap = originalExists && (S_ISDIR(st.st_mode) || S_ISDIR(newStat.st_mode));
+    // The backup of a file is a second name for it, made first. Where the host refuses a hard link (FAT, another
+    // user's file), the two names are swapped instead.
+    if (!swap && backup != nil &&
+        linkat(AT_FDCWD, [original fileSystemRepresentation], AT_FDCWD, [old fileSystemRepresentation], 0) != 0)
+    {
+        swap = YES;
+    }
+
+    if (!swap)
+    {
+        // One step: the original's path is never empty.
+        if (rename([replacement fileSystemRepresentation], [original fileSystemRepresentation]) != 0)
+        {
+            int savedErrno = errno;
+            if (old != nil)
             {
-                if (error)
-                {
-                    *error = removeError;
-                }
-                return NO;
+                unlink([old fileSystemRepresentation]);
             }
+            if (error)
+            {
+                *error = _NSCocoaErrorForErrno(savedErrno, original, NO);
+            }
+            return NO;
         }
     }
     else
     {
-        char templ[BUG_COMPLIANT_PATH_MAX];
-        snprintf(templ, sizeof(templ), "%s/.replaceItem.XXXXXX", [directory fileSystemRepresentation]);
-        int fd = mkstemp(templ);
-        if (fd < 0)
+        // The two names are swapped, then the old item leaves the new item's path. Where the file system has no
+        // exchange (NFS, FUSE), libsystem does three renames and the original's path is briefly empty; there the
+        // AppleDouble files of a file system without extended attributes are not swapped. Linux overlayfs
+        // exchanges, except a directory of the lower layer (EXDEV, as for a plain rename).
+        // Swapping a directory with itself would end in removing it.
+        if ((st.st_dev == newStat.st_dev && st.st_ino == newStat.st_ino) ||
+            renamex_np([replacement fileSystemRepresentation], [original fileSystemRepresentation], RENAME_SWAP) != 0)
         {
             if (error)
             {
-                *error = _NSCocoaErrorForErrno(errno, directory, NO);
+                int code = st.st_dev == newStat.st_dev && st.st_ino == newStat.st_ino ? EINVAL : errno;
+                *error = _NSCocoaErrorForErrno(code, original, NO);
             }
             return NO;
         }
-        close(fd);
-        aside = [self stringWithFileSystemRepresentation:templ length:strlen(templ)];
-        unlink(templ);
-    }
-
-    if (rename([original fileSystemRepresentation], [aside fileSystemRepresentation]) != 0)
-    {
-        if (error)
+        if (backup == nil)
         {
-            *error = _NSCocoaErrorForErrno(errno, original, NO);
+            if (![self removeItemAtPath:replacement error:NULL])
+            {
+                NSLog(@"replaceItemAtURL: could not remove the replaced item, now at %@", replacement);
+            }
         }
-        return NO;
-    }
-    if (rename([replacement fileSystemRepresentation], [original fileSystemRepresentation]) != 0)
-    {
-        int savedErrno = errno;
-        rename([aside fileSystemRepresentation], [original fileSystemRepresentation]);
-        if (error)
+        else if (rename([replacement fileSystemRepresentation], [old fileSystemRepresentation]) != 0)
         {
-            *error = _NSCocoaErrorForErrno(savedErrno, replacement, NO);
+            NSError *failure = _NSCocoaErrorForErrno(errno, backup, NO);
+            if (renamex_np([replacement fileSystemRepresentation], [original fileSystemRepresentation], RENAME_SWAP) != 0)
+            {
+                // The original's content stays at the new item's path: say so, the caller must not delete it.
+                failure = [NSError errorWithDomain:[failure domain] code:[failure code] userInfo:[NSDictionary dictionaryWithObjects:(id[]){ newItemURL } forKeys:(id[]){ NSFileOriginalItemLocationKey } count:1]];
+            }
+            if (error)
+            {
+                *error = failure;
+            }
+            return NO;
         }
-        return NO;
     }
-    if (!keepAside)
+    if (backup != nil)
     {
-        [self removeItemAtPath:aside error:NULL];
+        _NSMoveToBackupName(self, old, backup);
     }
     if (resultingURL)
     {
