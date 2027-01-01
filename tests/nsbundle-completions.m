@@ -46,7 +46,7 @@ int main(void)
         CK([[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[@"fr_FR"]] isEqualToString:@"en francais"] && [[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[@"fr-CA"]] isEqualToString:@"en francais"] && [[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[@"FR"]] isEqualToString:@"en francais"], "region and case variants of a localization");
         CK([[b localizedStringForKey:@"onlyen" value:@"dflt" table:nil localizations:frEn] isEqualToString:@"dflt"], "a key missing from the chosen localization is not looked up in the next");
         CK([[b localizedStringForKey:@"lt_key" value:@"dflt" table:@"Extra" localizations:frOnly] isEqualToString:@"loctable fr"], "localized string loctable");
-        CK([[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[]] isEqualToString:[b localizedStringForKey:@"k" value:@"dflt" table:nil]], "empty localizations use the ordinary lookup");
+        CK([[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[]] isEqualToString:[b localizedStringForKey:@"k" value:@"dflt" table:nil]], "empty localizations agree with the ordinary lookup when English is preferred");
         CK([[b localizedStringForKey:@"k" value:@"dflt" table:nil localizations:@[@"cs"]] isEqualToString:[b localizedStringForKey:@"k" value:@"dflt" table:nil]], "unmatched localizations use the ordinary lookup");
         CK([[b localizedStringForKey:@"zz" value:@"dflt" table:nil localizations:@[@"cs"]] isEqualToString:@"dflt"], "unmatched localizations and a missing key give the value");
         CK([[b localizedStringForKey:@"zz" value:@"dflt" table:nil localizations:enOnly] isEqualToString:@"dflt"], "missing key returns value");

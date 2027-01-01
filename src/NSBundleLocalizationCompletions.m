@@ -61,12 +61,12 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 }
 
 // The strings table is that of the localization which +preferredLocalizationsFromArray:forPreferences: puts first when the
-// given localizations are the preferences; the system's preferences do not count. The key is looked up only in that table:
-// a key missing there gives the value (or the key when the value is empty), without trying another localization. With no
-// localizations given, the ordinary lookup through the bundle's own preferred localizations is used.
-// QUIRK: the documentation of this method is brief; this is what macOS 26.7.3 does (black-box probe, evidence tier 2;
+// given localizations are the preferences; with no list the user's preferred languages are, whatever the main bundle is
+// localized in. The key is looked up only in that table: a key missing there gives the value (or the key when the value is
+// empty), without trying another localization. An empty list gets the fallback that method gives for no preference.
+// QUIRK: the documentation of this method is brief; this is what macOS 26 does (black-box probe, evidence tier 2;
 // the method does not exist in Mac OS X 10.14.4). Tests: tests/nsbundle-completions.m,
-// tests/nsbundle-localizations-matching.m
+// tests/nsbundle-localizations-matching.m, tests/nsbundle-localization-lookups.m
 - (NSString *)localizedStringForKey:(NSString *)key value:(NSString *)value table:(NSString *)tableName localizations:(NSArray<NSString *> *)localizations
 {
     if (!key)
@@ -74,22 +74,19 @@ static NSString *DarlingCanonicalLocalization(NSString *loc)
 
     // An entry that is not a string is skipped, as it names no localization.
     NSMutableArray *preferences = [NSMutableArray arrayWithCapacity:[localizations count]];
-    for (id localization in localizations)
+    for (id localization in localizations ?: [NSLocale preferredLanguages])
     {
         if ([localization isKindOfClass:[NSString class]])
             [preferences addObject:localization];
     }
 
-    if ([preferences count] > 0)
+    NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
+    if (match)
     {
-        NSString *match = [[NSBundle preferredLocalizationsFromArray:[self localizations] forPreferences:preferences] firstObject];
-        if (match)
-        {
-            id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
-            if ([found isKindOfClass:[NSString class]])
-                return found;
-            return [value length] ? value : key;
-        }
+        id found = [[self localizedStringsForTable:tableName localization:match] objectForKey:key];
+        if ([found isKindOfClass:[NSString class]])
+            return found;
+        return [value length] ? value : key;
     }
     return [self localizedStringForKey:key value:value table:tableName];
 }
