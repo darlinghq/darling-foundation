@@ -52,7 +52,6 @@ typedef const struct __CFKeyedArchiverUID* CFKeyedArchiverUIDRef;
     CFKeyedArchiverUIDRef *_cache;
     unsigned int _cacheSize;
     unsigned int _estimatedCount;
-    CFMutableSetRef _visited;
 }
 
 + (NSData *)archivedDataWithRootObject:(id)object requiringSecureCoding:(BOOL)requiresSecureCoding error:(NSError **)error;
