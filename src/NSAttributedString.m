@@ -30,6 +30,7 @@
 // Sources: swift-foundation's LanguageIdentifierAttribute.name; OpenSwiftUI's non-Darwin shim.
 NSAttributedStringKey const NSInlinePresentationIntentAttributeName = @"NSInlinePresentationIntent";
 NSAttributedStringKey const NSLanguageIdentifierAttributeName = @"NSLanguage";
+NSAttributedStringKey const NSInflectionRuleAttributeName = @"NSInflect";
 
 @implementation NSAttributedString
 
@@ -868,6 +869,54 @@ static NSSet *attributeValueClasses(void)
     NSAttributedString *result = [[self alloc] initWithFormat:format options:options locale:[NSLocale currentLocale] arguments:args];
     va_end(args);
     return [result autorelease];
+}
+
+// Known gap, not macOS behaviour: the context is for the inflection of the result only, which is not done.
+- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale context:(NSDictionary *)context arguments:(va_list)arguments
+{
+    return [self initWithFormat:format options:options locale:locale arguments:arguments];
+}
+
+- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale context:(NSDictionary *)context, ...
+{
+    va_list args;
+    va_start(args, context);
+    self = [self initWithFormat:format options:options locale:locale context:context arguments:args];
+    va_end(args);
+    return self;
+}
+
++ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format context:(NSDictionary *)context, ...
+{
+    va_list args;
+    va_start(args, context);
+    NSAttributedString *result = [[self alloc] initWithFormat:format options:0 locale:[NSLocale currentLocale] context:context arguments:args];
+    va_end(args);
+    return [result autorelease];
+}
+
++ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options context:(NSDictionary *)context, ...
+{
+    va_list args;
+    va_start(args, context);
+    NSAttributedString *result = [[self alloc] initWithFormat:format options:options locale:[NSLocale currentLocale] context:context arguments:args];
+    va_end(args);
+    return [result autorelease];
+}
+
+@end
+
+@implementation NSAttributedString (NSMorphology)
+
+// The result has no inflection rules. Known gap, not macOS behaviour: the words keep their form, like words that macOS knows
+// no other form of.
+- (NSAttributedString *)attributedStringByInflectingString
+{
+    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithAttributedString:self];
+    [result removeAttribute:NSInflectionRuleAttributeName range:NSMakeRange(0, [result length])];
+    NSAttributedString *inflected = [[result copy] autorelease];
+    [result release];
+    return inflected;
 }
 
 @end
