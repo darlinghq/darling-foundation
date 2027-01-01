@@ -144,7 +144,7 @@ static void testSetExpression(void)
     /* 3. acceptVisitor:flags: VisitExpressions, 0, and VisitExpressions|VisitInternalNodes */
     ExprVisitor *v1 = [[ExprVisitor alloc] init];
     [uArr acceptVisitor:v1 flags:TestVisitExpressions];
-    CHECK([v1.visited count] == 2 && [v1.visited objectAtIndex:0] == arrL && [v1.visited objectAtIndex:1] == arrR,
+    CHECK([v1.visited count] == 3 && [v1.visited objectAtIndex:0] == arrL && [v1.visited objectAtIndex:1] == arrR && [v1.visited objectAtIndex:2] == uArr,
           "NSSetExpression acceptVisitor(VisitExpressions) count=%lu", (unsigned long)[v1.visited count]);
     [v1 release];
 
@@ -155,7 +155,7 @@ static void testSetExpression(void)
 
     ExprVisitor *vi = [[ExprVisitor alloc] init];
     [uArr acceptVisitor:vi flags:TestVisitExpressions | TestVisitInternalNodes];
-    CHECK([vi.visited count] == 4 && [vi.visited objectAtIndex:0] == uArr && [vi.visited objectAtIndex:3] == uArr,
+    CHECK([vi.visited count] == 3 && [vi.visited objectAtIndex:0] == uArr && [vi.visited objectAtIndex:1] == arrL && [vi.visited objectAtIndex:2] == arrR,
           "NSSetExpression acceptVisitor(InternalNodes) count=%lu", (unsigned long)[vi.visited count]);
     [vi release];
 

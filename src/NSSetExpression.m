@@ -200,7 +200,8 @@ static NSString * const NSRightExpressionKey = @"NSRightExpression";
     [_left acceptVisitor:visitor flags:flags];
     [_right acceptVisitor:visitor flags:flags];
 
-    if ((flags & NSPredicateVisitorVisitInternalNodes) != 0)
+    // The set expression is visited once: before its operands with InternalNodes, after them without.
+    if ((flags & NSPredicateVisitorVisitInternalNodes) == 0)
     {
         [visitor visitPredicateExpression:self];
     }
