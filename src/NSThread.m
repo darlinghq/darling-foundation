@@ -519,9 +519,11 @@ static void *__NSThread__main__(void *context)
 {
     NSThread *thread = (NSThread *)context;
     NS_AUTORELEASEPOOL_BEGIN
+        // Read before Running is visible: -start returns then, and a later -cancel must not skip -main.
+        BOOL cancelled = [thread isCancelled];
         __atomic_store_n((int *)&NS_EXTRA(NSThread, thread)->_state, NSThreadRunning, __ATOMIC_RELEASE);
         pthread_setspecific(NSThreadKey, thread);
-        if (![thread isCancelled])
+        if (!cancelled)
         {
             [thread main];
         }

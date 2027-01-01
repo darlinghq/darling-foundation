@@ -108,6 +108,12 @@ int main(void) {
     [tm start];
     check(g_target_hits == 1 && [tm isFinished], "-main executes target/selector even in -fno-blocks");
     [tm release];
+
+    NSThread *tc = [[NSThread alloc] initWithTarget:tgt selector:@selector(run:) object:nil];
+    [tc cancel];
+    [tc start];
+    check(g_target_hits == 1 && [tc isFinished] && [tc isCancelled], "a thread cancelled before -start skips -main");
+    [tc release];
     [tgt release];
 
     NSThreadEnd([cur retain]);
