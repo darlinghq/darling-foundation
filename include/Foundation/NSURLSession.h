@@ -34,8 +34,9 @@ NS_ASSUME_NONNULL_BEGIN
 @class NSURLCredential, NSURLCredentialStorage, NSURLProtectionSpace;
 @class NSURLResponse, NSURLSession, NSURLSessionConfiguration;
 @class NSURLSessionTask, NSURLSessionDataTask, NSURLSessionDownloadTask;
-@class NSURLSessionUploadTask, NSURLSessionTaskMetrics, NSDateInterval;
+@class NSURLSessionUploadTask, NSURLSessionTaskMetrics, NSDate, NSDateInterval, NSProgress;
 @class NSURLSessionWebSocketTask, NSURLSessionWebSocketMessage;
+@class NSURLSessionStreamTask, NSNetService, NSInputStream, NSOutputStream;
 
 NS_SWIFT_NAME(URLSessionDelegate)
 @protocol NSURLSessionDelegate <NSObject>
@@ -133,10 +134,16 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)request;
 - (NSURLSessionDownloadTask *)downloadTaskWithURL:(NSURL *)url;
 - (NSURLSessionDownloadTask *)downloadTaskWithResumeData:(NSData *)resumeData;
+- (NSURLSessionUploadTask *)uploadTaskWithResumeData:(NSData *)resumeData API_AVAILABLE(macos(14.0));
 
 @end
 
 @interface NSURLSession (NSURLSessionAsynchronousConvenience)
+
+#if __BLOCKS__
+- (NSURLSessionUploadTask *)uploadTaskWithResumeData:(NSData *)resumeData
+                                  completionHandler:(void (^ _Nullable)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler API_AVAILABLE(macos(14.0));
+#endif
 
 #if __BLOCKS__
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error))completionHandler;
@@ -176,6 +183,11 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 @property (readonly) NSURLSessionTaskState state;
 @property float priority;
 @property (nullable, readonly, copy) NSError *error;
+@property (readonly, strong) NSProgress *progress API_AVAILABLE(macos(10.13));
+@property (nullable, copy) NSDate *earliestBeginDate API_AVAILABLE(macos(10.13));
+@property int64_t countOfBytesClientExpectsToSend API_AVAILABLE(macos(10.13));
+@property int64_t countOfBytesClientExpectsToReceive API_AVAILABLE(macos(10.13));
+@property BOOL prefersIncrementalDelivery API_AVAILABLE(macos(14.0));
 /* A delegate for this task alone, retained until the task completes: it gets
    the task's delegate messages that it implements, and the session's
    delegate gets the others. */
@@ -191,6 +203,9 @@ FOUNDATION_EXPORT const float NSURLSessionTaskPriorityHigh;
 @end
 
 @interface NSURLSessionUploadTask : NSURLSessionDataTask
+#if __BLOCKS__
+- (void)cancelByProducingResumeData:(void (^)(NSData * _Nullable resumeData))completionHandler API_AVAILABLE(macos(14.0));
+#endif
 @end
 
 @interface NSURLSessionDownloadTask : NSURLSessionTask
@@ -240,6 +255,9 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
 @property BOOL allowsExpensiveNetworkAccess;
 @property BOOL allowsConstrainedNetworkAccess;
 @property BOOL requiresDNSSECValidation;
+@property BOOL allowsUltraConstrainedNetworkAccess API_AVAILABLE(macos(26.0));
+@property BOOL enablesEarlyData API_AVAILABLE(macos(26.0));
+@property BOOL usesClassicLoadingMode API_AVAILABLE(macos(15.0));
 @property NSURLSessionMultipathServiceType multipathServiceType;
 @property BOOL shouldUseExtendedBackgroundIdleMode;
 @property (copy) NSString *sharedContainerIdentifier;
@@ -373,6 +391,45 @@ typedef NS_ENUM(NSInteger, NSURLSessionWebSocketCloseCode) {
     NSURLSessionWebSocketCloseCodeInternalServerError = 1011,
     NSURLSessionWebSocketCloseCodeTLSHandshakeFailure = 1015,
 };
+
+/* A TCP connection. Reads and writes are done in the order they are asked for; their handlers are called on the session's
+   delegate queue. */
+NS_SWIFT_NAME(URLSessionStreamTask)
+@interface NSURLSessionStreamTask : NSURLSessionTask
+
+#if __BLOCKS__
+/* Gives at least minBytes, or less at the end of the data, and at most maxBytes. A timeout of 0 is none. */
+- (void)readDataOfMinLength:(NSUInteger)minBytes maxLength:(NSUInteger)maxBytes timeout:(NSTimeInterval)timeout completionHandler:(void (^)(NSData * _Nullable data, BOOL atEOF, NSError * _Nullable error))completionHandler;
+- (void)writeData:(NSData *)data timeout:(NSTimeInterval)timeout completionHandler:(void (^)(NSError * _Nullable error))completionHandler;
+#endif /* __BLOCKS__ */
+
+/* These come after the reads and writes asked for before. */
+/* Ends the task; the delegate gets its streams. */
+- (void)captureStreams;
+- (void)closeWrite;
+- (void)closeRead;
+- (void)startSecureConnection;
+- (void)stopSecureConnection API_DEPRECATED("TLS cannot be disabled once it is enabled", macos(10.11, 10.15));
+
+@end
+
+NS_SWIFT_NAME(URLSessionStreamDelegate)
+@protocol NSURLSessionStreamDelegate <NSURLSessionTaskDelegate>
+@optional
+
+- (void)URLSession:(NSURLSession *)session readClosedForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session writeClosedForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session betterRouteDiscoveredForStreamTask:(NSURLSessionStreamTask *)streamTask;
+- (void)URLSession:(NSURLSession *)session streamTask:(NSURLSessionStreamTask *)streamTask didBecomeInputStream:(NSInputStream *)inputStream outputStream:(NSOutputStream *)outputStream;
+
+@end
+
+@interface NSURLSession (NSURLSessionStream)
+
+- (NSURLSessionStreamTask *)streamTaskWithHostName:(NSString *)hostname port:(NSInteger)port;
+- (NSURLSessionStreamTask *)streamTaskWithNetService:(NSNetService *)service;
+
+@end
 
 /* A task that talks WebSocket (RFC 6455) with a server. Messages sent before
    the connection opens wait for it; the handlers of the methods below are
