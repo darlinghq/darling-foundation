@@ -154,9 +154,11 @@ static BOOL writeNode(NSFileWrapper* wrapper, NSURL* url, NSFileWrapperWritingOp
 		                           [[NSProcessInfo processInfo] globallyUniqueString]];
 		NSURL* temporary = [[url URLByDeletingLastPathComponent] URLByAppendingPathComponent: temporaryName];
 		done = write(temporary, &error) && [[NSFileManager defaultManager] replaceItemAtURL: url withItemAtURL: temporary
-		                                                                     backupItemName: nil options: 0
+		                                                                     backupItemName: nil
+		                                                                            options: NSFileManagerItemReplacementUsingNewMetadataOnly
 		                                                                   resultingItemURL: NULL error: &error];
-		if (!done) [[NSFileManager defaultManager] removeItemAtURL: temporary error: NULL];
+		// A failed swap back leaves the old content at the temporary item: it must stay.
+		if (!done && ![[error userInfo] objectForKey: NSFileOriginalItemLocationKey]) [[NSFileManager defaultManager] removeItemAtURL: temporary error: NULL];
 	}
 	if (done && (options & NSFileWrapperWritingWithNameUpdating)) recordChildNames(wrapper);
 	if (!done && outError) {

@@ -71,6 +71,8 @@ FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemSize;
 FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeSize;
 FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemNodes;
 FOUNDATION_EXPORT NSFileAttributeKey const NSFileSystemFreeNodes;
+// In the userInfo of a failed replaceItemAtURL: where the original is, if not at its own path.
+FOUNDATION_EXPORT NSString *const NSFileOriginalItemLocationKey;
 
 @class NSArray, NSData, NSDate, NSDirectoryEnumerator, NSError, NSNumber, NSFileManager;
 
