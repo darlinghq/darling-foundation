@@ -1,4 +1,4 @@
-// Copyright (C) 2027 Lê Đình Quốc Hưng (@bobbyshop-vui)
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 //
 // NSCache takes the types of its keys and objects, as in the macOS SDK, so that an object comes out with its type and
 // Swift imports the class as NSCache<KeyType, ObjectType>. Without the type arguments this does not compile.
