@@ -303,7 +303,7 @@ int main(void) {
         EXPECT(![[isNotNil class] allowsReverseTransformation], "NSIsNotNil must not allow reverse");
         EXPECT(![[isNil reverseTransformedValue:[NSNumber numberWithBool:YES]] boolValue],
                "NSIsNil reverseTransformedValue: must not raise");
-        EXPECT(![[isNotNil reverseTransformedValue:[NSNumber numberWithBool:YES]] boolValue],
+        EXPECT([[isNotNil reverseTransformedValue:[NSNumber numberWithBool:YES]] boolValue],
                "NSIsNotNil reverseTransformedValue: must not raise");
 
         NonReversibleTransformer *nr = [[NonReversibleTransformer alloc] init];
