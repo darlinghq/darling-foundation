@@ -137,63 +137,46 @@ static inline BOOL _rangeOutOfBounds(NSRange range, NSUInteger length)
     {
         return;
     }
-    if (opts & NSAttributedStringEnumerationReverse)
+    // A mutable string's block may change the text of the range it was given: `remaining` follows it.
+    BOOL reverse = (opts & NSAttributedStringEnumerationReverse) != 0;
+    NSRange remaining = enumerationRange;
+    while (remaining.length > 0)
     {
-        NSUInteger previous;
-        NSUInteger limit = enumerationRange.location;
-        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; ; i = previous)
-        {
-            NSRange effRange;
-            BOOL stop = NO;
-            NSDictionary *dict;
-            if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
-            {
-                dict = [self attributesAtIndex:i effectiveRange:&effRange];
-                effRange = NSIntersectionRange(effRange, enumerationRange);
-            }
-            else
-            {
-                dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
-            }
-            if (effRange.length == 0)
-            {
-                break;
-            }
-            block(dict, effRange, &stop);
-            if (stop || effRange.location <= limit)
-            {
-                return;
-            }
-            previous = effRange.location - 1;
-        }
-        return;
-    }
-    NSUInteger next;
-    NSUInteger limit = enumerationRange.location + enumerationRange.length;
-    for (NSUInteger i = enumerationRange.location; i < limit; i = next)
-    {
+        NSUInteger i = reverse ? NSMaxRange(remaining) - 1 : remaining.location;
         NSRange effRange;
         BOOL stop = NO;
         NSDictionary *dict;
         if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
         {
             dict = [self attributesAtIndex:i effectiveRange:&effRange];
-            effRange = NSIntersectionRange(effRange, enumerationRange);
+            effRange = NSIntersectionRange(effRange, remaining);
         }
         else
         {
-            dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
+            dict = [self attributesAtIndex:i longestEffectiveRange:&effRange inRange:remaining];
         }
         if (effRange.length == 0)
         {
             break;
         }
+        NSUInteger oldLength = [self length];
         block(dict, effRange, &stop);
         if (stop)
         {
             return;
         }
-        next = effRange.location + effRange.length;
+        if (reverse)
+        {
+            // The text before the range is untouched.
+            remaining.length = effRange.location - remaining.location;
+        }
+        else
+        {
+            NSInteger change = (NSInteger)([self length] - oldLength);
+            NSInteger next = MAX((NSInteger)NSMaxRange(effRange) + change, (NSInteger)effRange.location);
+            NSInteger end = MIN((NSInteger)NSMaxRange(remaining) + change, (NSInteger)[self length]);
+            remaining = NSMakeRange(next, end > next ? end - next : 0);
+        }
     }
 }
 #endif /* __BLOCKS__ */
@@ -210,63 +193,46 @@ static inline BOOL _rangeOutOfBounds(NSRange range, NSUInteger length)
     {
         return;
     }
-    if (opts & NSAttributedStringEnumerationReverse)
+    // A mutable string's block may change the text of the range it was given: `remaining` follows it.
+    BOOL reverse = (opts & NSAttributedStringEnumerationReverse) != 0;
+    NSRange remaining = enumerationRange;
+    while (remaining.length > 0)
     {
-        NSUInteger previous;
-        NSUInteger limit = enumerationRange.location;
-        for (NSUInteger i = enumerationRange.location + enumerationRange.length - 1; ; i = previous)
-        {
-            NSRange effRange;
-            BOOL stop = NO;
-            id obj;
-            if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
-            {
-                obj = [self attribute:attrName atIndex:i effectiveRange:&effRange];
-                effRange = NSIntersectionRange(effRange, enumerationRange);
-            }
-            else
-            {
-                obj = [self attribute:attrName atIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
-            }
-            if (effRange.length == 0)
-            {
-                break;
-            }
-            block(obj, effRange, &stop);
-            if (stop || effRange.location <= limit)
-            {
-                return;
-            }
-            previous = effRange.location - 1;
-        }
-        return;
-    }
-    NSUInteger next;
-    NSUInteger limit = enumerationRange.location + enumerationRange.length;
-    for (NSUInteger i = enumerationRange.location; i < limit; i = next)
-    {
+        NSUInteger i = reverse ? NSMaxRange(remaining) - 1 : remaining.location;
         NSRange effRange;
         BOOL stop = NO;
         id obj;
         if (opts & NSAttributedStringEnumerationLongestEffectiveRangeNotRequired)
         {
             obj = [self attribute:attrName atIndex:i effectiveRange:&effRange];
-            effRange = NSIntersectionRange(effRange, enumerationRange);
+            effRange = NSIntersectionRange(effRange, remaining);
         }
         else
         {
-            obj = [self attribute:attrName atIndex:i longestEffectiveRange:&effRange inRange:enumerationRange];
+            obj = [self attribute:attrName atIndex:i longestEffectiveRange:&effRange inRange:remaining];
         }
         if (effRange.length == 0)
         {
             break;
         }
+        NSUInteger oldLength = [self length];
         block(obj, effRange, &stop);
         if (stop)
         {
             return;
         }
-        next = effRange.location + effRange.length;
+        if (reverse)
+        {
+            // The text before the range is untouched.
+            remaining.length = effRange.location - remaining.location;
+        }
+        else
+        {
+            NSInteger change = (NSInteger)([self length] - oldLength);
+            NSInteger next = MAX((NSInteger)NSMaxRange(effRange) + change, (NSInteger)effRange.location);
+            NSInteger end = MIN((NSInteger)NSMaxRange(remaining) + change, (NSInteger)[self length]);
+            remaining = NSMakeRange(next, end > next ? end - next : 0);
+        }
     }
 }
 #endif /* __BLOCKS__ */
