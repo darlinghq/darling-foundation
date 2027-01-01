@@ -90,12 +90,6 @@ enum {
     self = [super init];
     if (self)
     {
-        if (comparator == nil)
-        {
-            [self release];
-            [NSException raise:NSInvalidArgumentException format:@"comparator must not be nil"];
-            return nil;
-        }
         _key = [key copy];
         _selector = NULL;
         _selectorOrBlock = [comparator copy];

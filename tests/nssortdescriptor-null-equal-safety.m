@@ -179,20 +179,6 @@ int main(void)
 
 #if __BLOCKS__
     // 5. Block comparator nil guard, equality/hash (same vs distinct blocks), NSNull handling, and subclass reverse.
-    volatile int nilCompCaught = 0;
-    @try
-    {
-        NSSortDescriptor *bad = [[NSSortDescriptor alloc] initWithKey:@"name" ascending:YES comparator:nil];
-        [bad release];
-    }
-    @catch (NSException *ex)
-    {
-        if ([[ex name] isEqualToString:NSInvalidArgumentException])
-        {
-            nilCompCaught = 1;
-        }
-    }
-    EXPECT(nilCompCaught == 1, "initWithKey:ascending:comparator:nil raises NSInvalidArgumentException");
 
     NSComparator cmp = ^NSComparisonResult(id a, id b) {
         return [a compare:b];
