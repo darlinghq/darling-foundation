@@ -333,16 +333,17 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
 
     NSArray *subpredicates = [self subpredicates];
 
-    if (type == NSNotPredicateType)
-    {
-        NSPredicate *subpredicate = [subpredicates objectAtIndex:0];
-        return [NSString stringWithFormat:@"%@ %@", [[self _predicateOperator] description], [self _subpredicateDescription:subpredicate]];
-    }
-
     if (count == 1)
     {
         NSPredicate *subpredicate = [subpredicates objectAtIndex:0];
-        return [subpredicate predicateFormat];
+        switch (type)
+        {
+            case NSNotPredicateType:
+                return [NSString stringWithFormat:@"%@ %@", [[self _predicateOperator] description], [self _subpredicateDescription:subpredicate]];
+            case NSAndPredicateType:
+            case NSOrPredicateType:
+                return [subpredicate predicateFormat];
+        }
     }
 
     NSString *op = [NSString stringWithFormat:@" %@ ", [[self _predicateOperator] description]];

@@ -338,7 +338,7 @@ static void testCompoundPredicate(void)
     /* 5. predicateFormat for NOT with 2 subpredicates */
     NSCompoundPredicate *notTwo = [[NSCompoundPredicate alloc] initWithType:NSNotPredicateType
                                                               subpredicates:[NSArray arrayWithObjects:p1, p2, nil]];
-    CHECK([[notTwo predicateFormat] isEqualToString:@"NOT TRUEPREDICATE"],
+    CHECK([[notTwo predicateFormat] isEqualToString:@"TRUEPREDICATE NOT FALSEPREDICATE"],
           "NOT with 2 subpredicates format='%s'", [[notTwo predicateFormat] UTF8String]);
     [notTwo release];
 }
