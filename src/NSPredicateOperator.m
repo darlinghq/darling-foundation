@@ -329,14 +329,25 @@ static NSString * const NSContainsSymbol = @"CONTAINS";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
-    NSPredicateOperatorType type = [decoder decodeIntegerForKey:NSOperatorTypeKey];
-    NSComparisonPredicateModifier modifier = [decoder decodeIntegerForKey:NSModifierKey];
+    NSPredicateOperatorType type = 0;
+    NSComparisonPredicateModifier modifier = 0;
+    @try
+    {
+        type = [decoder decodeIntegerForKey:NSOperatorTypeKey];
+        modifier = [decoder decodeIntegerForKey:NSModifierKey];
+    }
+    @catch (id exc)
+    {
+        [self release];
+        @throw;
+    }
 
     return [self initWithOperatorType:type modifier:modifier];
 }

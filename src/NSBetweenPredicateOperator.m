@@ -7,6 +7,7 @@
 
 #import "NSBetweenPredicateOperator.h"
 
+#import <Foundation/NSNull.h>
 #import <objc/message.h>
 
 @implementation NSBetweenPredicateOperator
@@ -36,6 +37,11 @@
 
     id upperBound = [array objectAtIndex:0];
     id lowerBound = [array objectAtIndex:1];
+    if (upperBound == [NSNull null] || lowerBound == [NSNull null])
+    {
+        [NSException raise:NSInvalidArgumentException format:@"A between predicate cannot have a null bound"];
+        return NO;
+    }
 
     SEL comp = [self selector];
 

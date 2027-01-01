@@ -60,12 +60,15 @@
 
     BOOL result = NO;
 
+    OSSpinLockLock(&_contextLock);
     @try {
-        OSSpinLockLock(&_contextLock);
-
         if (_regexContext == NULL)
         {
             _regexContext = calloc(sizeof(*_regexContext), 1);
+            if (_regexContext == NULL)
+            {
+                [NSException raise:NSMallocException format:@"Unable to allocate regex context"];
+            }
         }
         else if (_regexContext->_field1 != nil && ![_regexContext->_field1 isEqualToString:pattern])
         {
@@ -83,8 +86,9 @@
     }
     @finally {
         OSSpinLockUnlock(&_contextLock);
-        return result;
     }
+
+    return result;
 }
 
 - (BOOL)_shouldEscapeForLike
@@ -104,6 +108,10 @@
 
 - (void)_clearContext
 {
+    if (_regexContext == NULL)
+    {
+        return;
+    }
     if (_regexContext->_field2 != NULL)
     {
         uregex_close(_regexContext->_field2);

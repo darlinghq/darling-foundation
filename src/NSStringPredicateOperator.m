@@ -69,16 +69,25 @@ static NSString * const NSFlagsKey = @"NSFlags";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        [self _setOptions:[decoder decodeIntegerForKey:NSFlagsKey]];
+        @try
+        {
+            [self _setOptions:[decoder decodeIntegerForKey:NSFlagsKey]];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
@@ -97,27 +106,7 @@ static NSString * const NSFlagsKey = @"NSFlags";
 
 - (NSString *)_modifierString
 {
-    NSMutableString *modifierString = [NSMutableString stringWithString:@"["];
-    
-    if (_flags & NSCaseInsensitivePredicateOption) {
-        [modifierString appendString:@"c"];
-    }
-    
-    if (_flags & NSDiacriticInsensitivePredicateOption) {
-        [modifierString appendString:@"d"];
-    }
-    
-    if (_flags & NSNormalizedPredicateOption) {
-        [modifierString appendString:@"n"];
-    }
-    
-    if (_flags & NSLocaleSensitivePredicateOption) {
-        [modifierString appendString:@"l"];
-    }
-        
-    [modifierString appendString:@"]"];
-    
-    return modifierString;
+    return comparisonPredicateOptionDescription(_flags);
 }
 
 @end

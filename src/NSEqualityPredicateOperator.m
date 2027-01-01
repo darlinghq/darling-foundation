@@ -100,7 +100,7 @@ static NSString * const NSOptionsKey = @"NSOptions";
     NSComparisonPredicateOptions options = [self options];
     BOOL isNegation = [self isNegation];
 
-    return [[[self class] alloc] initWithOperatorType:type modifier:modifier negate:isNegation options:options];
+    return [[[self class] allocWithZone:zone] initWithOperatorType:type modifier:modifier negate:isNegation options:options];
 }
 
 - (BOOL)isEqual:(id)other
@@ -159,17 +159,26 @@ static NSString * const NSOptionsKey = @"NSOptions";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _negate = [decoder decodeBoolForKey:NSNegateKey];
-        _options = [decoder decodeIntegerForKey:NSOptionsKey];
+        @try
+        {
+            _negate = [decoder decodeBoolForKey:NSNegateKey];
+            _options = [decoder decodeIntegerForKey:NSOptionsKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }

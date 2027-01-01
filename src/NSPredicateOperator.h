@@ -35,26 +35,30 @@
 
 static inline NSString *comparisonPredicateOptionDescription(NSComparisonPredicateOptions options)
 {
-    if (options == 0)
+    NSComparisonPredicateOptions printable = options & (NSCaseInsensitivePredicateOption |
+                                                        NSDiacriticInsensitivePredicateOption |
+                                                        NSNormalizedPredicateOption |
+                                                        NSLocaleSensitivePredicateOption);
+    if (printable == 0)
     {
         return @"";
     }
 
     NSMutableString *desc = [NSMutableString stringWithString:@"["];
 
-    if ((options & NSCaseInsensitivePredicateOption) != 0)
+    if ((printable & NSCaseInsensitivePredicateOption) != 0)
     {
         [desc appendString:@"c"];
     }
-    if ((options & NSDiacriticInsensitivePredicateOption) != 0)
+    if ((printable & NSDiacriticInsensitivePredicateOption) != 0)
     {
         [desc appendString:@"d"];
     }
-    if ((options & NSNormalizedPredicateOption) != 0)
+    if ((printable & NSNormalizedPredicateOption) != 0)
     {
         [desc appendString:@"n"];
     }
-    if ((options & NSLocaleSensitivePredicateOption) != 0)
+    if ((printable & NSLocaleSensitivePredicateOption) != 0)
     {
         [desc appendString:@"l"];
     }
