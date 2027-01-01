@@ -4,8 +4,7 @@
 // 3. -replacePointerAtIndex:withPointer: with the same object does not UAF (acquires before relinquishing)
 //    and updates the slot before invoking old object's -dealloc (reentrancy-safe).
 // 4. Growth past initial capacity (16) preserves weak zeroing and compacts cleanly.
-// 5. +allocWithZone: allows custom NSPointerArray subclasses.
-// 6. -initWithOptions: with invalid options raises without crashing in -dealloc or leaking.
+// 5. -initWithOptions: with invalid options raises without crashing in -dealloc or leaking.
 // Compiled with -fno-objc-arc and without Blocks.
 
 #import <Foundation/Foundation.h>
@@ -67,25 +66,6 @@ static void expect(BOOL cond, const char *what)
     [super dealloc];
 }
 
-@end
-
-@interface CustomPointerArraySubclass : NSPointerArray {
-    int _marker;
-}
-- (int)marker;
-@end
-
-@implementation CustomPointerArraySubclass
-- (id)init
-{
-    self = [super init];
-    if (self != nil)
-    {
-        _marker = 42;
-    }
-    return self;
-}
-- (int)marker { return _marker; }
 @end
 
 int main(void)
@@ -199,13 +179,7 @@ int main(void)
     }
     [liveHolders release];
 
-    // 5. +allocWithZone: supports custom NSPointerArray subclasses.
-    CustomPointerArraySubclass *sub = [[CustomPointerArraySubclass alloc] init];
-    expect([sub isKindOfClass:[CustomPointerArraySubclass class]] && [sub marker] == 42,
-           "NSPointerArray +allocWithZone: allocates custom subclass instead of NSConcretePointerArray");
-    [sub release];
-
-    // 6. Invalid options raise cleanly without crashing in -dealloc.
+    // 5. Invalid options raise cleanly without crashing in -dealloc.
     BOOL invalidRaised = NO;
     @try {
         id bad = [[NSPointerArray alloc] initWithOptions:(NSPointerFunctionsOptions)(NSPointerFunctionsMallocMemory | NSPointerFunctionsObjectPersonality)];

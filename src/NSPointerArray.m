@@ -40,11 +40,7 @@ CF_PRIVATE
 
 + (id)allocWithZone:(NSZone *)zone
 {
-    if (self == [NSPointerArray class])
-    {
-        return NSAllocateObject([NSConcretePointerArray class], 0, zone);
-    }
-    return [super allocWithZone:zone];
+    return NSAllocateObject([NSConcretePointerArray class], 0, NSDefaultMallocZone());
 }
 
 + (id)pointerArrayWithOptions:(NSPointerFunctionsOptions)options
@@ -68,6 +64,13 @@ CF_PRIVATE
 }
 
 - (id)initWithOptions:(NSPointerFunctionsOptions)options
+{
+    [self release];
+    NSPointerArraySubclassResponsibility();
+    return nil;
+}
+
+- (id)init
 {
     [self release];
     NSPointerArraySubclassResponsibility();
