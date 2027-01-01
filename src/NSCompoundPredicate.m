@@ -73,14 +73,16 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
         case NSNotPredicateType:
             if ([subpredicates count] == 0)
             {
-                [NSException raise:NSInvalidArgumentException format:@"Not compound predicate must have at least one subpredicate"];
                 [self release];
+                [NSException raise:NSInvalidArgumentException format:@"Not compound predicate must have at least one subpredicate"];
                 return nil;
             }
+            break;
         case NSAndPredicateType:
         case NSOrPredicateType:
             break;
         default:
+            [self release];
             [NSException raise:NSInternalInconsistencyException format:@"Bad compound predicate type"];
             return nil;
     }
@@ -105,43 +107,74 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
     NSCompoundPredicateType type = [self compoundPredicateType];
     NSArray *subpredicates = [self subpredicates];
 
-    return [[[self class] alloc] initWithType:type subpredicates:subpredicates];
+    return [[[self class] allocWithZone:zone] initWithType:type subpredicates:subpredicates];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedClasses = [_NSPredicateUtilities _compoundPredicateClassesForSecureCoding];
-        NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
+        @try
+        {
+            NSSet *predicateAllowedClasses = [_NSPredicateUtilities _compoundPredicateClassesForSecureCoding];
+            NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
 
-        _type = [decoder decodeIntegerForKey:NSCompoundPredicateTypeKey];
-        _subpredicates = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSSubpredicatesKey] retain];
+            _type = [decoder decodeIntegerForKey:NSCompoundPredicateTypeKey];
+            switch ((NSUInteger)_type)
+            {
+                case NSNotPredicateType:
+                case NSAndPredicateType:
+                case NSOrPredicateType:
+                    break;
+                default:
+                    [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad compound predicate type %ld", (long)_type];
+            }
 
-        if (![_subpredicates isKindOfClass:[NSArray self]] &&
-            ![_subpredicates isKindOfClass:[NSOrderedSet self]] &&
-            ![_subpredicates isKindOfClass:[NSSet self]])
+            id decoded = [decoder decodeObjectOfClasses:allowedClasses forKey:NSSubpredicatesKey];
+            NSArray *normalized = nil;
+            if ([decoded isKindOfClass:[NSArray self]])
+            {
+                normalized = [[NSArray alloc] initWithArray:(NSArray *)decoded];
+            }
+            else if ([decoded isKindOfClass:[NSOrderedSet self]])
+            {
+                normalized = [[NSArray alloc] initWithArray:[(NSOrderedSet *)decoded array]];
+            }
+            else if ([decoded isKindOfClass:[NSSet self]])
+            {
+                normalized = [[(NSSet *)decoded allObjects] copy];
+            }
+            else
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad subpredicate collection class %@", decoded];
+            }
+            _subpredicates = normalized;
+
+            if (_type == NSNotPredicateType && [_subpredicates count] == 0)
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Not compound predicate must have at least one subpredicate"];
+            }
+
+            for (id pred in _subpredicates)
+            {
+                if (![pred isKindOfClass:[NSPredicate self]])
+                {
+                    [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", pred];
+                }
+            }
+        }
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad subpredicate collection class %@", _subpredicates];
-            return nil;
-        }
-
-        for (id pred in _subpredicates)
-        {
-            if (![pred isKindOfClass:[NSPredicate self]])
-            {
-                [self release];
-                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded predicate %@", pred];
-                return nil;
-            }
+            @throw;
         }
     }
     return self;
@@ -228,28 +261,26 @@ static NSString * const NSCompoundPredicateTypeKey = @"NSCompoundPredicateType";
         return NO;
     }
 
-    Class nestedDictClass = [_NSNestedDictionary class];
-    size_t nestedDictSize = class_getInstanceSize(nestedDictClass);
-    char nestedDictBuffer[nestedDictSize];
-
+    _NSNestedDictionary *ownedNested = nil;
     _NSNestedDictionary *nestedDict;
-    if (variables == nil || [variables isKindOfClass:nestedDictClass])
+    if (variables == nil || [variables isKindOfClass:[_NSNestedDictionary class]])
     {
         nestedDict = (_NSNestedDictionary *)variables;
     }
     else
     {
-        memset(nestedDictBuffer, 0, nestedDictSize);
-        nestedDict = (_NSNestedDictionary *)nestedDictBuffer;
-        object_setClass(nestedDict, nestedDictClass);
-        nestedDict->_bindings = variables;
+        ownedNested = [[_NSNestedDictionary alloc] initWithBindings:variables];
+        nestedDict = ownedNested;
     }
 
-    BOOL evaluation = [op evaluatePredicates:subpredicates withObject:object substitutionVariables:nestedDict];
-
-    if ((void *)nestedDict == (void *)nestedDictBuffer && nestedDict->_locals != nil)
+    BOOL evaluation = NO;
+    @try
     {
-        [nestedDict->_locals release];
+        evaluation = [op evaluatePredicates:subpredicates withObject:object substitutionVariables:nestedDict];
+    }
+    @finally
+    {
+        [ownedNested release];
     }
 
     return evaluation;

@@ -11,6 +11,23 @@
 
 @implementation _NSNestedDictionary
 
+- (id)initWithBindings:(id)bindings
+{
+    self = [super init];
+    if (self != nil)
+    {
+        _bindings = [bindings retain];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_locals release];
+    [_bindings release];
+    [super dealloc];
+}
+
 - (void)removeObjectForKey:(id)key
 {
     [_locals removeObjectForKey:key];
@@ -59,29 +76,17 @@
 
 - (id)_recursiveAllValues
 {
-    NSArray *boundObjects = nil;
-    NSMutableSet *objectSet = nil;
-    if ([_bindings isKindOfClass:[_NSNestedDictionary class]])
+    NSArray *keys = [self _recursiveAllKeys];
+    NSMutableArray *values = [NSMutableArray arrayWithCapacity:[keys count]];
+    for (id key in keys)
     {
-        boundObjects = [_bindings _recursiveAllValues];
+        id value = [self objectForKey:key];
+        if (value != nil)
+        {
+            [values addObject:value];
+        }
     }
-    else
-    {
-        boundObjects = [_bindings allValues];
-    }
-    if (boundObjects == nil)
-    {
-        objectSet = [NSMutableSet set];
-    }
-    else
-    {
-        objectSet = [[[NSMutableSet alloc] initWithArray:boundObjects] autorelease];
-    }
-    for (id key in _locals)
-    {
-        [objectSet addObject:[_locals objectForKey:key]];
-    }
-    return [objectSet allObjects];
+    return values;
 }
 
 - (id)_recursiveAllKeys
@@ -98,17 +103,19 @@
     }
     if (boundKeys == nil)
     {
-        keySet = [NSMutableSet set];
+        keySet = [[NSMutableSet alloc] init];
     }
     else
     {
-        keySet = [[[NSMutableSet alloc] initWithArray:boundKeys] autorelease];
+        keySet = [[NSMutableSet alloc] initWithArray:boundKeys];
     }
     for (id key in _locals)
     {
         [keySet addObject:key];
     }
-    return [keySet allObjects];
+    NSArray *result = [keySet allObjects];
+    [keySet release];
+    return result;
 }
 
 @end

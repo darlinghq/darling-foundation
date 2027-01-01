@@ -55,8 +55,8 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
 {
     if (predicateOperator == nil || lhs == nil || rhs == nil)
     {
-        [NSException raise:NSInvalidArgumentException format:@"Cannot initialize predicate with nil operator or expressions"];
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Cannot initialize predicate with nil operator or expressions"];
         return nil;
     }
 
@@ -72,23 +72,52 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
 
 - (id)initWithPredicateOperator:(NSPredicateOperator *)predicateOperator leftKeyPath:(NSExpression *)lhs rightValue:(NSExpression *)rhs
 {
-    NSKeyPathExpression *left = [[[NSKeyPathExpression alloc] initWithKeyPath:lhs] autorelease];
-    NSConstantValueExpression *right = [[[NSConstantValueExpression alloc] initWithObject:rhs] autorelease];
+    NSKeyPathExpression *left = nil;
+    NSConstantValueExpression *right = nil;
+    @try
+    {
+        left = [[[NSKeyPathExpression alloc] initWithKeyPath:lhs] autorelease];
+        right = [[[NSConstantValueExpression alloc] initWithObject:rhs] autorelease];
+    }
+    @catch (id exc)
+    {
+        [self release];
+        @throw;
+    }
 
     return [self initWithPredicateOperator:predicateOperator leftExpression:left rightExpression:right];
 }
 
 - (id)initWithPredicateOperator:(NSPredicateOperator *)predicateOperator leftKeyPath:(NSExpression *)lhs rightKeyPath:(NSExpression *)rhs
 {
-    NSKeyPathExpression *left = [[[NSKeyPathExpression alloc] initWithKeyPath:lhs] autorelease];
-    NSKeyPathExpression *right = [[[NSKeyPathExpression alloc] initWithKeyPath:rhs] autorelease];
+    NSKeyPathExpression *left = nil;
+    NSKeyPathExpression *right = nil;
+    @try
+    {
+        left = [[[NSKeyPathExpression alloc] initWithKeyPath:lhs] autorelease];
+        right = [[[NSKeyPathExpression alloc] initWithKeyPath:rhs] autorelease];
+    }
+    @catch (id exc)
+    {
+        [self release];
+        @throw;
+    }
 
     return [self initWithPredicateOperator:predicateOperator leftExpression:left rightExpression:right];
 }
 
 - (id)initWithLeftExpression:(NSExpression *)lhs rightExpression:(NSExpression *)rhs modifier:(NSComparisonPredicateModifier)modifier type:(NSPredicateOperatorType)type options:(NSComparisonPredicateOptions)options
 {
-    NSPredicateOperator *predicateOperator = [[NSPredicateOperator _newOperatorWithType:type modifier:modifier options:options] autorelease];
+    NSPredicateOperator *predicateOperator = nil;
+    @try
+    {
+        predicateOperator = [[NSPredicateOperator _newOperatorWithType:type modifier:modifier options:options] autorelease];
+    }
+    @catch (id exc)
+    {
+        [self release];
+        @throw;
+    }
     return [self initWithPredicateOperator:predicateOperator leftExpression:lhs rightExpression:rhs];
 }
 
@@ -108,11 +137,11 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    NSPredicateOperator *predicateOperator = [[self predicateOperator] copy];
-    NSExpression *lhs = [[self leftExpression] copy];
-    NSExpression *rhs = [[self rightExpression] copy];
+    NSPredicateOperator *predicateOperator = [[self predicateOperator] copyWithZone:zone];
+    NSExpression *lhs = [[self leftExpression] copyWithZone:zone];
+    NSExpression *rhs = [[self rightExpression] copyWithZone:zone];
 
-    NSComparisonPredicate *copy = [[NSComparisonPredicate alloc] initWithPredicateOperator:predicateOperator leftExpression:lhs rightExpression:rhs];
+    NSComparisonPredicate *copy = [[[self class] allocWithZone:zone] initWithPredicateOperator:predicateOperator leftExpression:lhs rightExpression:rhs];
 
     [predicateOperator release];
     [lhs release];
@@ -123,42 +152,45 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        _NSPredicateKeyedArchiverCheck(decoder);
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _extendedExpressionClassesForSecureCoding];
-        NSSet *predicateAllowedOperatorClasses = [_NSPredicateUtilities _operatorClassesForSecureCoding];
-
-        NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
-        NSSet *allowedOperatorClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedOperatorClasses);
-
-        _lhs = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSLeftExpressionKey] retain];
-        _rhs = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSRightExpressionKey] retain];
-        _predicateOperator = [[decoder decodeObjectOfClasses:allowedOperatorClasses forKey:NSPredicateOperatorKey] retain];
-
-        if (![_lhs isKindOfClass:[NSExpression self]])
+        @try
         {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _lhs];
-            return nil;
+            NSSet *predicateAllowedExpressionClasses = [_NSPredicateUtilities _extendedExpressionClassesForSecureCoding];
+            NSSet *predicateAllowedOperatorClasses = [_NSPredicateUtilities _operatorClassesForSecureCoding];
+
+            NSSet *allowedExpressionClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedExpressionClasses);
+            NSSet *allowedOperatorClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedOperatorClasses);
+
+            _lhs = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSLeftExpressionKey] retain];
+            _rhs = [[decoder decodeObjectOfClasses:allowedExpressionClasses forKey:NSRightExpressionKey] retain];
+            _predicateOperator = [[decoder decodeObjectOfClasses:allowedOperatorClasses forKey:NSPredicateOperatorKey] retain];
+
+            if (![_lhs isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _lhs];
+            }
+            if (![_rhs isKindOfClass:[NSExpression self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _rhs];
+            }
+            if (![_predicateOperator isKindOfClass:[NSPredicateOperator self]])
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded operator %@", _predicateOperator];
+            }
         }
-        if (![_rhs isKindOfClass:[NSExpression self]])
+        @catch (id exc)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression %@", _rhs];
-            return nil;
-        }
-        if (![_predicateOperator isKindOfClass:[NSPredicateOperator self]])
-        {
-            [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded operator %@", _predicateOperator];
-            return nil;
+            @throw;
         }
     }
     return self;
@@ -214,18 +246,14 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
 
 - (void)acceptVisitor:(id)visitor flags:(NSPredicateVisitorFlags)flags
 {
-    if ((flags & NSPredicateVisitorVisitExpressions) == 0)
-    {
-        return;
-    }
-
     if ((flags & NSPredicateVisitorVisitInternalNodes) != 0)
     {
         [visitor visitPredicate:self];
     }
 
-    NSPredicateVisitorFlags operatorFlags = NSPredicateVisitorVisitOperators | NSPredicateVisitorVisitOperatorsBefore;
-    if ((flags & operatorFlags) == operatorFlags)
+    BOOL visitOperators = (flags & NSPredicateVisitorVisitOperators) != 0;
+    BOOL operatorsBefore = (flags & NSPredicateVisitorVisitOperatorsBefore) != 0;
+    if (visitOperators && operatorsBefore)
     {
         [self _acceptOperator:visitor flags:flags];
     }
@@ -235,12 +263,12 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
         [self _acceptExpressions:visitor flags:flags];
     }
 
-    if ((flags & NSPredicateVisitorVisitOperators) != 0)
+    if (visitOperators && !operatorsBefore)
     {
         [self _acceptOperator:visitor flags:flags];
     }
 
-    if ((flags & NSPredicateVisitorVisitInternalNodes) != 0)
+    if ((flags & NSPredicateVisitorVisitInternalNodes) == 0)
     {
         [visitor visitPredicate:self];
     }
@@ -264,32 +292,29 @@ static NSString * const NSPredicateOperatorKey = @"NSPredicateOperator";
         return NO;
     }
 
-    Class nestedDictClass = [_NSNestedDictionary class];
-    size_t nestedDictSize = class_getInstanceSize(nestedDictClass);
-    char nestedDictBuffer[nestedDictSize];
-
+    _NSNestedDictionary *ownedNested = nil;
     _NSNestedDictionary *nestedDict;
-    if (variables == nil || [variables isKindOfClass:nestedDictClass])
+    if (variables == nil || [variables isKindOfClass:[_NSNestedDictionary class]])
     {
         nestedDict = (_NSNestedDictionary *)variables;
     }
     else
     {
-        memset(nestedDictBuffer, 0, nestedDictSize);
-        nestedDict = (_NSNestedDictionary *)nestedDictBuffer;
-        object_setClass(nestedDict, nestedDictClass);
-        nestedDict->_bindings = variables;
+        ownedNested = [[_NSNestedDictionary alloc] initWithBindings:variables];
+        nestedDict = ownedNested;
     }
 
-    id leftValue = [[self leftExpression] expressionValueWithObject:object context:nestedDict];
-    id rightValue = [[self rightExpression] expressionValueWithObject:object context:nestedDict];
-    NSPredicateOperator *op = [self predicateOperator];
-
-    BOOL evaluation = [op performOperationUsingObject:leftValue andObject:rightValue];
-
-    if ((void *)nestedDict == (void *)nestedDictBuffer && nestedDict->_locals != nil)
+    BOOL evaluation = NO;
+    @try
     {
-        [nestedDict->_locals release];
+        id leftValue = [[self leftExpression] expressionValueWithObject:object context:nestedDict];
+        id rightValue = [[self rightExpression] expressionValueWithObject:object context:nestedDict];
+        NSPredicateOperator *op = [self predicateOperator];
+        evaluation = [op performOperationUsingObject:leftValue andObject:rightValue];
+    }
+    @finally
+    {
+        [ownedNested release];
     }
 
     return evaluation;
