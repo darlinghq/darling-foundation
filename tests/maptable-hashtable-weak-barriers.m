@@ -299,6 +299,132 @@ static void testHashTableReplaceOrder(void)
            w2Dead && [wht count] == 0);
 }
 
+enum { LookupDead, EnumerateAgain, CountEntries, ReadCaseCount };
+
+/* All values but the current one die inside an enumeration, so the entry the
+ * enumerator has saved for its next step is dead.  Reading the table then must
+ * not free it. */
+static void testMapReadsDuringEnumeration(int readCase)
+{
+    static const char *names[] = { "lookup", "nested enumeration", "count" };
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSMapTable *t = [[NSMapTable strongToWeakObjectsMapTable] retain];
+    TrackedItem *values[8];
+    NSString *keys[8];
+    void *k = NULL, *v = NULL;
+    NSUInteger i, visited = 1, kept = 8;
+    BOOL ok = YES;
+    char name[96];
+
+    for (i = 0; i < 8; i++) {
+        keys[i] = [NSString stringWithFormat:@"key%lu", (unsigned long)i];
+        values[i] = [[TrackedItem alloc] initWithTag:i];
+        [t setObject:values[i] forKey:keys[i]];
+    }
+    NSMapEnumerator e = NSEnumerateMapTable(t);
+    if (NSNextMapEnumeratorPair(&e, &k, &v)) {
+        kept = [(TrackedItem *)v tag];
+    }
+    for (i = 0; i < 8; i++) {
+        if (i != kept) {
+            [values[i] release];
+        }
+    }
+
+    if (readCase == LookupDead) {
+        for (i = 0; i < 8; i++) {
+            if (i != kept && [t objectForKey:keys[i]] != nil) {
+                ok = NO;
+            }
+        }
+    } else if (readCase == EnumerateAgain) {
+        NSUInteger seen = 0;
+        for (id key in t) {
+            (void)key;
+            seen++;
+        }
+        ok = (seen == 1);
+    } else {
+        ok = ([t count] == 1 && NSCountMapTable(t) == 1 && [t hash] == 1);
+    }
+    while (NSNextMapEnumeratorPair(&e, &k, &v)) {
+        visited++;
+    }
+    NSEndMapTableEnumeration(&e);
+    snprintf(name, sizeof(name), "map %s inside enumeration", names[readCase]);
+    expect(name, ok && visited == 1 && kept < 8);
+
+    /* Insertion reaps a dead entry and takes its key again. */
+    i = (kept + 1) % 8;
+    TrackedItem *fresh = [[TrackedItem alloc] initWithTag:i];
+    [t setObject:fresh forKey:keys[i]];
+    snprintf(name, sizeof(name), "map reinsert dead key after %s", names[readCase]);
+    expect(name, [t objectForKey:keys[i]] == fresh && [t count] == 2);
+    [t removeObjectForKey:keys[(kept + 2) % 8]];
+    expect("map remove of a dead entry", [t count] == 2);
+
+    [fresh release];
+    if (kept < 8) {
+        [values[kept] release];
+    }
+    [t release];
+    [pool drain];
+}
+
+static void testHashTableReadsDuringEnumeration(int readCase)
+{
+    static const char *names[] = { "lookup", "nested enumeration", "count" };
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSHashTable *t = [[NSHashTable weakObjectsHashTable] retain];
+    TrackedItem *items[8];
+    NSUInteger i, visited = 1, kept = 8;
+    BOOL ok = YES;
+    char name[96];
+
+    for (i = 0; i < 8; i++) {
+        items[i] = [[TrackedItem alloc] initWithTag:i];
+        [t addObject:items[i]];
+    }
+    NSHashEnumerator e = NSEnumerateHashTable(t);
+    TrackedItem *first = (TrackedItem *)NSNextHashEnumeratorItem(&e);
+    if (first != nil) {
+        kept = [first tag];
+    }
+    TrackedItem *probe = [[TrackedItem alloc] initWithTag:8];
+    for (i = 0; i < 8; i++) {
+        if (i != kept) {
+            [items[i] release];
+        }
+    }
+
+    if (readCase == LookupDead) {
+        /* TrackedItem compares by identity, so this walks a chain and misses. */
+        ok = ([t member:probe] == nil && ![t containsObject:probe]);
+    } else if (readCase == EnumerateAgain) {
+        NSUInteger seen = 0;
+        for (id item in t) {
+            (void)item;
+            seen++;
+        }
+        ok = (seen == 1 && [t anyObject] != nil);
+    } else {
+        ok = ([t count] == 1 && NSCountHashTable(t) == 1 && [t hash] == 1);
+    }
+    while (NSNextHashEnumeratorItem(&e) != NULL) {
+        visited++;
+    }
+    NSEndHashTableEnumeration(&e);
+    snprintf(name, sizeof(name), "hash table %s inside enumeration", names[readCase]);
+    expect(name, ok && visited == 1 && kept < 8);
+
+    [probe release];
+    if (kept < 8) {
+        [items[kept] release];
+    }
+    [t release];
+    [pool drain];
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -306,6 +432,10 @@ int main(void)
     testWeakValuesAndZeroedOptions();
     testWeakReadBarriersAndArchiving();
     testHashTableReplaceOrder();
+    for (int i = 0; i < ReadCaseCount; i++) {
+        testMapReadsDuringEnumeration(i);
+        testHashTableReadsDuringEnumeration(i);
+    }
     [pool drain];
     printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures != 0;
