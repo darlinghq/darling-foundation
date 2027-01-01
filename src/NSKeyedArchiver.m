@@ -215,29 +215,79 @@ static void resolveConditionalReferences(NSKeyedArchiver *archiver, id object, i
     CFRelease(pending);
 }
 
+static BOOL delegateReplacesObjects(NSKeyedArchiver *archiver)
+{
+    return [archiver->_delegate respondsToSelector:@selector(archiver:willEncodeObject:)];
+}
+
+// What is encoded in place of object: the recorded replacement, else the object's own one and then the delegate's
+// answer. The answer is recorded, even when it changes nothing, so that the delegate is asked once per object.
+static id replacementForObject(NSKeyedArchiver *archiver, id object)
+{
+    id replacement = nil;
+    if (CFDictionaryGetValueIfPresent(archiver->_replacementMap, object, (const void **)&replacement))
+    {
+        return replacement;
+    }
+
+    // QUIRK: the delegate does not hear of the object's own replacement, and a
+    // delegate that then replaces that is reported for the original object. Not
+    // documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: tests/nskeyedarchiver-delegate-encode.m.
+    replacement = [object replacementObjectForKeyedArchiver:archiver];
+    if (replacement)
+    {
+        id delegate = archiver->_delegate;
+        archiver->_delegate = nil;
+        [archiver replaceObject:object withObject:replacement];
+        archiver->_delegate = delegate;
+    }
+    else
+    {
+        replacement = object;
+    }
+
+    // An object that is already part of the archive is not asked about.
+    if (replacement == nil || !delegateReplacesObjects(archiver) ||
+        CFDictionaryContainsKey(archiver->_objRefMap, replacement))
+    {
+        return replacement;
+    }
+
+    id answer = nil;
+    if (replacement == object ||
+        !CFDictionaryGetValueIfPresent(archiver->_replacementMap, replacement, (const void **)&answer))
+    {
+        // Recorded before the question, so that a delegate that encodes the object in answering is not asked again.
+        CFDictionarySetValue(archiver->_replacementMap, replacement, replacement);
+        answer = [archiver->_delegate archiver:archiver willEncodeObject:replacement];
+        if (answer == replacement)
+        {
+            // QUIRK: a delegate that calls -replaceObject:withObject: and keeps
+            // the object has it written this once; later references get the
+            // replacement. Not documented. Evidence: black-box observation on
+            // macOS 26.7.3 (tier 2). Test: tests/nskeyedarchiver-replacements.m.
+            id recorded = nil;
+            if (CFDictionaryGetValueIfPresent(archiver->_replacementMap, replacement, (const void **)&recorded) &&
+                recorded != replacement)
+            {
+                return replacement;
+            }
+        }
+        else
+        {
+            [archiver replaceObject:object withObject:answer];
+        }
+        CFDictionarySetValue(archiver->_replacementMap, replacement, answer);
+    }
+    CFDictionarySetValue(archiver->_replacementMap, object, answer);
+    return answer;
+}
+
 static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
 {
     BOOL visited = NO;
-    if (archiver->_visited != nil && CFSetContainsValue((CFSetRef)archiver->_visited, object))
-    {
-        visited = YES;
-    }
-
-    id replacement = nil;
-
-    if (!CFDictionaryGetValueIfPresent(archiver->_replacementMap, object, (const void**)&replacement))
-    {
-        replacement = [object replacementObjectForKeyedArchiver:archiver];
-        if (replacement)
-        {
-            [archiver replaceObject:object withObject:replacement];
-        }
-    }
-
-    if (replacement)
-    {
-        object = replacement;
-    }
+    object = replacementForObject(archiver, object);
 
     Class class = [object classForKeyedArchiver];
     if (object != nil && [archiver requiresSecureCoding])
@@ -297,21 +347,12 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
                 // TODO - handle @"$null" -- _genericKey and fall through to main object code?
             }
             CFArraySetValueAtIndex((CFMutableArrayRef)archiver->_objects, end, object);
-            if (archiver->_delegate)
-            {
-                // TODO
-            }
-
         }
         // A decimal number is an object of its own: a property list number cannot hold it.
         else if (([object isNSNumber__] && ![object isKindOfClass:[NSDecimalNumber class]]) ||
                  ([object isNSData__] && class == [NSData class]))
         {
             CFArraySetValueAtIndex((CFMutableArrayRef)archiver->_objects, end, object);
-            if (archiver->_delegate)
-            {
-                // TODO
-            }
         }
         else
         {
@@ -400,6 +441,14 @@ static void _encodeObject(NSKeyedArchiver *archiver, id object, NSString *key)
             }
         }
     }
+
+    // Reached once per written object; later references have returned above.
+    // QUIRK: not sent for nil. Not documented. Evidence: black-box observation
+    // on macOS 26.7.3 (tier 2). Test: tests/nskeyedarchiver-delegate-encode.m.
+    if (object != nil && [archiver->_delegate respondsToSelector:@selector(archiver:didEncodeObject:)])
+    {
+        [archiver->_delegate archiver:archiver didEncodeObject:object];
+    }
 }
 
 static unsigned long long conditionalSequence;
@@ -407,6 +456,9 @@ static unsigned long long conditionalSequence;
 static void encodeConditionalObject(NSKeyedArchiver *archiver, id object, NSString *key)
 {
     id mapObject;
+    // The reference is to the replacement: all references to an object that is encoded must resolve.
+    object = replacementForObject(archiver, object);
+
     if (object != nil && CFDictionaryGetValueIfPresent(archiver->_objRefMap, object, (const void **)&mapObject))
     {
         // Already encoded unconditionally: reference it.
@@ -723,12 +775,16 @@ static void encodeDouble(NSKeyedArchiver *archiver, double d, NSString *key)
 
 static const void *_retain(CFAllocatorRef allocator, const void *value)
 {
-    return CFRetain(value);
+    // NULL is the recorded replacement of an object that is encoded as nil.
+    return value != NULL ? CFRetain(value) : NULL;
 }
 
 static void _release(CFAllocatorRef allocator, const void *value)
 {
-    CFRelease(value);
+    if (value != NULL)
+    {
+        CFRelease(value);
+    }
 }
 
 - (id)_initWithOutput:(CFTypeRef)output
@@ -782,10 +838,7 @@ static void _release(CFAllocatorRef allocator, const void *value)
     CFRelease(_objRefMap);
     CFDictionaryApplyFunction(_conditionals, releaseConditionalReferences, NULL);
     CFRelease(_conditionals);
-    if (_visited != nil)
-    {
-        CFRelease(_visited);
-    }
+    CFRelease(_replacementMap);
     if (_cache != NULL)
     {
         free(_cache);
@@ -1282,18 +1335,12 @@ static size_t _encodeValueOfObjCType(NSKeyedArchiver *self, const char *type, co
         return;
     }
 
-    if (_visited == nil)
-    {
-        _visited = CFSetCreateMutable(kCFAllocatorDefault, 0, NULL);
-    }
-    CFSetAddValue(_visited, object);
-
     if (object == replacement)
     {
         return;
     }
 
-    if (_delegate != nil && [_delegate respondsToSelector:sel_registerName("archiver:willReplaceObject:WithObject:")])
+    if (_delegate != nil && [_delegate respondsToSelector:sel_registerName("archiver:willReplaceObject:withObject:")])
     {
         [_delegate archiver:self willReplaceObject:object withObject:replacement];
     }
@@ -1306,6 +1353,29 @@ static size_t _encodeValueOfObjCType(NSKeyedArchiver *self, const char *type, co
     }
 
     CFDictionarySetValue(_replacementMap, object, replacement);
+
+    // Conditional references recorded for object are now references to its replacement.
+    CFMutableArrayRef pending = NULL;
+    if (replacement != nil && CFDictionaryGetValueIfPresent(_conditionals, object, (const void **)&pending))
+    {
+        CFMutableArrayRef others = NULL;
+        if (CFDictionaryGetValueIfPresent(_conditionals, replacement, (const void **)&others))
+        {
+            CFArrayAppendArray(others, pending, CFRangeMake(0, CFArrayGetCount(pending)));
+            CFRelease(pending);
+        }
+        else
+        {
+            CFDictionarySetValue(_conditionals, replacement, pending);
+        }
+        CFDictionaryRemoveValue(_conditionals, object);
+
+        const void *uid;
+        if (CFDictionaryGetValueIfPresent(_objRefMap, replacement, &uid))
+        {
+            resolveConditionalReferences(self, replacement, (int)(intptr_t)uid);
+        }
+    }
 }
 
 - (void)finishEncoding

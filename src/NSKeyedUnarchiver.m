@@ -379,8 +379,14 @@ static double _decodeDouble(NSKeyedUnarchiver *unarchiver, NSString *key)
     return 0.0;
 }
 
+// Lengths come from the archive, which may be damaged or hostile: nothing outside it is returned.
 static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key, NSUInteger *lenPtr)
 {
+    if (lenPtr != NULL)
+    {
+        *lenPtr = 0;
+    }
+
     if (unarchiver->_containers)
     {
         // XML
@@ -399,7 +405,10 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
             @throw [NSException exceptionWithName:NSInvalidUnarchiveOperationException reason:[NSString stringWithFormat:@"Did not find byte array for key %@", key] userInfo:nil];
             return NULL;
         }
-        *lenPtr = CFDataGetLength((CFDataRef)val);
+        if (lenPtr != NULL)
+        {
+            *lenPtr = CFDataGetLength((CFDataRef)val);
+        }
         return CFDataGetBytePtr((CFDataRef)val);
     }
     uint64_t voffset;
@@ -407,7 +416,12 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
     {
         return NULL; // Does not distinguish failure from return NO !
     }
+    if (voffset >= unarchiver->_len)
+    {
+        [NSException raise:NSInvalidUnarchiveOperationException format:@"Byte array for key %@ is outside the archive", key];
+    }
     uint8_t *ptr = (uint8_t *)(unarchiver->_bytes + voffset);
+    const uint8_t *end = (const uint8_t *)unarchiver->_bytes + unarchiver->_len;
     uint8_t encodeKey = *ptr++;
 
     if ((encodeKey & 0xf0) == kCFBinaryPlistMarkerASCIIString)
@@ -427,16 +441,25 @@ static const uint8_t *_decodeBytes(NSKeyedUnarchiver *unarchiver, NSString * key
     }
     else if ((encodeKey & 0xf0) == kCFBinaryPlistMarkerData)
     {
-        *lenPtr = encodeKey & 0xf;
-        if (*lenPtr != 0xf)
+        uint64_t length = encodeKey & 0xf;
+        if (length == 0xf) // longer than 14, an integer object holds the length
         {
-            return ptr;
+            // Its marker gives its own size, 1 to 8 bytes.
+            if (ptr >= end || (*ptr & 0xfc) != kCFBinaryPlistMarkerInt || end - ptr <= (1 << (*ptr & 3)))
+            {
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad byte array length for key %@", key];
+            }
+            length = (uint64_t)_getInt(&ptr);
         }
-        else // If longer than 14, decode int for length
+        if (length > (uint64_t)(end - ptr))
         {
-            *lenPtr = (int)_getInt(&ptr);
-            return ptr;
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Byte array for key %@ is truncated", key];
         }
+        if (lenPtr != NULL)
+        {
+            *lenPtr = (NSUInteger)length;
+        }
+        return ptr;
     }
     [NSException raise:NSInvalidUnarchiveOperationException format:@"Did not find byte array for key %@", key];
     return NULL;
@@ -1654,9 +1677,15 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (void *)decodeBytesWithReturnedLength:(NSUInteger *)len
 {
-#warning TODO
-    DEBUG_BREAK();
-    return NULL;
+    NSUInteger length = 0;
+    // -[NSKeyedArchiver encodeBytes:length:] stores the bytes under the next generic key.
+    const uint8_t *bytes = [self decodeBytesForKey:freshGenericKey(self) returnedLength:&length];
+    if (len != NULL)
+    {
+        *len = length;
+    }
+    // A copy, so that it lasts until the autorelease pool is drained, whatever becomes of the unarchiver.
+    return bytes != NULL ? [[NSMutableData dataWithBytes:bytes length:length] mutableBytes] : NULL;
 }
 
 - (NSData *)decodeDataObject
