@@ -3,7 +3,8 @@
 // - removes ALL matching queued notifications on dequeue/coalesce
 // - removes entry and detaches one-shot observer before posting (reentrancy & throw-unwind safe)
 // - respects per-notification run-loop modes and NSRunLoopCommonModes FIFO ordering
-// - invalidates run-loop observers on dealloc without crashing or leaking
+// - still posts what is pending after the queue is released
+// - posts what a handler enqueues in a later run-loop callout, not in the one that is running
 // Compiled with -fno-objc-arc and without Blocks.
 
 #import <Foundation/Foundation.h>
@@ -105,6 +106,43 @@ static void noopTimerCallback(CFRunLoopTimerRef timer, void *info)
     }
 }
 
+@end
+
+static int g_callout = 0;
+
+static void countCallout(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info)
+{
+    (void)observer;
+    (void)activity;
+    (void)info;
+    g_callout++;
+}
+
+// Enqueues its notification again from the handler, up to a limit so that a failure cannot hang.
+@interface Repeater : NSObject {
+@public
+    NSNotificationQueue *_queue;
+    NSPostingStyle _style;
+    int _posts;
+    int _lastCallout;
+    int _sameCallout;
+}
+- (void)onNote:(NSNotification *)note;
+@end
+
+@implementation Repeater
+- (void)onNote:(NSNotification *)note
+{
+    if (_posts > 0 && _lastCallout == g_callout)
+    {
+        _sameCallout++;
+    }
+    _lastCallout = g_callout;
+    if (++_posts < 20)
+    {
+        [_queue enqueueNotification:note postingStyle:_style];
+    }
+}
 @end
 
 @interface DeallocTrackedSender : NSObject {
@@ -296,7 +334,7 @@ int main(void)
                [[[customObs received] objectAtIndex:2] isEqualToString:@"n3-def"],
                "interleaved default and common-mode notifications drain in strict FIFO order");
 
-        // 8. Deallocating a queue with pending notifications invalidates observers and releases senders,
+        // 8. A released queue still posts what is pending and then lets go of the sender,
         // and NSPostNow survives releasing the queue (and its only reference to a custom center) inside observer.
         [customObs reset];
         int senderDeallocs = 0;
@@ -310,9 +348,12 @@ int main(void)
             [tracked release];
             [tempQ release];
         }
-        expect(senderDeallocs == 1, "deallocating queue releases pending notification sender without leak");
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
-        expect([[customObs received] count] == 0, "deallocated queue does not fire invalidated observer");
+        expect(senderDeallocs == 0, "a pending notification keeps its sender");
+        @autoreleasepool {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+        }
+        expect([[customObs received] count] == 1, "a released queue still posts its pending notification");
+        expect(senderDeallocs == 1, "the sender is released after the post");
 
         [customObs reset];
         NSNotificationCenter *ephemeralCenter = [[NSNotificationCenter alloc] init];
@@ -331,6 +372,35 @@ int main(void)
         [q enqueueNotification:nil postingStyle:NSPostNow coalesceMask:NSNotificationNoCoalescing forModes:nil];
         [q enqueueNotification:nil postingStyle:NSPostASAP coalesceMask:NSNotificationNoCoalescing forModes:nil];
         [q dequeueNotificationsMatching:nil coalesceMask:NSNotificationCoalescingOnName];
+
+        // 10. A handler that enqueues its own notification again gets one post per callout, and the run
+        // loop is woken for the next one.
+        CFRunLoopObserverRef calloutCounter = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAllActivities,
+                                                                      true, -1000, &countCallout, NULL);
+        CFRunLoopAddObserver(CFRunLoopGetCurrent(), calloutCounter, kCFRunLoopDefaultMode);
+        // Only keeps the mode from being empty; it does not fire during the test.
+        CFRunLoopTimerRef farTimer = CFRunLoopTimerCreate(kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + 100, 0, 0, 0, &noopTimerCallback, NULL);
+        CFRunLoopAddTimer(CFRunLoopGetCurrent(), farTimer, kCFRunLoopDefaultMode);
+        const NSPostingStyle styles[] = { NSPostWhenIdle, NSPostASAP };
+        for (int i = 0; i < 2; i++)
+        {
+            const char *style = styles[i] == NSPostWhenIdle ? "idle" : "ASAP";
+            Repeater *repeater = [[Repeater alloc] init];
+            repeater->_queue = q;
+            repeater->_style = styles[i];
+            [custom addObserver:repeater selector:@selector(onNote:) name:@"TestRepeat" object:nil];
+            [q enqueueNotification:[NSNotification notificationWithName:@"TestRepeat" object:nil] postingStyle:styles[i]];
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, false);
+            printf("%s: %d posts, %d in a callout that had posted before\n", style, repeater->_posts, repeater->_sameCallout);
+            expect(repeater->_sameCallout == 0, "a re-enqueued notification waits for a later callout");
+            expect(repeater->_posts == 20, "the run loop is woken until every re-enqueued notification is posted");
+            [custom removeObserver:repeater];
+            [repeater release];
+        }
+        CFRunLoopTimerInvalidate(farTimer);
+        CFRelease(farTimer);
+        CFRunLoopObserverInvalidate(calloutCounter);
+        CFRelease(calloutCounter);
 
         [senderA release];
         [senderB release];

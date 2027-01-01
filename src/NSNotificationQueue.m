@@ -57,12 +57,15 @@ static NSArray *copyNormalizedModes(NSArray *modes)
     return immutable;
 }
 
+static NSUInteger lastEntrySequence;
+
 __attribute__((visibility("hidden")))
 @interface _NSNotificationQueueEntry : NSObject {
 @public
     NSNotification *_notification;
     NSArray *_modes;
     CFRunLoopRef _runLoop;
+    NSUInteger _sequence;
 }
 - (id)initWithNotification:(NSNotification *)notification
                      modes:(NSArray *)normalizedModes
@@ -81,6 +84,7 @@ __attribute__((visibility("hidden")))
         _notification = [notification retain];
         _modes = [normalizedModes retain];
         _runLoop = (CFRunLoopRef)CFRetain(runLoop);
+        _sequence = __atomic_add_fetch(&lastEntrySequence, 1, __ATOMIC_RELAXED);
     }
     return self;
 }
@@ -158,7 +162,8 @@ static void notificationQueueObserverCallback(CFRunLoopObserverRef observer, CFR
     self = [super init];
     if (self != nil)
     {
-        _queue = queue;
+        // Pending notifications are still posted after the caller has released the queue.
+        _queue = [queue retain];
         _runLoop = (CFRunLoopRef)CFRetain(runLoop);
         _mode = [normalizedMode retain];
         _isIdle = isIdle;
@@ -188,7 +193,9 @@ static void notificationQueueObserverCallback(CFRunLoopObserverRef observer, CFR
 
 - (void)invalidate
 {
+    NSNotificationQueue *queue = _queue;
     _queue = nil;
+    [queue release];
     if (_observer != NULL)
     {
         CFRunLoopObserverRef obs = _observer;
@@ -472,6 +479,20 @@ static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
     return NO;
 }
 
+static BOOL hasEntryAfter(NSMutableArray *queue, CFRunLoopRef rl, NSUInteger sequence)
+{
+    NSUInteger count = [queue count];
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        _NSNotificationQueueEntry *entry = [queue objectAtIndex:i];
+        if (entry->_runLoop == rl && entry->_sequence > sequence)
+        {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 - (void)_handleObserverFired:(_NSNotificationQueueObserver *)obs
 {
     BOOL isIdle = obs->_isIdle;
@@ -490,6 +511,9 @@ static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
         ? (NSString *)cfCurrentMode
         : [fallbackMode retain];
 
+    // A handler that enqueues again must not keep this callout going.
+    NSUInteger batchEnd = __atomic_load_n(&lastEntrySequence, __ATOMIC_RELAXED);
+
     @try {
         while (YES)
         {
@@ -506,7 +530,8 @@ static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
             for (NSUInteger i = 0; i < count; i++)
             {
                 _NSNotificationQueueEntry *candidate = [queue objectAtIndex:i];
-                if (entryEligibleForRunLoopMode(candidate, rl, currentMode, modeIsCommon))
+                if (candidate->_sequence <= batchEnd &&
+                    entryEligibleForRunLoopMode(candidate, rl, currentMode, modeIsCommon))
                 {
                     matchIdx = i;
                     break;
@@ -537,6 +562,11 @@ static BOOL entryEligibleForRunLoopMode(_NSNotificationQueueEntry *entry,
         }
     } @finally {
         [self _syncObserversForIdle:isIdle];
+        // The run loop may be about to sleep with later entries still waiting.
+        if (hasEntryAfter(_idleQueue, rl, batchEnd) || hasEntryAfter(_asapQueue, rl, batchEnd))
+        {
+            CFRunLoopWakeUp(rl);
+        }
         [currentMode release];
         [fallbackMode release];
         CFRelease(rl);
