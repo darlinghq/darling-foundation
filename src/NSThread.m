@@ -278,6 +278,7 @@ static void NSThreadEnd(void *context)
         NS_EXTRA(NSThread, self)->_performers = [[NSMutableArray alloc] init];
         NS_EXTRA(NSThread, self)->_threadDictionary = [[NSMutableDictionary alloc] init];
         NS_EXTRA(NSThread, self)->_state = NSThreadCreated;
+        NS_EXTRA(NSThread, self)->_cancelled = 0;
         NS_EXTRA(NSThread, self)->_qualityOfService = NSQualityOfServiceDefault;
         pthread_attr_init(&NS_EXTRA(NSThread, self)->_attr);
         // this is what iOS/Mac OS X seem to do, is this right for other operating systems?
@@ -506,21 +507,26 @@ static void NSThreadEnd(void *context)
 
 - (BOOL)isCancelled
 {
-    return __atomic_load_n((int *)&NS_EXTRA(NSThread, self)->_state, __ATOMIC_ACQUIRE) == NSThreadCancelling;
+    return __atomic_load_n(&NS_EXTRA(NSThread, self)->_cancelled, __ATOMIC_ACQUIRE) != 0;
 }
 
 - (void)cancel
 {
-    __atomic_store_n((int *)&NS_EXTRA(NSThread, self)->_state, NSThreadCancelling, __ATOMIC_RELEASE);
+    __atomic_store_n(&NS_EXTRA(NSThread, self)->_cancelled, 1, __ATOMIC_RELEASE);
 }
 
 static void *__NSThread__main__(void *context)
 {
     NSThread *thread = (NSThread *)context;
     NS_AUTORELEASEPOOL_BEGIN
+        // Read before Running is visible: -start returns then, and a later -cancel must not skip -main.
+        BOOL cancelled = [thread isCancelled];
         __atomic_store_n((int *)&NS_EXTRA(NSThread, thread)->_state, NSThreadRunning, __ATOMIC_RELEASE);
         pthread_setspecific(NSThreadKey, thread);
-        [thread main];
+        if (!cancelled)
+        {
+            [thread main];
+        }
         __atomic_store_n((int *)&NS_EXTRA(NSThread, thread)->_state, NSThreadFinished, __ATOMIC_RELEASE);
     NS_AUTORELEASEPOOL_END
     return NULL;

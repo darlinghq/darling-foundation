@@ -44,6 +44,7 @@ typedef enum {
     NSLock *_sharedObjectLock;
 #endif
     NSQualityOfService _qualityOfService;
+    int _cancelled;
     NS_EXTRA_IVARS_END(NSThread)
     NS_LEGACY_IVAR_PAD(_NSThreadReserved, 44)
 }
