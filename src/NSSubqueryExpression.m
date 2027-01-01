@@ -233,10 +233,20 @@ static NSString * const NSVariableKey = @"NSVariable";
     }
 
     NSExpression *newCollection = [[self collection] _expressionWithSubstitutionVariables:variables];
-    NSExpression *newVariableExpression = [[self variableExpression] _expressionWithSubstitutionVariables:variables];
-    NSPredicate *newPredicate = [[self predicate] predicateWithSubstitutionVariables:variables];
+    // The iterator is the subquery's own variable: it stays in the predicate and hides a value of the same name,
+    // also from nested subqueries. A fresh one, because a decoded iterator can have evaluation disabled.
+    NSExpression *iterator = [NSExpression expressionForVariable:[self variable]];
+    NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithDictionary:variables];
+    [inner setObject:iterator forKey:[self variable]];
+    NSPredicate *newPredicate = [[self predicate] predicateWithSubstitutionVariables:inner];
 
-    return [[[[self class] alloc] initWithExpression:newCollection usingIteratorExpression:newVariableExpression predicate:newPredicate] autorelease];
+    NSSubqueryExpression *result = [[[[self class] alloc] initWithExpression:newCollection usingIteratorExpression:iterator predicate:newPredicate] autorelease];
+    // Decoded with secure coding and not yet allowed: substitution must not allow it.
+    if (![self _allowsEvaluation])
+    {
+        result->_expressionFlags |= NSPredicateEvaluationBlocked;
+    }
+    return result;
 }
 
 - (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context
