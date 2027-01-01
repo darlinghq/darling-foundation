@@ -262,7 +262,7 @@ _completionBlock = nil;
     BOOL isReady = YES;
     for (NSOperation *oper in deps)
     {
-        if ([oper isCancelled] == NO && [oper isFinished] == NO)
+        if ([oper isFinished] == NO)
         {
             isReady = NO;
             break;
@@ -357,7 +357,7 @@ _completionBlock = nil;
     {
         [op willChangeValueForKey:@"dependencies"];
         [op willChangeValueForKey:@"isReady"];
-        BOOL depActive = (![operation isCancelled] && ![operation isFinished]);
+        BOOL depActive = ![operation isFinished];
         pthread_mutex_lock(&_NSOperationLock);
         if (_dependencies == nil)
         {
@@ -368,7 +368,7 @@ _completionBlock = nil;
             [_dependencies addObject:operation];
 
             _NSOperationInternal *depInternal = operation._internal;
-            if (depActive && depInternal != nil && depInternal->_state != NSOperationStateFinished && !depInternal->_cancelled)
+            if (depActive && depInternal != nil && depInternal->_state != NSOperationStateFinished)
             {
                 if (depInternal->_inverse_dependencies == nil)
                 {
@@ -441,6 +441,11 @@ _completionBlock = nil;
             if ([_operation isExecuting])
             {
                 [NSException raise:NSInvalidArgumentException format:@"Operation is already executing."];
+                return;
+            }
+
+            if ([_operation isFinished])
+            {
                 return;
             }
 
