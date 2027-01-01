@@ -379,8 +379,7 @@ int main(void)
         obs->hits = 0;
         NSString *nilName = nil;
         [nc postNotificationName: nilName object: nil];
-        expect(obs->hits == 1 && obs->retainedNote == nil,
-               "nil-name post delivers nil notification cleanly with populated pool");
+        expect(obs->hits == 0, "nil-name post delivers nothing");
         [nc removeObserver: obs];
         [p drain];
     }

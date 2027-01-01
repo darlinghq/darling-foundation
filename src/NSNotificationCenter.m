@@ -469,6 +469,10 @@ static void _appendMatches(NSMutableArray *bucket, id postObj, id * volatile *ou
 
 - (void)postNotificationName:(NSString *)aName object:(id)anObject userInfo:(NSDictionary *)aUserInfo
 {
+    // A post without a name reaches no observer and raises nothing (observed on macOS 26.7.3 and 27.3).
+    if (aName == nil)
+        return;
+
     NSConcreteNotification *notif = [NSConcreteNotification newTempNotificationWithName:aName object:anObject userInfo:aUserInfo];
     @try
     {
