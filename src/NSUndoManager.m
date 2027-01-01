@@ -174,6 +174,17 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) beginUndoGrouping {
+    // -removeAllActions from an observer must not take the groups away while one is opened:
+    // the caller is about to register in it.
+    NS_EXTRA(NSUndoManager, self)->_running++;
+    @try {
+        [self _openGroup];
+    } @finally {
+        NS_EXTRA(NSUndoManager, self)->_running--;
+    }
+}
+
+- (void) _openGroup {
     NSUndoGroup *undoGroup =
             [NSUndoGroup undoGroupWithParentGroup: NS_EXTRA(NSUndoManager, self)->_currentGroup];
 
@@ -191,6 +202,16 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) endUndoGrouping {
+    // -removeAllActions from an observer must not take the group away while it is closed.
+    NS_EXTRA(NSUndoManager, self)->_running++;
+    @try {
+        [self _closeCurrentGroup];
+    } @finally {
+        NS_EXTRA(NSUndoManager, self)->_running--;
+    }
+}
+
+- (void) _closeCurrentGroup {
     NSMutableArray *stack = nil;
     NSUndoGroup *parentGroup = [[NS_EXTRA(NSUndoManager, self)->_currentGroup parentGroup] retain];
     NSDictionary *didCloseInfo = nil;
@@ -238,6 +259,8 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
         [parentGroup addInvocationsFromArray: [NS_EXTRA(NSUndoManager, self)->_currentGroup invocations]];
     }
 
+    if (NS_EXTRA(NSUndoManager, self)->_currentGroup == NS_EXTRA(NSUndoManager, self)->_actionGroup)
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = nil;
     [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
     NS_EXTRA(NSUndoManager, self)->_currentGroup = parentGroup;
     if (parentGroup == nil)
@@ -261,11 +284,18 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 }
 
 - (void) runLoopUndo: (id) dummy {
+    // The perform has fired, whatever happens to the group: the next one has to be registered anew.
     NS_EXTRA(NSUndoManager, self)->_performRegistered = NO;
-    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES) {
-        if (NS_EXTRA(NSUndoManager, self)->_currentGroup != nil)
-            [self endUndoGrouping];
-    }
+
+    // Not the group of an undo or redo, running or left open by an exception: it is not the
+    // event's to close, nor is one that a running action opened in its place. A group opened
+    // after an unfinished one was closed is.
+    if (NS_EXTRA(NSUndoManager, self)->_groupsByEvent == YES &&
+        NS_EXTRA(NSUndoManager, self)->_currentGroup != nil &&
+        NS_EXTRA(NSUndoManager, self)->_actionGroup == nil &&
+        (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerNormal ||
+         NS_EXTRA(NSUndoManager, self)->_running == 0))
+        [self endUndoGrouping];
 }
 
 - (BOOL) canUndo {
@@ -296,9 +326,16 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerUndoing;
     undoGroup = [[_undoStack lastObject] retain];
     [_undoStack removeLastObject];
-    [self beginUndoGrouping];
-    [undoGroup invokeInvocations];
-    [self endUndoGrouping];
+    // An action that raises leaves the manager undoing or redoing with the group open, as on macOS.
+    NS_EXTRA(NSUndoManager, self)->_running++;
+    @try {
+        [self beginUndoGrouping];
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = NS_EXTRA(NSUndoManager, self)->_currentGroup;
+        [undoGroup invokeInvocations];
+        [self endUndoGrouping];
+    } @finally {
+        NS_EXTRA(NSUndoManager, self)->_running--;
+    }
     [undoGroup release];
     NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
 
@@ -307,7 +344,21 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
                           object: self];
 }
 
+// QUIRK: an undo or redo from inside an action raises, and so does the next one after an action
+// raised, until -removeAllActions. After a redo that raised, both work again once the group was
+// closed by hand. Not documented. Evidence: black-box observation on macOS (hosted runs
+// 53106534750 and 53106714007). Test: tests/nsundomanager-raising-action.m.
+- (void) _refuseWhileUnfinished {
+    int state = NS_EXTRA(NSUndoManager, self)->_state;
+    if (state == NSUndoManagerUndoing ||
+        (state == NSUndoManagerRedoing && NS_EXTRA(NSUndoManager, self)->_currentGroup != nil))
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"undo or redo called while undoing or redoing"];
+}
+
 - (void) undo {
+    [self _refuseWhileUnfinished];
+
     if ([self groupingLevel] == 1)
         [self endUndoGrouping];
 
@@ -328,9 +379,7 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
 - (void) redo {
     NSUndoGroup *undoGroup;
 
-    if (NS_EXTRA(NSUndoManager, self)->_state == NSUndoManagerUndoing)
-        [NSException raise: NSInternalInconsistencyException
-                    format: @"redo called while undoing"];
+    [self _refuseWhileUnfinished];
 
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSUndoManagerCheckpointNotification
@@ -343,9 +392,16 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerRedoing;
     undoGroup = [[_redoStack lastObject] retain];
     [_redoStack removeLastObject];
-    [self beginUndoGrouping];
-    [undoGroup invokeInvocations];
-    [self endUndoGrouping];
+    // An action that raises leaves the manager undoing or redoing with the group open, as on macOS.
+    NS_EXTRA(NSUndoManager, self)->_running++;
+    @try {
+        [self beginUndoGrouping];
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = NS_EXTRA(NSUndoManager, self)->_currentGroup;
+        [undoGroup invokeInvocations];
+        [self endUndoGrouping];
+    } @finally {
+        NS_EXTRA(NSUndoManager, self)->_running--;
+    }
     [undoGroup release];
     NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
 
@@ -424,6 +480,15 @@ extern void _NSUndoGroupFoldIntoParent(id child, id parent) __attribute__((visib
     [_undoStack removeAllObjects];
     [_redoStack removeAllObjects];
     NS_EXTRA(NSUndoManager, self)->_disableCount = 0;
+
+    // Groups still open are dropped too, and an undo or redo that an exception left unfinished is
+    // over, as on macOS (the same runs and 53104916576). Not while the manager is at work.
+    if (NS_EXTRA(NSUndoManager, self)->_running == 0) {
+        [NS_EXTRA(NSUndoManager, self)->_currentGroup release];
+        NS_EXTRA(NSUndoManager, self)->_currentGroup = nil;
+        NS_EXTRA(NSUndoManager, self)->_actionGroup = nil;
+        NS_EXTRA(NSUndoManager, self)->_state = NSUndoManagerNormal;
+    }
 }
 
 - (void) removeAllActionsWithTarget: (id) target {

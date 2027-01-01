@@ -53,6 +53,8 @@ FOUNDATION_EXPORT NSString *const NSUndoManagerDidRedoChangeNotification;
     NSString *_actionName;
     id _preparedTarget;
     BOOL _performRegistered;
+    int _running; // inside an undo, a redo or the opening or closing of a group
+    id _actionGroup; // the open group of an undo or redo, not retained
     NS_EXTRA_IVARS_END_IN_SUPER(NSUndoManager)
 }
 
