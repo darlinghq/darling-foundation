@@ -3,6 +3,7 @@
 //  Foundation
 //
 //  Copyright (c) 2014 Apportable. All rights reserved.
+//  Copyright (C) 2027 Marco Rolappe
 //
 
 #import <Foundation/NSString.h>
@@ -861,8 +862,25 @@ SINGLETON_RR()
     return [self initWithBytes:nullTerminatedCString length:strlen(nullTerminatedCString) encoding:encoding];
 }
 
+// QUIRK: reading a string from a nil URL returns nil with this error and raises nothing, although NSData raises
+// NSInvalidArgumentException for a nil URL. Not documented. Evidence: black-box observation on macOS 15.8.3, arm64 and
+// x86_64 (tier 2); the user info was not observed. Test: tests/nsstring-contents-of-nil-url.m
+static void _NSStringSetNilURLError(NSError **error)
+{
+    if (error != NULL)
+    {
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnsupportedSchemeError userInfo:nil];
+    }
+}
+
 - (id)initWithContentsOfURL:(NSURL *)url encoding:(NSStringEncoding)enc error:(NSError **)error
 {
+    if (url == nil)
+    {
+        _NSStringSetNilURLError(error);
+        [self release];
+        return nil;
+    }
     if ([url isFileURL])
     {
         return [self initWithContentsOfFile:[url path] encoding:enc error:error];
@@ -1061,6 +1079,12 @@ SINGLETON_RR()
 
 - (id)initWithContentsOfURL:(NSURL *)url usedEncoding:(NSStringEncoding *)enc error:(NSError **)error
 {
+    if (url == nil)
+    {
+        _NSStringSetNilURLError(error);
+        [self release];
+        return nil;
+    }
     if ([url isFileURL])
     {
         NSUInteger length = 0;
