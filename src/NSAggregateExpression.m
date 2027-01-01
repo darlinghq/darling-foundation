@@ -37,8 +37,8 @@ static NSString * const NSCollectionKey = @"NSCollection";
         ![collection isNSSet__] &&
         ![collection isNSOrderedSet__])
     {
-        [NSException raise:NSInvalidArgumentException format:@"Collection must be an array, set, or ordered set"];
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Collection must be an array, set, or ordered set"];
         return nil;
     }
 
@@ -110,42 +110,78 @@ static NSString * const NSCollectionKey = @"NSCollection";
     {
         return NO;
     }
-    return [_collection isEqual:[(NSAggregateExpression *)other collection]];
+    id otherCollection = [(NSAggregateExpression *)other collection];
+    return (_collection == otherCollection) || [_collection isEqual:otherCollection];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] alloc] initWithCollection:_collection];
+    return [[[self class] allocWithZone:zone] initWithCollection:_collection];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Predicates and expressions can only be coded by keyed archivers"];
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        NSSet *predicateAllowedClasses = [_NSPredicateUtilities _extendedExpressionClassesForSecureCoding];
-        NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
-
-        _collection = [[decoder decodeObjectOfClasses:allowedClasses forKey:NSCollectionKey] retain];
-        if (_collection == nil)
-        {
-            return self;
-        }
-
-        if (![_collection isKindOfClass:[NSArray self]] &&
-            ![_collection isKindOfClass:[NSDictionary self]] &&
-            ![_collection isKindOfClass:[NSOrderedSet self]] &&
-            ![_collection isKindOfClass:[NSSet self]])
+        if ([self expressionType] != NSAggregateExpressionType)
         {
             [self release];
-            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad subpredicate collection class %@", [_collection class]];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad expression type for NSAggregateExpression"];
             return nil;
+        }
+
+        NSSet *predicateAllowedClasses = [[_NSPredicateUtilities _extendedExpressionClassesForSecureCoding]
+            setByAddingObjectsFromArray:[NSArray arrayWithObjects:[NSSet self], [NSOrderedSet self], nil]];
+        NSSet *allowedClasses = _NSPredicateAllowedClasses(decoder, predicateAllowedClasses);
+
+        id collection = nil;
+        @try
+        {
+            collection = [decoder decodeObjectOfClasses:allowedClasses forKey:NSCollectionKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
+
+        if (![collection isNSArray__] &&
+            ![collection isNSSet__] &&
+            ![collection isNSOrderedSet__])
+        {
+            Class badClass = [collection class];
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad aggregate collection class %@", badClass];
+            return nil;
+        }
+
+        @try
+        {
+            _collection = [collection copy];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
+
+        for (id elem in _collection)
+        {
+            if (![elem isKindOfClass:[NSExpression self]])
+            {
+                Class badElemClass = [elem class];
+                [self release];
+                [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded expression class %@", badElemClass];
+                return nil;
+            }
         }
     }
     return self;
@@ -205,7 +241,7 @@ static NSString * const NSCollectionKey = @"NSCollection";
         return nil;
     }
 
-    NSMutableArray *newCollection = [[[NSMutableArray alloc] init] autorelease];
+    NSMutableArray *newCollection = [NSMutableArray arrayWithCapacity:[_collection count]];
 
     for (NSExpression *e in _collection)
     {

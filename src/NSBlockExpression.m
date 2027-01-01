@@ -9,8 +9,14 @@
 #import "NSExpressionInternal.h"
 
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSNull.h>
 
 @implementation NSBlockExpression
+
++ (BOOL)supportsSecureCoding
+{
+    return NO;
+}
 
 #if __BLOCKS__
 - (id)initWithType:(NSExpressionType)type block:(id (^)(id, NSArray *, NSMutableDictionary *))block arguments:(NSArray *)arguments
@@ -18,8 +24,16 @@
     self = [super initWithExpressionType:type];
     if (self != nil)
     {
-        _block = [block copy];
-        _arguments = [arguments copy];
+        @try
+        {
+            _block = [block copy];
+            _arguments = [arguments copy];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
@@ -34,15 +48,23 @@
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    [NSException raise:NSInvalidArgumentException format:@"Cannot decode block expressions"];
     [self release];
+    [NSException raise:NSInvalidArgumentException format:@"Cannot decode block expressions"];
     return nil;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [NSException raise:NSInvalidArgumentException format:@"Cannot encode block expressions"];
-    DEBUG_BREAK();
+}
+
+- (void)allowEvaluation
+{
+    for (NSExpression *e in _arguments)
+    {
+        [e allowEvaluation];
+    }
+    [super allowEvaluation];
 }
 
 - (NSExpression *)_expressionWithSubstitutionVariables:(NSDictionary *)variables
@@ -52,19 +74,22 @@
         return nil;
     }
 
-    NSMutableArray *newArguments = [NSMutableArray array];
-
-    for (NSExpression *e in _arguments)
+    NSMutableArray *newArguments = nil;
+    if (_arguments != nil)
     {
-        [newArguments addObject:[e _expressionWithSubstitutionVariables:variables]];
+        newArguments = [NSMutableArray arrayWithCapacity:[_arguments count]];
+        for (NSExpression *e in _arguments)
+        {
+            [newArguments addObject:[e _expressionWithSubstitutionVariables:variables]];
+        }
     }
 
-    return [NSExpression expressionForBlock:_block arguments:newArguments];
+    return [[[[self class] alloc] initWithType:[self expressionType] block:_block arguments:newArguments] autorelease];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] alloc] initWithType:[self expressionType] block:_block arguments:_arguments];
+    return [[[self class] allocWithZone:zone] initWithType:[self expressionType] block:_block arguments:_arguments];
 }
 
 - (NSArray *)arguments
@@ -109,16 +134,21 @@
 
 - (id)expressionValueWithObject:(id)object context:(NSMutableDictionary *)context
 {
-    if (_NSExpressionEvaluationCheck(self))
+    if (!_NSExpressionEvaluationCheck(self))
+    {
+        return nil;
+    }
+    if (_block == NULL)
     {
         return nil;
     }
 
-    NSMutableArray *evaluatedArguments = [[[NSMutableArray array] init] autorelease];
+    NSMutableArray *evaluatedArguments = [NSMutableArray arrayWithCapacity:[_arguments count]];
 
     for (NSExpression *e in _arguments)
     {
-        [evaluatedArguments addObject:[e expressionValueWithObject:object context:context]];
+        id val = [e expressionValueWithObject:object context:context];
+        [evaluatedArguments addObject:(val != nil ? val : [NSNull null])];
     }
 
     return _block(object, evaluatedArguments, context);

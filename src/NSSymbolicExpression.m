@@ -7,6 +7,8 @@
 
 #import "NSExpressionInternal.h"
 
+#import <Foundation/NSKeyedArchiver.h>
+
 @implementation NSSymbolicExpression
 
 static NSString * const NSTokenKey = @"NSToken";
@@ -21,7 +23,15 @@ static NSString * const NSTokenKey = @"NSToken";
     self = [super initWithExpressionType:NSSymbolicExpressionType];
     if (self != nil)
     {
-        _token = [string retain];
+        @try
+        {
+            _token = [string copy];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
     }
     return self;
 }
@@ -47,26 +57,52 @@ static NSString * const NSTokenKey = @"NSToken";
     {
         return NO;
     }
-    return [_token isEqual:((NSSymbolicExpression *)other)->_token];
+    NSString *otherToken = ((NSSymbolicExpression *)other)->_token;
+    return (_token == otherToken) || [_token isEqual:otherToken];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] alloc] initWithString:_token];
+    return [[[self class] allocWithZone:zone] initWithString:_token];
 }
 
 - (id)initWithCoder:(NSCoder *)decoder
 {
-    if (!_NSPredicateKeyedArchiverCheck(decoder))
+    if (![decoder allowsKeyedCoding])
     {
         [self release];
+        [NSException raise:NSInvalidArgumentException format:@"Predicates and expressions can only be coded by keyed archivers"];
         return nil;
     }
 
     self = [super initWithCoder:decoder];
     if (self != nil)
     {
-        _token = [decoder decodeObjectOfClass:[NSString self] forKey:NSTokenKey];
+        if ([self expressionType] != NSSymbolicExpressionType)
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad expression type for NSSymbolicExpression"];
+            return nil;
+        }
+
+        id token = nil;
+        @try
+        {
+            token = [decoder decodeObjectOfClass:[NSString self] forKey:NSTokenKey];
+        }
+        @catch (id exc)
+        {
+            [self release];
+            @throw;
+        }
+
+        if (![token isKindOfClass:[NSString self]])
+        {
+            [self release];
+            [NSException raise:NSInvalidUnarchiveOperationException format:@"Bad decoded token %@", token];
+            return nil;
+        }
+        _token = [token copy];
     }
     return self;
 }
