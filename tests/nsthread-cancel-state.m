@@ -2,8 +2,8 @@
 // 1. Cancelling a running thread keeps isExecuting == YES and isFinished == NO.
 // 2. When a cancelled thread finishes, isCancelled remains YES while isFinished == YES and isExecuting == NO.
 // 3. Cancelling an already-finished thread keeps isFinished == YES and isExecuting == NO.
-// 4. Cancelling a thread before -start still allows -start to run -main with isCancelled == YES
-//    and isExecuting == YES, and a second -start still raises NSInvalidArgumentException.
+// 4. A thread cancelled before -start finishes without running -main, and a second -start
+//    still raises NSInvalidArgumentException.
 // 5. Exiting a cancelled thread via [NSThread exit] preserves isCancelled == YES with isFinished == YES.
 // Compiled with -fno-objc-arc and without Blocks.
 
@@ -203,12 +203,9 @@ int main(void)
     [t2 release];
     [cond2 release];
 
-    // 4. Cancel BEFORE -start: -start succeeds, worker observes isCancelled=YES and isExecuting=YES,
-    //    and a second -start still raises NSInvalidArgumentException.
+    // 4. Cancel BEFORE -start: -start succeeds, -main does not run, and a second -start raises.
     NSCondition *cond3 = [[NSCondition alloc] init];
     CancelCheckThread *t3 = [[CancelCheckThread alloc] initWithCondition:cond3];
-    ExitWaiter *w3 = [[ExitWaiter alloc] initWithCondition:cond3];
-    [nc addObserver:w3 selector:@selector(onExit:) name:NSThreadWillExitNotification object:t3];
 
     [t3 cancel];
     expect([t3 isCancelled] && ![t3 isExecuting] && ![t3 isFinished],
@@ -225,10 +222,8 @@ int main(void)
     expect(!startThrew, "starting a pre-cancelled thread does not raise");
     if (!startThrew)
     {
-        [w3 waitForExit];
         waitUntilFinishedBounded(t3);
-        expect(t3->_entered && t3->_sawExecutingBeforeCancel && t3->_sawCancelledBeforeCancel,
-               "pre-cancelled thread runs main with isExecuting=YES and isCancelled=YES");
+        expect(!t3->_entered, "pre-cancelled thread does not run main");
         expect([t3 isFinished] && [t3 isCancelled] && ![t3 isExecuting],
                "pre-cancelled thread finishes with isFinished=YES and isCancelled=YES");
 
@@ -241,8 +236,6 @@ int main(void)
         expect(secondStartThrew, "second start on finished pre-cancelled thread raises NSInvalidArgumentException");
     }
 
-    [nc removeObserver:w3];
-    [w3 release];
     [t3 release];
     [cond3 release];
 

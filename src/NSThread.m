@@ -521,7 +521,10 @@ static void *__NSThread__main__(void *context)
     NS_AUTORELEASEPOOL_BEGIN
         __atomic_store_n((int *)&NS_EXTRA(NSThread, thread)->_state, NSThreadRunning, __ATOMIC_RELEASE);
         pthread_setspecific(NSThreadKey, thread);
-        [thread main];
+        if (![thread isCancelled])
+        {
+            [thread main];
+        }
         __atomic_store_n((int *)&NS_EXTRA(NSThread, thread)->_state, NSThreadFinished, __ATOMIC_RELEASE);
     NS_AUTORELEASEPOOL_END
     return NULL;
