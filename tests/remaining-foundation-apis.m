@@ -70,6 +70,9 @@ static void checkFiles(void)
         decoded = [NSKeyedUnarchiver unarchiveTopLevelObjectWithData:archive error:NULL];
         assert([file filename] != nil && [decoded filename] == nil && [[decoded preferredFilename] isEqual:@"preferred"]);
 
+        NSFileWrapper *root = [[[NSFileWrapper alloc] initWithSerializedRepresentation:[file serializedRepresentation]] autorelease];
+        assert([root filename] == nil && [[root preferredFilename] isEqual:@"preferred"]);
+
         // quirk: the path counts and not the scheme; nil for a file that does not exist
         assert([[[NSMetadataItem alloc] initWithURL:[NSURL URLWithString:@"http://127.0.0.1/"]] autorelease] != nil);
         assert([[[NSMetadataItem alloc] initWithURL:[NSURL URLWithString:@"http://127.0.0.1/missing"]] autorelease] == nil);
