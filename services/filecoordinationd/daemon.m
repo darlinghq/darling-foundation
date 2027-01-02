@@ -2,6 +2,8 @@
 #import <Foundation/NSDictionary.h>
 
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
 
 #import "daemon.h"
 #import "XPCObject.h"
@@ -9,6 +11,46 @@
 #import "logging.h"
 
 NSMutableSet<XPCObject*>* clients = nil;
+
+static const char* fcdXPCTypeName(xpc_type_t type) {
+	if (type == XPC_TYPE_CONNECTION) return "connection";
+	if (type == XPC_TYPE_ENDPOINT) return "endpoint";
+	if (type == XPC_TYPE_NULL) return "null";
+	if (type == XPC_TYPE_BOOL) return "bool";
+	if (type == XPC_TYPE_INT64) return "int64";
+	if (type == XPC_TYPE_UINT64) return "uint64";
+	if (type == XPC_TYPE_DOUBLE) return "double";
+	if (type == XPC_TYPE_DATE) return "date";
+	if (type == XPC_TYPE_DATA) return "data";
+	if (type == XPC_TYPE_STRING) return "string";
+	if (type == XPC_TYPE_UUID) return "uuid";
+	if (type == XPC_TYPE_FD) return "fd";
+	if (type == XPC_TYPE_SHMEM) return "shmem";
+	if (type == XPC_TYPE_ARRAY) return "array";
+	if (type == XPC_TYPE_DICTIONARY) return "dictionary";
+	if (type == XPC_TYPE_ERROR) return "error";
+	if (type == XPC_TYPE_POINTER) return "pointer";
+	return "unknown";
+}
+
+static size_t fcdFormatRejectedXPCMessage(char* buffer, size_t bufferSize, const char* reason, xpc_type_t xpcType, bool hasDaemonMessageType, uint64_t daemonMessageType) {
+	if (buffer == NULL || bufferSize == 0) {
+		return 0;
+	}
+	const char* safeReason = (reason != NULL) ? reason : "unknown";
+	const char* typeName = fcdXPCTypeName(xpcType);
+	int written = 0;
+	if (hasDaemonMessageType) {
+		written = snprintf(buffer, bufferSize, "%s (xpc_type=%s, message_type=%llu)", safeReason, typeName, (unsigned long long)daemonMessageType);
+	} else {
+		written = snprintf(buffer, bufferSize, "%s (xpc_type=%s)", safeReason, typeName);
+	}
+	if (written < 0) {
+		buffer[0] = '\0';
+		return 0;
+	}
+	return (size_t)written;
+}
 
 static void handleXPCError(xpc_object_t error) {
 	char* desc = xpc_copy_description(error);
@@ -83,7 +125,9 @@ static void handleNewConnection(xpc_connection_t connection) {
 					handleXPCError(object);
 				}
 			} else if (type == XPC_TYPE_DICTIONARY) {
-				DaemonMessageType messageType = xpc_dictionary_get_uint64(object, DaemonMessageTypeKey);
+				xpc_object_t mtVal = xpc_dictionary_get_value(object, DaemonMessageTypeKey);
+				bool hasType = (mtVal != NULL && xpc_get_type(mtVal) == XPC_TYPE_UINT64);
+				DaemonMessageType messageType = hasType ? (DaemonMessageType)xpc_uint64_get_value(mtVal) : DaemonMessageTypeInvalid;
 
 				switch (messageType) {
 					case DaemonMessageTypeIntent: {
@@ -103,12 +147,16 @@ static void handleNewConnection(xpc_connection_t connection) {
 					} break;
 					default: {
 						// invalid message and/or message sequence
-						FCDLog(@"received invalid message and/or invalid message sequence from client %@ with message %@", connectionObject, xpc_nsdescription(object));
+						char rejected[256];
+						fcdFormatRejectedXPCMessage(rejected, sizeof(rejected), "invalid message or message sequence", type, hasType, (uint64_t)messageType);
+						FCDLog(@"rejected XPC message from client %@: %s", connectionObject, rejected);
 					} break;
 				}
 			} else {
 				// huh?
-				FCDLog(@"received non-dictionary and non-error message from libxpc; this is impossible (or at least it *should* be): %@", xpc_nsdescription(object));
+				char rejected[256];
+				fcdFormatRejectedXPCMessage(rejected, sizeof(rejected), "unexpected non-dictionary/non-error message from libxpc", type, false, 0);
+				FCDLog(@"rejected XPC message from client %@: %s", connectionObject, rejected);
 			}
 		}
 	});
@@ -130,7 +178,9 @@ int main(int argc, char** argv) {
 			handleNewConnection(connection);
 		} else {
 			// huh?
-			FCDLog(@"received non-connection message from libxpc in main connection event handler: %@", xpc_nsdescription(connection));
+			char rejected[256];
+			fcdFormatRejectedXPCMessage(rejected, sizeof(rejected), "unexpected non-connection message in main connection event handler", type, false, 0);
+			FCDLog(@"rejected XPC message: %s", rejected);
 		}
 	});
 	xpc_connection_resume(server);
