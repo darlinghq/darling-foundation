@@ -1469,9 +1469,12 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (NSInteger)versionForClassName:(NSString *)className
 {
-#warning TODO implement versionForClassName: // TODO https://code.google.com/p/apportable/issues/detail?id=153 
-    DEBUG_BREAK();
-    return 0;
+    if (className == nil)
+    {
+        return NSNotFound;
+    }
+    Class c = _mappedOrLoadedClass(self, className);
+    return c != Nil ? [c version] : NSNotFound;
 }
 
 - (void)decodeArrayOfObjCType:(const char *)type count:(NSUInteger)count at:(void *)array
@@ -2308,6 +2311,10 @@ static CFDictionaryValueCallBacks sNSCFDictionaryValueCallBacks = {
 
 - (Class)classForClassName:(NSString *)className
 {
+    if (_nameClassMap == NULL || className == nil)
+    {
+        return Nil;
+    }
     return (Class)CFDictionaryGetValue(_nameClassMap, className);
 }
 
