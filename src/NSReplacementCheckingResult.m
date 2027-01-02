@@ -80,6 +80,12 @@
 
 @implementation NSCorrectionCheckingResult
 
+// A class with its own -initWithCoder: has to say this itself.
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
 - (id)initWithRange:(NSRange)range replacementString:(NSString *)replacementString alternativeStrings:(NSArray *)alternatives
 {
     self = [super initWithRange:range replacementString:replacementString];
