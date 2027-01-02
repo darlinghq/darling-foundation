@@ -222,6 +222,11 @@ static _NSProgressCurrentEntry *currentEntry(void)
 // travels down, so per-object locks would deadlock.
 static NSObject *progressTreeLock;
 
+@interface NSProgress ()
+- (void)_changeCompletedUnitCount: (int64_t)unitCount relative: (BOOL)relative;
+- (void)_changeAndNotifyCompletedUnitCount: (int64_t)unitCount relative: (BOOL)relative;
+@end
+
 @implementation NSProgress
 
 NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:)
@@ -463,9 +468,7 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
 
 - (void)_addCompletedUnitCount: (int64_t)unitCount
 {
-    @synchronized (progressTreeLock) {
-        [self setCompletedUnitCount: NS_EXTRA(NSProgress, self)->_selfFraction.completed + unitCount];
-    }
+    [self _changeCompletedUnitCount: unitCount relative: YES];
 }
 
 - (int64_t)totalUnitCount
@@ -503,17 +506,41 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
 
 - (void)setCompletedUnitCount: (int64_t)unitCount
 {
-    @synchronized (progressTreeLock) {
-        [self willChangeValueForKey: @"completedUnitCount"];
-        [self willChangeValueForKey: @"fractionCompleted"];
+    [self _changeCompletedUnitCount: unitCount relative: NO];
+}
 
+// The observers of a progress without a parent are called without the lock, so they may wait for another thread that
+// uses a progress. A change that has to travel up a tree keeps the lock until it has arrived.
+- (void)_changeCompletedUnitCount: (int64_t)unitCount relative: (BOOL)relative
+{
+    BOOL hasParent;
+    @synchronized (progressTreeLock) {
+        hasParent = objc_loadWeak((id *)&NS_EXTRA(NSProgress, self)->_parent) != nil;
+        if (hasParent) {
+            [self _changeAndNotifyCompletedUnitCount: unitCount relative: relative];
+        }
+    }
+    if (!hasParent) {
+        [self _changeAndNotifyCompletedUnitCount: unitCount relative: relative];
+    }
+}
+
+- (void)_changeAndNotifyCompletedUnitCount: (int64_t)unitCount relative: (BOOL)relative
+{
+    [self willChangeValueForKey: @"fractionCompleted"];
+    [self willChangeValueForKey: @"completedUnitCount"];
+
+    @synchronized (progressTreeLock) {
         NSProgressFraction previous = [self _overallFraction];
+        if (relative) {
+            unitCount += NS_EXTRA(NSProgress, self)->_selfFraction.completed;
+        }
         NS_EXTRA(NSProgress, self)->_selfFraction.completed = unitCount;
         [self _reportChangeFrom: previous];
-
-        [self didChangeValueForKey: @"fractionCompleted"];
-        [self didChangeValueForKey: @"completedUnitCount"];
     }
+
+    [self didChangeValueForKey: @"completedUnitCount"];
+    [self didChangeValueForKey: @"fractionCompleted"];
 }
 
 - (double)fractionCompleted
