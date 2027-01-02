@@ -9,6 +9,8 @@
 #import <Foundation/Foundation.h>
 #include <assert.h>
 
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+
 static void checkText(void)
 {
     NSMutableArray *alternatives = [NSMutableArray arrayWithObject:@"color"];
@@ -118,7 +120,6 @@ static void checkConnection(void)
 
 #ifdef DARLING
 // Kept and not enforced, so the program runs; macOS 26 kills one that does not meet the requirement.
-static void checkLaunchRequirement(void) API_AVAILABLE(macos(13.0));
 static void checkLaunchRequirement(void)
 {
     NSTask *task = [[[NSTask alloc] init] autorelease];
@@ -140,8 +141,7 @@ int main(void)
         checkXML();
         checkConnection();
 #ifdef DARLING
-        if (@available(macOS 13.0, *))
-            checkLaunchRequirement();
+        checkLaunchRequirement();
 #endif
     }
     return 0;

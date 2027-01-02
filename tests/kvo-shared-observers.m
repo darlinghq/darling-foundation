@@ -10,6 +10,8 @@
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+
 static int checks, failures;
 #define CHECK(condition, ...) do { \
     checks++; \
@@ -52,7 +54,6 @@ static int checks, failures;
 }
 @end
 
-static void run(void) API_AVAILABLE(macos(15.0));
 static void run(void)
 {
     static char context;
@@ -112,7 +113,7 @@ static void run(void)
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-    if (@available(macOS 15.0, *))
+    if (NSClassFromString(@"NSKeyValueSharedObservers") != Nil)
         run();
     [pool drain];
     printf("%d checks, %d failures\n", checks, failures);
