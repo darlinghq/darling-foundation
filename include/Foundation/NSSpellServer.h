@@ -8,8 +8,8 @@ FOUNDATION_EXPORT NSString *const NSGrammarRange;
 FOUNDATION_EXPORT NSString *const NSGrammarUserDescription;
 FOUNDATION_EXPORT NSString *const NSGrammarCorrections;
 
-@protocol NSSpellServerDelegate
-//@optional
+@protocol NSSpellServerDelegate <NSObject>
+@optional
 
 - (NSRange) spellServer: (NSSpellServer *) sender
         checkGrammarInString: (NSString *) string
@@ -50,6 +50,8 @@ FOUNDATION_EXPORT NSString *const NSGrammarCorrections;
 @end
 
 @interface NSSpellServer : NSObject {
+@private
+    id<NSSpellServerDelegate> _delegate;
 }
 
 - (id<NSSpellServerDelegate>) delegate;

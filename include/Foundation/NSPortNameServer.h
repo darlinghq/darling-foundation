@@ -42,9 +42,16 @@
 // For compatibility, also import concrete name server types.
 #import <Foundation/NSMachBootstrapServer.h>
 
-@interface NSSocketPortNameServer : NSPortNameServer
+@interface NSSocketPortNameServer : NSPortNameServer {
+@private
+    struct _NSSocketPortNameServerState *_state;
+}
++ (NSSocketPortNameServer *)sharedInstance;
+@property unsigned short defaultNameServerPortNumber;
+- (nullable NSPort *)portForName:(NSString *)name host:(nullable NSString *)host nameServerPortNumber:(unsigned short)portNumber;
+- (BOOL)registerPort:(NSPort *)port name:(NSString *)name nameServerPortNumber:(unsigned short)portNumber;
 @end
 
-// #import <Foundation/NSMessagePortNameServer.h>
 @interface NSMessagePortNameServer : NSPortNameServer
++ (NSMessagePortNameServer *)sharedInstance;
 @end

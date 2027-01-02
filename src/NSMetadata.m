@@ -20,6 +20,11 @@
 #import <Foundation/NSMetadata.h>
 #import <Foundation/NSMethodSignature.h>
 #import <Foundation/NSInvocation.h>
+#import <Foundation/NSFileManager.h>
+#import <Foundation/NSKeyValueCoding.h>
+#import <Foundation/NSOperation.h>
+#import <Foundation/NSURL.h>
+#include <stdlib.h>
 
 NSString * const NSMetadataQueryDidStartGatheringNotification = @"NSMetadataQueryDidStartGatheringNotification";
 NSString * const NSMetadataQueryGatheringProgressNotification = @"NSMetadataQueryGatheringProgressNotification";
@@ -60,14 +65,99 @@ NSString * const NSMetadataQueryIndexedLocalComputerScope = @"kMDQueryScopeCompu
 NSString * const NSMetadataQueryIndexedNetworkScope = @"kMDQueryScopeNetworkIndexed";
 #endif
 
+struct _NSMetadataQueryOptions {
+    NSArray *searchItems;
+    NSOperationQueue *operationQueue;
+};
+
 @implementation NSMetadataQuery
+
+- (void)dealloc
+{
+    if (_queryOptions != NULL)
+    {
+        [_queryOptions->searchItems release];
+        [_queryOptions->operationQueue release];
+        free(_queryOptions);
+    }
+    [super dealloc];
+}
+
+- (NSOperationQueue *)operationQueue
+{
+    NSOperationQueue *value;
+    @synchronized(self)
+    {
+        value = [_queryOptions->operationQueue retain];
+    }
+    return [value autorelease];
+}
+
+- (void)setOperationQueue:(NSOperationQueue *)queue
+{
+    @synchronized(self)
+    {
+        [queue retain];
+        [_queryOptions->operationQueue release];
+        _queryOptions->operationQueue = queue;
+    }
+}
+
+- (NSArray *)searchItems
+{
+    NSArray *value;
+    @synchronized(self)
+    {
+        value = [_queryOptions->searchItems retain];
+    }
+    return [value autorelease];
+}
+
+- (void)setSearchItems:(NSArray *)items
+{
+    NSArray *copy = [items copy];
+    @synchronized(self)
+    {
+        [_queryOptions->searchItems release];
+        _queryOptions->searchItems = copy;
+    }
+}
+
+#if __BLOCKS__
+- (void)enumerateResultsUsingBlock:(void (^)(id, NSUInteger, BOOL *))block
+{
+    [self enumerateResultsWithOptions:0 usingBlock:block];
+}
+
+- (void)enumerateResultsWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(id, NSUInteger, BOOL *))block
+{
+    // A snapshot lets the callback query or change the search independently.
+    NSArray *results = [[self results] copy];
+    @try
+    {
+        [results enumerateObjectsWithOptions:options usingBlock:block];
+    }
+    @finally
+    {
+        [results release];
+    }
+}
+#endif
 // Declared in the header; the accessors are the methods of this class.
 @dynamic delegate, predicate, sortDescriptors, valueListAttributes, groupingAttributes, notificationBatchingInterval, searchScopes, started, gathering, stopped, resultCount, results, valueLists, groupedResults;
 
 - (id)init
 {
     self = [super init];
-    NSLog(@"STUB: [%@ %@]", [self description], NSStringFromSelector(_cmd));
+    if (self != nil)
+    {
+        _queryOptions = calloc(1, sizeof(*_queryOptions));
+        if (_queryOptions == NULL)
+        {
+            [self release];
+            return nil;
+        }
+    }
     return self;
 }
 
@@ -233,22 +323,63 @@ NSString * const NSMetadataQueryIndexedNetworkScope = @"kMDQueryScopeNetworkInde
 
 @implementation NSMetadataItem
 
+- (instancetype)initWithURL:(NSURL *)url
+{
+    // QUIRK: the path of the URL is looked up whatever the scheme is. Not documented.
+    // Evidence: macOS 26.7.3 and 27.3 (tier 2). Test: remaining-foundation-apis.m
+    NSString *path = [url path];
+    NSFileManager *manager = [NSFileManager defaultManager];
+    NSDictionary *file = path == nil ? nil : [manager attributesOfItemAtPath:path error:NULL];
+    if (file == nil)
+    {
+        [self release];
+        return nil;
+    }
+    self = [super init];
+    if (self != nil)
+    {
+        // Only local filesystem attributes are available without a metadata index.
+        NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+        [attributes setObject:[NSURL fileURLWithPath:path] forKey:NSMetadataItemURLKey];
+        [attributes setObject:path forKey:NSMetadataItemPathKey];
+        [attributes setObject:[path lastPathComponent] forKey:NSMetadataItemFSNameKey];
+        [attributes setValue:[manager displayNameAtPath:path] forKey:NSMetadataItemDisplayNameKey];
+        [attributes setValue:[file objectForKey:NSFileSize] forKey:NSMetadataItemFSSizeKey];
+        [attributes setValue:[file objectForKey:NSFileCreationDate] forKey:NSMetadataItemFSCreationDateKey];
+        [attributes setValue:[file objectForKey:NSFileModificationDate] forKey:NSMetadataItemFSContentChangeDateKey];
+        [attributes setValue:[file objectForKey:NSFileOwnerAccountID] forKey:@"kMDItemFSOwnerUserID"];
+        [attributes setValue:[file objectForKey:NSFileGroupOwnerAccountID] forKey:@"kMDItemFSOwnerGroupID"];
+        _itemAttributes = [attributes copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_itemAttributes release];
+    [super dealloc];
+}
+
 - (id)valueForAttribute:(NSString *)key
 {
-    NSLog(@"STUB: [%@ %@]", [self description], NSStringFromSelector(_cmd));
-    return nil;
+    return [_itemAttributes objectForKey:key];
 }
 
 - (NSDictionary *)valuesForAttributes:(NSArray *)keys
 {
-    NSLog(@"STUB: [%@ %@]", [self description], NSStringFromSelector(_cmd));
-    return nil;
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    for (NSString *key in keys)
+    {
+        id value = [self valueForAttribute:key];
+        if (value != nil)
+            [values setObject:value forKey:key];
+    }
+    return [[values copy] autorelease];
 }
 
 - (NSArray *)attributes
 {
-    NSLog(@"STUB: [%@ %@]", [self description], NSStringFromSelector(_cmd));
-    return nil;
+    return [_itemAttributes allKeys];
 }
 
 @end

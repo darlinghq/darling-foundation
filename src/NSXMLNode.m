@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSXMLParser.h>
 #import "NSXMLNodeInternal.h"
 #import <objc/runtime.h>
+#include <string.h>
 #import <CoreFoundation/CFSet.h>
 #if !DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
@@ -905,6 +906,8 @@ static const NSUInteger kPublicOptions = NSXML_PUBLIC_OPTIONS;
 // atomically because retain and release may race. Invariant: an object holds its owner only while the owner is a top, so a node
 // that joins another tree (which registers it and counts its outside references) first has all its objects re-owned.
 static const char kRegistryKey;
+// the namespace record that -setURI: gave the node
+static const char kOwnNamespaceKey;
 #if __LP64__
 // the high bits of _options, which the node options never use
 static const NSUInteger kRegisteredBit = (NSUInteger)1 << 63;
@@ -1312,6 +1315,8 @@ static NSXMLNode *noteRelease(NSXMLNode *object)
     clearObjects(copy);
     NSXMLNode *result = [[[self class] allocWithZone: zone] _initWithXMLNode: copy];
     result->_options = _options & kPublicOptions;
+    if (objc_getAssociatedObject(self, &kOwnNamespaceKey) != nil)
+        [result setURI: [self URI]];
     return result;
 }
 
@@ -1463,6 +1468,46 @@ static NSXMLNode *noteRelease(NSXMLNode *object)
     default:
         return nil;
     }
+}
+
+// QUIRK: only the URI changes: the node keeps its prefix, and no namespace declaration is added or changed, so the text of the
+// document stays the same. Evidence: macOS 10.14.4, 26.7.3 and 27.3 (tier 2). Test: remaining-foundation-apis.m
+//
+// The prefix and the URI are a namespace record of the node's own. It is in no list of declarations, so libxml2 neither writes
+// nor frees it; it lives in an object associated with this one, which the tree keeps as long as the node (see the top of the
+// implementation).
+- (void) setURI: (NSString *) uri {
+    xmlNodePtr node = _xmlNode;
+    if (node == NULL || (node->type != XML_ELEMENT_NODE && node->type != XML_ATTRIBUTE_NODE))
+        return;
+
+    NSString *name = [self name];
+    NSData *prefix = nil;
+    if (node->ns != NULL) {
+        if (node->ns->prefix != NULL)
+            prefix = [NSData dataWithBytes: node->ns->prefix length: xmlStrlen(node->ns->prefix) + 1];
+    } else if ([[NSXMLNode prefixForName: name] length] != 0) {
+        // the prefix of a name without a namespace is part of the name
+        const char *text = [[NSXMLNode prefixForName: name] UTF8String];
+        prefix = [NSData dataWithBytes: text length: strlen(text) + 1];
+        xmlNodeSetName(node, xmlFromString([NSXMLNode localNameForName: name]));
+    }
+
+    NSMutableData *record = nil;
+    if (uri != nil || prefix != nil) {
+        const char *href = [uri UTF8String];
+        size_t hrefLength = href != NULL ? strlen(href) + 1 : 0;
+        record = [NSMutableData dataWithLength: sizeof(xmlNs) + hrefLength + [prefix length]];
+        xmlNsPtr ns = [record mutableBytes];
+        char *strings = (char *)(ns + 1);
+        ns->type = XML_NAMESPACE_DECL;
+        if (href != NULL)
+            ns->href = memcpy(strings, href, hrefLength);
+        if (prefix != nil)
+            ns->prefix = memcpy(strings + hrefLength, [prefix bytes], [prefix length]);
+    }
+    xmlSetNs(node, [record mutableBytes]);
+    objc_setAssociatedObject(self, &kOwnNamespaceKey, record, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - objectValue {

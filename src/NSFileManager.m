@@ -2157,6 +2157,21 @@ static NSError *_NSCocoaErrorForErrno(int err, NSString *path, BOOL reading)
     return YES;
 }
 
+- (BOOL)linkPath:(NSString *)source toPath:(NSString *)destination handler:(id)handler
+{
+    if ([source length] == 0 || [destination length] == 0)
+        return NO;
+
+    // The existing recursive link operation reports a single failure.
+    __NSLegacyWillProcess(self, handler, destination);
+    NSError *error = nil;
+    if ([self linkItemAtPath:source toPath:destination error:&error])
+        return YES;
+    NSString *path = [[error userInfo] objectForKey:NSFilePathErrorKey];
+    return __NSLegacyCopyFailed(self, handler, path != nil ? path : destination,
+                               error != nil ? [error localizedDescription] : @"The link could not be created");
+}
+
 - (BOOL)linkItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error
 {
     return [self linkItemAtPath:srcURL.path toPath:dstURL.path error:error];

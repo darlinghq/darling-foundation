@@ -23,6 +23,7 @@
 #import "NSKeyValueObservance.h"
 #import "NSKeyValueObservationInfo.h"
 #import "NSKeyValueChangeDictionary.h"
+#import "NSKeyValueSharedObserversInternal.h"
 #import <Foundation/NSInvocation.h>
 #import <Foundation/NSNull.h>
 #import <Foundation/NSString.h>
@@ -710,6 +711,34 @@ static void NSKeyValueRaiseUnregistered(NSObject *receiver, NSObject *observer, 
     }
 }
 
+// Shared observers stay registered until the observed object goes away, and the observer may be gone by then: it is only compared.
+- (void)_removeSharedObserver:(NSObject *)observer forKey:(NSString *)key context:(void *)context
+{
+    [__NSKeyValueObserverRegisterationLock lock];
+    @try
+    {
+        NSKeyValueObservationInfo *observationInfo = [self observationInfo];
+        NSKeyValueObservance *observance = nil;
+        for (NSKeyValueObservance *ob in [observationInfo observances])
+        {
+            if (ob.observer == observer && ob.context == context && [ob.property.keyPath isEqualToString:key])
+            {
+                observance = ob;
+                break;
+            }
+        }
+        // the program may have removed it with -removeObserver:forKeyPath:
+        if (observance != nil)
+        {
+            [self _removeObserver:observer forProperty:observance.property optionalObservance:observance];
+        }
+    }
+    @finally
+    {
+        [__NSKeyValueObserverRegisterationLock unlock];
+    }
+}
+
 - (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context
 {
     [__NSKeyValueObserverRegisterationLock lock];
@@ -815,10 +844,13 @@ static void NSKVOForgetObservationInfoIfStillSet(id self, NSKeyValueObservationI
 
 static void NSKVODeallocate(id self, SEL _cmd)
 {
+    // Removing the last observer gives the object its original class back, so the class of this implementation comes first.
+    Class notifyingClass = object_getClass(self);
+    _NSKeyValueRemoveSharedObservers(self);
     NSKeyValueObservationInfo *observationInfo = [[self observationInfo] retain];
     NSArray *observances = [[observationInfo observances] retain];
-    struct objc_super super = {self, class_getSuperclass(object_getClass(self))};
-    const char *name = object_getClassName(self);
+    struct objc_super super = {self, class_getSuperclass(notifyingClass)};
+    const char *name = class_getName(notifyingClass);
     ((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&super, _cmd);
     NSKVOForgetObservationInfoIfStillSet(self, observationInfo);
     if (observances.count > 0)

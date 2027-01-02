@@ -60,6 +60,7 @@ BOOL NSDOLoggingEnabled = NO;
 static atomic_uint lastSequenceNumber = 0;
 static NSMutableArray<NSConnection *> *allConnections;
 static NSData *keyedMagic;
+static NSString *const currentConversationKey = @"org.darling.Foundation.NSConnection.currentConversation";
 
 #define _atomic_isValid (*((atomic_bool*)&_isValid))
 #define _atomic_canUseKeyedCoder (*((atomic_uchar*)&_canUseKeyedCoder))
@@ -82,6 +83,32 @@ static NSData *keyedMagic;
 
     allConnections = [NSMutableArray new];
     keyedMagic = [[@"0001KeYd" dataUsingEncoding: NSUTF8StringEncoding] retain];
+}
+
++ (id)currentConversation
+{
+    return [[[NSThread currentThread] threadDictionary] objectForKey:currentConversationKey];
+}
+
+// How many messages this connection has sent and received.
+- (NSDictionary *)statistics
+{
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        [NSNumber numberWithUnsignedInt:__atomic_load_n(&_requestsSent, __ATOMIC_RELAXED)], @"NSConnectionRequestsSent",
+        [NSNumber numberWithUnsignedInt:__atomic_load_n(&_repliesReceived, __ATOMIC_RELAXED)], @"NSConnectionRepliesReceived",
+        [NSNumber numberWithUnsignedInt:__atomic_load_n(&_requestsReceived, __ATOMIC_RELAXED)], @"NSConnectionRequestsReceived",
+        [NSNumber numberWithUnsignedInt:__atomic_load_n(&_repliesSent, __ATOMIC_RELAXED)], @"NSConnectionRepliesSent",
+        nil];
+}
+
+- (NSArray *)localObjects
+{
+    return [NSDistantObject _objectsForConnection:self local:YES];
+}
+
+- (NSArray *)remoteObjects
+{
+    return [NSDistantObject _objectsForConnection:self local:NO];
 }
 
 - (instancetype) init {
@@ -408,6 +435,7 @@ static NSData *keyedMagic;
 
         NSDOLog(@"going to send the request");
         [self _sendUsingCoder: coder];
+        __atomic_add_fetch(&_requestsSent, 1, __ATOMIC_RELAXED);
         [coder invalidate];
 
         if (isOneway) {
@@ -536,6 +564,7 @@ static NSData *keyedMagic;
     [self encodeReleasedProxies: coder];
     @try {
         [self _sendUsingCoder: coder];
+        __atomic_add_fetch(&_repliesSent, 1, __ATOMIC_RELAXED);
     } @finally {
         [coder invalidate];
         [coder release];
@@ -576,6 +605,12 @@ static NSData *keyedMagic;
     }
 
     NSException *exception = nil;
+    NSMutableDictionary *threadDictionary = [[NSThread currentThread] threadDictionary];
+    id previousConversation = [[threadDictionary objectForKey:currentConversationKey] retain];
+    if (conversation != nil)
+        [threadDictionary setObject:conversation forKey:currentConversationKey];
+    else
+        [threadDictionary removeObjectForKey:currentConversationKey];
     @try {
         NSDOLog(@"going to invoke %@", invocation);
         [invocation invoke];
@@ -584,6 +619,11 @@ static NSData *keyedMagic;
         NSDOLog(@"caught an exception");
         exception = caught;
     } @finally {
+        if (previousConversation != nil)
+            [threadDictionary setObject:previousConversation forKey:currentConversationKey];
+        else
+            [threadDictionary removeObjectForKey:currentConversationKey];
+        [previousConversation release];
         if (!isOneway) {
             [self _replyToInvocation: invocation
                        withException: exception
@@ -748,9 +788,11 @@ static NSData *keyedMagic;
 
         switch (magic) {
         case NSConnectionMessageMagicRequest:
+            __atomic_add_fetch(&_requestsReceived, 1, __ATOMIC_RELAXED);
             [self handleRequest: coder sequenceNumber: sequenceNumber];
             break;
         case NSConnectionMessageMagicReply:
+            __atomic_add_fetch(&_repliesReceived, 1, __ATOMIC_RELAXED);
             @synchronized (_sequenceNumberToCoder) {
                 [_sequenceNumberToCoder setObject:coder forKeyedSubscript:[NSNumber numberWithUnsignedInt:sequenceNumber]];
             }

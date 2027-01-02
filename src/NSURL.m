@@ -6,6 +6,7 @@
 //
 
 #import <Foundation/NSURL.h>
+#import <Foundation/NSURLHandle.h>
 #import <Foundation/NSFileManager.h>
 #import <Foundation/NSException.h>
 #import "NSObjectInternal.h"
@@ -19,6 +20,13 @@
 #include "CFOnce.h"
 
 NSString *const NSURLFileScheme = @"file";
+
+#ifndef __OBJC2__
+@interface NSObject (NSCFURLRetention)
+- (BOOL)_isDeallocating;
+- (BOOL)_tryRetain;
+@end
+#endif
 
 @interface _NSPlaceholderURL : NSURL
 + (id)_placeholderURL;
@@ -859,6 +867,133 @@ OBJC_PROTOCOL_IMPL_POP
 
 @end
 
+// The resource loader sends its callbacks with a handle. The deprecated URL
+// API uses the original URL as the sender and a separate client for each call.
+@interface _NSURLResourceLoad : NSObject <NSURLHandleClient> {
+    NSURL *_URL;
+    NSURLHandle *_handle;
+    id _client;
+}
+- (id)initWithURL:(NSURL *)URL handle:(NSURLHandle *)handle client:(id)client;
+@end
+
+@implementation _NSURLResourceLoad
+
+- (id)initWithURL:(NSURL *)URL handle:(NSURLHandle *)handle client:(id)client
+{
+    self = [super init];
+    if (self != nil)
+    {
+        _URL = [URL retain];
+        _handle = [handle retain];
+        _client = [client retain];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_client release];
+    [_handle release];
+    [_URL release];
+    [super dealloc];
+}
+
+- (void)URLHandleResourceDidBeginLoading:(NSURLHandle *)handle
+{
+}
+
+- (void)URLHandle:(NSURLHandle *)handle resourceDataDidBecomeAvailable:(NSData *)data
+{
+    if ([_client respondsToSelector:@selector(URL:resourceDataDidBecomeAvailable:)])
+        [_client URL:_URL resourceDataDidBecomeAvailable:data];
+}
+
+- (void)URLHandleResourceDidFinishLoading:(NSURLHandle *)handle
+{
+    [handle removeClient:self];
+    if ([_client respondsToSelector:@selector(URLResourceDidFinishLoading:)])
+        [_client URLResourceDidFinishLoading:_URL];
+}
+
+- (void)URLHandleResourceDidCancelLoading:(NSURLHandle *)handle
+{
+    [handle removeClient:self];
+    if ([_client respondsToSelector:@selector(URLResourceDidCancelLoading:)])
+        [_client URLResourceDidCancelLoading:_URL];
+}
+
+- (void)URLHandle:(NSURLHandle *)handle resourceDidFailLoadingWithReason:(NSString *)reason
+{
+    [handle removeClient:self];
+    if ([_client respondsToSelector:@selector(URL:resourceDidFailLoadingWithReason:)])
+        [_client URL:_URL resourceDidFailLoadingWithReason:reason];
+}
+
+@end
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+@implementation NSURL (NSURLLoading)
+
+- (NSURLHandle *)URLHandleUsingCache:(BOOL)shouldUseCache
+{
+    if (shouldUseCache)
+        return [NSURLHandle cachedHandleForURL:self];
+    Class handleClass = [NSURLHandle URLHandleClassForURL:self];
+    return [[[handleClass alloc] initWithURL:self cached:NO] autorelease];
+}
+
+- (void)loadResourceDataNotifyingClient:(id)client usingCache:(BOOL)shouldUseCache
+{
+    NSURLHandle *handle = [self URLHandleUsingCache:shouldUseCache];
+    _NSURLResourceLoad *load = [[_NSURLResourceLoad alloc] initWithURL:self handle:handle client:client];
+    if (handle == nil)
+        [load URLHandle:nil resourceDidFailLoadingWithReason:@"No handle for this URL"];
+    else if ([handle status] == NSURLHandleLoadSucceeded)
+    {
+        [load URLHandle:handle resourceDataDidBecomeAvailable:[handle availableResourceData]];
+        [load URLHandleResourceDidFinishLoading:handle];
+    }
+    else
+    {
+        [handle addClient:load];
+        [handle loadInBackground];
+    }
+    [load release];
+}
+
+- (id)propertyForKey:(NSString *)key
+{
+    return [[self URLHandleUsingCache:YES] propertyForKey:key];
+}
+
+- (NSData *)resourceDataUsingCache:(BOOL)shouldUseCache
+{
+    return [[self URLHandleUsingCache:shouldUseCache] resourceData];
+}
+
+- (BOOL)setProperty:(id)value forKey:(NSString *)key
+{
+    return [[self URLHandleUsingCache:YES] writeProperty:value forKey:key];
+}
+
+- (BOOL)setResourceData:(NSData *)data
+{
+    NSURLHandle *handle = [self URLHandleUsingCache:YES];
+    if (data == nil || ![handle writeData:data])
+        return NO;
+    [handle flushCachedData];
+    return YES;
+}
+
+@end
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 @implementation NSURL (NSURLPathUtilities)
 
 + (NSURL *)fileURLWithPathComponents:(NSArray *)components

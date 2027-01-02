@@ -32,7 +32,7 @@ static double scale(id self, SEL _cmd, int value) { return value * 0.5; }
 
 int main(void) {
     const char *names[] = {
-        "NSExtensionContext", "NSExtension", "NSSocketPortNameServer",
+        "NSExtensionContext", "NSExtension",
     };
 
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {

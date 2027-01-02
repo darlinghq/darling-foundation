@@ -91,6 +91,7 @@ typedef enum {
 - (NSXMLNode *) nextSibling;
 - (NSString *) stringValue;
 - (NSString *) URI;
+- (void) setURI: (nullable NSString *) URI;
 - (id) objectValue;
 - (NSXMLNode *) parent;
 - (NSString *) prefix;

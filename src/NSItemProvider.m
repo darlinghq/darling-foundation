@@ -157,6 +157,22 @@ static NSError *DarlingProviderError(NSItemProviderErrorCode code, NSString *des
 
 @implementation NSItemProvider
 
+// Providers created without a sharing host have no presentation geometry.
+- (NSRect)sourceFrame
+{
+    return NSZeroRect;
+}
+
+- (NSRect)containerFrame
+{
+    return NSZeroRect;
+}
+
+- (NSSize)preferredPresentationSize
+{
+    return NSZeroSize;
+}
+
 - (instancetype)init
 {
     self = [super init];

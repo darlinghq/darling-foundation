@@ -131,6 +131,7 @@ set(foundation_sources
 	src/NSKeyValueObservance.m
 	src/NSKeyValueObservationInfo.m
 	src/NSKeyValueObserving.m
+	src/NSKeyValueSharedObservers.m
 	src/NSKeyValueProperty.m
 	src/NSKeyValueUnnestedProperty.m
 	src/NSLengthFormatter.m

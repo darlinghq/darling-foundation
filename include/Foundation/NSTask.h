@@ -1,7 +1,7 @@
 #import <Foundation/NSObject.h>
 #import <Foundation/NSNotification.h>
 
-@class NSString, NSArray<ObjectType>, NSDictionary<KeyType, ObjectType>, NSURL;
+@class NSString, NSArray<ObjectType>, NSDictionary<KeyType, ObjectType>, NSData, NSURL;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, NSTaskTerminationReason) {
 @property NSQualityOfService qualityOfService;
 
 @property (nullable, copy) NSString *launchPath;
+@property (nullable, copy) NSData *launchRequirementData API_AVAILABLE(macos(13.0));
 @property (copy) NSString *currentDirectoryPath;
 
 - (instancetype)init;

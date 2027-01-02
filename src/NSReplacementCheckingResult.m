@@ -10,6 +10,8 @@
 
 #import "NSTextCheckingResultCoding.h"
 #import <Foundation/NSCoder.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSSet.h>
 
 @implementation NSReplacementCheckingResult
 
@@ -77,6 +79,70 @@
 @end
 
 @implementation NSCorrectionCheckingResult
+
+// A class with its own -initWithCoder: has to say this itself.
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (id)initWithRange:(NSRange)range replacementString:(NSString *)replacementString alternativeStrings:(NSArray *)alternatives
+{
+    self = [super initWithRange:range replacementString:replacementString];
+    if (self != nil && alternatives != nil)
+        _alternativeStrings = [[NSArray alloc] initWithArray:alternatives copyItems:YES];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_alternativeStrings release];
+    [super dealloc];
+}
+
+- (NSArray *)alternativeStrings
+{
+    return _alternativeStrings;
+}
+
+- (id)resultByAdjustingRangesWithOffset:(NSInteger)offset
+{
+    NSRange range = NSTextCheckingResultAdjustRange(self, _cmd, _range, offset);
+    return [[[[self class] alloc] initWithRange:range replacementString:_replacementString
+                            alternativeStrings:_alternativeStrings] autorelease];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_alternativeStrings != nil)
+        [coder encodeObject:_alternativeStrings forKey:@"NSAlternativeStrings"];
+}
+
+- (id)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self != nil && [coder containsValueForKey:@"NSAlternativeStrings"])
+    {
+        NSSet *classes = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        NSArray *alternatives = [coder decodeObjectOfClasses:classes forKey:@"NSAlternativeStrings"];
+        if (![alternatives isKindOfClass:[NSArray class]])
+        {
+            [self release];
+            return nil;
+        }
+        for (id alternative in alternatives)
+        {
+            if (![alternative isKindOfClass:[NSString class]])
+            {
+                [self release];
+                return nil;
+            }
+        }
+        _alternativeStrings = [[NSArray alloc] initWithArray:alternatives copyItems:YES];
+    }
+    return self;
+}
 
 - (NSTextCheckingType)resultType
 {

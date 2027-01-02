@@ -2,7 +2,7 @@
 #import <Foundation/NSDate.h>
 
 @class NSString, NSArray, NSDictionary, NSPredicate, NSMetadataQuery;
-@class NSMetadataItem, NSMetadataQueryAttributeValueTuple, NSMetadataQueryResultGroup;
+@class NSMetadataItem, NSMetadataQueryAttributeValueTuple, NSMetadataQueryResultGroup, NSOperationQueue, NSURL;
 
 FOUNDATION_EXPORT NSString * const NSMetadataQueryDidStartGatheringNotification;
 FOUNDATION_EXPORT NSString * const NSMetadataQueryGatheringProgressNotification;
@@ -197,7 +197,10 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUpdateRemovedItemsKey;
 
 @end
 
-@interface NSMetadataQuery : NSObject
+@interface NSMetadataQuery : NSObject {
+@private
+    struct _NSMetadataQueryOptions *_queryOptions;
+}
 
 - (id)init;
 @property (assign) id <NSMetadataQueryDelegate> delegate;
@@ -207,6 +210,12 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUpdateRemovedItemsKey;
 @property (copy) NSArray *groupingAttributes;
 @property NSTimeInterval notificationBatchingInterval;
 @property (copy) NSArray *searchScopes;
+@property (nullable, retain) NSOperationQueue *operationQueue API_AVAILABLE(macos(10.9));
+@property (nullable, copy) NSArray *searchItems API_AVAILABLE(macos(10.9));
+#if __BLOCKS__
+- (void)enumerateResultsUsingBlock:(void (^)(id result, NSUInteger index, BOOL *stop))block API_AVAILABLE(macos(10.9));
+- (void)enumerateResultsWithOptions:(NSEnumerationOptions)options usingBlock:(void (^)(id result, NSUInteger index, BOOL *stop))block API_AVAILABLE(macos(10.9));
+#endif
 - (BOOL)startQuery;
 - (void)stopQuery;
 @property (readonly, getter=isStarted) BOOL started;
@@ -224,7 +233,12 @@ FOUNDATION_EXPORT NSString * const NSMetadataQueryUpdateRemovedItemsKey;
 
 @end
 
-@interface NSMetadataItem : NSObject
+@interface NSMetadataItem : NSObject {
+@private
+    NSDictionary *_itemAttributes;
+}
+
+- (nullable instancetype)initWithURL:(NSURL *)url API_AVAILABLE(macos(10.9));
 
 - (id)valueForAttribute:(NSString *)key;
 - (NSDictionary *)valuesForAttributes:(NSArray *)keys;

@@ -62,6 +62,7 @@ static NSString* const kArgs = @"_NSTaskArgumentArray";
 static NSString* const kCWD = @"_NSTaskDirectoryPath";
 static NSString* const kEnv = @"_NSTaskEnvironmentDictionary";
 static NSString* const kExec = @"_NSTaskExecutablePath";
+static NSString* const kRequirement = @"_NSTaskLaunchRequirementData";
 static NSString* const kArchs = @"_NSTaskPreferredArchitectureArray";
 static NSString* const kNoProcGroup = @"_NSTaskNoNewProcessGroup";
 static NSString* const kDisclaimed = @"_NSTaskSpawnedProcessDisclaimed";
@@ -483,6 +484,18 @@ static void waiterCallback(void* info) {
 	os_log_info(nstask_get_log(), "CFRunLoopSource waiter callback fired (this should never happen)");
 };
 
+// Kept for the program and not enforced: there is no code signing policy that could check it, so the task starts as it would
+// without a requirement.
+- (NSData*)launchRequirementData
+{
+    return [self _getInfoForKey: kRequirement];
+}
+
+- (void)setLaunchRequirementData: (NSData*)requirement
+{
+    [self _setInfo: requirement forKey: kRequirement copy: YES];
+}
+
 - (BOOL)launchWithDictionary: (NSDictionary*)info error: (NSError**)outError
 {
 	@synchronized(self) {
@@ -811,6 +824,8 @@ static void waiterCallback(void* info) {
 @end
 
 @implementation NSTask
+
+@dynamic launchRequirementData;
 
 + (id)allocWithZone:(NSZone *)zone
 {

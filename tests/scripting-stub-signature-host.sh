@@ -17,7 +17,7 @@ trap 'rm -rf "$temp"' EXIT
 : >"$temp/stubs.inc"
 : >"$temp/names.inc"
 for file in NSScriptObjectSpecifiers NSExtensionContext NSScriptCommand NSScriptCommandDescription \
-    NSScriptExecutionContext NSScriptStandardSuiteCommands NSSocketPortNameServer; do
+    NSScriptExecutionContext NSScriptStandardSuiteCommands; do
     awk -v names="$temp/names.inc" '
         /^@implementation / {class = $2; open = 0}
         /^- \(NSMethodSignature \*\)methodSignatureForSelector:|^- \(void\)forwardInvocation:/ {

@@ -18,8 +18,13 @@
 */
 
 #import <Foundation/NSConnection.h>
+#import <Foundation/NSDistantObject.h>
 
 @class NSAutoreleasePool;
+
+@interface NSDistantObject (NSConnectionObjectLists)
++ (NSArray *)_objectsForConnection:(NSConnection *)connection local:(BOOL)local;
+@end
 
 @interface NSConnection (Internal)
 

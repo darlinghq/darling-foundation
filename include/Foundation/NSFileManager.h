@@ -149,6 +149,7 @@ FOUNDATION_EXPORT NSString *const NSFileOriginalItemLocationKey;
 - (BOOL)copyItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath error:(NSError **)error;
 - (BOOL)moveItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath error:(NSError **)error;
 - (BOOL)linkItemAtPath:(NSString *)srcPath toPath:(NSString *)dstPath error:(NSError **)error;
+- (BOOL)linkPath:(NSString *)source toPath:(NSString *)destination handler:(nullable id)handler NS_DEPRECATED_MAC(10_0, 10_5, "Use -linkItemAtPath:toPath:error: instead");
 - (BOOL)removeItemAtPath:(NSString *)path error:(NSError **)error;
 - (BOOL)copyItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error;
 - (BOOL)moveItemAtURL:(NSURL *)srcURL toURL:(NSURL *)dstURL error:(NSError **)error;
@@ -209,6 +210,7 @@ FOUNDATION_EXPORT NSString *const NSFileOriginalItemLocationKey;
 @property (readonly, copy) NSDictionary *directoryAttributes;
 - (void)skipDescendents;
 @property (readonly) NSUInteger level;
+@property (readonly, getter=isEnumeratingDirectoryPostOrder) BOOL enumeratingDirectoryPostOrder API_AVAILABLE(macos(10.15));
 - (void)skipDescendants;
 
 @end

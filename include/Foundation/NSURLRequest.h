@@ -47,6 +47,8 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 @property (readonly) BOOL allowsCellularAccess;
 @property (readonly) BOOL allowsExpensiveNetworkAccess;
 @property (readonly) BOOL allowsConstrainedNetworkAccess;
+@property (readonly) BOOL allowsUltraConstrainedNetworkAccess API_AVAILABLE(macos(26.0));
+@property (readonly) BOOL requiresDNSSECValidation API_AVAILABLE(macos(13.0));
 // These three are only stored: Darling's loading does not act on them, so DNS
 // answers are not persisted, HTTP/3 is not attempted and cookies are not partitioned.
 @property (readonly) BOOL allowsPersistentDNS;
@@ -66,6 +68,8 @@ typedef NS_ENUM(NSUInteger, NSURLRequestAttribution) {
 @property BOOL allowsCellularAccess;
 @property BOOL allowsExpensiveNetworkAccess;
 @property BOOL allowsConstrainedNetworkAccess;
+@property BOOL allowsUltraConstrainedNetworkAccess API_AVAILABLE(macos(26.0));
+@property BOOL requiresDNSSECValidation API_AVAILABLE(macos(13.0));
 @property BOOL allowsPersistentDNS;
 @property BOOL assumesHTTP3Capable;
 @property (copy) NSString *cookiePartitionIdentifier;

@@ -498,8 +498,9 @@ static void applyAttributes(NSFileWrapper *wrapper, NSString *type, uint32_t mti
     if (result != nil && isRoot && [name length] > 0) {
         NSString *preferred = stringFromBytes([name bytes], [name length]);
         if ([preferred length] > 0) {
+            // QUIRK: only the preferred name comes back; the root has no file name. Not documented. Evidence: black-box
+            // observation on macOS 26.7.3 and 27.3 (tier 2). Test: remaining-foundation-apis.m
             [result setPreferredFilename: preferred];
-            [result setFilename: preferred];
         }
     }
     return result;

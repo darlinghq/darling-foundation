@@ -23,7 +23,7 @@
 #import <Foundation/NSRunLoop.h>
 
 @class NSArray<ObjectType>, NSMutableArray<ObjectType>, NSMutableDictionary<KeyType, ObjectType>;
-@class NSData, NSNumber, NSString;
+@class NSData, NSDictionary, NSNumber, NSString;
 @class NSPort, NSConcretePortCoder, NSPortMessage, NSPortNameServer;
 @class NSInvocation, NSException, NSRunLoop;
 @class NSConnection, NSDistantObject, NSDistantObjectRequest;
@@ -83,6 +83,7 @@ typedef NSArray<NSNumber *> *NSConnectionReleasedProxyRecord;
 
     // Appended last; the only subclass in the overlay tree (DKConnection) declares no ivars here.
     BOOL _independentConversationQueueing;
+    unsigned _requestsSent, _repliesReceived, _requestsReceived, _repliesSent;
 }
 
 @property (readonly, getter=isValid) BOOL valid;
@@ -103,6 +104,14 @@ typedef NSArray<NSNumber *> *NSConnectionReleasedProxyRecord;
 // between by another thread's run loop wakes nobody. Not stored, so there is no setter.
 @property (readonly) BOOL multipleThreadsEnabled;
 @property (readonly, copy) NSArray<NSRunLoopMode> *requestModes;
+
+// The conversation associated with the invocation on the calling thread.
++ (nullable id)currentConversation;
+- (NSArray *)localObjects;
+- (NSArray *)remoteObjects;
+// How many requests and replies went over this connection, by NSConnectionRequestsSent, NSConnectionRepliesReceived,
+// NSConnectionRequestsReceived and NSConnectionRepliesSent.
+- (NSDictionary *)statistics;
 
 // Creation.
 - (instancetype) init;

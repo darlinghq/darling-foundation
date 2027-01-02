@@ -55,6 +55,7 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingTypes) {
 @property (readonly) NSDictionary *components;
 @property (readonly) NSURL *URL;
 @property (readonly) NSString *replacementString;
+@property (nullable, readonly) NSArray *alternativeStrings;
 @property (readonly) NSRegularExpression *regularExpression;
 @property (readonly) NSString *phoneNumber;
 @property (readonly) NSDictionary *addressComponents;
@@ -79,6 +80,7 @@ typedef NS_OPTIONS(uint64_t, NSTextCheckingTypes) {
 + (NSTextCheckingResult *)dashCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString;
 + (NSTextCheckingResult *)replacementCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString;
 + (NSTextCheckingResult *)correctionCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString;
++ (NSTextCheckingResult *)correctionCheckingResultWithRange:(NSRange)range replacementString:(NSString *)replacementString alternativeStrings:(NSArray *)alternativeStrings;
 + (NSTextCheckingResult *)regularExpressionCheckingResultWithRanges:(NSRangePointer)ranges count:(NSUInteger)count regularExpression:(NSRegularExpression *)regularExpression;
 + (NSTextCheckingResult *)phoneNumberCheckingResultWithRange:(NSRange)range phoneNumber:(NSString *)phoneNumber;
 + (NSTextCheckingResult *)transitInformationCheckingResultWithRange:(NSRange)range components:(NSDictionary *)components;

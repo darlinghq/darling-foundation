@@ -60,6 +60,8 @@ typedef struct __CFNetService* CFNetServiceRef;
     NSNetServicesInternal *_reserved;
 }
 
+@property BOOL includesPeerToPeer API_AVAILABLE(macos(10.10));
+
 + (NSDictionary *)dictionaryFromTXTRecordData:(NSData *)txtData;
 + (NSData *)dataFromTXTRecordDictionary:(NSDictionary *)txtDictionary;
 - (id)initWithDomain:(NSString *)domain type:(NSString *)type name:(NSString *)name port:(int)port;
