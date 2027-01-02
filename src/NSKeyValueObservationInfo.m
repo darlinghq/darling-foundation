@@ -17,32 +17,53 @@
     if (self)
     {
         _observances = [[NSMutableArray alloc] init];
+        _lock = OS_UNFAIR_LOCK_INIT;
     }
     return self;
 }
 - (void)dealloc
 {
+    [_snapshot release];
     [_observances release];
     [super dealloc];
 }
 
 - (void)addObservance:(NSKeyValueObservance *)observance
 {
+    os_unfair_lock_lock(&_lock);
+    NSArray *outdated = _snapshot;
+    _snapshot = nil;
     [_observances addObject:observance];
+    os_unfair_lock_unlock(&_lock);
+    [outdated release];
 }
 - (void)removeObservance:(NSKeyValueObservance *)observance
 {
-    [_observances removeObject:observance];
+    [observance retain]; // it goes away without the lock
+    os_unfair_lock_lock(&_lock);
+    NSArray *outdated = _snapshot;
+    _snapshot = nil;
+    [_observances removeObjectIdenticalTo:observance];
+    os_unfair_lock_unlock(&_lock);
+    [outdated release];
+    [observance release];
 }
 - (NSArray *)observances
 {
-    return _observances;
+    os_unfair_lock_lock(&_lock);
+    if (_snapshot == nil)
+    {
+        _snapshot = [_observances copy];
+    }
+    NSArray *observances = [_snapshot retain];
+    os_unfair_lock_unlock(&_lock);
+    return [observances autorelease];
 }
 - (NSString *)description
 {
     NSMutableString *desc = [[super description] mutableCopy];
     [desc appendString:@" (\n"];
-    for (NSKeyValueObservance *observance in _observances)
+    for (NSKeyValueObservance *observance in [self observances])
     {
         [desc appendString:[observance description]];
     }

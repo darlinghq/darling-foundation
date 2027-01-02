@@ -53,6 +53,14 @@ typedef NS_OPTIONS(NSUInteger, NSAttributedStringFormattingOptions) {
 
 @end
 
+// Value: an NSInflectionRule for the grammatical form of the text.
+FOUNDATION_EXPORT const NSAttributedStringKey NSInflectionRuleAttributeName NS_SWIFT_NAME(inflectionRule);
+
+// What a format can be told about the place of its result. NSInflectionConceptsKey: an array of what the text has to agree
+// with.
+typedef NSString *NSAttributedStringFormattingContextKey NS_TYPED_EXTENSIBLE_ENUM;
+FOUNDATION_EXPORT const NSAttributedStringFormattingContextKey NSInflectionConceptsKey NS_SWIFT_NAME(inflectionConcepts);
+
 // Value: an NSNumber with the 1-based argument position of a formatted replacement.
 FOUNDATION_EXPORT const NSAttributedStringKey NSReplacementIndexAttributeName NS_SWIFT_NAME(replacementIndex);
 
@@ -62,6 +70,17 @@ FOUNDATION_EXPORT const NSAttributedStringKey NSReplacementIndexAttributeName NS
 - (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale arguments:(va_list)arguments;
 + (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format, ...;
 + (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options, ...;
+
+- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale context:(NSDictionary<NSAttributedStringFormattingContextKey, id> *)context, ...;
+- (instancetype)initWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options locale:(NSLocale *)locale context:(NSDictionary<NSAttributedStringFormattingContextKey, id> *)context arguments:(va_list)arguments;
++ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format context:(NSDictionary<NSAttributedStringFormattingContextKey, id> *)context, ...;
++ (instancetype)localizedAttributedStringWithFormat:(NSAttributedString *)format options:(NSAttributedStringFormattingOptions)options context:(NSDictionary<NSAttributedStringFormattingContextKey, id> *)context, ...;
+
+@end
+
+@interface NSAttributedString (NSMorphology)
+
+- (NSAttributedString *)attributedStringByInflectingString;
 
 @end
 
