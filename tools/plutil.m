@@ -3,13 +3,14 @@
  *
  * A subset of plutil(1):
  *   plutil -lint file...
+ *   plutil -p file...
  *   plutil -convert xml1|binary1|json [-o path] file
  *   plutil -extract keypath xml1|binary1|json|raw [-expect type] [-n] [-o path] file
  *   plutil -type keypath [-expect type] file
  * Key paths separate components with "." ("\." is a literal dot); array
  * components are indexes. "-o -" writes to standard output; without -o,
  * -convert and -extract replace the input file, except "-extract ... raw",
- * which prints to standard output. -p, -insert, -replace,
+ * which prints to standard output. -insert, -replace,
  * -remove and the swift/objc formats are not implemented. Errors are reported
  * with the fixed messages below and exit status 1; a usage error exits with
  * 64. The message text is not the text macOS prints.
@@ -27,12 +28,14 @@
 #import <Foundation/NSValue.h>
 #include <CoreFoundation/CoreFoundation.h>
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
-#define USAGE "usage: plutil -lint file... | -convert xml1|binary1|json [-o path] file\n" \
+#define USAGE "usage: plutil -lint file... | -p file... | -convert xml1|binary1|json [-o path] file\n" \
 	"       | -extract keypath xml1|binary1|json|raw [-expect type] [-n] [-o path] file\n" \
 	"       | -type keypath [-expect type] file\n"
 
@@ -211,11 +214,109 @@ static int lint(int argc, const char* argv[])
 	return status;
 }
 
+static void append_indent(NSMutableString* text, NSUInteger indent)
+{
+	for (NSUInteger i = 0; i < indent; i++)
+		[text appendString:@" "];
+}
+
+/* The whole bytes up to 24, else the first 16 and the last 8. */
+static void append_data(NSMutableString* text, NSData* data)
+{
+	const unsigned char* bytes = [data bytes];
+	NSUInteger length = [data length];
+	[text appendFormat:@"{length = %lu, bytes = 0x", (unsigned long) length];
+	for (NSUInteger i = 0; i < length; i++) {
+		if (length > 24 && i == 16) {
+			[text appendString:@" ... "];
+			i = length - 8;
+		}
+		[text appendFormat:@"%02x", bytes[i]];
+	}
+	[text appendString:@"}\n"];
+}
+
+/* One value in the form of "plutil -p", ending with a newline; the caller has written what precedes it. */
+static void append_readable(NSMutableString* text, id value, NSUInteger indent)
+{
+	if ([value isKindOfClass:[NSDictionary class]]) {
+		[text appendString:@"{\n"];
+		for (NSString* key in [[value allKeys] sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
+			append_indent(text, indent + 2);
+			[text appendFormat:@"\"%@\" => ", key];
+			append_readable(text, [value objectForKey:key], indent + 2);
+		}
+		append_indent(text, indent);
+		[text appendString:@"}\n"];
+	} else if ([value isKindOfClass:[NSArray class]]) {
+		[text appendString:@"[\n"];
+		NSUInteger index = 0;
+		for (id item in value) {
+			append_indent(text, indent + 2);
+			[text appendFormat:@"%lu => ", (unsigned long) index++];
+			append_readable(text, item, indent + 2);
+		}
+		append_indent(text, indent);
+		[text appendString:@"]\n"];
+	} else if ([value isKindOfClass:[NSString class]]) {
+		[text appendFormat:@"\"%@\"\n", value];
+	} else if ([value isKindOfClass:[NSData class]]) {
+		append_data(text, value);
+	} else if ([value isKindOfClass:[NSDate class]]) {
+		time_t seconds = (time_t) floor([value timeIntervalSince1970]);
+		struct tm parts;
+		char date[64];
+		gmtime_r(&seconds, &parts);
+		strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S +0000", &parts);
+		[text appendFormat:@"%s\n", date];
+	} else if ([value isKindOfClass:[NSNumber class]]) {
+		if (CFGetTypeID((CFTypeRef) value) == CFBooleanGetTypeID())
+			[text appendString:[value boolValue] ? @"true\n" : @"false\n"];
+		else if (CFNumberIsFloatType((CFNumberRef) value))
+			[text appendFormat:@"%.16g\n", [value doubleValue]];
+		else
+			[text appendFormat:@"%@\n", [value stringValue]];
+	} else {
+		[text appendString:@"<null>\n"]; /* JSON input can hold null */
+	}
+}
+
+static int print_readable(int argc, const char* argv[])
+{
+	int status = 0;
+	int first = 2;
+	if (first < argc && strcmp(argv[first], "--") == 0)
+		first++;
+	if (first >= argc)
+		return fail("plutil: no files specified\n", 1);
+	for (int i = first; i < argc; i++) {
+		NSData* data = read_file(argv[i]);
+		if (!data) {
+			status = fail("plutil: could not read input file\n", 1);
+			continue;
+		}
+		id value = parse_plist(data);
+		if (!value)
+			value = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+		if (!value) {
+			status = fail("plutil: input is not a property list\n", 1);
+			continue;
+		}
+		NSMutableString* text = [NSMutableString string];
+		append_readable(text, value, 0);
+		if (!write_data([text dataUsingEncoding:NSUTF8StringEncoding], "-"))
+			status = fail("plutil: could not write the output\n", 1);
+	}
+	return status;
+}
+
 int main(int argc, const char* argv[])
 {
 	@autoreleasepool {
 		if (argc >= 3 && strcmp(argv[1], "-lint") == 0)
 			return lint(argc, argv);
+		if (argc >= 2 && strcmp(argv[1], "-p") == 0)
+			return print_readable(argc, argv);
 
 		const char* command = argc > 1 ? argv[1] : "";
 		bool convert = strcmp(command, "-convert") == 0;
