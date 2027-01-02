@@ -128,6 +128,12 @@ static void checkOrder(void)
     [parent becomeCurrentWithPendingUnitCount:1];
     [parent resignCurrent];
     EXPECT(recorder, @"parent completedUnitCount 6", @"parent fractionCompleted 0.8");
+
+    // The last child finishes the parent.
+    child = discrete(1);
+    [parent addChild:child withPendingUnitCount:4];
+    [child setCompletedUnitCount:1];
+    EXPECT(recorder, @"parent finished 1", @"parent completedUnitCount 10", @"parent fractionCompleted 1.2");
     unwatch(parent, recorder);
 }
 
@@ -284,7 +290,9 @@ static void checkHandlers(void)
 
 enum { kGroups = 4, kChildren = 8, kSteps = 20 };
 
-static void checkThreads(void)
+// With mixed changes, children join while others work, two threads change the same child, and the totals change too. The
+// counts of macOS 10.14.4, 26.7.3 and 27.3 come out wrong then now and again, so only the simple case is for them.
+static void checkThreads(BOOL mixed)
 {
     for (int round = 0; round < 150; round++) {
         @autoreleasepool {
@@ -296,8 +304,7 @@ static void checkThreads(void)
                 [groups addObject:group];
                 for (int k = 0; k < kChildren; k++) {
                     NSProgress *child = discrete(kSteps);
-                    // Half of the children join while the others work.
-                    if (k % 2)
+                    if (k % 2 || !mixed)
                         [group addChild:child withPendingUnitCount:3];
                     [children addObject:child];
                 }
@@ -308,30 +315,33 @@ static void checkThreads(void)
             dispatch_apply([children count] * 2, dispatch_get_global_queue(0, 0), ^(size_t index) {
                 size_t i = index / 2;
                 NSProgress *child = [children objectAtIndex:i], *group = [groups objectAtIndex:i / kChildren];
-                if (index % 2) {
-                    // A second thread for the same child, and for the total of its group
+                if (index % 2 && mixed) {
                     for (int k = 1; k < kSteps; k++) {
                         [child setTotalUnitCount:kSteps + k % 2];
                         [group setTotalUnitCount:kChildren * 3 * (1 + k % 2)];
                     }
                     [child setTotalUnitCount:kSteps + 1];
                     [group setTotalUnitCount:kChildren * 3];
-                } else {
+                } else if (index % 2 == 0) {
                     for (int k = 1; k < kSteps; k++) {
                         [child setCompletedUnitCount:k];
-                        if (k == kSteps / 2 && i % kChildren % 2 == 0)
+                        if (mixed && k == kSteps / 2 && i % kChildren % 2 == 0)
                             [group addChild:child withPendingUnitCount:3];
                     }
                 }
             });
             assert([root completedUnitCount] == 0 && ![root isFinished]);
             dispatch_apply([children count], dispatch_get_global_queue(0, 0), ^(size_t i) {
-                [[children objectAtIndex:i] setCompletedUnitCount:kSteps + 1];
+                [[children objectAtIndex:i] setCompletedUnitCount:kSteps + mixed];
             });
             for (NSProgress *group in groups)
                 assert([group completedUnitCount] == kChildren * 3 && [group isFinished] && NEAR([group fractionCompleted], 1));
             assert([root completedUnitCount] == kGroups * 10 && [root isFinished] && NEAR([root fractionCompleted], 1));
-            assert(observer->finished >= 1 && observer->notifications > 1);
+#ifdef DARLING
+            // On macOS this notification can get lost when several children end together.
+            assert(observer->finished >= 1);
+#endif
+            assert(observer->notifications > 1);
             [root removeObserver:observer forKeyPath:@"finished"];
             [root removeObserver:observer forKeyPath:@"fractionCompleted"];
         }
@@ -360,14 +370,15 @@ static void checkPausingThreads(void)
 int main(void)
 {
     @autoreleasepool {
+        checkWaiting();
         checkOrder();
         checkSubclass();
         checkHandlers();
-        checkThreads();
+        checkThreads(NO);
 #ifdef DARLING
+        checkThreads(YES);
         checkPausingThreads();
 #endif
-        checkWaiting();
     }
     return 0;
 }
