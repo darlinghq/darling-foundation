@@ -592,7 +592,7 @@ NS_EXTRA_SYNTHESIZE_COPY(NSProgress, kind, _kind, NSProgressKind, kind, setKind:
 }
 
 // QUIRK: each progress has told its observers before the one above it changes, so an observer of a child still sees the
-// old state of the parent. Not documented. Evidence: black-box observation on macOS @VERSIONS@ (tier 2).
+// old state of the parent. Not documented. Evidence: black-box observation on macOS 10.14.4, 26.7.3 and 27.3 (tier 2).
 // Test: tests/nsprogress-tree-notifications.m
 - (void)_applyAndTellParents: (NSProgressChange)change
 {

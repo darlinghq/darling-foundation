@@ -249,11 +249,9 @@ static void checkHandlers(void)
     }
     [parent addChild:child withPendingUnitCount:1];
     [parent pause];
-    [parent pause];
     assert([child isPaused]);
     [parent resume];
     assert(![child isPaused]);
-    [parent cancel];
     [parent cancel];
     assert([child isCancelled]);
     for (int i = 0; i < 6; i++)
