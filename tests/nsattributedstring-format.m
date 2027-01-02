@@ -145,6 +145,30 @@ static void testVariadicAndMutable(void)
     expect([attr(m, @"k", 9) isEqual:@1], @"appended text keeps the format attributes");
 }
 
+static void testContext(void)
+{
+    NSAttributedString *format = [[NSAttributedString alloc] initWithString:@"<%@:%ld>" attributes:@{ @"k" : @1 }];
+    NSDictionary *context = @{ NSInflectionConceptsKey : @[] };
+    NSAttributedString *s = [[NSAttributedString alloc] initWithFormat:format options:0 locale:nil context:context, @"x", 7L];
+    expect([[s string] isEqualToString:@"<x:7>"] && [attr(s, @"k", 4) isEqual:@1], @"initializer with a context");
+    s = [NSAttributedString localizedAttributedStringWithFormat:format context:context, @"y", 8L];
+    expect([[s string] isEqualToString:@"<y:8>"], @"localizedAttributedStringWithFormat:context:");
+    s = [NSMutableAttributedString localizedAttributedStringWithFormat:format options:NSAttributedStringFormattingApplyReplacementIndexAttribute context:context, @"z", 9L];
+    expect([[s string] isEqualToString:@"<z:9>"] && [s isKindOfClass:[NSMutableAttributedString class]], @"localizedAttributedStringWithFormat:options:context:");
+    expect([attr(s, NSReplacementIndexAttributeName, 3) isEqual:@2], @"the options count with a context");
+}
+
+static void testInflection(void)
+{
+    NSAttributedString *plain = [[NSAttributedString alloc] initWithString:@"three cats" attributes:@{ @"k" : @1 }];
+    expect([[plain attributedStringByInflectingString] isEqualToAttributedString:plain], @"text without a rule stays as it is");
+    NSMutableAttributedString *s = [[NSMutableAttributedString alloc] initWithAttributedString:plain];
+    [s addAttribute:NSInflectionRuleAttributeName value:[NSInflectionRule automaticRule] range:NSMakeRange(0, 5)];
+    NSAttributedString *inflected = [s attributedStringByInflectingString];
+    expect([[inflected string] isEqualToString:@"three cats"] && [attr(inflected, @"k", 2) isEqual:@1] && attr(inflected, NSInflectionRuleAttributeName, 2) == nil, @"the rule is gone from the inflected text");
+    expect([[NSInflectionRuleAttributeName description] isEqualToString:@"NSInflect"], @"name of the rule attribute");
+}
+
 static void testUnusableFormatRaises(void)
 {
     NSAttributedString *format = [[NSAttributedString alloc] initWithString:@"%6$@"];
@@ -170,6 +194,8 @@ int main(void)
         testPercentLiteral();
         testLocale();
         testVariadicAndMutable();
+        testContext();
+        testInflection();
         testUnusableFormatRaises();
     }
     if (failures)
