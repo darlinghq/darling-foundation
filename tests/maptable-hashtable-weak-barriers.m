@@ -301,8 +301,12 @@ static void testHashTableReplaceOrder(void)
     foundW2 = ([wht member:w2] == w2);
     [pw drain];
     [w1 release];
+    NSUInteger countAfterW1 = 0;
+    NSAutoreleasePool *pw2 = [[NSAutoreleasePool alloc] init];
+    countAfterW1 = [[wht allObjects] count];
+    [pw2 drain];
     expect("weak NSHashTable replacement preserves replacement after old equal object dies",
-           w1Dead && !w2Dead && foundW2 && [[wht allObjects] count] == 1);
+           w1Dead && !w2Dead && foundW2 && countAfterW1 == 1);
     [w2 release];
     expect("weak NSHashTable replacement dies cleanly on release",
            w2Dead && [[wht allObjects] count] == 0);
